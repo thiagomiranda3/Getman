@@ -151,6 +151,7 @@ class NetworkService {
     // carries its own query.
     var currentQuery = queryParameters;
     var redirects = 0;
+    final timingUs = <int>[];
 
     try {
       while (true) {
@@ -236,10 +237,12 @@ class NetworkService {
 
           currentUrl = nextUri.toString();
           currentQuery = null;
+          timingUs.add(stopwatch.elapsedMicroseconds);
           redirects++;
           continue;
         }
 
+        timingUs.add(stopwatch.elapsedMicroseconds);
         return await _buildResponse(
           response,
           currentUrl,
@@ -248,6 +251,7 @@ class NetworkService {
           // about what was actually sent last, not the original verb.
           currentMethod,
           stopwatch,
+          timingUs,
           cancelToken,
         );
       }
@@ -269,6 +273,7 @@ class NetworkService {
     String url,
     String method,
     Stopwatch stopwatch,
+    List<int> timingUs,
     CancelToken cancelToken,
   ) async {
     final headersMap = response.headers.map.map(
@@ -304,6 +309,7 @@ class NetworkService {
         body: _tooLargePlaceholder(headersMap, url, declared),
         headers: headersMap,
         durationMs: stopwatch.elapsedMilliseconds,
+        timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
       );
     }
 
@@ -328,6 +334,7 @@ class NetworkService {
         body: _tooLargePlaceholder(headersMap, url, builder.length),
         headers: headersMap,
         durationMs: stopwatch.elapsedMilliseconds,
+        timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
       );
     }
 
@@ -374,6 +381,7 @@ class NetworkService {
               ),
               headers: headersMap,
               durationMs: stopwatch.elapsedMilliseconds,
+              timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
             );
           }
           bytes = decoded.bytes ?? bytes;
@@ -393,6 +401,7 @@ class NetworkService {
               'Accept-Encoding header to let the server fall back]',
           headers: headersMap,
           durationMs: stopwatch.elapsedMilliseconds,
+          timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
         );
       }
     }
@@ -421,6 +430,7 @@ class NetworkService {
         body: body,
         headers: headersMap,
         durationMs: stopwatch.elapsedMilliseconds,
+        timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
       );
     }
     return HttpResponseEntity(
@@ -428,6 +438,7 @@ class NetworkService {
       body: _mediaPlaceholder(contentType, kind, bytes.length),
       headers: headersMap,
       durationMs: stopwatch.elapsedMilliseconds,
+      timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
       bodyBytes: bytes,
     );
   }

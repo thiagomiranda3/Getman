@@ -117,6 +117,7 @@ class OpenApiSerializer {
       case AuthType.none:
       case AuthType.inherit:
         return null;
+      case AuthType.oauth2:
       case AuthType.bearer:
         usedSchemes['bearerAuth'] = {'type': 'http', 'scheme': 'bearer'};
         return [

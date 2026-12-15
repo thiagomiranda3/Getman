@@ -25,21 +25,6 @@
 
 ## 🔐 Auth & Security
 
-### H3 — OAuth 2.0 auth flow (with token refresh)
-- **Files**: `lib/core/domain/entities/auth_config.dart`,
-  `lib/features/tabs/presentation/widgets/auth_tab_view.dart`,
-  `lib/features/tabs/data/request_serializer.dart`,
-  `lib/core/utils/code_gen_service.dart`.
-- **Problem**: `AuthType` is only none/inherit/bearer/basic/apikey. No OAuth2
-  anywhere (grep: zero `oauth|grant_type|pkce|refresh_token`).
-- **Fix**: Add an `oauth2` `AuthType` + value object (grant type, token/refresh/
-  auth URLs, client id/secret, scope, cached token+expiry; persist in the
-  existing raw `auth` map → no Hive migration). Add a token-fetch/refresh step in
-  the send pipeline (off the UI isolate) before applying the header; AUTH-tab
-  fields; code-gen handling. Start with PKCE + client-credentials.
-- **Effort**: L. **Verify**: unit-test the token value object + a mocked token
-  fetch; widget-test the AUTH fields.
-
 ### H5 — Folder-level auth (make INHERIT FROM PARENT real)
 - **Files**: `lib/features/collections/domain/entities/collection_node_entity.dart`
   (no auth field today), `lib/core/domain/auth_application.dart`,
@@ -81,7 +66,8 @@ verification record for platform coverage. No Rules migration is provided.
 - **Fix**: `RunFolderUseCase` walks a `CollectionNodeEntity` subtree, sends each
   leaf sequentially through the existing script + HTTP pipeline (reuse active-env
   resolution), aggregates pass/fail, emits a run-summary state. Surface a "Run"
-  folder action + a results panel.
+  folder action + a results panel. Include optional CSV/JSON iteration data,
+  stop-on-failure, reruns of failed cases and an HTML report.
 - **Effort**: L. **Verify**: use-case test over a small tree with a mocked send.
 
 ---
@@ -138,14 +124,6 @@ verification record for platform coverage. No Rules migration is provided.
 - **Effort**: L. **Verify**: secrets round-trip encrypted; wrong passphrase
   fails closed; export still masks.
 
-### LW2 — One-file workspace backup / restore
-- **Idea**: export everything (collections + environments + history + settings)
-  to a single portable file and re-import on another machine — "your data is
-  yours," no cloud. Simpler than the git mirror for casual backup.
-- **Seam**: extend `core/utils/json_file_io.dart` +
-  `collections/data/services/workspace_sync_service.dart`.
-- **Effort**: M.
-
 ### LW3 — Git-native sync as a headline feature (your repo, not our cloud)
 - **Idea**: promote the existing workspace mirror into a first-class "sync
   across machines via your own git remote," with a setup wizard + basic conflict
@@ -182,22 +160,6 @@ verification record for platform coverage. No Rules migration is provided.
   decoded view (JWT header/payload/exp; base64 → text).
 - **Seam**: response views + a small pure-Dart util in `core/utils`.
 - **Effort**: S.
-
-### DL3 — Timing waterfall + response insights
-- **Idea**: show as much of the request timeline as `dio` exposes (TTFB via an
-  interceptor, total via the existing `durationMs`) plus friendly hints ("no
-  cache headers", "slow TTFB"). Postman buries this.
-- **Seam**: `core/network/NetworkService` + the response metadata view
-  (`ResponseMetadataItem`).
-- **Effort**: M.
-
-### DL4 — Command palette → command *system*
-- **Idea**: Cmd/Ctrl+K jumps to saved requests/envs/themes today; extend it to
-  run *any* app action (new tab, send, switch env, export, …) — keyboard-first
-  everything (also a dev-native win).
-- **Seam**: `features/command_palette` (reads bloc state, dispatches existing
-  events); register an action registry instead of jump-only entries.
-- **Effort**: M.
 
 ### DL7 — Pinned quick-access request bar
 - **Idea**: favorites exist in the tree; add a pinned launch strip for daily-
@@ -265,6 +227,24 @@ verification record for platform coverage. No Rules migration is provided.
   pre-commit hook both green.
 
 ---
+
+## Additional workflow ideas
+
+| ID | Feature | First useful increment |
+|---|---|---|
+| UX1 | Compare environments | Run the same request against two environments with confirmation for mutations. Compare status, headers, latency and JSON, ignoring selected paths. |
+| UX2 | Environment colors and production safeguards | Color the active environment and let users confirm or block selected HTTP methods per environment. |
+| UX3 | Visual assertions | Turn a JSON tree selection into an editable script assertion for existence, value or type. |
+| UX4 | Request inspector | Inspect the final request after scripts, including generated headers, cookies, redirects and redacted cURL. |
+| UX5 | JSONPath filter | Filter the displayed response without modifying its raw body. |
+| UX6 | Private notes | Keep local Markdown notes separate from shared request descriptions. |
+| UX7 | Zen mode | Temporarily hide navigation and other editor chrome. |
+| UX8 | Contract validation | Check a response against the matching OpenAPI operation and identify mismatching paths. |
+| UX9 | OpenAPI sync | Extend DW4 with selective updates that preserve local edits. |
+| UX10 | Request playground | Experiment in a disposable copy of a saved request. |
+| UX11 | Response to model | Generate Dart, TypeScript, Java and Kotlin types from JSON. |
+| UX12 | Snippet library | Reuse scripts, headers and authentication templates across collections. |
+| UX13 | Response insights | Chart latency across sends and flag slow waits or missing cache headers. |
 
 ## 🚫 Deferred / Non-goals (for now)
 

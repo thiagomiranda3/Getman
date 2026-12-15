@@ -9,8 +9,8 @@
 // for dirty linked tabs; compact/narrow layouts cover revert via the
 // tab-chip context menu instead (see url_overflow_menu.dart).
 //
-// Gotchas: push text into _urlController ONLY via
-// _setControllerPreservingEnd — anything else jumps the cursor mid-echo.
+// Sync external changes via _setControllerPreservingEnd. Plain paste
+// replaces just the selection. Structured paste routes via smartPaste.
 // Typing/pasting a URL starting with `curl ` is parsed as a full request
 // spec (CurlUtils.parse) and applied as a single UpdateTab, with the body
 // then prettified off-thread. buildWhen excludes url/body edits (perf), so
@@ -52,6 +52,7 @@ import 'package:getman/features/tabs/presentation/widgets/code_export_dialog.dar
 import 'package:getman/features/tabs/presentation/widgets/realtime_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_kind_method_selector.dart';
 import 'package:getman/features/tabs/presentation/widgets/revert_tab_button.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/features/tabs/presentation/widgets/unresolved_vars_chip.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_overflow_menu.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -387,45 +388,75 @@ class _UrlBarState extends State<UrlBar> {
                                   _urlSuggestionsFromHistoryAndCollections,
                               onAccepted: (value) =>
                                   _handleUrlChanged(context, tab, value),
-                              child: TextField(
-                                key: const ValueKey('url_field'),
-                                controller: _urlController,
-                                focusNode: _urlFocusNode,
-                                style: TextStyle(
-                                  fontSize: layout.fontSizeTitle,
-                                  fontWeight: FontWeight.w600,
-                                  color: theme.colorScheme.onSurface,
+                              child: Actions(
+                                actions: {
+                                  PasteTextIntent:
+                                      CallbackAction<PasteTextIntent>(
+                                        onInvoke: (_) {
+                                          _paste(tab);
+                                          return null;
+                                        },
+                                      ),
+                                },
+                                child: TextField(
+                                  key: const ValueKey('url_field'),
+                                  contextMenuBuilder: (context, editable) =>
+                                      AdaptiveTextSelectionToolbar.buttonItems(
+                                        anchors: editable.contextMenuAnchors,
+                                        buttonItems: [
+                                          for (final item
+                                              in editable
+                                                  .contextMenuButtonItems)
+                                            if (item.type ==
+                                                ContextMenuButtonType.paste)
+                                              item.copyWith(
+                                                onPressed: () {
+                                                  editable.hideToolbar();
+                                                  _paste(tab);
+                                                },
+                                              )
+                                            else
+                                              item,
+                                        ],
+                                      ),
+                                  controller: _urlController,
+                                  focusNode: _urlFocusNode,
+                                  style: TextStyle(
+                                    fontSize: layout.fontSizeTitle,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: context.l10n.urlHint,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    isDense: true,
+                                    filled: false,
+                                  ),
+                                  keyboardType: TextInputType.url,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  onChanged: (val) =>
+                                      _handleUrlChanged(context, tab, val),
+                                  // Enter sends right from the URL field (no
+                                  // Cmd/Ctrl needed — unlike multi-line editors
+                                  // where plain Enter inserts a newline). When
+                                  // the {{var}} autocomplete menu is open in
+                                  // VARIABLE mode, its Enter-to-accept always
+                                  // consumes the key first, so accepting a
+                                  // suggestion never fires a send. In URL
+                                  // mode (whole-URL history/collection
+                                  // suggestions), Enter only accepts once the
+                                  // user has arrow-navigated the popup (FIX
+                                  // I4) — otherwise it's left unconsumed and
+                                  // sends, so typing a full URL that happens to
+                                  // prefix another suggestion still sends on
+                                  // Enter instead of silently rewriting the
+                                  // field.
+                                  onSubmitted: (_) =>
+                                      _handleUrlSubmitted(context),
                                 ),
-                                decoration: InputDecoration(
-                                  hintText: context.l10n.urlHint,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  isDense: true,
-                                  filled: false,
-                                ),
-                                keyboardType: TextInputType.url,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                onChanged: (val) =>
-                                    _handleUrlChanged(context, tab, val),
-                                // Enter sends right from the URL field (no
-                                // Cmd/Ctrl needed — unlike multi-line editors
-                                // where plain Enter inserts a newline). When
-                                // the {{var}} autocomplete menu is open in
-                                // VARIABLE mode, its Enter-to-accept always
-                                // consumes the key first, so accepting a
-                                // suggestion never fires a send. In URL
-                                // mode (whole-URL history/collection
-                                // suggestions), Enter only accepts once the
-                                // user has arrow-navigated the popup (FIX
-                                // I4) — otherwise it's left unconsumed and
-                                // sends, so typing a full URL that happens to
-                                // prefix another suggestion still sends on
-                                // Enter instead of silently rewriting the
-                                // field.
-                                onSubmitted: (_) =>
-                                    _handleUrlSubmitted(context),
                               ),
                             ),
                           ),
@@ -661,6 +692,34 @@ class _UrlBarState extends State<UrlBar> {
     }
     tabsBloc.add(_sendEvent(context, current.tabId));
     _urlFocusNode.requestFocus();
+  }
+
+  void _paste(HttpRequestTabEntity tab) {
+    final before = _urlController.value;
+    unawaited(
+      smartPaste(
+        context,
+        tab.tabId,
+        insertText: (text) {
+          if (!mounted || before != _urlController.value) return;
+          final selection = before.selection.isValid
+              ? before.selection
+              : TextSelection.collapsed(offset: before.text.length);
+          final fragment = text.replaceAll(RegExp(r'[\r\n]'), '');
+          final value =
+              selection.textBefore(before.text) +
+              fragment +
+              selection.textAfter(before.text);
+          _urlController.value = TextEditingValue(
+            text: value,
+            selection: TextSelection.collapsed(
+              offset: selection.start + fragment.length,
+            ),
+          );
+          _handleUrlChanged(context, tab, value);
+        },
+      ),
+    );
   }
 
   void _handleUrlChanged(

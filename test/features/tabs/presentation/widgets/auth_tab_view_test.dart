@@ -174,6 +174,47 @@ void main() {
         config: HttpRequestConfigEntity(id: tabId, auth: auth),
       );
 
+  testWidgets('OAuth credentials and PKCE settings round trip', (tester) async {
+    final bloc = await _loadedBloc(
+      repository,
+      sendRequestUseCase,
+      tabWithAuth('t', const {}),
+    );
+    addTearDown(bloc.close);
+    await _pump(tester, bloc, 't');
+    await tester.tap(find.text('NO AUTH'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OAuth 2.0').last);
+    await tester.pumpAndSettle();
+    final id = find.byKey(const ValueKey('auth_field_clientId'));
+    await tester.enterText(id, '{{client}}');
+    await tester.pump();
+    expect(
+      bloc.state.tabs.byId('t')!.config.authConfig.oauth2.clientId,
+      '{{client}}',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('auth_field_clientSecret')),
+          )
+          .obscureText,
+      isTrue,
+    );
+    await tester.tap(find.text('Client credentials').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Authorization code (PKCE)').last);
+    await tester.pumpAndSettle();
+    final config = bloc.state.tabs.byId('t')!.config.authConfig.oauth2;
+    expect(config.pkce, isTrue);
+    expect(config.clientId, '{{client}}');
+    expect(
+      find.byKey(const ValueKey('auth_field_redirect_uri')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 11));
+  });
+
   testWidgets('defaults to NO AUTH with no credential fields', (tester) async {
     final bloc = await _loadedBloc(
       repository,

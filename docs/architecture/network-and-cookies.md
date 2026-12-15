@@ -4,6 +4,15 @@
 
 Networking is `dio` (cancel tokens wrapped by `NetworkCancelHandle`). The live client is `NetworkService` (`lib/core/network/network_service.dart`).
 
+## Timing waterfall
+
+NetworkService records cumulative stopwatch microseconds after each redirect
+has drained, on receipt of the final headers and when reading the body ends.
+The duration control opens the same waterfall on both response layouts.
+Connection setup, upload and server wait share the headers interval. Dio
+does not expose individual DNS, TCP or TLS measurements here. Decoding
+after the stopwatch stops is excluded. Missing measurements hide the chart.
+
 ## Manual redirect loop
 
 `SettingsEntity.maxRedirects` (default `5`) is stored on `BaseOptions.maxRedirects` but **enforced by `NetworkService`'s manual redirect loop**, not by Dio's own follow-redirects. Each hop is sent with `followRedirects: false` so the cookie interceptor runs per hop:
@@ -108,3 +117,18 @@ After stream collection/decompression/classification, textual bodies over
 and receives only bytes and headers, preserving UTF-8/Latin-1 behavior without
 capturing Dio or sockets. Cancellation is checked after the worker returns,
 before any response can reach history. Smaller bodies decode inline.
+
+## OAuth 2.0
+
+`OAuth2RepositoryImpl` uses a separate bounded HTTP transport with certificate
+verification, no cookie jar and redirects disabled. Only loopback providers
+may use HTTP. The access and refresh tokens stay in memory, keyed by request
+ID, resource origin and resolved settings. Concurrent exchanges share a
+future. Expiry triggers refresh or a fresh grant before dispatch. The resource
+request is never replayed on a 401.
+
+Desktop authorization code uses S256 PKCE and the system browser.
+`oauth_callback_io.dart` temporarily binds a loopback socket, validates the
+callback host, path and state, and closes on completion, timeout or cancellation.
+This needs the macOS network server entitlement. The web stub cannot bind
+a receiver. Client credentials requires no browser.

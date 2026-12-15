@@ -83,7 +83,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 
 | Path | Purpose |
 |---|---|
-| `lib/features/command_palette/presentation/widgets` | `command_palette.dart` (fuzzy jump to request/history/env/theme; no bloc of its own). |
+| `lib/features/command_palette/presentation/widgets` | `command_palette.dart` (fuzzy jump to requests, open tabs, history, environments and themes, plus > action mode). |
 
 ### `cookies` — Hive-backed cookie jar (infra-only, no domain/data split)
 
@@ -92,6 +92,14 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/cookies/data` | `hive_cookie_persistence.dart` (durable backing for the core `CookieStore`). |
 | `lib/features/cookies/data/models` | `stored_cookie_model.dart` (typeId 6). |
 | `lib/features/cookies/presentation/widgets` | `cookie_manager_dialog.dart` (Settings → COOKIES → MANAGE). |
+
+### `developer_toolbox` — local conversions and generators
+
+| Directory | Responsibility |
+| --- | --- |
+| `lib/features/developer_toolbox/domain` | Tool catalog, modes and RunDeveloperTool. |
+| `lib/features/developer_toolbox/data` | Local conversions, decoding, digests and UUID generation. |
+| `lib/features/developer_toolbox/presentation` | Responsive toolbox dialog shared by the sidebar and palette. |
 
 ### `environments` — flat list of `{{var}}` variable sets
 
@@ -207,7 +215,8 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Concept | File(s) |
 |---|---|
 | API docs export (OpenAPI/Markdown) | `lib/core/utils/apidoc/collection_to_api_doc.dart`, `lib/features/collections/presentation/widgets/export_api_docs_dialog.dart` |
-| Auth (bearer/basic/api-key) | `lib/core/domain/entities/auth_config.dart`, `lib/core/domain/auth_application.dart`, `lib/features/tabs/presentation/widgets/auth_tab_view.dart` |
+| OAuth 2.0, client credentials, PKCE and refresh | `lib/core/domain/entities/oauth2_config.dart`, `lib/features/tabs/domain/usecases/acquire_oauth2_token.dart`, `lib/features/tabs/data/repositories/oauth2_repository_impl.dart`, `lib/core/network/oauth_callback_io.dart` |
+| Auth (bearer/basic/api-key/OAuth 2.0) | `lib/core/domain/entities/auth_config.dart`, `lib/core/domain/auth_application.dart`, `lib/features/tabs/presentation/widgets/auth_tab_view.dart` |
 | Auto-update | `lib/features/updates/presentation/update_gate.dart`, `lib/features/updates/presentation/update_decision.dart` |
 | Autocomplete (`{{var}}`) | `lib/core/ui/widgets/variable_autocomplete.dart`, `lib/core/utils/variable_suggestions.dart`, `lib/features/tabs/presentation/widgets/body_code_editor.dart` (request-body caret menu) |
 | Autocomplete (learned JSON property names) | `lib/features/tabs/presentation/widgets/body_code_editor.dart`, `lib/features/tabs/domain/logic/body_completion.dart`, `lib/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart`, `lib/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart` |
@@ -218,10 +227,15 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Bulk edit (key/value) | `lib/core/ui/widgets/bulk_kv_editor.dart`, `lib/core/utils/bulk_kv_codec.dart`, `lib/features/tabs/presentation/widgets/bulk_mode_toggle.dart` |
 | Byte size / response size | `lib/core/utils/byte_format.dart` |
 | Cancel request | `lib/core/network/cancel_handle.dart`, `lib/features/tabs/presentation/bloc/request_manager.dart` |
+| Backup and restore | `lib/features/settings/presentation/widgets/backup_settings_tile.dart`, `lib/features/settings/data/repositories/backup_repository_impl.dart`, `lib/core/storage/backup_codec.dart` |
+| Pinned tabs and resizable split view | `lib/features/tabs/presentation/bloc/tabs_bloc.dart`, `lib/features/home/presentation/widgets/tab_content_stack.dart`, `lib/features/home/presentation/widgets/request_tab_chip.dart` |
+| Recent parameter and header values | `lib/features/tabs/domain/recent_values.dart`, `lib/core/ui/widgets/key_value_list_editor.dart` |
+| Timing waterfall | `lib/core/network/network_service.dart`, `lib/features/tabs/presentation/widgets/response/timing_waterfall.dart` |
 | Closed-tab reopen stack | `lib/features/tabs/presentation/bloc/tabs_bloc.dart` (in-memory LIFO, max 10, never persisted), `lib/core/navigation/intents.dart` (`ReopenClosedTabIntent`) |
 | Code generation (cURL/JS/Python/Go/Java) | `lib/core/utils/code_gen_service.dart`, `lib/features/tabs/presentation/widgets/code_export_dialog.dart` |
 | Collection-scoped variables | `lib/core/utils/request_variable_resolver.dart`, `lib/features/collections/presentation/widgets/collection_variables_dialog.dart` |
 | Collections tree | `lib/features/collections/presentation/widgets/collections_list.dart`, `lib/features/collections/domain/logic/collections_tree_helper.dart` |
+| Developer Toolbox, JWT, Base64, URL encoding, JSON formatting, Unix time, UUID, hashes and HMAC | `lib/features/developer_toolbox/domain/developer_tool.dart`, `lib/features/developer_toolbox/data/local_toolbox_repository.dart`, `lib/features/developer_toolbox/presentation/developer_toolbox_dialog.dart` |
 | Command palette | `lib/features/command_palette/presentation/widgets/command_palette.dart`, `lib/core/utils/fuzzy_matcher.dart` |
 | Compare / diff responses | `lib/core/utils/response_diff_builder.dart`, `lib/core/ui/widgets/response_diff_view.dart`, `lib/core/utils/line_diff.dart` |
 | Confirm dialog | `lib/core/ui/widgets/confirm_dialog.dart` |
@@ -230,6 +244,8 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Auto-generated headers (Host / Content-Length / User-Agent / Accept-Encoding / AUTH) | `lib/core/network/auto_generated_headers.dart`, `lib/core/network/default_user_agent.dart`, `lib/features/tabs/presentation/widgets/auto_generated_headers_section.dart` |
 | Cookie parsing (Set-Cookie) | `lib/core/utils/cookie_parser.dart`, `lib/core/network/network_cookie.dart` |
 | Cookies (jar + interceptor) | `lib/core/network/cookie_interceptor.dart`, `lib/core/network/in_memory_cookie_store.dart`, `lib/features/cookies/data/hive_cookie_persistence.dart`, `lib/features/cookies/presentation/widgets/cookie_manager_dialog.dart` |
+| Smart Paste (URL bar and command palette) | `lib/core/utils/smart_paste.dart`, `lib/features/tabs/presentation/widgets/smart_paste_action.dart` |
+| HTTP scheme inference | `lib/core/utils/http_url.dart`, `lib/features/tabs/data/repositories/tabs_repository_impl.dart`, `lib/core/utils/code_gen_service.dart` |
 | cURL parse / paste | `lib/core/utils/curl_utils.dart`, `lib/features/tabs/presentation/widgets/url_bar.dart` |
 | Debounce | `lib/core/utils/debouncer.dart` |
 | Delete-with-undo (collections tree + examples) | `lib/features/collections/presentation/widgets/delete_node_with_undo.dart`, `lib/features/collections/presentation/bloc/collections_event.dart` (`RestoreNodeSubtree`/`RestoreExample`) |

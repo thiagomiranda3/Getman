@@ -1,9 +1,12 @@
 // Executes complete repository operations in the storage owner, including
 // model conversion, history dedup/sorting, migrations and Hive serialization.
 // Existing repository rules and file formats are reused without a data rewrite.
+import 'dart:typed_data';
+
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/network/network_cookie.dart';
+import 'package:getman/core/storage/backup_codec.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
@@ -22,6 +25,7 @@ import 'package:getman/features/history/data/models/request_config_model.dart';
 import 'package:getman/features/history/data/repositories/history_repository_impl.dart';
 import 'package:getman/features/scripting/data/repositories/script_trust_repository_impl.dart';
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
+import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/tabs/data/datasources/tabs_local_data_source.dart';
 import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
@@ -105,6 +109,13 @@ class StorageBackend {
 
   Future<Object?> invoke(StorageOperation operation, Object? args) async {
     switch (operation) {
+      case StorageOperation.backupExport:
+        return BackupCodec.snapshot(_boxes, args! as SettingsEntity);
+      case StorageOperation.backupValidate:
+        await BackupCodec.read(args! as Uint8List, apply: false);
+        return null;
+      case StorageOperation.backupApply:
+        return BackupCodec.read(args! as Uint8List, apply: true);
       case StorageOperation.tabsGet:
         return tabs.getTabs();
       case StorageOperation.tabsSave:

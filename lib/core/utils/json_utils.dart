@@ -59,6 +59,15 @@ class JsonUtils {
     }
   }
 
+  /// Toolbox conversion preserves the exact string escapes and number tokens.
+  /// Invalid JSON must be distinguishable from already formatted JSON.
+  static String formatChecked(String source, {bool minify = false}) {
+    json.decode(source);
+    return minify
+        ? _tokenize(source).map((token) => token.text).join()
+        : _reindent(source);
+  }
+
   static String _reindent(String source) {
     final tokens = _tokenize(source);
     final out = StringBuffer();

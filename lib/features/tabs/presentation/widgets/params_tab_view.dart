@@ -23,7 +23,9 @@ import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/bulk_kv_codec.dart';
 import 'package:getman/core/utils/param_row_composer.dart';
+import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/recent_values.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -258,6 +260,24 @@ class _ParamsTabViewState extends State<ParamsTabView> {
                             onToggleEnabled: (index, key, value, enabled) =>
                                 toggle(index, enabled: enabled),
                             disabledRowsReadOnly: true,
+                            supportsRecentValues: (key) =>
+                                RecentValues.supports(key, header: false),
+                            recentValues: (key) => RecentValues.lookup(
+                              history:
+                                  context.read<HistoryBloc?>()?.state.history ??
+                                  const [],
+                              url:
+                                  context
+                                      .read<TabsBloc>()
+                                      .state
+                                      .tabs
+                                      .byId(tabId)
+                                      ?.config
+                                      .url ??
+                                  '',
+                              key: key,
+                              header: false,
+                            ),
                             onChanged: emit,
                             onReorder: reorder,
                             onDuplicate: duplicate,

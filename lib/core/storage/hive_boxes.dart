@@ -6,6 +6,7 @@ class HiveBoxes {
   HiveBoxes._();
 
   static const String settings = 'settings';
+  static const String pendingRestore = 'pending_restore';
   static const String tabs = 'tabs';
 
   /// Untyped companion box for [tabs]: stores the explicit tab order as a

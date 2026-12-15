@@ -19,10 +19,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
@@ -38,8 +36,6 @@ import 'package:getman/features/collections/presentation/widgets/example_row.dar
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
 import 'package:getman/features/collections/presentation/widgets/review_changes_button.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_dialog.dart';
-import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
-import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -261,36 +257,6 @@ class _CollectionsListState extends State<CollectionsList> {
     );
   }
 
-  /// Coordinator for the OpenAPI / Swagger importer. Reads both blocs +
-  /// [NetworkService] here (the dialog is bloc-agnostic), captures the
-  /// messenger before the dialog, then dispatches the import to both blocs on
-  /// commit — no bloc→bloc coupling.
-  void _importSpec(BuildContext context) {
-    final collectionsBloc = context.read<CollectionsBloc>();
-    final environmentsBloc = context.read<EnvironmentsBloc>();
-    final messenger = ScaffoldMessenger.of(context);
-    unawaited(
-      SpecImportDialog.show(
-        context,
-        networkService: context.read<NetworkService>(),
-        onImport: (result) {
-          collectionsBloc.add(ImportCollections([result.root]));
-          if (result.environments.isNotEmpty) {
-            environmentsBloc.add(ImportEnvironments(result.environments));
-          }
-          showAppSnackBarVia(
-            messenger,
-            context.l10n.importedCollection(result.root.name),
-          );
-          for (final w in result.warnings.take(1)) {
-            // Surface the first warning so OAuth2/unsupported stays visible.
-            showAppSnackBarVia(messenger, w);
-          }
-        },
-      ),
-    );
-  }
-
   List<CollectionNodeEntity> _filterNodes(
     List<CollectionNodeEntity> nodes,
     String query,
@@ -430,7 +396,7 @@ class _CollectionsListState extends State<CollectionsList> {
                             case 'postman':
                               unawaited(_importCollections(context));
                             case 'openapi':
-                              _importSpec(context);
+                              SpecImportDialog.openImporter(context);
                           }
                         },
                         itemBuilder: (context) => [

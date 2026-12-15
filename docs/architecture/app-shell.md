@@ -30,6 +30,22 @@ Bindings: **Ctrl/Cmd+N** new tab, **+W** close tab, **+Shift+T** reopen closed t
 
 **Cmd/Ctrl+/** is a two-halves toggle, not a single open action: `MainScreen` maps `ShowShortcutsIntent` to `ShortcutsHelpDialog.show`, and `ShortcutsHelpDialog` itself carries a local `Actions` mapping the *same* intent to `Navigator.pop`. This works with zero shared open/closed state because of the root-`Actions` trap below (the D8 fix) — the root `Shortcuts` map above `MaterialApp` is an ancestor of the dialog's focused subtree, so ⌘/ still resolves to `ShowShortcutsIntent` while the dialog is up and the dialog's own `Actions` pops it; meanwhile `MainScreen`'s `Actions` is an unreachable sibling route for that same moment, so the OPEN half can't double-fire. Esc closes for free via stock dialog dismissal.
 
+### Command palette actions
+
+Cmd/Ctrl+K searches open tabs and commands alongside existing destinations.
+A leading `>` restricts the search to actions. Dialog commands return a callback
+that runs after the palette pops. MainScreen passes its focus context below
+Actions, keeping Send, Save all and keyboard help on the same shortcut paths.
+
+### Developer Toolbox
+
+The sidebar and palette share `DeveloperToolboxDialog`. Each palette tool
+action opens directly to that tool. `RunDeveloperTool` delegates to the local
+repository, which runs larger conversions in a worker isolate. Each dialog
+owns its input, HMAC key, debouncer and generation counter. Closing disposes
+the controllers. Copy uses the entire result even when the preview is short.
+Neither inputs nor results enter tabs, history, settings or backups.
+
 ### The root-`Actions` trap (the D8 fix)
 
 Only the `Shortcuts` **map** lives at the root — `main.dart` has **no** root `Actions` widget at all. **Every** `Action` lives in `MainScreen` (or deeper). This is deliberate: a root `Actions` above `MaterialApp` would be reachable from focused widgets *inside every modal dialog* (dialogs push onto the same root Navigator), which is how Cmd/Ctrl+N used to stack invisible tabs behind the settings dialog / command palette. `MainScreen`'s `Actions` is a *sibling* of dialog routes, so its shortcuts are correctly dead while a dialog is up.

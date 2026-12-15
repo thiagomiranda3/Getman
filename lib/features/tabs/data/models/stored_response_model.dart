@@ -17,6 +17,7 @@ class StoredResponseModel extends HiveObject {
     required this.headers,
     required this.durationMs,
     required this.capturedAt,
+    this.timingUs,
   });
 
   factory StoredResponseModel.fromEntity(ResponseHistoryEntry entry) =>
@@ -26,6 +27,7 @@ class StoredResponseModel extends HiveObject {
         body: entry.response.body,
         headers: entry.response.headers,
         durationMs: entry.response.durationMs,
+        timingUs: entry.response.timingUs,
         capturedAt: entry.capturedAt,
       );
 
@@ -47,6 +49,9 @@ class StoredResponseModel extends HiveObject {
   @HiveField(5)
   int capturedAt;
 
+  @HiveField(6)
+  List<int>? timingUs;
+
   ResponseHistoryEntry toEntity() => ResponseHistoryEntry(
     id: id,
     response: HttpResponseEntity(
@@ -54,6 +59,7 @@ class StoredResponseModel extends HiveObject {
       body: body,
       headers: headers,
       durationMs: durationMs,
+      timingUs: timingUs ?? const [],
     ),
     capturedAt: capturedAt,
   );

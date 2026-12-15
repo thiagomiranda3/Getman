@@ -11,7 +11,8 @@ import 'package:flutter/foundation.dart';
 /// `UnifiedRequestPanel` instance keeps its own `TabController` two-way
 /// synced with this notifier (up to `kMaxLiveTabViews` live views exist at
 /// once in the tab content stack), and newly-mounted instances seed their
-/// initial index from it.
+/// initial index from it. Split view gives the right editor a local
+/// instance so its section can differ from the left editor.
 ///
 /// Only the five section indices (0–4) are ever stored here — the phone
 /// layout's extra RESPONSE tab is layout-specific and excluded from the

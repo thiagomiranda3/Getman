@@ -19,6 +19,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_config_section
     show RequestConfigSection;
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
     show ResponseSection;
@@ -231,9 +232,12 @@ class _StatusRibbon extends StatelessWidget {
                   label: response.statusCode.toString(),
                   color: context.appPalette.statusAccent(response.statusCode),
                 ),
-                _Pill(
-                  label: '${response.durationMs} ms',
-                  color: theme.colorScheme.secondary,
+                TimingWaterfall(
+                  response: response,
+                  child: _Pill(
+                    label: '${response.durationMs} ms',
+                    color: theme.colorScheme.secondary,
+                  ),
                 ),
                 _Pill(
                   label: formatBytes(responseSizeBytes(response)),

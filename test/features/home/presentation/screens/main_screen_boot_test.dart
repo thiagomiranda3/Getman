@@ -35,6 +35,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/features/history/domain/repositories/history_repository.dart';
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/home/presentation/widgets/request_tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/side_menu.dart';
@@ -177,6 +179,191 @@ void main() {
   });
 
   group('MainScreen full boot', () {
+    testWidgets('toolbox opens from sidebar and palette with fresh input', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final button = find.byKey(const ValueKey('developer_toolbox_button'));
+      await tester.tap(button);
+      await _pumpBounded(tester);
+      final input = find.byKey(const ValueKey('toolbox_input'));
+      expect(input.hitTestable(), findsOneWidget);
+      await tester.enterText(input, 'invalid.jwt');
+      await _pumpBounded(tester);
+      expect(find.text('Invalid input for this conversion.'), findsOneWidget);
+      await tester.tap(find.text('CLOSE').hitTestable().last);
+      await _pumpBounded(tester);
+      await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+      await _pumpBounded(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('palette_search_field')),
+        '>base64',
+      );
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Base64').hitTestable().first);
+      await _pumpBounded(tester);
+      expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+      await tester.enterText(input, 'Getman');
+      await _pumpBounded(tester);
+      expect(find.text('R2V0bWFu'), findsOneWidget);
+      await tester.tap(find.byTooltip('Use result as input'));
+      await _pumpBounded(tester);
+      expect(tester.widget<TextField>(input).controller!.text, 'R2V0bWFu');
+      expect(find.text('Getman'), findsOneWidget);
+    });
+
+    testWidgets('URL paste routes query pairs and preserves the original URL', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final field = find.byKey(const ValueKey('url_field'));
+      await tester.enterText(field, 'localhost:8000/items?a=1');
+      await _pumpBounded(tester);
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => call.method == 'Clipboard.getData'
+              ? {'text': '?page=2&page=3'}
+              : null,
+        );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+      await _pumpBounded(tester);
+      expect(find.text('Smart Paste'), findsOneWidget);
+      await tester.tap(find.text('Apply'));
+      await _pumpBounded(tester);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'localhost:8000/items?a=1&page=2&page=3',
+      );
+    });
+
+    testWidgets(
+      'recent values update the URL and clear with history',
+      (tester) async {
+        await _bootGetman(tester);
+        final history = di.sl<HistoryRepository>();
+        const request = HttpRequestConfigEntity(
+          id: 'old',
+          url: 'https://api.invalid/items?page=12',
+        );
+        await _awaitWithPumps(tester, history.addToHistory(request, 100));
+        final field = find.byKey(const ValueKey('url_field'));
+        await tester.enterText(
+          field,
+          'https://api.invalid/items?page=1&token=private',
+        );
+        await _pumpBounded(tester);
+        final menu = find.byTooltip('Recent values').hitTestable();
+        expect(menu, findsOneWidget);
+        await tester.tap(menu);
+        await _pumpBounded(tester);
+        await tester.tap(find.text('12').hitTestable().first);
+        await _pumpBounded(tester);
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          contains('page=12'),
+        );
+        await _awaitWithPumps(tester, history.clearHistory());
+        await _pumpBounded(tester);
+        await tester.tap(menu);
+        await _pumpBounded(tester);
+        expect(find.text('No recent values'), findsOneWidget);
+      },
+    );
+    testWidgets(
+      'workspace offers encrypted backups and requires password confirmation',
+      (tester) async {
+        await _bootGetman(tester);
+        await tester.tap(find.byKey(const ValueKey('settings_button')));
+        await _pumpBounded(tester);
+        await tester.tap(find.text('WORKSPACE').hitTestable().first);
+        await _pumpBounded(tester);
+        await tester.ensureVisible(find.text('Create backup'));
+        await _pumpBounded(tester);
+        await tester.tap(find.text('Create backup').hitTestable().first);
+        await _pumpBounded(tester);
+        final confirm = find.widgetWithText(FilledButton, 'Create backup');
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        final fields = find.byType(TextField).hitTestable();
+        await tester.enterText(fields.first, 'secret password');
+        await tester.enterText(fields.last, 'other password');
+        await tester.pump();
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        await tester.enterText(fields.last, 'secret password');
+        await tester.pump();
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'palette pins and splits real editors, then exits without closing tabs',
+      (tester) async {
+        await _bootGetman(tester);
+        await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+        await _pumpBounded(tester);
+        final ids = _chipTabIds(tester);
+        expect(ids, hasLength(2));
+        Future<void> command(String name) async {
+          await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+          await _pumpBounded(tester);
+          await tester.enterText(
+            find.byKey(const ValueKey('palette_search_field')),
+            '>$name',
+          );
+          await _pumpBounded(tester);
+          await tester.tap(find.text(name).hitTestable().first);
+          await _pumpBounded(tester);
+        }
+
+        await command('Pin tab');
+        expect(_chipTabIds(tester), ids.reversed.toList());
+        await command('Split view');
+        final handle = find.byKey(const ValueKey('tab_splitter'));
+        final start = tester.getCenter(handle);
+        final settings = di.sl<SettingsBloc>();
+        final drag = await tester.startGesture(start);
+        await drag.moveBy(const Offset(50, 0));
+        await tester.pump();
+        await drag.moveBy(const Offset(160, 0));
+        await tester.pump();
+        expect(tester.getCenter(handle).dx, greaterThan(start.dx));
+        expect(settings.state.settings.tabSplitRatio, 0.5);
+        await drag.up();
+        await _pumpBounded(tester);
+        expect(settings.state.settings.tabSplitRatio, greaterThan(0.5));
+        expect(settings.state.settings.splitRatio, 0.5);
+        await tester.tap(handle);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tap(handle);
+        await _pumpBounded(tester);
+        expect(settings.state.settings.tabSplitRatio, 0.5);
+        expect(tester.getCenter(handle).dx, closeTo(start.dx, 0.5));
+        expect(find.text('SEND').hitTestable(), findsNWidgets(2));
+        await tester.tap(find.text('HEADERS').hitTestable().last);
+        await _pumpBounded(tester);
+        expect(
+          find.byKey(const ValueKey('header_key_0')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('param_key_0')).hitTestable(),
+          findsOneWidget,
+        );
+        tester.view.physicalSize = const Size(960, 900);
+        await _pumpBounded(tester);
+        expect(find.text('SEND').hitTestable(), findsNWidgets(2));
+        await tester.tap(find.byTooltip('Exit split view'));
+        await _pumpBounded(tester);
+        expect(find.text('SEND').hitTestable(), findsOneWidget);
+        expect(_chipTabIds(tester), hasLength(2));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('language changes live, persists and can follow the OS again', (
       tester,
     ) async {

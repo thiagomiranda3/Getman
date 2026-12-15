@@ -29,10 +29,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:provider/provider.dart' show ChangeNotifierProvider;
 import 'package:re_editor/re_editor.dart';
 import 'package:uuid/uuid.dart';
 
@@ -44,7 +46,12 @@ int _ratioToFlex(double ratio) =>
     (ratio.clamp(_splitMin, _splitMax) * _splitFlexUnits).toInt();
 
 class RequestView extends StatefulWidget {
-  const RequestView({required this.tabId, super.key});
+  const RequestView({
+    required this.tabId,
+    this.independentSections = false,
+    super.key,
+  });
+  final bool independentSections;
   final String tabId;
 
   @override
@@ -276,7 +283,7 @@ class _RequestViewState extends State<RequestView> {
                           tabId: widget.tabId,
                           builder: (context, varContext) {
                             _syncBodyVarContext(varContext);
-                            return context.useUnifiedRequestTabs
+                            final editor = context.useUnifiedRequestTabs
                                 ? UnifiedRequestPanel(
                                     tabId: widget.tabId,
                                     bodyController: _bodyController,
@@ -335,6 +342,15 @@ class _RequestViewState extends State<RequestView> {
                                       );
                                     },
                                   );
+                            if (!widget.independentSections) return editor;
+                            // Keep the right editor on its own section.
+                            return ChangeNotifierProvider<RequestSectionIndex>(
+                              create: (_) => RequestSectionIndex()
+                                ..value = context
+                                    .read<RequestSectionIndex>()
+                                    .value,
+                              child: editor,
+                            );
                           },
                         ),
                       ),

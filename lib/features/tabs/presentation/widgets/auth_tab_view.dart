@@ -3,18 +3,26 @@
 // Secret fields (bearer TOKEN, basic PASSWORD, api-key VALUE) are obscured
 // by default with a per-field, session-only eye reveal toggle (B3),
 // mirroring the env editor's reveal affordance.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
+import 'package:getman/core/domain/entities/oauth2_config.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart'
     show HttpRequestConfigEntity;
+import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/equality.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
+import 'package:getman/features/tabs/domain/usecases/acquire_oauth2_token.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -37,12 +45,31 @@ class _AuthTabViewState extends State<AuthTabView> {
   String _authLabel(AuthType type) => switch (type) {
     AuthType.none => context.l10n.noAuth,
     AuthType.inherit => context.l10n.inherit,
+    AuthType.oauth2 => 'OAuth 2.0',
     AuthType.bearer => context.l10n.bearer,
     AuthType.basic => context.l10n.basicAuth,
     AuthType.apiKey => context.l10n.apiKey,
   };
 
   late AuthType _type;
+  late bool _pkce;
+  late bool _basic;
+  final _fields = <String, VariableHighlightController>{};
+  final _focus = <String, FocusNode>{};
+  NetworkCancelHandle? _acquiring;
+  void _syncOAuth(OAuth2Config config) {
+    _pkce = config.pkce;
+    _basic = config.basic;
+    for (final e in config.copyWith(pkce: true).toMap().entries) {
+      if (e.key == 'grant_type' || e.key == 'client_authentication') continue;
+      _setIfChanged(
+        _fields.putIfAbsent(e.key, VariableHighlightController.new),
+        e.value,
+      );
+      _focus.putIfAbsent(e.key, FocusNode.new);
+    }
+  }
+
   late ApiKeyLocation _apiKeyLocation;
   late final VariableHighlightController _token;
   late final VariableHighlightController _username;
@@ -65,6 +92,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   void initState() {
     super.initState();
     final auth = _currentAuth();
+    _syncOAuth(auth.oauth2);
     _type = auth.type;
     _apiKeyLocation = auth.apiKeyLocation;
     _token = VariableHighlightController(text: auth.token);
@@ -91,6 +119,13 @@ class _AuthTabViewState extends State<AuthTabView> {
 
   @override
   void dispose() {
+    _acquiring?.cancel();
+    for (final field in _fields.values) {
+      field.dispose();
+    }
+    for (final node in _focus.values) {
+      node.dispose();
+    }
     _token.dispose();
     _username.dispose();
     _password.dispose();
@@ -105,6 +140,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   }
 
   void _syncFrom(AuthConfig auth) {
+    _syncOAuth(auth.oauth2);
     _type = auth.type;
     _apiKeyLocation = auth.apiKeyLocation;
     _setIfChanged(_token, auth.token);
@@ -120,6 +156,9 @@ class _AuthTabViewState extends State<AuthTabView> {
 
   AuthConfig _build() => AuthConfig(
     type: _type,
+    oauth2: OAuth2Config.fromMap({
+      for (final e in _fields.entries) e.key: e.value.text,
+    }).copyWith(pkce: _pkce, basic: _basic),
     token: _token.text,
     username: _username.text,
     password: _password.text,
@@ -210,6 +249,8 @@ class _AuthTabViewState extends State<AuthTabView> {
             context.l10n.inheritHint,
           ),
         ];
+      case AuthType.oauth2:
+        return _oauthFields(context, varContext);
       case AuthType.bearer:
         return [
           _field(
@@ -284,6 +325,129 @@ class _AuthTabViewState extends State<AuthTabView> {
           ),
         ];
     }
+  }
+
+  Future<void> _getToken(
+    OAuth2Repository repository,
+    LayeredVariableContext variables,
+  ) async {
+    final request = context
+        .read<TabsBloc>()
+        .state
+        .tabs
+        .byId(widget.tabId)
+        ?.config;
+    if (request == null) return;
+    final cancel = NetworkCancelHandle();
+    setState(() => _acquiring = cancel);
+    try {
+      await AcquireOAuth2Token(repository)(
+        request,
+        variables.allVariables,
+        cancelHandle: cancel,
+      );
+      if (mounted && !cancel.isCancelled) {
+        showAppSnackBar(context, context.l10n.oauthDone);
+      }
+    } on NetworkFailure {
+      if (mounted && !cancel.isCancelled) {
+        showAppSnackBar(context, context.l10n.oauthFailed);
+      }
+    } finally {
+      if (mounted) setState(() => _acquiring = null);
+    }
+  }
+
+  List<Widget> _oauthFields(BuildContext context, LayeredVariableContext vars) {
+    final s = context.l10n;
+    final gap = SizedBox(height: context.appLayout.sectionSpacing);
+    final repo = context.read<OAuth2Repository?>();
+    Widget field(String key, String name) => _field(
+      context,
+      key,
+      name,
+      _fields[key]!,
+      _focus[key]!,
+      vars,
+      obscurable: key == 'clientSecret',
+    );
+    Widget dropdown(
+      String yes,
+      String no,
+      ValueChanged<bool> change, {
+      required bool value,
+    }) => DropdownButton<bool>(
+      value: value,
+      isExpanded: true,
+      items: [
+        DropdownMenuItem(value: true, child: Text(yes)),
+        DropdownMenuItem(value: false, child: Text(no)),
+      ],
+      onChanged: (next) {
+        if (next != null) {
+          setState(() => change(next));
+          _emit();
+        }
+      },
+    );
+    return [
+      _label(context, s.oauthGrant),
+      dropdown(
+        s.oauthPkce,
+        s.oauthClient,
+        (value) => _pkce = value,
+        value: _pkce,
+      ),
+      gap,
+      if (_pkce) ...[
+        _hint(context, s.oauthPkceHint),
+        gap,
+        field('authUrl', s.oauthAuthorization),
+        field('redirect_uri', s.oauthCallback),
+      ],
+      field('accessTokenUrl', s.oauthEndpoint),
+      field('clientId', s.oauthClientId),
+      _hint(context, s.oauthHint),
+      gap,
+      field('clientSecret', s.oauthSecret),
+      field('scope', s.oauthScope),
+      _label(context, s.oauthMethod),
+      dropdown(
+        s.oauthBasic,
+        s.oauthBody,
+        (value) => _basic = value,
+        value: _basic,
+      ),
+      gap,
+      if (repo != null)
+        Wrap(
+          spacing: context.appLayout.tabSpacing,
+          children: [
+            ElevatedButton(
+              onPressed: () => _acquiring != null
+                  ? _acquiring!.cancel()
+                  : unawaited(_getToken(repo, vars)),
+              child: Text(_acquiring == null ? s.oauthGet : s.cancel),
+            ),
+            TextButton(
+              onPressed: _acquiring != null
+                  ? null
+                  : () {
+                      final config = context
+                          .read<TabsBloc>()
+                          .state
+                          .tabs
+                          .byId(widget.tabId)
+                          ?.config;
+                      if (config == null) return;
+                      repo.clear(config.id);
+                      showAppSnackBar(context, s.oauthForgot);
+                    },
+              child: Text(s.oauthClear),
+            ),
+          ],
+        ),
+    ];
   }
 
   Widget _label(BuildContext context, String text) => Text(

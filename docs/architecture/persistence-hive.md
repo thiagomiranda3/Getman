@@ -75,6 +75,22 @@ tests exercise the actual native owner against temporary real Hive files.
 
 **Never renumber an existing `typeId`.** Add new models with a fresh ID (**next free: 14**).
 
+## Tab metadata and portable backups
+
+`HttpRequestTabModel` fields 10 and 11 store the pin and timing boundaries
+in microseconds. `StoredResponseModel` field 6 carries the same boundaries
+for the timeline. Old records load unpinned with empty timing data.
+
+The UI owns the optional `pending_restore` box only for a queued restore.
+Its verified snapshot has the same local storage protection as other Hive
+data. At boot, before service creation, a temporary storage connection
+applies the replacement, closes the worker and lets the UI load restored
+settings. The pending record remains until the writes succeed, so an
+interrupted restore can run again. The exported file uses a versioned
+GETMAN01 envelope, PBKDF2-HMAC-SHA256, a fresh salt and AES-256-GCM.
+The codec reads live entries through the generated adapters. Extend its
+adapter registry and validation when adding models or portable boxes.
+
 ## JSON field dictionary (primitive box)
 
 `body_field_dictionary` (`HiveBoxes.bodyFieldDictionary`) stores global, local
@@ -109,7 +125,9 @@ interrupting editing.
 
 - **`languageCode`** at `HiveField(30)` — optional language override. Missing or null follows the operating system, including on upgrades.
 
-**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 31.)**
+- **`tabSplitRatio`** at `HiveField(31)` — left editor fraction in split view. Defaults to 0.5 and persists independently of the request/response split.
+
+**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 32.)**
 
 ## Entity ↔ Model boundary
 

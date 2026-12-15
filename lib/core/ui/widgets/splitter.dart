@@ -11,18 +11,21 @@ class Splitter extends StatelessWidget {
     required this.onUpdate,
     super.key,
     this.onEnd,
+    this.onDoubleTap,
   });
   final bool isVertical;
   final ValueChanged<double> onUpdate;
   final VoidCallback? onEnd;
+  final VoidCallback? onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final splitterSize = layout.isCompact ? 12.0 : 16.0;
+    final splitterSize = layout.splitterThickness;
 
     return GestureDetector(
+      onDoubleTap: onDoubleTap,
       onPanUpdate: (details) {
         onUpdate(isVertical ? details.delta.dy : details.delta.dx);
       },

@@ -20,6 +20,7 @@ class SettingsModel extends HiveObject {
     this.isCompactMode = false,
     this.isVerticalLayout = false,
     this.splitRatio = 0.5,
+    this.tabSplitRatio = 0.5,
     this.sideMenuWidth = 300.0,
     this.themeId = kClassicThemeId,
     this.activeEnvironmentId,
@@ -53,6 +54,7 @@ class SettingsModel extends HiveObject {
     isCompactMode: json['isCompactMode'] as bool? ?? false,
     isVerticalLayout: json['isVerticalLayout'] as bool? ?? false,
     splitRatio: (json['splitRatio'] as num?)?.toDouble() ?? 0.5,
+    tabSplitRatio: (json['tabSplitRatio'] as num?)?.toDouble() ?? 0.5,
     sideMenuWidth: (json['sideMenuWidth'] as num?)?.toDouble() ?? 300.0,
     themeId: json['themeId'] as String? ?? kClassicThemeId,
     activeEnvironmentId: json['activeEnvironmentId'] as String?,
@@ -86,6 +88,7 @@ class SettingsModel extends HiveObject {
     isCompactMode: entity.isCompactMode,
     isVerticalLayout: entity.isVerticalLayout,
     splitRatio: entity.splitRatio,
+    tabSplitRatio: entity.tabSplitRatio,
     sideMenuWidth: entity.sideMenuWidth,
     themeId: entity.themeId,
     activeEnvironmentId: entity.activeEnvironmentId,
@@ -126,6 +129,9 @@ class SettingsModel extends HiveObject {
 
   @HiveField(5, defaultValue: 0.5)
   double splitRatio;
+
+  @HiveField(31, defaultValue: 0.5)
+  double tabSplitRatio;
 
   @HiveField(6, defaultValue: 300.0)
   double sideMenuWidth;
@@ -208,6 +214,7 @@ class SettingsModel extends HiveObject {
     bool? isCompactMode,
     bool? isVerticalLayout,
     double? splitRatio,
+    double? tabSplitRatio,
     double? sideMenuWidth,
     String? themeId,
     Object? activeEnvironmentId = _unchanged,
@@ -241,6 +248,7 @@ class SettingsModel extends HiveObject {
       isCompactMode: isCompactMode ?? this.isCompactMode,
       isVerticalLayout: isVerticalLayout ?? this.isVerticalLayout,
       splitRatio: splitRatio ?? this.splitRatio,
+      tabSplitRatio: tabSplitRatio ?? this.tabSplitRatio,
       sideMenuWidth: sideMenuWidth ?? this.sideMenuWidth,
       themeId: themeId ?? this.themeId,
       activeEnvironmentId: identical(activeEnvironmentId, _unchanged)
@@ -298,6 +306,7 @@ class SettingsModel extends HiveObject {
     'isCompactMode': isCompactMode,
     'isVerticalLayout': isVerticalLayout,
     'splitRatio': splitRatio,
+    'tabSplitRatio': tabSplitRatio,
     'sideMenuWidth': sideMenuWidth,
     'themeId': themeId,
     'activeEnvironmentId': activeEnvironmentId,
@@ -330,6 +339,7 @@ class SettingsModel extends HiveObject {
     isCompactMode: isCompactMode,
     isVerticalLayout: isVerticalLayout,
     splitRatio: splitRatio,
+    tabSplitRatio: tabSplitRatio,
     sideMenuWidth: sideMenuWidth,
     themeId: themeId,
     activeEnvironmentId: activeEnvironmentId,

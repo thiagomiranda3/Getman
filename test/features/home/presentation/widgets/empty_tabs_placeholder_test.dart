@@ -35,7 +35,15 @@ void main() {
 
   setUp(() {
     bloc = MockTabsBloc();
+    when(() => bloc.canReopenClosedTab).thenReturn(false);
     when(() => bloc.state).thenReturn(const TabsState());
+  });
+
+  testWidgets('offers to reopen the last closed tab', (tester) async {
+    when(() => bloc.canReopenClosedTab).thenReturn(true);
+    await tester.pumpWidget(_host(bloc));
+    await tester.tap(find.text('Reopen closed tab'));
+    verify(() => bloc.add(const ReopenClosedTab())).called(1);
   });
 
   testWidgets('renders NO OPEN TABS headline', (tester) async {

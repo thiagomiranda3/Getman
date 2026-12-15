@@ -23,6 +23,8 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
       statusCode: (fields[3] as num?)?.toInt(),
       durationMs: (fields[4] as num?)?.toInt(),
       isSending: fields[5] == null ? false : fields[5] as bool,
+      isPinned: fields[10] == null ? false : fields[10] as bool,
+      timingUs: (fields[11] as List?)?.cast<int>(),
       collectionNodeId: fields[6] as String?,
       collectionName: fields[7] as String?,
       tabId: fields[8] as String?,
@@ -33,7 +35,7 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
   @override
   void write(BinaryWriter writer, HttpRequestTabModel obj) {
     writer
-      ..writeByte(10)
+      ..writeByte(12)
       ..writeByte(0)
       ..write(obj.config)
       ..writeByte(1)
@@ -53,7 +55,11 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
       ..writeByte(8)
       ..write(obj.tabId)
       ..writeByte(9)
-      ..write(obj.responseHistory);
+      ..write(obj.responseHistory)
+      ..writeByte(10)
+      ..write(obj.isPinned)
+      ..writeByte(11)
+      ..write(obj.timingUs);
   }
 
   @override

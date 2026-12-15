@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -167,7 +168,8 @@ class _RequestTabChipState extends State<RequestTabChip>
         final n = next.tabs.byId(widget.tabId);
         if (identical(p, n)) return false;
         if (p == null || n == null) return p != n;
-        return p.config != n.config ||
+        return p.isPinned != n.isPinned ||
+            p.config != n.config ||
             p.collectionName != n.collectionName ||
             p.collectionNodeId != n.collectionNodeId;
       },
@@ -278,11 +280,18 @@ class _RequestTabChipState extends State<RequestTabChip>
                                 IconButton(
                                   key: ValueKey('tab_close_${tab.tabId}'),
                                   icon: Icon(
-                                    Icons.close,
+                                    tab.isPinned ? Icons.push_pin : Icons.close,
                                     size: layout.tabCloseIconSize,
                                     color: theme.dividerColor,
                                   ),
-                                  onPressed: _handleClose,
+                                  tooltip: tab.isPinned
+                                      ? context.l10n.unpinTab
+                                      : context.l10n.close,
+                                  onPressed: tab.isPinned
+                                      ? () => context.read<TabsBloc>().add(
+                                          ToggleTabPin(tab.tabId),
+                                        )
+                                      : _handleClose,
                                   padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(
                                     minWidth: 24,
@@ -393,11 +402,18 @@ class _RequestTabChipState extends State<RequestTabChip>
                               IconButton(
                                 key: ValueKey('tab_close_${tab.tabId}'),
                                 icon: Icon(
-                                  Icons.close,
+                                  tab.isPinned ? Icons.push_pin : Icons.close,
                                   size: layout.tabCloseIconSize,
                                   color: theme.dividerColor,
                                 ),
-                                onPressed: _handleClose,
+                                tooltip: tab.isPinned
+                                    ? context.l10n.unpinTab
+                                    : context.l10n.close,
+                                onPressed: tab.isPinned
+                                    ? () => context.read<TabsBloc>().add(
+                                        ToggleTabPin(tab.tabId),
+                                      )
+                                    : _handleClose,
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
                                   minWidth: 24,
@@ -460,7 +476,11 @@ class _RequestTabChipState extends State<RequestTabChip>
     final tabsBloc = context.read<TabsBloc>();
     final collectionsBloc = context.read<CollectionsBloc>();
     final dirtyChecker = context.read<TabDirtyChecker>();
-    final targets = _bulkCloseTargets(tabsBloc.state.tabs, tabId, kind);
+    final targets = _bulkCloseTargets(
+      tabsBloc.state.tabs,
+      tabId,
+      kind,
+    ).where((t) => !t.isPinned).toList();
     final savedConfigs = collectionsBloc.state.configById;
     final dirtyCount = targets
         .where((t) => dirtyChecker(tab: t, savedConfigs: savedConfigs))
@@ -599,6 +619,27 @@ class _RequestTabChipState extends State<RequestTabChip>
             ),
           ),
           const PopupMenuDivider(),
+          PopupMenuItem(
+            onTap: () => tabsBloc.add(ToggleTabPin(tab.tabId)),
+            child: _buildMenuItem(
+              context,
+              Icons.push_pin_outlined,
+              tab.isPinned ? context.l10n.unpinTab : context.l10n.pinTab,
+            ),
+          ),
+          if (!context.isPhone && tabsBloc.state.tabs.length > 1)
+            PopupMenuItem(
+              onTap: () => tabsBloc.add(
+                SetSplitView(tabsBloc.state.isSplit ? null : tab.tabId),
+              ),
+              child: _buildMenuItem(
+                context,
+                Icons.vertical_split_outlined,
+                tabsBloc.state.isSplit
+                    ? context.l10n.closeSplit
+                    : context.l10n.splitView,
+              ),
+            ),
           PopupMenuItem(
             onTap: () {
               tabsBloc.add(DuplicateTab(tab.tabId));

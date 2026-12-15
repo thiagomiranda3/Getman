@@ -103,6 +103,8 @@ class MarkdownDocSerializer {
       case AuthType.none:
       case AuthType.inherit:
         return null;
+      case AuthType.oauth2:
+        return 'OAuth 2.0';
       case AuthType.bearer:
         return '**Auth:** Bearer';
       case AuthType.basic:

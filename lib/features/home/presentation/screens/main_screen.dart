@@ -254,6 +254,10 @@ class _MainScreenState extends State<MainScreen> {
   /// selectors.
   static bool _shellNeedsRebuild(TabsState prev, TabsState next) {
     if (prev.isLoading != next.isLoading) return true;
+    if (prev.splitLeftId != next.splitLeftId ||
+        prev.splitRightId != next.splitRightId) {
+      return true;
+    }
     if (prev.activeIndex != next.activeIndex) return true;
     if (prev.tabs.length != next.tabs.length) return true;
     for (var i = 0; i < prev.tabs.length; i++) {
@@ -267,7 +271,8 @@ class _MainScreenState extends State<MainScreen> {
     final theme = Theme.of(context);
     return BlocBuilder<SettingsBloc, SettingsState>(
       buildWhen: (prev, next) =>
-          prev.settings.sideMenuWidth != next.settings.sideMenuWidth,
+          prev.settings.sideMenuWidth != next.settings.sideMenuWidth ||
+          prev.settings.tabSplitRatio != next.settings.tabSplitRatio,
       builder: (context, settingsState) {
         final settings = settingsState.settings;
         final currentSideMenuWidth =
@@ -278,6 +283,13 @@ class _MainScreenState extends State<MainScreen> {
           builder: (context, tabsState) {
             final activeIndex = tabsState.activeIndex;
             final tabs = tabsState.tabs;
+            final useDrawer =
+                context.useDrawerNav ||
+                (tabsState.isSplit &&
+                    MediaQuery.sizeOf(context).width -
+                            currentSideMenuWidth -
+                            context.appLayout.splitterGrabSize <=
+                        kPhoneMax);
 
             return Actions(
               actions: <Type, Action<Intent>>{
@@ -302,7 +314,9 @@ class _MainScreenState extends State<MainScreen> {
                 // the router's Navigator, both of which MainScreen sits under.
                 CommandPaletteIntent: CallbackAction<CommandPaletteIntent>(
                   onInvoke: (_) {
-                    unawaited(CommandPalette.show(context));
+                    unawaited(
+                      CommandPalette.show(_mainFocusNode.context ?? context),
+                    );
                     return null;
                   },
                 ),
@@ -516,12 +530,10 @@ class _MainScreenState extends State<MainScreen> {
               child: Focus(
                 focusNode: _mainFocusNode,
                 child: Scaffold(
-                  drawer: context.useDrawerNav
-                      ? const Drawer(child: SideMenu())
-                      : null,
+                  drawer: useDrawer ? const Drawer(child: SideMenu()) : null,
                   body: Stack(
                     children: [
-                      if (context.useDrawerNav)
+                      if (useDrawer)
                         _buildDrawerShell(
                           context,
                           theme,
@@ -659,6 +671,16 @@ class _MainScreenState extends State<MainScreen> {
           ? const EmptyTabsPlaceholder(key: ValueKey('empty'))
           : TabContentStack(
               key: const ValueKey('tabs'),
+              splitLeftId: tabsState.splitLeftId,
+              tabSplitRatio: context
+                  .read<SettingsBloc>()
+                  .state
+                  .settings
+                  .tabSplitRatio,
+              onSplitResize: (ratio) =>
+                  context.read<SettingsBloc>().add(UpdateTabSplitRatio(ratio)),
+              splitRightId: tabsState.splitRightId,
+              onActivate: (id) => context.read<TabsBloc>().add(ActivateTab(id)),
               tabs: tabs,
               activeIndex: activeIndex,
             ),
@@ -769,6 +791,13 @@ class _MainScreenState extends State<MainScreen> {
                     ),
                   ),
           ),
+          if (context.read<TabsBloc>().state.isSplit)
+            IconButton(
+              tooltip: context.l10n.closeSplit,
+              icon: const Icon(Icons.close_fullscreen),
+              onPressed: () =>
+                  context.read<TabsBloc>().add(const SetSplitView(null)),
+            ),
           const AddTabButton(),
           // D1: open-tabs list — desktop/tablet only; compact-phone keeps the
           // TabSwitcherSheet.

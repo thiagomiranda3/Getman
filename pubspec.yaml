@@ -10,6 +10,7 @@ dependencies:
   auris: ^0.2.0
   collection: ^1.18.0
   crypto: ^3.0.7
+  cryptography: ^2.9.0
   csv: ^8.0.0
   cupertino_icons: ^1.0.8
   dio: ^5.8.0+1

@@ -15,6 +15,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_body
 import 'package:getman/features/tabs/presentation/widgets/response/response_cookies_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_headers_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
 import 'package:getman/l10n/l10n.dart';
@@ -53,6 +54,7 @@ class ResponseSection extends StatelessWidget {
             p.isSending != n.isSending ||
             p.response?.statusCode != n.response?.statusCode ||
             p.response?.durationMs != n.response?.durationMs ||
+            p.response?.timingUs != n.response?.timingUs ||
             p.response?.body.length != n.response?.body.length ||
             p.responseHistory.length != n.responseHistory.length ||
             // Time-travel between value-equal responses only moves the
@@ -125,10 +127,13 @@ class ResponseSection extends StatelessWidget {
                       context,
                       statusCode: response.statusCode,
                     ),
-                    context.appComponents.metric(
-                      context,
-                      label: context.l10n.time,
-                      value: '${response.durationMs} ms',
+                    TimingWaterfall(
+                      response: response,
+                      child: context.appComponents.metric(
+                        context,
+                        label: context.l10n.time,
+                        value: '${response.durationMs} ms',
+                      ),
                     ),
                     context.appComponents.metric(
                       context,

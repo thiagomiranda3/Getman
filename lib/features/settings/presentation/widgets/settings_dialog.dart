@@ -26,6 +26,7 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/features/settings/presentation/widgets/backup_settings_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/client_certificate_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/git_identity_settings_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_pane.dart';
@@ -558,6 +559,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     return settingsPane(context, const [
       WorkspaceSettingsTile(),
       GitIdentitySettingsTile(),
+      BackupSettingsTile(),
     ]);
   }
 

@@ -19,6 +19,7 @@ import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/body_type_utils.dart';
 import 'package:getman/core/utils/header_utils.dart';
+import 'package:getman/core/utils/http_url.dart';
 import 'package:getman/core/utils/url_query_utils.dart';
 
 /// Target language for generated request code.
@@ -93,7 +94,7 @@ class CodeGenService {
     final headers = <String, String>{
       for (final e in config.enabledHeaders.entries) e.key: resolve(e.value),
     };
-    var url = resolve(config.url);
+    var url = withHttpScheme(resolve(config.url));
 
     // Same auth decision as the send path (auth_application.dart); credential
     // values flow through the same resolver. hasQueryParam checks the

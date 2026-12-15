@@ -280,6 +280,16 @@ class PostmanCollectionMapper {
       case AuthType.none:
       case AuthType.inherit:
         return null;
+      case AuthType.oauth2:
+        return {
+          'type': 'oauth2',
+          'oauth2': [
+            for (final e in auth.oauth2.toMap().entries)
+              if (e.key != 'clientSecret' ||
+                  RegExp(r'^\{\{[^{}]+\}\}$').hasMatch(e.value))
+                {'key': e.key, 'value': e.value, 'type': 'string'},
+          ],
+        };
       case AuthType.bearer:
         return {
           'type': 'bearer',
@@ -566,6 +576,29 @@ class PostmanCollectionMapper {
     }
 
     switch (auth['type']) {
+      case 'oauth2':
+        final grant = param('oauth2', 'grant_type');
+        if (!const {
+          'authorization_code',
+          'authorization_code_with_pkce',
+          'client_credentials',
+        }.contains(grant)) {
+          return const {};
+        }
+        return AuthConfig.fromMap({
+          'type': 'oauth2',
+          for (final key in const [
+            'grant_type',
+            'client_authentication',
+            'clientId',
+            'clientSecret',
+            'accessTokenUrl',
+            'authUrl',
+            'redirect_uri',
+            'scope',
+          ])
+            if (param('oauth2', key).isNotEmpty) key: param('oauth2', key),
+        }).toMap();
       case 'bearer':
         return AuthConfig(
           type: AuthType.bearer,

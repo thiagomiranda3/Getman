@@ -6,6 +6,9 @@ import 'package:getman/core/storage/storage_connection_stub.dart'
     as platform;
 
 enum StorageOperation {
+  backupExport,
+  backupValidate,
+  backupApply,
   tabsGet,
   tabsSave,
   tabPut,

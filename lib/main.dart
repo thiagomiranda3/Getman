@@ -43,6 +43,7 @@ import 'package:getman/features/collections/presentation/bloc/pull_requests_bloc
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
 import 'package:getman/features/collections/presentation/widgets/branch_sync_listener.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
+import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -54,10 +55,12 @@ import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/network_settings_listener.dart';
+import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -210,6 +213,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
+        RepositoryProvider<BackupRepository>.value(
+          value: di.sl<BackupRepository>(),
+        ),
         RepositoryProvider<ScriptTrustRepository>.value(
           value: di.sl<ScriptTrustRepository>(),
         ),
@@ -221,6 +227,12 @@ class MyApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<RequestSectionIndex>.value(
           value: di.sl<RequestSectionIndex>(),
+        ),
+        RepositoryProvider<RunDeveloperTool>.value(
+          value: di.sl<RunDeveloperTool>(),
+        ),
+        RepositoryProvider<OAuth2Repository>.value(
+          value: di.sl<OAuth2Repository>(),
         ),
         RepositoryProvider<NetworkService>.value(
           value: di.sl<NetworkService>(),

@@ -128,6 +128,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     required this.encode,
     required this.equals,
     super.key,
+    this.recentValues,
+    this.supportsRecentValues,
     this.secretKeys,
     this.onSecretKeysChanged,
     this.variableContext,
@@ -139,6 +141,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.onDuplicate,
     this.hostIndexing = KeyValueHostIndexing.auto,
   });
+  final bool Function(String key)? supportsRecentValues;
+  final List<String> Function(String key)? recentValues;
   final T items;
   final ValueChanged<T> onChanged;
   final List<(String, String)> Function(T items) decode;
@@ -554,6 +558,8 @@ class _KeyValueListEditorState<T extends Object>
 
         return _KeyValueRow(
           key: ValueKey(_keyControllers[index]),
+          recentValues: widget.recentValues,
+          supportsRecentValues: widget.supportsRecentValues,
           rowIndex: index,
           showToggleColumn: showToggles,
           // The trailing auto-blank row never shows a checkbox.
@@ -625,6 +631,8 @@ class _KeyValueRow extends StatefulWidget {
   const _KeyValueRow({
     required this.keyController,
     required this.valController,
+    required this.recentValues,
+    required this.supportsRecentValues,
     required this.layout,
     required this.onKeyChanged,
     required this.onValChanged,
@@ -654,6 +662,8 @@ class _KeyValueRow extends StatefulWidget {
   final int rowIndex;
   final String? fieldPrefix;
   final TextEditingController keyController;
+  final bool Function(String key)? supportsRecentValues;
+  final List<String> Function(String key)? recentValues;
   final TextEditingController valController;
   final AppLayout layout;
   final ValueChanged<String> onKeyChanged;
@@ -732,7 +742,49 @@ class _KeyValueRowState extends State<_KeyValueRow> {
                   : context.l10n.revealValue,
               onPressed: () => setState(() => _revealed = !_revealed),
             )
-          : null,
+          : widget.recentValues == null || !widget.isRowEnabled
+          ? null
+          : ValueListenableBuilder<TextEditingValue>(
+              valueListenable: widget.keyController,
+              builder: (context, value, child) {
+                final key = value.text.trim();
+                if (key.isEmpty ||
+                    widget.supportsRecentValues?.call(key) == false) {
+                  return const SizedBox.shrink();
+                }
+                return PopupMenuButton<String>(
+                  tooltip: context.l10n.recentValues,
+                  icon: Icon(Icons.history, size: widget.layout.smallIconSize),
+                  itemBuilder: (context) {
+                    final suggestions = widget.recentValues!(key);
+                    return [
+                      if (suggestions.isEmpty)
+                        PopupMenuItem(
+                          enabled: false,
+                          child: Text(context.l10n.noRecentValues),
+                        ),
+                      for (final suggestion in suggestions)
+                        PopupMenuItem(
+                          value: suggestion,
+                          child: Text(suggestion),
+                        ),
+                    ];
+                  },
+                  onSelected: (v) {
+                    if (!mounted ||
+                        widget.keyController.text.trim() != key ||
+                        !widget.isRowEnabled) {
+                      return;
+                    }
+                    widget.valController.value = TextEditingValue(
+                      text: v,
+                      selection: TextSelection.collapsed(offset: v.length),
+                    );
+                    widget.onValChanged(v);
+                  },
+                );
+              },
+            ),
     );
 
     final ctx = widget.variableContext;

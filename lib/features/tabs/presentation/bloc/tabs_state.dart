@@ -12,6 +12,8 @@ class TabsState extends Equatable {
     this.tabs = const [],
     this.activeIndex = 0,
     this.isLoading = false,
+    this.splitLeftId,
+    this.splitRightId,
   });
 
   /// All panels, in display order. Invariant: non-empty once loaded.
@@ -28,6 +30,9 @@ class TabsState extends Equatable {
   final int activeIndex;
 
   final bool isLoading;
+  final String? splitLeftId;
+  final String? splitRightId;
+  bool get isSplit => splitRightId != null;
 
   PanelEntity? get activePanel => panels.byId(activePanelId);
 
@@ -38,6 +43,8 @@ class TabsState extends Equatable {
     tabs,
     activeIndex,
     isLoading,
+    splitLeftId,
+    splitRightId,
   ];
 
   TabsState copyWith({
@@ -46,8 +53,13 @@ class TabsState extends Equatable {
     List<HttpRequestTabEntity>? tabs,
     int? activeIndex,
     bool? isLoading,
+    String? splitLeftId,
+    String? splitRightId,
+    bool clearSplit = false,
   }) {
     return TabsState(
+      splitLeftId: clearSplit ? null : splitLeftId ?? this.splitLeftId,
+      splitRightId: clearSplit ? null : splitRightId ?? this.splitRightId,
       panels: panels ?? this.panels,
       activePanelId: activePanelId ?? this.activePanelId,
       tabs: tabs ?? this.tabs,

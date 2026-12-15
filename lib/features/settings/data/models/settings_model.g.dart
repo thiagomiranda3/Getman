@@ -26,6 +26,7 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
       isCompactMode: fields[3] == null ? false : fields[3] as bool,
       isVerticalLayout: fields[4] == null ? false : fields[4] as bool,
       splitRatio: fields[5] == null ? 0.5 : (fields[5] as num).toDouble(),
+      tabSplitRatio: fields[31] == null ? 0.5 : (fields[31] as num).toDouble(),
       sideMenuWidth: fields[6] == null ? 300.0 : (fields[6] as num).toDouble(),
       themeId: fields[7] == null ? 'classic' : fields[7] as String,
       activeEnvironmentId: fields[8] as String?,
@@ -60,7 +61,7 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
   @override
   void write(BinaryWriter writer, SettingsModel obj) {
     writer
-      ..writeByte(29)
+      ..writeByte(30)
       ..writeByte(0)
       ..write(obj.historyLimit)
       ..writeByte(1)
@@ -118,7 +119,9 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
       ..writeByte(29)
       ..write(obj.gitUserEmail)
       ..writeByte(30)
-      ..write(obj.languageCode);
+      ..write(obj.languageCode)
+      ..writeByte(31)
+      ..write(obj.tabSplitRatio);
   }
 
   @override

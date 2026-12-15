@@ -44,6 +44,8 @@ import 'package:getman/features/collections/presentation/bloc/conflict_bloc.dart
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/pull_requests_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
+import 'package:getman/features/developer_toolbox/data/local_toolbox_repository.dart';
+import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
@@ -58,15 +60,19 @@ import 'package:getman/features/scripting/domain/repositories/script_runtime_rep
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/data/datasources/settings_local_data_source.dart';
 import 'package:getman/features/settings/data/models/settings_model.dart';
+import 'package:getman/features/settings/data/repositories/backup_repository_impl.dart';
 import 'package:getman/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/repositories/settings_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/tabs/data/repositories/oauth2_repository_impl.dart';
 import 'package:getman/features/tabs/data/repositories/tabs_repository_impl.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/logic/script_execution_registry.dart';
 import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_repository.dart';
+import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
@@ -108,6 +114,7 @@ Future<SettingsEntity> initSettings({String? storageDirectoryOverride}) async {
   registerHiveAdapters();
 
   final box = await Hive.openBox<SettingsModel>(HiveBoxes.settings);
+  await BackupRepositoryImpl.applyPending(box);
   return box.get('current')?.toEntity() ?? const SettingsEntity();
 }
 
@@ -117,10 +124,12 @@ Future<void> initServices(SettingsEntity initialSettings) async {
   final storage = await openStorageConnection(
     Hive.box<SettingsModel>(HiveBoxes.settings).path,
   );
-  sl.registerSingleton<StorageConnection>(
-    storage,
-    dispose: (connection) => connection.close(),
-  );
+  sl
+    ..registerSingleton<StorageConnection>(
+      storage,
+      dispose: (connection) => connection.close(),
+    )
+    ..registerSingleton<BackupRepository>(BackupRepositoryImpl(storage));
   final environments = BackgroundEnvironmentsRepository(storage);
   final initialEnvironments = await environments.getEnvironments();
   final cookies = await storage.invoke<List<NetworkCookie>>(
@@ -250,8 +259,12 @@ Future<void> initServices(SettingsEntity initialSettings) async {
         getSettingsUseCase: sl(),
       ),
     )
+    ..registerLazySingleton<ToolboxRepository>(LocalToolboxRepository.new)
+    ..registerLazySingleton<RunDeveloperTool>(() => RunDeveloperTool(sl()))
+    ..registerLazySingleton<OAuth2Repository>(OAuth2RepositoryImpl.new)
     ..registerLazySingleton<TabsRepository>(
       () => TabsRepositoryImpl(
+        oauth: sl(),
         persistence: BackgroundTabsPersistence(storage),
         networkService: sl(),
       ),

@@ -37,6 +37,29 @@ UI dispatches `CancelRequest(tabId)` → `_RequestManager.cancel(tabId)` → Dio
 - **Revert changes** (`revert_tab_button.dart`, beside the URL bar's save button): visible only when the tab is dirty AND linked to a node whose saved config still exists — that saved config is the revert baseline, the same predicate `TabDirtyChecker` uses. Confirms via `ConfirmDialog`, then `RevertTab(tabId, savedConfig)` swaps `tab.config` back to the saved baseline while leaving the response and time-travel timeline untouched.
 - **Open-tabs dropdown** (desktop/tablet only; `open_tabs_dropdown.dart` + the pure `open_tab_groups.dart`): a list-icon button at the right end of the tab strip opens an anchored, searchable overlay listing every open tab grouped by panel (method badge + title + dirty star). `filterOpenTabGroups` is widget-free — matches tab title, HTTP method, or URL, case-insensitively — so grouping/filtering is unit-testable. Clicking a row dispatches `SetActivePanel` then `SetActiveIndex`. Follows `panel_selector.dart`'s manually-managed `OverlayEntry` pattern (an anchored dropdown hosting a focused `TextField` can't ride `PopupMenuButton`); compact-phone keeps `TabSwitcherSheet` instead and does not use this helper.
 
+## Pinned tabs and split view
+
+`ToggleTabPin` moves a tab to the boundary between pinned and ordinary
+tabs in its panel. Reorders, panel moves, duplicate and reopen respect that
+boundary. Bulk tab closes skip pins. Explicit single-tab and panel closes
+remain available. The empty panel also offers **Reopen closed tab**.
+
+`SetSplitView` pairs the active editor with the selected tab or its neighbor.
+The two IDs are session state. `ActivateTab` targets one by ID. Replacing the
+focused side preserves the other. Switching panels or removing either side
+clears the split. The existing keyed LRU stack keeps both editors alive,
+routes focus to the selected side and supplies pane-local media widths.
+The right editor has its own RequestSectionIndex so each side can show
+a different section. The sidebar moves into a drawer if necessary.
+Only the active editor is shown at phone widths.
+
+The tab divider uses `Splitter` and an in-memory drag override in
+`TabContentStack`. Both panes share the space left after the handle. Clamp
+the effective widths on layout so each occupies at least half of the phone
+breakpoint minus half the handle. Narrowing the window leaves the saved ratio
+intact. Only drag end, accessibility adjustments or double-click reset emit
+`UpdateTabSplitRatio`. This is independent of `splitRatio` below.
+
 ## Response time-travel
 
 Each successful/error send is prepended (newest-first) to `HttpRequestTabEntity.responseHistory` (`List<ResponseHistoryEntry>`), trimmed to `settings.responseHistoryLimit` in the bloc's `_recordResponse`. `response` stays the *displayed* response (defaults to the newest); `ViewResponseHistoryEntry(tabId, entryId)` swaps it to an older entry **without** mutating the history (all response views read `tab.response` unchanged).
@@ -48,7 +71,19 @@ Two independent size treatments apply — do not conflate them:
 
 The metadata-row timeline is `ResponseHistoryTimeline` (hidden under 2 entries); earlier responses also appear in the Compare picker (`CompareTargetSource.timeline`).
 
-## URL bar, cURL paste, request editor tabs
+## URL bar, Smart Paste, request editor tabs
+
+- URL keyboard and toolbar paste share `smartPaste` with the command palette.
+  The URL field inserts ordinary text at the selection. Structured input is
+  classified by `SmartPaste.parse` before the single-line editor strips newlines.
+  Confirmed edits target the live tab ID. The OpenAPI importer owns the spec
+  preview and environment creation requires a name. Pasting never sends.
+- HTTP requests and generated code infer a scheme via `withHttpScheme` after
+  interpolation. Keep the unresolved template in the editor and history.
+- OAuth settings round-trip in the existing auth map via `OAuth2Config`.
+  A user-supplied enabled Authorization header wins. Otherwise Get token
+  and Send both use `AcquireOAuth2Token` and the shared session repository.
+  Generated snippets show a placeholder. See network-and-cookies.md.
 
 - The cURL paste shortcut: `_handleUrlChanged` in `url_bar.dart` treats URL input starting with `curl ` as a full request spec, runs it through `CurlUtils.parse`, and pushes a single `UpdateTab` with the parsed method/url/headers/body. Body is then prettified off the UI thread via `JsonUtils.prettify` (runs in `compute`).
 - The PARAMS/HEADERS/BODY tab bodies live in `params_tab_view.dart` / `headers_tab_view.dart` / `body_tab_view.dart` (with `bulk_mode_toggle.dart` for the bulk key/value paste mode) and are composed by both the split-pane `RequestConfigSection` and the phone `UnifiedRequestPanel` — edit them once, both layouts follow.

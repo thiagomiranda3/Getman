@@ -11,6 +11,7 @@ import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
+import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -99,6 +100,19 @@ class _SideMenuHeader extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              context.appDecoration.wrapInteractive(
+                child: IconButton(
+                  key: const ValueKey('developer_toolbox_button'),
+                  icon: Icon(
+                    Icons.handyman_outlined,
+                    color: theme.colorScheme.onSurface,
+                    size: layout.iconSize,
+                  ),
+                  tooltip: context.l10n.developerToolbox,
+                  onPressed: () =>
+                      unawaited(DeveloperToolboxDialog.show(context)),
+                ),
+              ),
               context.appDecoration.wrapInteractive(
                 child: IconButton(
                   key: const ValueKey('new_folder_button'),

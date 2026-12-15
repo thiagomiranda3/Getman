@@ -25,6 +25,8 @@ class HttpRequestTabModel extends HiveObject {
     this.statusCode,
     this.durationMs,
     this.isSending = false,
+    this.isPinned = false,
+    this.timingUs,
     this.collectionNodeId,
     this.collectionName,
     String? tabId,
@@ -39,6 +41,8 @@ class HttpRequestTabModel extends HiveObject {
         statusCode: entity.response?.statusCode,
         durationMs: entity.response?.durationMs,
         isSending: entity.isSending,
+        isPinned: entity.isPinned,
+        timingUs: entity.response?.timingUs,
         collectionNodeId: entity.collectionNodeId,
         collectionName: entity.collectionName,
         tabId: entity.tabId,
@@ -79,6 +83,12 @@ class HttpRequestTabModel extends HiveObject {
   @HiveField(9)
   List<StoredResponseModel>? responseHistory;
 
+  @HiveField(10, defaultValue: false)
+  bool isPinned;
+
+  @HiveField(11)
+  List<int>? timingUs;
+
   HttpRequestTabEntity toEntity() => HttpRequestTabEntity(
     config: config.toEntity(),
     // The Hive layout keeps the four response columns flat (typeId 2 is
@@ -90,8 +100,10 @@ class HttpRequestTabModel extends HiveObject {
             body: responseBody ?? '',
             headers: responseHeaders ?? const {},
             durationMs: durationMs ?? 0,
+            timingUs: timingUs ?? const [],
           ),
     isSending: isSending,
+    isPinned: isPinned,
     collectionNodeId: collectionNodeId,
     collectionName: collectionName,
     tabId: tabId,

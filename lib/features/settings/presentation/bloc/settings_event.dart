@@ -73,6 +73,14 @@ class UpdateSplitRatio extends SettingsEvent {
   List<Object?> get props => [ratio];
 }
 
+/// Width of the left request editor in split view.
+class UpdateTabSplitRatio extends SettingsEvent {
+  const UpdateTabSplitRatio(this.ratio);
+  final double ratio;
+  @override
+  List<Object?> get props => [ratio];
+}
+
 class UpdateSideMenuWidth extends SettingsEvent {
   const UpdateSideMenuWidth(this.width);
   final double width;

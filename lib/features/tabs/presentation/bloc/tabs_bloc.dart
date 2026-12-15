@@ -64,6 +64,9 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   }) : super(const TabsState()) {
     on<LoadTabs>(_onLoadTabs);
     on<AddTab>(_onAddTab);
+    on<ToggleTabPin>(_onTogglePin);
+    on<ActivateTab>(_onActivateTab);
+    on<SetSplitView>(_onSplit);
     on<RemoveTab>(_onRemoveTab);
     on<SetActiveIndex>(_onSetActiveIndex);
     on<ReorderTabs>(_onReorderTabs);
@@ -203,7 +206,25 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final idx = active == null
         ? 0
         : tabs.indexWhere((t) => t.tabId == active.activeTabId);
+    // Selecting another tab replaces only the focused side. Closing or
+    // moving either member collapses the split without closing its sibling.
+    var left = state.splitLeftId;
+    var right = state.splitRightId;
+    if (left == null ||
+        right == null ||
+        tabs.byId(left) == null ||
+        tabs.byId(right) == null) {
+      left = right = null;
+    } else if (active?.activeTabId != left && active?.activeTabId != right) {
+      if (state.activePanel?.activeTabId == right) {
+        right = active?.activeTabId;
+      } else {
+        left = active?.activeTabId;
+      }
+    }
     return TabsState(
+      splitLeftId: left,
+      splitRightId: right,
       panels: panels,
       activePanelId: active?.id ?? '',
       tabs: tabs,
@@ -322,9 +343,15 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       panels = panels
           .map(
             (p) => p.copyWith(
-              tabs: p.tabs
-                  .map((t) => t.isSending ? t.copyWith(isSending: false) : t)
-                  .toList(),
+              tabs:
+                  [
+                        ...p.tabs.where((t) => t.isPinned),
+                        ...p.tabs.where((t) => !t.isPinned),
+                      ]
+                      .map(
+                        (t) => t.isSending ? t.copyWith(isSending: false) : t,
+                      )
+                      .toList(),
             ),
           )
           .toList();
@@ -382,6 +409,56 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     );
     emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
     await _guardWrite(() => _repository.putTab(newTab));
+    await _persistLivePanel(updated);
+  }
+
+  Future<void> _onActivateTab(
+    ActivateTab event,
+    Emitter<TabsState> emit,
+  ) async {
+    final panel = state.panels.firstWhereOrNull(
+      (p) => p.tabs.byId(event.tabId) != null,
+    );
+    if (panel == null ||
+        (panel.id == state.activePanelId && panel.activeTabId == event.tabId)) {
+      return;
+    }
+    final updated = panel.copyWith(activeTabId: event.tabId);
+    final switched = panel.id != state.activePanelId;
+    emit(_derive(_replacePanel(state.panels, updated), panel.id));
+    await _persistPanel(updated);
+    if (switched) await _persistPanelMeta();
+  }
+
+  void _onSplit(SetSplitView event, Emitter<TabsState> emit) {
+    final id = event.tabId;
+    if (id == null) {
+      emit(state.copyWith(clearSplit: true));
+      return;
+    }
+    if (state.tabs.length < 2 || state.tabs.byId(id) == null) return;
+    final active = state.tabs[state.activeIndex].tabId;
+    final right = active == id
+        ? state.tabs[(state.activeIndex + 1) % state.tabs.length].tabId
+        : id;
+    emit(state.copyWith(splitLeftId: active, splitRightId: right));
+  }
+
+  int _pinCount(List<HttpRequestTabEntity> tabs) =>
+      tabs.takeWhile((tab) => tab.isPinned).length;
+
+  Future<void> _onTogglePin(ToggleTabPin event, Emitter<TabsState> emit) async {
+    final panel = state.panels.firstWhereOrNull(
+      (p) => p.tabs.byId(event.tabId) != null,
+    );
+    if (panel == null) return;
+    final tabs = [...panel.tabs];
+    final old = tabs.removeAt(tabs.indexWhere((t) => t.tabId == event.tabId));
+    final tab = old.copyWith(isPinned: !old.isPinned);
+    tabs.insert(_pinCount(tabs), tab);
+    final updated = panel.copyWith(tabs: tabs);
+    emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
+    await _guardWrite(() => _repository.putTab(tab));
     await _persistLivePanel(updated);
   }
 
@@ -456,15 +533,26 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     // newIndex is already adjusted for the removed item by the source
     // ReorderableListView.onReorderItem callback — no manual decrement.
     final item = tabs.removeAt(event.oldIndex);
-    tabs.insert(event.newIndex, item);
+    final boundary = _pinCount(tabs);
+    tabs.insert(
+      item.isPinned
+          ? event.newIndex.clamp(0, boundary)
+          : event.newIndex.clamp(boundary, tabs.length),
+      item,
+    );
     final updated = target.copyWith(tabs: tabs);
     emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
     await _persistPanel(updated);
   }
 
   void _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) {
-    if (_findTab(event.tab.tabId) == null) return;
-    emit(_derive(_replaceTabAcrossPanels(event.tab), state.activePanelId));
+    final current = _findTab(event.tab.tabId);
+    if (current == null) return;
+    // A delayed editor event must never undo a structural pin change.
+    final edited = current.isPinned == event.tab.isPinned
+        ? event.tab
+        : event.tab.copyWith(isPinned: current.isPinned);
+    emit(_derive(_replaceTabAcrossPanels(edited), state.activePanelId));
     _dirtyTabIds.add(event.tab.tabId);
     _scheduleSave();
   }
@@ -496,12 +584,17 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final removedIds = <String>[];
     for (var i = 0; i < active.tabs.length; i++) {
       final t = active.tabs[i];
-      if (t.tabId == event.tabId) continue;
+      if (t.isPinned || t.tabId == event.tabId) continue;
       _pushClosedTab(t, active.id, i);
       _requests.cancelAndFinish(t.tabId);
       removedIds.add(t.tabId);
     }
-    final updated = active.copyWith(tabs: [keep], activeTabId: keep.tabId);
+    final updated = active.copyWith(
+      tabs: active.tabs
+          .where((t) => t.isPinned || t.tabId == keep.tabId)
+          .toList(),
+      activeTabId: keep.tabId,
+    );
     emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
     _dirtyTabIds.removeAll(removedIds);
     await _guardWrite(() => _repository.deleteTabs(removedIds));
@@ -520,6 +613,10 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final removedIds = <String>[];
     for (var i = index + 1; i < active.tabs.length; i++) {
       final t = active.tabs[i];
+      if (t.isPinned) {
+        kept.add(t);
+        continue;
+      }
       _pushClosedTab(t, active.id, i);
       _requests.cancelAndFinish(t.tabId);
       removedIds.add(t.tabId);
@@ -543,18 +640,23 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final active = _activePanel;
     final index = active.tabs.indexWhere((t) => t.tabId == event.tabId);
     if (index <= 0) return;
-    final kept = active.tabs.sublist(index);
+    final kept = <HttpRequestTabEntity>[];
     final removedIds = <String>[];
     for (var i = 0; i < index; i++) {
       final t = active.tabs[i];
+      if (t.isPinned) {
+        kept.add(t);
+        continue;
+      }
       _pushClosedTab(t, active.id, i);
       _requests.cancelAndFinish(t.tabId);
       removedIds.add(t.tabId);
     }
+    kept.addAll(active.tabs.skip(index));
     final activeKept = kept.any((t) => t.tabId == active.activeTabId);
     final updated = active.copyWith(
       tabs: kept,
-      activeTabId: activeKept ? active.activeTabId : kept.first.tabId,
+      activeTabId: activeKept ? active.activeTabId : event.tabId,
     );
     emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
     _dirtyTabIds.removeAll(removedIds);
@@ -576,7 +678,8 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final removedIds = <String>[];
     for (var i = 0; i < panel.tabs.length; i++) {
       final t = panel.tabs[i];
-      if (_dirtyChecker(tab: t, savedConfigs: event.savedConfigs)) {
+      if (t.isPinned ||
+          _dirtyChecker(tab: t, savedConfigs: event.savedConfigs)) {
         kept.add(t);
         continue;
       }
@@ -615,7 +718,11 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       tabId: _uuid.v4(),
       config: active.tabs[index].config.withId(_uuid.v4()),
     );
-    final tabs = [...active.tabs]..insert(index + 1, dup);
+    final tabs = [...active.tabs]
+      ..insert(
+        (index + 1).clamp(_pinCount(active.tabs), active.tabs.length),
+        dup,
+      );
     final updated = active.copyWith(tabs: tabs, activeTabId: dup.tabId);
     emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
     await _guardWrite(() => _repository.putTab(dup));
@@ -658,7 +765,10 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     }
 
     final target = state.panels.byId(record.panelId) ?? _activePanel;
-    final index = record.stripIndex.clamp(0, target.tabs.length);
+    final boundary = _pinCount(target.tabs);
+    final index = record.tab.isPinned
+        ? record.stripIndex.clamp(0, boundary)
+        : record.stripIndex.clamp(boundary, target.tabs.length);
     final tabs = [...target.tabs]..insert(index, record.tab);
     final updated = target.copyWith(tabs: tabs, activeTabId: record.tab.tabId);
     emit(_derive(_replacePanel(state.panels, updated), updated.id));
@@ -1089,7 +1199,11 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final detached = _detachTab(event.tabId);
     if (detached == null) return;
     final updatedTarget = target.copyWith(
-      tabs: [...target.tabs, detached.tab],
+      tabs: [...target.tabs]
+        ..insert(
+          detached.tab.isPinned ? _pinCount(target.tabs) : target.tabs.length,
+          detached.tab,
+        ),
       // A previously-empty target has activeTabId '' — the arriving tab
       // becomes its active one (invariant: non-empty panels name an active
       // tab).

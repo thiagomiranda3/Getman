@@ -46,8 +46,8 @@ NormalizedAuth mapAuth(NormalizedSecurityScheme? scheme) {
       return const NormalizedAuth(
         config: AuthConfig.none,
         warning:
-            'OAuth2 security is not yet wired — auth left as None. '
-            'Set credentials manually once OAuth2 support lands.',
+            'OAuth2 flow details were not imported. '
+            'Configure OAuth 2.0 in AUTH.',
       );
     case SecuritySchemeKind.unsupported:
       return const NormalizedAuth(

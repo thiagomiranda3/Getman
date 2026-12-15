@@ -42,6 +42,7 @@ class HttpRequestTabEntity extends Equatable {
     this.scriptExecutionResult,
     this.scriptSecretValues = const {},
     this.isSending = false,
+    this.isPinned = false,
     this.collectionNodeId,
     this.collectionName,
     this.responseHistory = const [],
@@ -55,6 +56,7 @@ class HttpRequestTabEntity extends Equatable {
   /// [responseHistory] entry without mutating the history.
   final HttpResponseEntity? response;
   final bool isSending;
+  final bool isPinned;
   final String? executionId;
   final ScriptExecutionPhase scriptExecutionPhase;
   final ExecuteRequestResult? scriptExecutionResult;
@@ -80,6 +82,7 @@ class HttpRequestTabEntity extends Equatable {
     HttpRequestConfigEntity? config,
     Object? response = _unset,
     bool? isSending,
+    bool? isPinned,
     Object? executionId = _unset,
     ScriptExecutionPhase? scriptExecutionPhase,
     Object? scriptExecutionResult = _unset,
@@ -96,6 +99,7 @@ class HttpRequestTabEntity extends Equatable {
           ? this.response
           : response as HttpResponseEntity?,
       isSending: isSending ?? this.isSending,
+      isPinned: isPinned ?? this.isPinned,
       executionId: identical(executionId, _unset)
           ? this.executionId
           : executionId as String?,
@@ -123,6 +127,7 @@ class HttpRequestTabEntity extends Equatable {
     config,
     response,
     isSending,
+    isPinned,
     executionId,
     scriptExecutionPhase,
     scriptExecutionResult,

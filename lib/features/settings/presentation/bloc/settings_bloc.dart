@@ -69,6 +69,9 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       (e, emit) =>
           _apply(emit, (s) => s.copyWith(saveLargeResponsesInHistory: e.value)),
     );
+    on<UpdateTabSplitRatio>(
+      (e, emit) => _apply(emit, (s) => s.copyWith(tabSplitRatio: e.ratio)),
+    );
     on<UpdateSplitRatio>(
       (e, emit) => _apply(emit, (s) => s.copyWith(splitRatio: e.ratio)),
     );

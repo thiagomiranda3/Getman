@@ -23,13 +23,14 @@ class StoredResponseModelAdapter extends TypeAdapter<StoredResponseModel> {
       headers: (fields[3] as Map).cast<String, String>(),
       durationMs: (fields[4] as num).toInt(),
       capturedAt: (fields[5] as num).toInt(),
+      timingUs: (fields[6] as List?)?.cast<int>(),
     );
   }
 
   @override
   void write(BinaryWriter writer, StoredResponseModel obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(7)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -41,7 +42,9 @@ class StoredResponseModelAdapter extends TypeAdapter<StoredResponseModel> {
       ..writeByte(4)
       ..write(obj.durationMs)
       ..writeByte(5)
-      ..write(obj.capturedAt);
+      ..write(obj.capturedAt)
+      ..writeByte(6)
+      ..write(obj.timingUs);
   }
 
   @override

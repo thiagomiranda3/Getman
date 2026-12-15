@@ -101,6 +101,47 @@ void main() {
     return bloc;
   }
 
+  test('pins stay first across reorder, bulk closes and reopen', () async {
+    final bloc = await buildSeededBloc([
+      panel('p', [tab('a'), tab('b'), tab('c')]),
+    ]);
+    addTearDown(bloc.close);
+    bloc.add(const ToggleTabPin('c'));
+    final pinned = await bloc.stream.first;
+    expect(pinned.tabs.first.isPinned, isTrue);
+    expect(pinned.activeIndex, 1);
+    bloc
+      ..add(const ReorderTabs(0, 2))
+      ..add(const CloseOtherTabs('b'));
+    final closed = await bloc.stream.first;
+    expect(closed.tabs.map((t) => t.tabId), ['c', 'b']);
+    bloc.add(const ReopenClosedTab());
+    final restored = await bloc.stream.first;
+    expect(restored.tabs.map((t) => t.tabId), ['c', 'a', 'b']);
+    bloc.add(const CloseTabsToTheLeft('b'));
+    expect((await bloc.stream.first).tabs.map((t) => t.tabId), ['c', 'b']);
+    bloc.add(const ToggleTabPin('c'));
+    expect((await bloc.stream.first).tabs.first.isPinned, isFalse);
+  });
+
+  test('split follows the focused side and collapses on close', () async {
+    final bloc = await buildSeededBloc([
+      panel('p', [tab('a'), tab('b'), tab('c')]),
+    ]);
+    addTearDown(bloc.close);
+    bloc.add(const SetSplitView('b'));
+    expect((await bloc.stream.first).splitRightId, 'b');
+    bloc.add(const ActivateTab('b'));
+    expect((await bloc.stream.first).activeIndex, 1);
+    bloc.add(const ActivateTab('c'));
+    final split = await bloc.stream.first;
+    expect(split.splitLeftId, 'a');
+    expect(split.splitRightId, 'c');
+    bloc.add(const RemoveTab('a'));
+    expect((await bloc.stream.first).isSplit, isFalse);
+    expect(bloc.state.activePanel?.activeTabId, 'c');
+  });
+
   group('ReopenClosedTab', () {
     test(
       'canReopenClosedTab is false before any close; reopen is a no-op',

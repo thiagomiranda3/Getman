@@ -1,5 +1,6 @@
 // Cmd/Ctrl+K command palette: fuzzy jump to a saved request, history entry,
-// environment, or theme. Reads bloc state at open time and dispatches through
+// environment, theme or open tab. A > prefix filters to executable actions.
+// Reads bloc state at open time and dispatches through
 // existing events (see CommandPalette class doc below for wiring details).
 
 import 'dart:async';
@@ -7,20 +8,30 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/core/utils/curl_utils.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
+import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
@@ -34,18 +45,21 @@ class CommandPalette extends StatefulWidget {
     required this.environmentsBloc,
     required this.settingsBloc,
     required this.historyBloc,
+    this.shell,
     super.key,
   });
+  final BuildContext? shell;
   final TabsBloc tabsBloc;
   final CollectionsBloc collectionsBloc;
   final EnvironmentsBloc environmentsBloc;
   final SettingsBloc settingsBloc;
   final HistoryBloc historyBloc;
 
-  static Future<void> show(BuildContext context) {
-    return showResponsiveDialog(
+  static Future<void> show(BuildContext context) async {
+    final action = await showResponsiveDialog<VoidCallback>(
       context,
       builder: (_) => CommandPalette(
+        shell: context,
         tabsBloc: context.read<TabsBloc>(),
         collectionsBloc: context.read<CollectionsBloc>(),
         environmentsBloc: context.read<EnvironmentsBloc>(),
@@ -53,6 +67,7 @@ class CommandPalette extends StatefulWidget {
         historyBloc: context.read<HistoryBloc>(),
       ),
     );
+    if (context.mounted) action?.call();
   }
 
   @override
@@ -112,8 +127,13 @@ class _CommandPaletteState extends State<CommandPalette> {
       ? '${c.label} ${c.subtitle}'
       : '${c.label} ${c.subtitle} ${c.matchExtra}';
 
-  List<_Command> _resultsFor(String query) =>
-      FuzzyMatcher.filter(query, _all, _matchString);
+  List<_Command> _resultsFor(String query) => query.startsWith('>')
+      ? FuzzyMatcher.filter(
+          query.substring(1).trimLeft(),
+          _all.where((c) => c.action).toList(),
+          _matchString,
+        )
+      : FuzzyMatcher.filter(query, _all, _matchString);
 
   void _onQueryChanged(String v) {
     _debouncer.run(() {
@@ -236,7 +256,146 @@ class _CommandPaletteState extends State<CommandPalette> {
         ),
       );
     }
+    cmds.addAll(_actions());
     return cmds;
+  }
+
+  Iterable<_Command> _actions() sync* {
+    final strings = context.l10n;
+    final tabs = widget.tabsBloc;
+    final shell = widget.shell;
+    _Command action(String label, IconData icon, VoidCallback run) => _Command(
+      label: label,
+      icon: icon,
+      subtitle: strings.actionLabel,
+      run: run,
+      action: true,
+    );
+    yield action(strings.newTab, Icons.add, () => tabs.add(const AddTab()));
+    yield action(
+      strings.newPanel,
+      Icons.dashboard_outlined,
+      () => tabs.add(const AddPanel()),
+    );
+    if (shell == null) return;
+    yield _Command(
+      label: strings.developerToolbox,
+      subtitle: strings.actionLabel,
+      icon: Icons.handyman_outlined,
+      action: true,
+      matchExtra: 'Developer Toolbox',
+      run: () => unawaited(DeveloperToolboxDialog.show(shell)),
+    );
+    for (final tool in DeveloperTool.values) {
+      yield _Command(
+        label: tool.label(strings),
+        subtitle: strings.developerToolbox,
+        icon: tool.icon,
+        action: true,
+        matchExtra: tool.keywords,
+        run: () => unawaited(DeveloperToolboxDialog.show(shell, initial: tool)),
+      );
+    }
+    final collections = widget.collectionsBloc;
+    final state = tabs.state;
+    final active = state.activePanel?.activeTabId;
+    final tab = active == null ? null : state.tabs.byId(active);
+    void invoke(Intent intent) => Actions.maybeInvoke(shell, intent);
+    if (tabs.canReopenClosedTab) {
+      yield action(
+        strings.reopenTab,
+        Icons.restore,
+        () => tabs.add(const ReopenClosedTab()),
+      );
+    }
+    if (tab != null) {
+      yield action(
+        strings.smartPaste,
+        Icons.content_paste,
+        () => unawaited(smartPaste(shell, tab.tabId)),
+      );
+      yield action(
+        tab.isPinned ? strings.unpinTab : strings.pinTab,
+        Icons.push_pin_outlined,
+        () => tabs.add(ToggleTabPin(tab.tabId)),
+      );
+      yield action(
+        strings.duplicate,
+        Icons.copy,
+        () => tabs.add(DuplicateTab(tab.tabId)),
+      );
+      if (state.isSplit || (!shell.isPhone && state.tabs.length > 1)) {
+        yield action(
+          state.isSplit ? strings.closeSplit : strings.splitView,
+          Icons.vertical_split,
+          () => tabs.add(SetSplitView(state.isSplit ? null : tab.tabId)),
+        );
+      }
+      if (!tab.isSending && tab.config.url.isNotEmpty) {
+        yield action(
+          strings.sendRequest,
+          Icons.send_outlined,
+          () => invoke(const SendRequestIntent()),
+        );
+      }
+    }
+    yield action(
+      strings.saveAll,
+      Icons.save_outlined,
+      () => invoke(const SaveAllTabsIntent()),
+    );
+    yield action(
+      strings.newFolder,
+      Icons.create_new_folder_outlined,
+      () => unawaited(
+        NamePromptDialog.show(
+          shell,
+          title: strings.newFolder,
+          hintText: strings.folderName,
+          onConfirm: (name) => collections.add(AddFolder(name)),
+        ),
+      ),
+    );
+    yield action(
+      strings.importCurl,
+      Icons.terminal,
+      () => unawaited(
+        NamePromptDialog.show(
+          shell,
+          title: strings.importCurl,
+          multiline: true,
+          onConfirm: (text) {
+            final config = CurlUtils.parse(text.trim(), id: const Uuid().v4());
+            if (config == null) {
+              if (shell.mounted) showAppSnackBar(shell, strings.invalidCurl);
+              return;
+            }
+            tabs.add(AddTab(config: config));
+          },
+        ),
+      ),
+    );
+    yield action(
+      strings.settings,
+      Icons.settings_outlined,
+      () => unawaited(SettingsDialog.show(shell)),
+    );
+    yield action(
+      strings.keyboardShortcuts,
+      Icons.keyboard,
+      () => invoke(const ShowShortcutsIntent()),
+    );
+    for (final panel in state.panels) {
+      for (final open in panel.tabs) {
+        yield _Command(
+          label: open.titleWithFallback(strings.newRequest),
+          subtitle: panel.name,
+          icon: Icons.tab,
+          matchExtra: open.config.url,
+          run: () => tabs.add(ActivateTab(open.tabId)),
+        );
+      }
+    }
   }
 
   void _collectRequests(
@@ -273,6 +432,10 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 
   void _invoke(_Command command) {
+    if (command.action && widget.shell != null) {
+      Navigator.of(context).pop(command.run);
+      return;
+    }
     command.run();
     unawaited(Navigator.of(context).maybePop());
   }
@@ -430,11 +593,13 @@ class _Command {
     required this.subtitle,
     required this.icon,
     required this.run,
+    this.action = false,
     this.matchExtra = '',
   });
   final String label;
   final String subtitle;
   final IconData icon;
+  final bool action;
   final VoidCallback run;
 
   /// Extra text folded into the fuzzy-match string but NOT displayed — lets a

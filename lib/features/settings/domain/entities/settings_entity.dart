@@ -18,6 +18,7 @@ class SettingsEntity extends Equatable {
     this.isCompactMode = false,
     this.isVerticalLayout = false,
     this.splitRatio = 0.5,
+    this.tabSplitRatio = 0.5,
     this.sideMenuWidth = 300.0,
     this.themeId = kClassicThemeId,
     this.activeEnvironmentId,
@@ -62,6 +63,7 @@ class SettingsEntity extends Equatable {
   final bool isCompactMode;
   final bool isVerticalLayout;
   final double splitRatio;
+  final double tabSplitRatio;
   final double sideMenuWidth;
   final String themeId;
   final String? activeEnvironmentId;
@@ -123,6 +125,7 @@ class SettingsEntity extends Equatable {
     bool? isCompactMode,
     bool? isVerticalLayout,
     double? splitRatio,
+    double? tabSplitRatio,
     double? sideMenuWidth,
     String? themeId,
     Object? activeEnvironmentId = _unchanged,
@@ -156,6 +159,7 @@ class SettingsEntity extends Equatable {
       isCompactMode: isCompactMode ?? this.isCompactMode,
       isVerticalLayout: isVerticalLayout ?? this.isVerticalLayout,
       splitRatio: splitRatio ?? this.splitRatio,
+      tabSplitRatio: tabSplitRatio ?? this.tabSplitRatio,
       sideMenuWidth: sideMenuWidth ?? this.sideMenuWidth,
       themeId: themeId ?? this.themeId,
       activeEnvironmentId: identical(activeEnvironmentId, _unchanged)
@@ -228,6 +232,7 @@ class SettingsEntity extends Equatable {
     isCompactMode,
     isVerticalLayout,
     splitRatio,
+    tabSplitRatio,
     sideMenuWidth,
     themeId,
     activeEnvironmentId,

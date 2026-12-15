@@ -101,6 +101,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('action mode filters out navigation entries and runs new tab', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), '>new tab');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.text('Login'), findsNothing);
+    await tester.tap(find.text('New tab'));
+    verify(() => tabs.add(const AddTab())).called(1);
+  });
+
   testWidgets('lists requests, environments and themes', (tester) async {
     await pump(tester);
     expect(find.text('Login'), findsOneWidget);

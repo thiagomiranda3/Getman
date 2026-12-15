@@ -1,11 +1,15 @@
 // Two-step OpenAPI 3.x / Swagger 2.0 importer dialog: pick a source (file,
 // paste, URL) and parse, then a selectable preview before committing. See
 // the class doc below for the bloc-agnostic wiring contract.
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/openapi/collection_builder.dart';
@@ -14,8 +18,12 @@ import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/core/utils/openapi/spec_normalizer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_source.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Multi-step importer for OpenAPI 3.x / Swagger 2.0 specs (JSON or YAML).
@@ -31,10 +39,12 @@ class SpecImportDialog extends StatefulWidget {
   const SpecImportDialog({
     required this.networkService,
     required this.onImport,
+    this.initialText,
     super.key,
   });
 
   /// Used only by the URL source; `null` disables remote fetch.
+  final String? initialText;
   final NetworkService? networkService;
 
   /// Receives the final, selection-pruned [ImportResult] on Import.
@@ -45,12 +55,46 @@ class SpecImportDialog extends StatefulWidget {
     BuildContext context, {
     required NetworkService? networkService,
     required void Function(ImportResult) onImport,
+    String? initialText,
   }) {
     return showResponsiveDialog<void>(
       context,
       builder: (_) => SpecImportDialog(
+        initialText: initialText,
         networkService: networkService,
         onImport: onImport,
+      ),
+    );
+  }
+
+  /// Coordinator for the OpenAPI / Swagger importer. Reads both blocs +
+  /// [NetworkService] here, captures the
+  /// messenger before the dialog, then dispatches the import to both blocs on
+  /// commit — no bloc→bloc coupling.
+  static void openImporter(BuildContext context, {String? initialText}) {
+    final collectionsBloc = context.read<CollectionsBloc>();
+    final environmentsBloc = context.read<EnvironmentsBloc>();
+    final strings = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(
+      SpecImportDialog.show(
+        context,
+        initialText: initialText,
+        networkService: context.read<NetworkService>(),
+        onImport: (result) {
+          collectionsBloc.add(ImportCollections([result.root]));
+          if (result.environments.isNotEmpty) {
+            environmentsBloc.add(ImportEnvironments(result.environments));
+          }
+          showAppSnackBarVia(
+            messenger,
+            strings.importedCollection(result.root.name),
+          );
+          for (final w in result.warnings.take(1)) {
+            // Surface the first warning so OAuth2/unsupported stays visible.
+            showAppSnackBarVia(messenger, w);
+          }
+        },
       ),
     );
   }
@@ -68,6 +112,17 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
   Set<String> _selected = <String>{};
   String? _error;
   bool _fetching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final text = widget.initialText;
+    if (text != null) {
+      _source = SpecImportSource.paste;
+      _pasteController.text = text;
+      unawaited(_parse(text));
+    }
+  }
 
   @override
   void dispose() {

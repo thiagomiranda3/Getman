@@ -7,18 +7,23 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
+import 'package:getman/core/utils/header_utils.dart';
+import 'package:getman/core/utils/http_url.dart';
 import 'package:getman/core/utils/url_query_utils.dart';
 import 'package:getman/features/tabs/data/datasources/tabs_local_data_source.dart';
 import 'package:getman/features/tabs/data/repositories/hive_tabs_persistence.dart';
 import 'package:getman/features/tabs/data/request_serializer.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_persistence.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/domain/usecases/acquire_oauth2_token.dart';
 
 class TabsRepositoryImpl implements TabsRepository {
   TabsRepositoryImpl({
     required this.networkService,
+    this.oauth,
     TabsLocalDataSource? localDataSource,
     TabsPersistence? persistence,
   }) : assert(
@@ -28,6 +33,7 @@ class TabsRepositoryImpl implements TabsRepository {
        persistence = persistence ?? HiveTabsPersistence(localDataSource!);
   final TabsPersistence persistence;
   final NetworkService networkService;
+  final OAuth2Repository? oauth;
 
   @override
   Future<List<HttpRequestTabEntity>> getTabs() => persistence.getTabs();
@@ -62,7 +68,9 @@ class TabsRepositoryImpl implements TabsRepository {
     // trailing space would ship as %20 (silent 404) and a LEADING space makes
     // Uri.parse throw an opaque FormatException inside Dio.
     final parts = UrlQueryUtils.parse(config.url.trim());
-    final resolvedBase = EnvironmentResolver.resolve(parts.base, envVars);
+    final resolvedBase = withHttpScheme(
+      EnvironmentResolver.resolve(parts.base, envVars),
+    );
 
     // Duplicate keys ride through as list values — Dio (with ListFormat.multi)
     // serializes `[1, 2]` as `?key=1&key=2`. Param KEYS resolve too, matching
@@ -87,12 +95,32 @@ class TabsRepositoryImpl implements TabsRepository {
     final headers = Map<String, String>.of(
       EnvironmentResolver.resolveMap(config.enabledHeaders, envVars),
     );
-    RequestSerializer.injectAuth(
-      auth: AuthConfig.fromMap(config.auth),
-      headers: headers,
-      query: queryMap,
-      envVars: envVars,
-    );
+    final auth = config.authConfig;
+    if (auth.type == AuthType.oauth2) {
+      if (!HeaderUtils.hasHeader(headers, 'authorization')) {
+        final repository = oauth;
+        if (repository == null) {
+          throw const NetworkFailure(
+            'OAuth 2.0 unavailable',
+            type: NetworkFailureType.unknown,
+          );
+        }
+        final token = await AcquireOAuth2Token(repository)(
+          config,
+          envVars,
+          cancelHandle: cancelHandle,
+          resolvedUrl: resolvedBase,
+        );
+        headers['Authorization'] = 'Bearer $token';
+      }
+    } else {
+      RequestSerializer.injectAuth(
+        auth: auth,
+        headers: headers,
+        query: queryMap,
+        envVars: envVars,
+      );
+    }
 
     final dynamic data;
     try {

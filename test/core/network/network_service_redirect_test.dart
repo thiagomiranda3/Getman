@@ -85,6 +85,21 @@ String? _headerValue(RequestOptions options, String name) {
 }
 
 void main() {
+  test('waterfall records each redirect, headers and body in order', () async {
+    final h = _harness([
+      _Hop(302, location: '/two'),
+      _Hop(301, location: '/three'),
+      _Hop(200, body: 'ok'),
+    ]);
+    final response = await h.svc.request(
+      url: 'https://api.dev/one',
+      method: 'GET',
+    );
+    expect(response.timingUs, hasLength(4));
+    expect(response.timingUs, orderedEquals([...response.timingUs]..sort()));
+    expect(response.timingUs.last ~/ 1000, response.durationMs);
+  });
+
   const credentialHeaders = {
     'aUtHoRiZaTiOn': 'Bearer secret',
     'WWW-Authenticate': 'secret challenge',

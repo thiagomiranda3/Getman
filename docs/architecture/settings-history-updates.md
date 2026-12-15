@@ -36,7 +36,21 @@ locales, so no Dart registration is needed. For the native macOS menu, add a
 declare the language in `CFBundleLocalizations`. AppKit loads that menu in
 the system language at launch.
 
+## Workspace backup
+
+**SETTINGS → WORKSPACE → Workspace backup** exports portable settings,
+collections, environments, history, open panels and tabs, cookies and the
+body field dictionary. The UI flushes pending editor and collection saves
+before the worker takes the snapshot. Local script approvals, Git bookmarks,
+workspace and mTLS configuration stay out. Reconnect external files after
+restoring. A verified restore can be cancelled until the next launch.
+
 ## History
+
+The **Recent values** menu looks up up to eight distinct literal values on
+demand for allowlisted query parameters and headers on the same endpoint.
+It uses the existing history without a separate cache. Clearing history
+therefore removes those suggestions.
 
 All data-source mutations (send, delete, clear, undo) are serialized as complete
 read/modify/write operations. A failed operation still reports its persistence

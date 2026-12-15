@@ -93,6 +93,9 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// Soft target height of the Settings dialog content in the modal layout;
   /// capped at 70% of the screen height by the dialog itself.
   final double settingsDialogHeight;
+
+  /// Pointer target across a draggable divider.
+  double get splitterThickness => isCompact ? 12 : 16;
   final double splitterGrabSize;
   final double splitterLineSize;
 
@@ -107,6 +110,9 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// Height of each JSON code editor pane (input schema + arguments) in the
   /// MCP tool detail panel.
   final double mcpEditorPaneHeight;
+
+  /// Bound each preview independently so long results can still be copied.
+  double get toolboxPreviewHeight => settingsDialogHeight / 3;
 
   /// Opacity applied to a disabled (unchecked) key/value editor row —
   /// parked params and disabled headers render dimmed at this alpha.

@@ -54,6 +54,14 @@ AuthApplication resolveAuthApplication({
     case AuthType.none:
     case AuthType.inherit:
       return AuthApplication.none;
+    case AuthType.oauth2:
+      // Preview/code generation only. Real sends acquire a session token first.
+      if (HeaderUtils.hasHeader(currentHeaders, 'authorization')) {
+        return AuthApplication.none;
+      }
+      return const AuthApplication(
+        headers: {'Authorization': 'Bearer {{oauth2_access_token}}'},
+      );
     case AuthType.bearer:
       if (HeaderUtils.hasHeader(currentHeaders, 'authorization')) {
         return AuthApplication.none;

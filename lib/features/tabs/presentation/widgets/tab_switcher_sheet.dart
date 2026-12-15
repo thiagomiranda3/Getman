@@ -423,6 +423,17 @@ class _TabRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                IconButton(
+                  icon: Icon(
+                    tab.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    size: layout.smallIconSize,
+                  ),
+                  tooltip: tab.isPinned
+                      ? context.l10n.unpinTab
+                      : context.l10n.pinTab,
+                  onPressed: () =>
+                      context.read<TabsBloc>().add(ToggleTabPin(tab.tabId)),
+                ),
                 if (hasMultiplePanels)
                   _MoveToPanelButton(
                     tab: tab,

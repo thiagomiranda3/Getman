@@ -60,6 +60,13 @@ class EmptyTabsPlaceholder extends StatelessWidget {
               child: Text(context.l10n.newRequest),
             ),
           ),
+          if (context.read<TabsBloc>().canReopenClosedTab)
+            TextButton.icon(
+              icon: const Icon(Icons.restore),
+              label: Text(context.l10n.reopenTab),
+              onPressed: () =>
+                  context.read<TabsBloc>().add(const ReopenClosedTab()),
+            ),
         ],
       ),
     );

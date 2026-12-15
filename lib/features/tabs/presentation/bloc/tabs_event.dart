@@ -43,6 +43,28 @@ class AddTab extends TabsEvent {
   ];
 }
 
+class ToggleTabPin extends TabsEvent {
+  const ToggleTabPin(this.tabId);
+  final String tabId;
+  @override
+  List<Object?> get props => [tabId];
+}
+
+/// Open a second editor beside the active one, or return to one editor.
+class SetSplitView extends TabsEvent {
+  const SetSplitView(this.tabId);
+  final String? tabId;
+  @override
+  List<Object?> get props => [tabId];
+}
+
+class ActivateTab extends TabsEvent {
+  const ActivateTab(this.tabId);
+  final String tabId;
+  @override
+  List<Object?> get props => [tabId];
+}
+
 class RemoveTab extends TabsEvent {
   const RemoveTab(this.tabId);
   final String tabId;
