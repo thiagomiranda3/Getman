@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Where a compare target came from.
 enum CompareTargetSource { example, history, timeline }
@@ -52,7 +53,7 @@ class CompareTargetPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ResponsiveDialogScaffold(
-      title: const Text('COMPARE WITH'),
+      title: Text(context.l10n.compareWith),
       content: SizedBox(
         width: context.appLayout.dialogWidth,
         child: Column(
@@ -60,19 +61,19 @@ class CompareTargetPicker extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (timeline.isNotEmpty) ...[
-              _section(context, 'PREVIOUS RESPONSES (this tab)', timeline),
+              _section(context, context.l10n.previousResponses, timeline),
               SizedBox(height: context.appLayout.sectionSpacing / 2),
             ],
-            _section(context, 'SAVED EXAMPLES', examples),
+            _section(context, context.l10n.savedExamples, examples),
             SizedBox(height: context.appLayout.sectionSpacing / 2),
-            _section(context, 'RECENT (this request)', history),
+            _section(context, context.l10n.recent, history),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('CANCEL'),
+          child: Text(context.l10n.cancel),
         ),
       ],
     );
@@ -102,7 +103,7 @@ class CompareTargetPicker extends StatelessWidget {
           Padding(
             padding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
             child: Text(
-              'None',
+              context.l10n.noneLabel,
               style: TextStyle(
                 fontSize: layout.fontSizeNormal,
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.5),

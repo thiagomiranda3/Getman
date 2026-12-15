@@ -28,6 +28,7 @@ import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
 class HistoryList extends StatefulWidget {
@@ -68,8 +69,8 @@ class _HistoryListState extends State<HistoryList> {
       ..add(DeleteHistoryEntry(config.id));
     showAppSnackBar(
       context,
-      'History entry deleted',
-      actionLabel: 'UNDO',
+      context.l10n.entryDeleted,
+      actionLabel: context.l10n.undo,
       duration: const Duration(seconds: 5),
       onAction: () => bloc.add(RestoreHistoryEntries([config])),
     );
@@ -84,17 +85,17 @@ class _HistoryListState extends State<HistoryList> {
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'CLEAR ALL HISTORY',
-        message: 'Clear all history?',
-        confirmLabel: 'CLEAR',
+        title: context.l10n.clearHistory,
+        message: context.l10n.clearHistoryQuestion,
+        confirmLabel: context.l10n.clear,
         onConfirm: () {
           bloc.add(const ClearHistory());
           // ConfirmDialog pops itself before onConfirm runs, so this context
           // (the HistoryList's) is still mounted.
           showAppSnackBar(
             context,
-            'History cleared',
-            actionLabel: 'UNDO',
+            context.l10n.historyCleared,
+            actionLabel: context.l10n.undo,
             duration: const Duration(seconds: 5),
             onAction: () => bloc.add(RestoreHistoryEntries(captured)),
           );
@@ -121,7 +122,7 @@ class _HistoryListState extends State<HistoryList> {
                       key: const ValueKey('history_search_field'),
                       controller: _searchController,
                       decoration: InputDecoration(
-                        hintText: 'SEARCH HISTORY...',
+                        hintText: context.l10n.searchHistory,
                         hintStyle: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,
@@ -163,7 +164,7 @@ class _HistoryListState extends State<HistoryList> {
                           ? null
                           : () => _confirmClearAll(context),
                       child: Text(
-                        'CLEAR ALL',
+                        context.l10n.clearAll,
                         style: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,
@@ -213,7 +214,7 @@ class _HistoryListState extends State<HistoryList> {
       }
       return Center(
         child: Text(
-          'NO RESULTS FOUND',
+          context.l10n.noResults,
           style: TextStyle(
             fontSize: context.appLayout.fontSizeNormal,
             fontWeight: context.appTypography.displayWeight,
@@ -225,7 +226,16 @@ class _HistoryListState extends State<HistoryList> {
 
     // Flatten day groups into a sealed row list so ListView.builder stays
     // lazy (only visible rows build their widgets).
-    final groups = groupHistoryByDay(items, DateTime.now());
+    final strings = context.l10n;
+    final dates = MaterialLocalizations.of(context);
+    final groups = groupHistoryByDay(
+      items,
+      DateTime.now(),
+      todayLabel: strings.today,
+      yesterdayLabel: strings.yesterday,
+      earlierLabel: strings.earlier,
+      formatDate: (day) => dates.formatMediumDate(day).toUpperCase(),
+    );
     final rows = <_HistoryRow>[
       for (final group in groups) ...[
         _HeaderRow(group.label),
@@ -278,7 +288,7 @@ class _HistoryListState extends State<HistoryList> {
             ),
             SizedBox(height: layout.sectionSpacing),
             Text(
-              'NO REQUESTS SENT YET',
+              context.l10n.noRequests,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: layout.fontSizeNormal,
@@ -288,7 +298,7 @@ class _HistoryListState extends State<HistoryList> {
             ),
             SizedBox(height: layout.tabSpacing),
             Text(
-              'Sent requests appear here automatically.',
+              context.l10n.historyHint,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
@@ -398,7 +408,9 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
             dense: true,
             onTap: widget.onTap,
             title: Text(
-              widget.config.url.isEmpty ? '(NO URL)' : widget.config.url,
+              widget.config.url.isEmpty
+                  ? context.l10n.noUrl
+                  : widget.config.url,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -432,7 +444,7 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
                       size: layout.smallIconSize,
                       color: theme.colorScheme.error,
                     ),
-                    tooltip: 'Delete entry',
+                    tooltip: context.l10n.deleteEntry,
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(),
                     padding: EdgeInsets.all(layout.badgePaddingVertical),

@@ -13,6 +13,7 @@ import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Split-pane request editor: PARAMS / HEADERS / BODY tab strip. The phone
@@ -94,9 +95,16 @@ class _RequestConfigSectionState extends State<RequestConfigSection>
       children: [
         BrandedTabBar(
           controller: _tabController,
-          labels: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
+          labels: [
+            context.l10n.params,
+            context.l10n.auth,
+            context.l10n.headers,
+            context.l10n.body,
+            context.l10n.scripts,
+          ],
           isScrollable: true,
           tabKeyPrefix: 'reqtab',
+          tabIds: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
         ),
         Expanded(
           child: context.appDecoration.frost(

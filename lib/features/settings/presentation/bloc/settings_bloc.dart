@@ -75,6 +75,10 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     on<UpdateSideMenuWidth>(
       (e, emit) => _apply(emit, (s) => s.copyWith(sideMenuWidth: e.width)),
     );
+    on<UpdateLanguageCode>(
+      (e, emit) =>
+          _apply(emit, (s) => s.copyWith(languageCode: e.languageCode)),
+    );
     on<UpdateThemeId>(
       (e, emit) => _apply(emit, (s) => s.copyWith(themeId: e.themeId)),
     );

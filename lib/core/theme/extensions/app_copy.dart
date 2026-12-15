@@ -2,15 +2,16 @@
 // empty-state text can vary by theme's voice without hardcoding it in
 // widgets.
 import 'package:flutter/material.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Per-theme user-facing copy (strings), so empty states read in each theme's
 /// voice without hardcoding text in widgets.
 class AppCopy extends ThemeExtension<AppCopy> {
   const AppCopy({required this.emptyResponse});
-  final String emptyResponse;
+  final String Function(AppLocalizations) emptyResponse;
 
   @override
-  AppCopy copyWith({String? emptyResponse}) =>
+  AppCopy copyWith({String Function(AppLocalizations)? emptyResponse}) =>
       AppCopy(emptyResponse: emptyResponse ?? this.emptyResponse);
 
   // Strings don't interpolate — snap to the target.

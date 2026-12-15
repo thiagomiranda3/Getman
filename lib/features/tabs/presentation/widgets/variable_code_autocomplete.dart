@@ -11,6 +11,7 @@ import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_autocomplete_query.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Pure detection: the active `{{` query at [caret] in [line] and its ranked
@@ -158,7 +159,9 @@ class _VariableCodeAutocompleteList extends StatelessWidget
               final isSecret = c.kind == VariableValueKind.secret;
               final isDynamic = c.kind == VariableValueKind.dynamicValue;
               final preview = isSecret ? '••••' : (c.value ?? '');
-              final source = isDynamic ? 'dynamic' : (c.environmentName ?? '');
+              final source = isDynamic
+                  ? context.l10n.dynamicValue
+                  : (c.environmentName ?? '');
               final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
               return InkWell(
                 onTap: () => onSelected(value.copyWith(index: i).autocomplete),

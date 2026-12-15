@@ -28,6 +28,7 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Reloads the collections tree from disk after a git operation changed the
 /// files under the app (branch switch, pull, stash, pop), and brings untouched
@@ -60,6 +61,7 @@ class BranchSyncListener extends StatelessWidget {
         // (same contract as WorkspaceSyncListener's boot-import failure path).
         final messenger =
             ScaffoldMessenger.maybeOf(context) ?? appMessengerKey.currentState;
+        final strings = messenger?.context.l10n ?? english;
         // Snapshot the saved configs *before* the reload so we can tell open
         // tabs that were untouched (safe to refresh) from those the user has
         // edited (must not be clobbered).
@@ -87,11 +89,7 @@ class BranchSyncListener extends StatelessWidget {
             // files with it (deleting teammates' new requests). sync.read has
             // already blocked mirroring for this root until a reload
             // succeeds; tell the user how to unwedge it.
-            const failureMessage =
-                'Git succeeded, but the workspace could not be reloaded — '
-                'the in-app tree was left unchanged and mirroring to this '
-                'workspace is paused. Fix or remove the malformed file, then '
-                'RELOAD FROM DISK in Settings → Workspace.';
+            final failureMessage = strings.reloadFailed;
             if (messenger != null) {
               showAppSnackBarVia(messenger, failureMessage);
             } else {

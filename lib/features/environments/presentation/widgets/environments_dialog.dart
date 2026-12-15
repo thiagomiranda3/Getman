@@ -46,6 +46,7 @@ import 'package:getman/features/environments/presentation/widgets/environment_ed
 import 'package:getman/features/environments/presentation/widgets/environment_list_tile.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class EnvironmentsDialog extends StatefulWidget {
   const EnvironmentsDialog({super.key});
@@ -126,7 +127,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     return AlertDialog(
-      title: const Text('ENVIRONMENTS'),
+      title: Text(context.l10n.environments),
       content: SizedBox(
         width: layout.dialogWidth * 2.2,
         height: 420,
@@ -146,7 +147,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
               child: selected == null
                   ? Center(
                       child: Text(
-                        'Select or create an environment',
+                        context.l10n.selectEnvironment,
                         style: TextStyle(
                           fontSize: layout.fontSizeNormal,
                           color: theme.colorScheme.onSurface.withValues(
@@ -166,7 +167,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('CLOSE'),
+          child: Text(context.l10n.close),
         ),
       ],
     );
@@ -202,7 +203,9 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
             },
           ),
           title: Text(
-            showDetail ? selected.name.toUpperCase() : 'ENVIRONMENTS',
+            showDetail
+                ? selected.name.toUpperCase()
+                : context.l10n.environments,
           ),
         ),
         body: SafeArea(
@@ -241,7 +244,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           children: [
             Expanded(
               child: Text(
-                'LIST',
+                context.l10n.list,
                 style: TextStyle(
                   fontSize: layout.fontSizeNormal,
                   fontWeight: context.appTypography.titleWeight,
@@ -252,14 +255,14 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
             context.appDecoration.wrapInteractive(
               child: IconButton(
                 icon: Icon(Icons.file_upload, size: layout.iconSize),
-                tooltip: 'IMPORT FROM POSTMAN',
+                tooltip: context.l10n.importPostman,
                 onPressed: () => _importEnvironments(context),
               ),
             ),
             context.appDecoration.wrapInteractive(
               child: IconButton(
                 icon: Icon(Icons.file_download, size: layout.iconSize),
-                tooltip: 'EXPORT ALL ENVIRONMENTS',
+                tooltip: context.l10n.exportEnvs,
                 onPressed: environments.isEmpty
                     ? null
                     : () => _exportAllEnvironments(context, environments),
@@ -269,7 +272,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
               child: IconButton(
                 key: const ValueKey('new_environment_button'),
                 icon: Icon(Icons.add, size: layout.iconSize),
-                tooltip: 'NEW ENVIRONMENT',
+                tooltip: context.l10n.newEnv,
                 onPressed: () => _createEnvironment(context),
               ),
             ),
@@ -287,7 +290,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
                       child: Padding(
                         padding: EdgeInsets.all(layout.pagePadding),
                         child: Text(
-                          'No environments yet.\nClick + to create one.',
+                          context.l10n.noEnvs,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: layout.fontSizeNormal,
@@ -324,9 +327,9 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'NEW ENVIRONMENT',
-        hintText: 'ENVIRONMENT NAME',
-        confirmLabel: 'CREATE',
+        title: context.l10n.newEnv,
+        hintText: context.l10n.envName,
+        confirmLabel: context.l10n.create,
         onConfirm: (name) {
           // Build the entity here so its id is known before the bloc processes
           // the event — reading bloc.state right after add() would race.
@@ -347,11 +350,12 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
     final envsBloc = context.read<EnvironmentsBloc>();
     final settingsBloc = context.read<SettingsBloc>();
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'Delete environment?',
-        message: 'Deletes "${env.name}" and its variables.',
+        title: context.l10n.deleteEnvQuestion,
+        message: context.l10n.deleteEnvWarning(env.name),
         onConfirm: () {
           final wasActive =
               settingsBloc.state.settings.activeEnvironmentId == env.id;
@@ -364,8 +368,8 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           }
           showAppSnackBarVia(
             messenger,
-            'Deleted "${env.name}"',
-            actionLabel: 'UNDO',
+            strings.deletedNamed(env.name),
+            actionLabel: strings.undo,
             duration: const Duration(seconds: 5),
             onAction: () {
               envsBloc.add(AddEnvironment(env));
@@ -388,7 +392,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
         bloc.add(ImportEnvironments(imported));
         if (mounted) setState(() => _selectedId = imported.first.id);
       },
-      noun: 'environment',
+      noun: context.l10n.environmentNoun,
     );
   }
 
@@ -397,7 +401,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
       context,
       jsonString: compute(PostmanEnvironmentMapper.toJson, env),
       fileName: '${slugFilename(env.name)}.postman_environment.json',
-      dialogTitle: 'EXPORT ENVIRONMENT',
+      dialogTitle: context.l10n.exportEnvTitle,
     );
   }
 
@@ -409,7 +413,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
       context,
       jsonString: compute(PostmanEnvironmentMapper.toJsonAll, envs),
       fileName: 'environments.postman_environments.json',
-      dialogTitle: 'EXPORT ALL ENVIRONMENTS',
+      dialogTitle: context.l10n.exportEnvs,
     );
   }
 }

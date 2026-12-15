@@ -53,13 +53,14 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
       skippedUpdateVersion: fields[26] as String?,
       gitUserName: fields[28] as String?,
       gitUserEmail: fields[29] as String?,
+      languageCode: fields[30] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, SettingsModel obj) {
     writer
-      ..writeByte(28)
+      ..writeByte(29)
       ..writeByte(0)
       ..write(obj.historyLimit)
       ..writeByte(1)
@@ -115,7 +116,9 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
       ..writeByte(28)
       ..write(obj.gitUserName)
       ..writeByte(29)
-      ..write(obj.gitUserEmail);
+      ..write(obj.gitUserEmail)
+      ..writeByte(30)
+      ..write(obj.languageCode);
   }
 
   @override

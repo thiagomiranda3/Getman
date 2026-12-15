@@ -17,6 +17,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_head
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Shell for the response pane: the metadata row + the BODY/HEADERS/COOKIES/
@@ -69,9 +70,9 @@ class ResponseSection extends StatelessWidget {
           return Column(
             children: [
               Text(switch (tab.scriptExecutionPhase) {
-                ScriptExecutionPhase.preRequest => 'RUNNING PRE-REQUEST',
-                ScriptExecutionPhase.postResponse => 'RUNNING POST-RESPONSE',
-                _ => 'SENDING',
+                ScriptExecutionPhase.preRequest => context.l10n.runningPre,
+                ScriptExecutionPhase.postResponse => context.l10n.runningPost,
+                _ => context.l10n.sending,
               }),
               Expanded(child: context.appComponents.pendingIndicator(context)),
             ],
@@ -91,7 +92,7 @@ class ResponseSection extends StatelessWidget {
                 ),
                 SizedBox(height: layout.sectionSpacing),
                 Text(
-                  context.appCopy.emptyResponse,
+                  context.appCopy.emptyResponse(context.l10n),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: layout.fontSizeTitle,
@@ -109,9 +110,9 @@ class ResponseSection extends StatelessWidget {
           children: [
             if (tab.isSending)
               Text(switch (tab.scriptExecutionPhase) {
-                ScriptExecutionPhase.preRequest => 'RUNNING PRE-REQUEST',
-                ScriptExecutionPhase.postResponse => 'RUNNING POST-RESPONSE',
-                _ => 'SENDING',
+                ScriptExecutionPhase.preRequest => context.l10n.runningPre,
+                ScriptExecutionPhase.postResponse => context.l10n.runningPost,
+                _ => context.l10n.sending,
               }),
             if (showMetadata && response != null)
               Padding(
@@ -126,12 +127,12 @@ class ResponseSection extends StatelessWidget {
                     ),
                     context.appComponents.metric(
                       context,
-                      label: 'TIME',
+                      label: context.l10n.time,
                       value: '${response.durationMs} ms',
                     ),
                     context.appComponents.metric(
                       context,
-                      label: 'SIZE',
+                      label: context.l10n.size,
                       value: formatBytes(responseSizeBytes(response)),
                     ),
                     ResponseHistoryTimeline(
@@ -156,15 +157,24 @@ class ResponseSection extends StatelessWidget {
                 length: 5,
                 child: Column(
                   children: [
-                    const BrandedTabBar(
+                    BrandedTabBar(
                       labels: [
+                        context.l10n.body,
+                        context.l10n.headers,
+                        context.l10n.cookies,
+                        context.l10n.tests,
+                        context.l10n.console,
+                      ],
+                      tabKeyPrefix: 'resptab',
+                      tabIds: const [
                         'BODY',
                         'HEADERS',
                         'COOKIES',
                         'TESTS',
                         'CONSOLE',
                       ],
-                      tabKeyPrefix: 'resptab',
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.center,
                     ),
                     Expanded(
                       child: context.appDecoration.frost(
@@ -177,7 +187,7 @@ class ResponseSection extends StatelessWidget {
                           child: TabBarView(
                             children: [
                               if (response == null)
-                                const Center(child: Text('No HTTP response'))
+                                Center(child: Text(context.l10n.noHttp))
                               else
                                 ResponseBodyView(
                                   tabId: tabId,

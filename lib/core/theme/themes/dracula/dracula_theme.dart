@@ -318,7 +318,7 @@ ThemeData draculaTheme(
       typography,
       decoration,
       calmMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'SEND A REQUEST TO SEE THE RESPONSE'),
+      AppCopy(emptyResponse: (strings) => strings.sendForResponse),
       draculaComponents(reduceEffects: reduceEffects),
     ],
   );

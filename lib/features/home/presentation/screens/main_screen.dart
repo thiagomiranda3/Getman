@@ -56,6 +56,7 @@ import 'package:getman/features/tabs/presentation/widgets/open_tabs_dropdown.dar
 import 'package:getman/features/tabs/presentation/widgets/panel_selector.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_all_coordinator.dart';
 import 'package:getman/features/updates/presentation/update_gate.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -168,20 +169,19 @@ class _MainScreenState extends State<MainScreen> {
       builder: (dialogContext) {
         final theme = Theme.of(dialogContext);
         return ResponsiveDialogScaffold(
-          title: const Text('UNSAVED CHANGES'),
-          content: const Text(
-            'YOU HAVE UNSAVED CHANGES. ARE YOU SURE YOU WANT TO CLOSE '
-            'THIS TAB?',
+          title: Text(context.l10n.unsaved),
+          content: Text(
+            context.l10n.closeWarning,
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('CANCEL'),
+              child: Text(context.l10n.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
               child: Text(
-                'CLOSE ANYWAY',
+                context.l10n.closeAnyway,
                 style: TextStyle(
                   color: theme.colorScheme.error,
                   fontWeight: dialogContext.appTypography.titleWeight,
@@ -238,7 +238,7 @@ class _MainScreenState extends State<MainScreen> {
     }
     final nodeId = tab.collectionNodeId;
     if (nodeId == null || !savedConfigs.containsKey(nodeId)) {
-      showAppSnackBar(context, 'Focus the request to save it to a collection');
+      showAppSnackBar(context, context.l10n.focusFirst);
       return;
     }
     collectionsBloc.add(UpdateNodeRequest(nodeId, tab.config.copyWith()));
@@ -346,7 +346,7 @@ class _MainScreenState extends State<MainScreen> {
                     // The dispatcher checks the stack so TabsBloc never needs
                     // a Flutter/snackbar dependency for the empty case.
                     if (!tabsBloc.canReopenClosedTab) {
-                      showAppSnackBar(context, 'Nothing to reopen');
+                      showAppSnackBar(context, context.l10n.nothingToReopen);
                       return null;
                     }
                     tabsBloc.add(const ReopenClosedTab());
@@ -696,7 +696,7 @@ class _MainScreenState extends State<MainScreen> {
                   context.appDecoration.wrapInteractive(
                     child: IconButton(
                       icon: Icon(Icons.menu, size: layout.iconSize),
-                      tooltip: 'OPEN MENU',
+                      tooltip: context.l10n.openMenu,
                       onPressed: () =>
                           Scaffold.of(scaffoldContext).openDrawer(),
                     ),

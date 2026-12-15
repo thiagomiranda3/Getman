@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class ScriptHelpDialog extends StatelessWidget {
   const ScriptHelpDialog({super.key});
@@ -12,36 +13,26 @@ class ScriptHelpDialog extends StatelessWidget {
     builder: (_) => const ScriptHelpDialog(),
   );
 
-  static const _sections = [
+  List<(String, String)> _sections(BuildContext context) => [
     (
-      'WHEN SCRIPTS RUN',
-      'Use gm for request, response, variables, JWT and tests. '
-          'Scripts run only when sending HTTP requests. '
-          'No Node, npm, fetch or pm.* compatibility.',
+      context.l10n.whenScripts,
+      context.l10n.scriptsIntro,
     ),
     (
-      'VARIABLES',
-      'gm.variables.get/set: execution-local values.\n\n'
-          'gm.environment.get/set/unset: persisted changes are applied '
-          'only after successful completion.\n\n'
-          'Collection variables are read-only.',
+      context.l10n.variables,
+      context.l10n.scriptsVariables,
     ),
     (
-      'REQUEST & RESPONSE',
-      'PRE-REQUEST: use gm.request.headers.set and gm.request.setBody '
-          'before HTTP.\n\n'
-          'POST-RESPONSE: use gm.response.json/header/lookup after HTTP.',
+      context.l10n.requestResponse,
+      context.l10n.scriptsHttp,
     ),
     (
-      'JWT & TESTS',
-      'gm.jwt.decode reads JWT payloads without signature verification.\n\n'
-          'gm.test works in both stages.',
+      context.l10n.jwtTests,
+      context.l10n.scriptsJwt,
     ),
     (
-      'LIMITS PER STAGE',
-      'Execution: 1 second · Heap: 32 MiB\n'
-          'Source: 256 KiB · Input: 8 MiB · Output: 1 MiB\n'
-          'Tests: 200 · Console: 200 entries / 64 KiB',
+      context.l10n.stageLimits,
+      context.l10n.scriptLimits,
     ),
   ];
 
@@ -49,7 +40,7 @@ class ScriptHelpDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: const Text('SCRIPT HELP'),
+      title: Text(context.l10n.scriptHelp),
       content: SizedBox(
         width: layout.settingsDialogWidth,
         child: SingleChildScrollView(
@@ -57,7 +48,7 @@ class ScriptHelpDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final (title, body) in _sections)
+              for (final (title, body) in _sections(context))
                 Padding(
                   padding: EdgeInsets.only(bottom: layout.pagePadding),
                   child: Column(
@@ -82,7 +73,7 @@ class ScriptHelpDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('CLOSE'),
+          child: Text(context.l10n.close),
         ),
       ],
     );

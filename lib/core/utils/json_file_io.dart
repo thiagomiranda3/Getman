@@ -17,6 +17,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Shared plumbing for the Postman-compatible JSON import/export flows
 /// (collections and environments). Both features pick `.json` files, map them
@@ -38,13 +40,19 @@ String? importSummaryMessage({
   required int importedCount,
   required List<String> failures,
   required String noun,
+  AppLocalizations? localizations,
 }) {
+  final strings = localizations ?? english;
   if (failures.isNotEmpty) {
     return importedCount == 0
-        ? 'Import failed: ${failures.join('; ')}'
-        : 'Imported $importedCount $noun(s). Skipped: ${failures.join('; ')}';
+        ? strings.importFailed(failures.join('; '))
+        : strings.importedWithFailures(
+            importedCount,
+            failures.join('; '),
+            noun,
+          );
   }
-  if (importedCount > 0) return 'Imported $importedCount $noun(s).';
+  if (importedCount > 0) return strings.imported(importedCount, noun);
   return null;
 }
 
@@ -70,6 +78,7 @@ Future<void> saveTextFileWithFeedback(
   required String dialogTitle,
   List<String> allowedExtensions = const ['json'],
 }) async {
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     final text = await content;
@@ -89,10 +98,14 @@ Future<void> saveTextFileWithFeedback(
     if (!kIsWeb) {
       await File(path).writeAsBytes(bytes);
     }
-    messenger?.showSnackBar(SnackBar(content: Text('Exported to $path')));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.exportedTo(path));
+    }
   } on Object catch (e) {
-    debugPrint('Export failed: $e');
-    messenger?.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+    debugPrint(strings.exportFailed(e));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.exportFailed(e));
+    }
   }
 }
 
@@ -122,6 +135,7 @@ Future<void> saveBytesFileWithFeedback(
   required String dialogTitle,
   List<String> allowedExtensions = const ['bin'],
 }) async {
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     final path = await FilePicker.saveFile(
@@ -135,10 +149,14 @@ Future<void> saveBytesFileWithFeedback(
     if (!kIsWeb) {
       await File(path).writeAsBytes(bytes);
     }
-    messenger?.showSnackBar(SnackBar(content: Text('Saved to $path')));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.savedTo(path));
+    }
   } on Object catch (e) {
-    debugPrint('Save failed: $e');
-    messenger?.showSnackBar(SnackBar(content: Text('Save failed: $e')));
+    debugPrint(strings.saveFailed(e));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.saveFailed(e));
+    }
   }
 }
 
@@ -152,6 +170,7 @@ Future<void> importJsonFilesWithFeedback<T>(
   required void Function(List<T> imported) onImported,
   required String noun,
 }) async {
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final FilePickerResult? result;
   try {
@@ -162,8 +181,10 @@ Future<void> importJsonFilesWithFeedback<T>(
       withData: true,
     );
   } on Object catch (e) {
-    debugPrint('File picker failed: $e');
-    messenger?.showSnackBar(SnackBar(content: Text('Import failed: $e')));
+    debugPrint(strings.pickerFailed(e));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.importFailed(e));
+    }
     return;
   }
   if (result == null || result.files.isEmpty) return;
@@ -174,7 +195,7 @@ Future<void> importJsonFilesWithFeedback<T>(
     try {
       final content = await readPickedFile(file);
       if (content == null) {
-        failures.add('${file.name}: unable to read file');
+        failures.add(strings.unreadable(file.name));
         continue;
       }
       imported.addAll(
@@ -191,12 +212,13 @@ Future<void> importJsonFilesWithFeedback<T>(
     onImported(imported);
   }
   final message = importSummaryMessage(
+    localizations: strings,
     importedCount: imported.length,
     failures: failures,
     noun: noun,
   );
-  if (message != null) {
-    messenger?.showSnackBar(SnackBar(content: Text(message)));
+  if (message != null && messenger != null) {
+    showAppSnackBarVia(messenger, message);
   }
 }
 

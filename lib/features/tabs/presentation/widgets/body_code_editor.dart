@@ -17,6 +17,7 @@ import 'package:getman/features/tabs/domain/logic/body_completion.dart';
 import 'package:getman/features/tabs/domain/logic/json_field_extractor.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 class BodyCodeEditor extends StatefulWidget {
@@ -220,7 +221,9 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       rows.addAll(
         entries
             .take(50)
-            .map((e) => (name: e.name, detail: '${e.usageCount} uses')),
+            .map(
+              (e) => (name: e.name, detail: context.l10n.uses(e.usageCount)),
+            ),
       );
     } else if (target != null) {
       for (final suggestion in buildVariableSuggestions(
@@ -234,7 +237,8 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
             : c.value ?? '';
         rows.add((
           name: suggestion.name,
-          detail: '${c.environmentName ?? 'dynamic'} · $preview',
+          detail:
+              '${c.environmentName ?? context.l10n.dynamicValue} · $preview',
         ));
       }
     }

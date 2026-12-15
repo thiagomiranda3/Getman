@@ -7,6 +7,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_switcher_sheet.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Compact tab indicator for narrow layouts: shows "active/total" + the active
 /// tab title, and opens the [TabSwitcherSheet] on tap.
@@ -37,7 +38,9 @@ class TabChip extends StatelessWidget {
         final tabs = state.tabs;
         final activeIndex = state.activeIndex;
         final panelName = state.activePanel?.name ?? '';
-        final title = _activeTab(state)?.displayTitle ?? 'NO TABS';
+        final title =
+            _activeTab(state)?.titleWithFallback(context.l10n.newRequest) ??
+            context.l10n.noTabs;
 
         return InkWell(
           onTap: tabs.isEmpty
@@ -50,33 +53,37 @@ class TabChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.primaryColor,
-                    border: Border.all(
-                      color: theme.dividerColor,
-                      width: layout.borderThin,
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                    borderRadius: BorderRadius.circular(
-                      context.appShape.panelRadius,
+                    decoration: BoxDecoration(
+                      color: theme.primaryColor,
+                      border: Border.all(
+                        color: theme.dividerColor,
+                        width: layout.borderThin,
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        context.appShape.panelRadius,
+                      ),
                     ),
-                  ),
-                  child: Text(
-                    tabs.isEmpty
-                        ? '0'
-                        : '$panelName · ${activeIndex + 1}/${tabs.length} ▾',
-                    style: TextStyle(
-                      color: theme.colorScheme.onPrimary,
-                      fontSize: layout.fontSizeNormal,
-                      fontWeight: context.appTypography.displayWeight,
+                    child: Text(
+                      tabs.isEmpty
+                          ? '0'
+                          : '$panelName · ${activeIndex + 1}/${tabs.length} ▾',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: theme.colorScheme.onPrimary,
+                        fontSize: layout.fontSizeNormal,
+                        fontWeight: context.appTypography.displayWeight,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: layout.tabSpacing),
                 Expanded(
                   child: Text(
                     title,

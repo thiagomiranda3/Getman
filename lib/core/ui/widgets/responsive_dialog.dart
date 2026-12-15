@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Renders its children as either an [AlertDialog] or a full-screen [Scaffold]
 /// page based on `BuildContext.isDialogFullscreen`.
@@ -72,7 +73,7 @@ class ResponsiveDialogScaffold extends StatelessWidget {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).maybePop(),
-          tooltip: 'BACK',
+          tooltip: context.l10n.back,
         ),
         title: DefaultTextStyle.merge(
           child: title,

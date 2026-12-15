@@ -21,6 +21,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class RevertTabButton extends StatelessWidget {
   const RevertTabButton({
@@ -78,15 +79,15 @@ class RevertTabButton extends StatelessWidget {
                       color: theme.colorScheme.secondary,
                       size: iconSize,
                     ),
-                    tooltip: 'Revert Changes',
+                    tooltip: context.l10n.revertLabel,
                     onPressed: () {
                       final tabsBloc = context.read<TabsBloc>();
                       unawaited(
                         ConfirmDialog.show(
                           context,
-                          title: 'REVERT CHANGES?',
-                          message: 'Discard unsaved changes to this request?',
-                          confirmLabel: 'REVERT',
+                          title: context.l10n.revertQuestion,
+                          message: context.l10n.discardQuestion,
+                          confirmLabel: context.l10n.revert,
                           onConfirm: () => tabsBloc.add(
                             RevertTab(tabId: tabId, savedConfig: savedConfig),
                           ),

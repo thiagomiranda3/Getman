@@ -10,6 +10,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/response_media.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Fallback card for a binary/unviewable response (or the RAW tab of any media
 /// response): content-type, size, and Save-to-file. Save is hidden when the
@@ -48,7 +49,7 @@ class BinaryResponseView extends StatelessWidget {
             else
               Text(
                 placeholderBody.isEmpty
-                    ? 'Not stored this session — re-send to view.'
+                    ? context.l10n.notStored
                     : placeholderBody,
                 textAlign: TextAlign.center,
               ),
@@ -57,7 +58,7 @@ class BinaryResponseView extends StatelessWidget {
               ElevatedButton.icon(
                 key: const ValueKey('binary_save_button'),
                 icon: const Icon(Icons.download),
-                label: const Text('SAVE TO FILE'),
+                label: Text(context.l10n.saveFile),
                 onPressed: () {
                   final ext = mediaExtension(
                     contentType: contentType,
@@ -68,7 +69,7 @@ class BinaryResponseView extends StatelessWidget {
                       context,
                       bytes: data,
                       fileName: 'response.$ext',
-                      dialogTitle: 'Save response',
+                      dialogTitle: context.l10n.saveResponse,
                       allowedExtensions: [ext],
                     ),
                   );

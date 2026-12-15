@@ -26,8 +26,10 @@ extension HttpRequestTabLookup on Iterable<HttpRequestTabEntity> {
 
 extension HttpRequestTabDisplay on HttpRequestTabEntity {
   /// Title shown in the tab strip, switcher sheet, and phone tab chip.
-  String get displayTitle =>
-      collectionName ?? (config.url.isEmpty ? 'NEW REQUEST' : config.url);
+  String get displayTitle => titleWithFallback('NEW REQUEST');
+
+  String titleWithFallback(String untitled) =>
+      collectionName ?? (config.url.isEmpty ? untitled : config.url);
 }
 
 class HttpRequestTabEntity extends Equatable {

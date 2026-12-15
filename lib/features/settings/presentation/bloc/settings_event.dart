@@ -192,3 +192,10 @@ class UpdateGitIdentity extends SettingsEvent {
   @override
   List<Object?> get props => [name, email];
 }
+
+class UpdateLanguageCode extends SettingsEvent {
+  const UpdateLanguageCode(this.languageCode);
+  final String? languageCode;
+  @override
+  List<Object?> get props => [languageCode];
+}

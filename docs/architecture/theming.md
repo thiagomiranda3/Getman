@@ -15,7 +15,7 @@ Every theme builder attaches these base `ThemeExtension`s:
 - **`AppShape`** — panel/button/input/dialog/**sheet** radii (`sheetRadius` is the modal bottom-sheet top-corner radius).
 - **`AppTypography`** — `TextTheme`, `codeFontFamily`, and three weights.
 - **`AppDecoration`** — closures for `panelBox`, `tabShape`, `wrapInteractive`, `scaffoldBackground`.
-- **`AppCopy`** (6th) — user-facing strings.
+- **`AppCopy`** (6th) — selects theme-specific messages via callbacks such as `context.appCopy.emptyResponse(context.l10n)`. The cached theme stays independent of the current language.
 - **`AppMotion`** (7th) — collections-tree drag/drop motion hooks (`treeDragFeedback` / `treeDropHighlight` / `treeExpandFlourish`), plus optional animated `scaffoldBackground` ambient and a theme-switch transition.
 - **`AppComponents`** (8th, `lib/core/theme/extensions/app_components.dart`, read via `context.appComponents`) — per-theme widget builders for slottable UI atoms: `surface / methodBadge / statusBadge / metric / toggle / logView / dataRow / select / pendingIndicator / statusBanner`.
 

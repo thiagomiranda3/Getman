@@ -27,6 +27,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/viewers/html_
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/image_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/pdf_response_view.dart';
+import 'package:getman/l10n/l10n.dart';
 
 enum _MediaTab { preview, raw }
 
@@ -86,8 +87,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
                   tabId: widget.tabId,
                   getCopyableText: () => _textishText(kind, bytes),
                   copyEnabled: _isTextish(kind) && bytes != null,
-                  copyDisabledTooltip:
-                      'Copy is available for CSV/HTML media only',
+                  copyDisabledTooltip: context.l10n.copyMedia,
                   saveEnabled: bytes != null,
                   onSaveToFile: () => _saveBytesToFile(
                     context,
@@ -180,7 +180,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
       child: Padding(
         padding: EdgeInsets.all(layout.pagePadding),
         child: Text(
-          'Media not stored this session — re-send to view.\n$placeholder',
+          context.l10n.missingMedia(placeholder),
           textAlign: TextAlign.center,
           style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
         ),
@@ -213,7 +213,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
       context,
       bytes: bytes,
       fileName: 'response.$ext',
-      dialogTitle: 'Save response',
+      dialogTitle: context.l10n.saveResponse,
       allowedExtensions: [ext],
     );
   }
@@ -233,7 +233,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
       return GestureDetector(
         onTap: () => setState(() => _tab = t),
         child: Container(
-          key: ValueKey('media_toggle_$label'),
+          key: ValueKey('media_toggle_${t.name.toUpperCase()}'),
           margin: EdgeInsets.all(layout.tabSpacing),
           padding: EdgeInsets.symmetric(
             horizontal: layout.badgePaddingHorizontal + 4,
@@ -265,8 +265,8 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
       padding: EdgeInsets.symmetric(horizontal: layout.pagePadding),
       child: Wrap(
         children: [
-          seg('PREVIEW', _MediaTab.preview),
-          seg('RAW', _MediaTab.raw),
+          seg(context.l10n.preview, _MediaTab.preview),
+          seg(context.l10n.raw, _MediaTab.raw),
         ],
       ),
     );

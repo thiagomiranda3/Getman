@@ -68,6 +68,7 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// How [KeyValueListEditor] translates its own row indices into the host's
 /// canonical row indices for [KeyValueListEditor.onReorder],
@@ -702,7 +703,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
           : ValueKey('${widget.fieldPrefix}_key_${widget.rowIndex}'),
       style: textStyle,
       decoration: InputDecoration(
-        hintText: 'KEY',
+        hintText: context.l10n.fieldKey,
         isDense: true,
         contentPadding: fieldPadding,
       ),
@@ -715,7 +716,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
     // Build the value field decoration once so both the plain path and the
     // VariableTextField path share the exact same decoration.
     final valueDecoration = InputDecoration(
-      hintText: 'VALUE',
+      hintText: context.l10n.value,
       isDense: true,
       contentPadding: fieldPadding,
       // Reveal toggle lives in the field so the row layout is unchanged.
@@ -726,7 +727,9 @@ class _KeyValueRowState extends State<_KeyValueRow> {
                 _revealed ? Icons.visibility_off : Icons.visibility,
                 size: widget.layout.isCompact ? 18 : 20,
               ),
-              tooltip: _revealed ? 'Hide value' : 'Reveal value',
+              tooltip: _revealed
+                  ? context.l10n.hideValue
+                  : context.l10n.revealValue,
               onPressed: () => setState(() => _revealed = !_revealed),
             )
           : null,
@@ -806,7 +809,9 @@ class _KeyValueRowState extends State<_KeyValueRow> {
                     ? theme.colorScheme.secondary
                     : theme.colorScheme.onSurface.withValues(alpha: 0.5),
               ),
-              tooltip: widget.isSecret ? 'Unmark secret' : 'Mark secret',
+              tooltip: widget.isSecret
+                  ? context.l10n.unmarkSecret
+                  : context.l10n.markSecret,
               onPressed: widget.onToggleSecret,
             ),
           )
@@ -838,7 +843,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
                 size: widget.layout.isCompact ? 20 : 24,
                 color: theme.colorScheme.secondary,
               ),
-              tooltip: 'Duplicate row',
+              tooltip: context.l10n.duplicateRow,
               onPressed: widget.onDuplicate,
             ),
           );

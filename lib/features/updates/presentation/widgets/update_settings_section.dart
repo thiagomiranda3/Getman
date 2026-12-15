@@ -8,6 +8,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// GENERAL-tab settings block: "check on startup" toggle + a manual
 /// "Check for updates" button. Hidden on web (no desktop updater there).
@@ -41,7 +42,7 @@ class UpdateSettingsSection extends StatelessWidget {
               ),
               leading: Icon(Icons.system_update, size: layout.iconSize),
               title: Text(
-                'CHECK FOR UPDATES ON STARTUP',
+                context.l10n.startupUpdate,
                 style: TextStyle(
                   fontSize: layout.fontSizeNormal,
                   fontWeight: context.appTypography.titleWeight,
@@ -76,7 +77,7 @@ class UpdateSettingsSection extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'UPDATES',
+                      context.l10n.updates,
                       style: TextStyle(
                         fontSize: layout.fontSizeNormal,
                         fontWeight: context.appTypography.titleWeight,
@@ -99,7 +100,7 @@ class UpdateSettingsSection extends StatelessWidget {
               TextButton(
                 key: const ValueKey('check_updates_button'),
                 onPressed: controller.checkNow,
-                child: const Text('CHECK FOR UPDATES'),
+                child: Text(context.l10n.checkUpdates),
               ),
             ],
           ),

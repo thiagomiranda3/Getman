@@ -382,7 +382,7 @@ ThemeData rpgTheme(
       typography,
       decoration,
       rpgMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'CAST SEND TO SUMMON A RESPONSE'),
+      AppCopy(emptyResponse: (strings) => strings.summonResponse),
       rpgComponents(reduceEffects: reduceEffects),
     ],
   );

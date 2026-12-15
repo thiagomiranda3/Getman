@@ -5,6 +5,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/line_diff.dart';
 import 'package:getman/core/utils/response_diff_builder.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Read-only unified diff of the current response (left) vs a chosen target
 /// (right). Renders a status/header summary above a per-line-colored body diff.
@@ -23,7 +24,7 @@ class ResponseDiffView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ResponsiveDialogScaffold(
-      title: const Text('COMPARE RESPONSE'),
+      title: Text(context.l10n.compareResponseTitle),
       content: SizedBox(
         width: context.appLayout.dialogWidth * 1.6,
         child: Column(
@@ -39,7 +40,7 @@ class ResponseDiffView extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('CLOSE'),
+          child: Text(context.l10n.close),
         ),
       ],
     );
@@ -85,8 +86,8 @@ class ResponseDiffView extends StatelessWidget {
         SizedBox(height: layout.tabSpacing),
         Text(
           headerCount == 0
-              ? 'Headers match'
-              : '$headerCount header${headerCount == 1 ? '' : 's'} changed',
+              ? context.l10n.sameHeaders
+              : context.l10n.changedHeaders(headerCount),
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
             color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
@@ -157,16 +158,15 @@ class ResponseDiffView extends StatelessWidget {
     if (model.tooLarge) {
       return _note(
         context,
-        'Responses exceed the inline diff size or complexity limit. '
-        'The status and header summary above still apply.',
+        context.l10n.diffLimit,
       );
     }
     if (model.bodiesIdentical) {
       return _note(
         context,
         model.headerDeltas.isEmpty && model.leftStatus == model.rightStatus
-            ? 'These responses are identical.'
-            : 'Bodies are identical.',
+            ? context.l10n.sameResponses
+            : context.l10n.sameBodies,
       );
     }
 

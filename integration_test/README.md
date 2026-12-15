@@ -254,10 +254,5 @@ the browser, to satisfy the existing pdfx plugin startup requirement. Its EXIT
 trap restores the original `web/index.html`, removes the temporary files and
 stops ChromeDriver and the local server. Browser test traffic uses localhost.
 
-On Xcode versions that reject the project's macOS 10.15 deployment target, use
-a temporary build override without changing the product's target:
-
-```bash
-printf 'MACOSX_DEPLOYMENT_TARGET = 12.0\n' > /tmp/getman-e2e.xcconfig
-XCODE_XCCONFIG_FILE=/tmp/getman-e2e.xcconfig bash integration_test/run_scripts_macos.sh
-```
+The project targets macOS 12 or later. Run the macOS tests directly without
+a deployment target override. See the [build guide](../docs/BUILD.md#macos).

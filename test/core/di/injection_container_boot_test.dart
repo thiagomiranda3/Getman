@@ -9,6 +9,7 @@ import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/cookies/data/models/stored_cookie_model.dart';
+import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:hive_ce/hive.dart';
 
 void main() {
@@ -25,6 +26,24 @@ void main() {
     await di.reset();
     await tempDir.delete(recursive: true);
   });
+
+  test(
+    'the first settings snapshot restores the language across restarts',
+    () async {
+      final initial = await di.init(storageDirectoryOverride: tempDir.path);
+      expect(initial.languageCode, isNull);
+      await di.sl<SaveSettingsUseCase>()(initial.copyWith(languageCode: 'pt'));
+      await di.reset();
+      final saved = await di.init(storageDirectoryOverride: tempDir.path);
+      expect(saved.languageCode, 'pt');
+      await di.sl<SaveSettingsUseCase>()(saved.copyWith(languageCode: null));
+      await di.reset();
+      final cleared = await di.initSettings(
+        storageDirectoryOverride: tempDir.path,
+      );
+      expect(cleared.languageCode, isNull);
+    },
+  );
 
   test('first usable jar contains cookies from the previous launch', () async {
     final seed = await Hive.openBox<StoredCookieModel>(HiveBoxes.cookies);

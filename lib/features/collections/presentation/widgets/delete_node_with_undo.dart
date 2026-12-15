@@ -24,6 +24,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Undoable-snackbar window (matches the Wave-1 snackbar action convention).
 const Duration _undoDuration = Duration(seconds: 5);
@@ -37,6 +38,7 @@ void deleteNodeWithUndo(
   VoidCallback? onDeleted,
 }) {
   final bloc = context.read<CollectionsBloc>();
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.of(context);
 
   void deleteAndOfferUndo() {
@@ -50,7 +52,7 @@ void deleteNodeWithUndo(
     if (snapshot == null) {
       // The node vanished while the confirm dialog was up (e.g. a background
       // git pull removed it) — nothing to delete, nothing to offer UNDO for.
-      showAppSnackBarVia(messenger, '"${node.name}" no longer exists');
+      showAppSnackBarVia(messenger, strings.noLongerExists(node.name));
       onDeleted?.call();
       return;
     }
@@ -65,8 +67,8 @@ void deleteNodeWithUndo(
     bloc.add(DeleteNode(node.id));
     showAppSnackBarVia(
       messenger,
-      'Deleted "${node.name}"',
-      actionLabel: 'UNDO',
+      strings.deletedNamed(node.name),
+      actionLabel: strings.undo,
       duration: _undoDuration,
       onAction: () => bloc.add(
         RestoreNodeSubtree(
@@ -86,8 +88,8 @@ void deleteNodeWithUndo(
   unawaited(
     ConfirmDialog.show(
       context,
-      title: 'Delete folder?',
-      message: 'Deletes "${node.name}" and everything inside it.',
+      title: strings.deleteFolder,
+      message: strings.deleteContents(node.name),
       onConfirm: deleteAndOfferUndo,
     ),
   );

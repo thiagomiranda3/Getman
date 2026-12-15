@@ -12,6 +12,7 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// "Generate code" dialog: pick a target language and copy a request snippet.
 /// The snippet contains RESOLVED values — the recipient has no access to the
@@ -59,7 +60,7 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
     );
 
     return ResponsiveDialogScaffold(
-      title: const Text('GENERATE CODE'),
+      title: Text(context.l10n.generateCode),
       content: SizedBox(
         width: context.isDialogFullscreen ? double.maxFinite : 520,
         child: Column(
@@ -116,19 +117,19 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
             unawaited(Clipboard.setData(ClipboardData(text: code)));
             showAppSnackBar(
               context,
-              'Code copied to clipboard',
+              context.l10n.codeCopied,
               backgroundColor: theme.colorScheme.secondary,
             );
           },
           child: Text(
-            'COPY',
+            context.l10n.copy,
             style: TextStyle(fontWeight: context.appTypography.titleWeight),
           ),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
           child: Text(
-            'CLOSE',
+            context.l10n.close,
             style: TextStyle(fontWeight: context.appTypography.titleWeight),
           ),
         ),

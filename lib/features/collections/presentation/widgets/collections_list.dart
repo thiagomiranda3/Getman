@@ -42,6 +42,7 @@ import 'package:getman/features/environments/presentation/bloc/environments_bloc
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
 class CollectionsList extends StatefulWidget {
@@ -256,7 +257,7 @@ class _CollectionsListState extends State<CollectionsList> {
       context,
       parse: _parsePostmanCollection,
       onImported: (imported) => bloc.add(ImportCollections(imported)),
-      noun: 'collection',
+      noun: context.l10n.collectionNoun,
     );
   }
 
@@ -277,7 +278,10 @@ class _CollectionsListState extends State<CollectionsList> {
           if (result.environments.isNotEmpty) {
             environmentsBloc.add(ImportEnvironments(result.environments));
           }
-          showAppSnackBarVia(messenger, 'Imported "${result.root.name}".');
+          showAppSnackBarVia(
+            messenger,
+            context.l10n.importedCollection(result.root.name),
+          );
           for (final w in result.warnings.take(1)) {
             // Surface the first warning so OAuth2/unsupported stays visible.
             showAppSnackBarVia(messenger, w);
@@ -344,7 +348,7 @@ class _CollectionsListState extends State<CollectionsList> {
                         key: const ValueKey('collections_search_field'),
                         controller: _searchController,
                         decoration: InputDecoration(
-                          hintText: 'SEARCH COLLECTIONS...',
+                          hintText: context.l10n.searchCollections,
                           hintStyle: TextStyle(
                             fontSize: layout.fontSizeSmall,
                             fontWeight: context.appTypography.displayWeight,
@@ -388,8 +392,8 @@ class _CollectionsListState extends State<CollectionsList> {
                           color: theme.colorScheme.onSurface,
                         ),
                         tooltip: _searchController.text.isNotEmpty
-                            ? 'Collapse all (clear search first)'
-                            : 'Collapse all',
+                            ? context.l10n.collapseSearch
+                            : context.l10n.collapseAll,
                         onPressed: _searchController.text.isNotEmpty
                             ? null
                             : _collapseAll,
@@ -409,7 +413,7 @@ class _CollectionsListState extends State<CollectionsList> {
                           size: layout.iconSize,
                           color: theme.colorScheme.onSurface,
                         ),
-                        tooltip: 'IMPORT',
+                        tooltip: context.l10n.importAction,
                         color: theme.colorScheme.surface,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -433,7 +437,7 @@ class _CollectionsListState extends State<CollectionsList> {
                           PopupMenuItem(
                             value: 'postman',
                             child: Text(
-                              'FROM POSTMAN',
+                              context.l10n.fromPostman,
                               style: TextStyle(
                                 fontSize: layout.fontSizeSmall,
                                 fontWeight: context.appTypography.titleWeight,
@@ -443,7 +447,7 @@ class _CollectionsListState extends State<CollectionsList> {
                           PopupMenuItem(
                             value: 'openapi',
                             child: Text(
-                              'FROM OPENAPI / SWAGGER',
+                              context.l10n.fromOpenApi,
                               style: TextStyle(
                                 fontSize: layout.fontSizeSmall,
                                 fontWeight: context.appTypography.titleWeight,
@@ -570,7 +574,7 @@ class _CollectionsListState extends State<CollectionsList> {
             ),
             SizedBox(height: layout.sectionSpacing),
             Text(
-              'NO COLLECTIONS YET',
+              context.l10n.noCollections,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: layout.fontSizeNormal,
@@ -580,7 +584,7 @@ class _CollectionsListState extends State<CollectionsList> {
             ),
             SizedBox(height: layout.tabSpacing),
             Text(
-              'Save a request or import from Postman to get started.',
+              context.l10n.collectionsHint,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,

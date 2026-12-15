@@ -29,6 +29,7 @@ import 'package:getman/features/environments/presentation/widgets/environments_d
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 const String _openEnvEditorValue = '__open_env_editor__';
 
@@ -137,7 +138,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
     final warnColor = context.appPalette.variableUnresolved;
     return PopupMenuButton<String>(
       key: const ValueKey('unresolved_vars_chip'),
-      tooltip: 'Unresolved variables',
+      tooltip: context.l10n.unresolved,
       position: PopupMenuPosition.under,
       color: theme.colorScheme.surface,
       onSelected: (value) {
@@ -202,7 +203,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
         PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            '+$overflow more',
+            context.l10n.more(overflow),
             style: TextStyle(fontSize: layout.fontSizeSmall),
           ),
         ),
@@ -213,7 +214,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
           children: [
             Icon(Icons.tune, size: layout.smallIconSize),
             const SizedBox(width: 6),
-            const Text('Open environment editor…'),
+            Text(context.l10n.openEnvEditor),
           ],
         ),
       ),

@@ -12,6 +12,7 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:provider/provider.dart';
 
 /// Themed dialog shown when an update is available. Shows the version line,
@@ -81,7 +82,7 @@ class UpdateDialog extends StatelessWidget {
     final installsInApp = controller?.installsInApp ?? false;
 
     return ResponsiveDialogScaffold(
-      title: const Text('UPDATE AVAILABLE'),
+      title: Text(context.l10n.updateAvailable),
       content: _DialogBody(
         latestVersion: latestVersion,
         currentVersion: currentVersion,
@@ -98,7 +99,7 @@ class UpdateDialog extends StatelessWidget {
             );
             Navigator.pop(context);
           },
-          child: const Text('SKIP THIS VERSION'),
+          child: Text(context.l10n.skipVersion),
         ),
         TextButton(
           key: const ValueKey('update_later_button'),
@@ -106,7 +107,7 @@ class UpdateDialog extends StatelessWidget {
             controller?.dismiss?.call();
             Navigator.pop(context);
           },
-          child: const Text('LATER'),
+          child: Text(context.l10n.later),
         ),
         TextButton(
           key: const ValueKey('update_now_button'),
@@ -115,12 +116,9 @@ class UpdateDialog extends StatelessWidget {
               unawaited(
                 ConfirmDialog.show(
                   context,
-                  title: 'CLOSE AND UPDATE?',
-                  message:
-                      'Getman will download the update to your Downloads '
-                      'folder and then close itself so the installer can '
-                      'run. Continue?',
-                  confirmLabel: 'DOWNLOAD AND CLOSE',
+                  title: context.l10n.closeUpdate,
+                  message: context.l10n.updateConfirm,
+                  confirmLabel: context.l10n.downloadClose,
                   destructive: false,
                   // ConfirmDialog pops itself before onConfirm, so `context`
                   // (the still-mounted update dialog) is safe to pop here.
@@ -138,7 +136,7 @@ class UpdateDialog extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: Theme.of(context).colorScheme.primary,
           ),
-          child: const Text('UPDATE NOW'),
+          child: Text(context.l10n.updateNow),
         ),
       ],
     );
@@ -168,7 +166,7 @@ class _DialogBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Getman $latestVersion is available (you have $currentVersion).',
+          context.l10n.versionAvailable(currentVersion, latestVersion),
           style: TextStyle(fontSize: layout.fontSizeNormal),
         ),
         SizedBox(height: layout.tabSpacing),
@@ -185,14 +183,8 @@ class _DialogBody extends StatelessWidget {
         SizedBox(height: layout.tabSpacing),
         Text(
           installsInApp
-              ? 'UPDATE NOW downloads the installer to your Downloads folder '
-                    'and closes Getman so the installer can run. Getman is '
-                    'not code-signed, so your OS may warn before running it.'
-              : 'UPDATE NOW opens the download in your browser, saves your '
-                    'tabs, and closes Getman. Getman is '
-                    'not code-signed, so your OS may warn on first launch — '
-                    'allow it via right-click → Open (macOS) or More info → '
-                    'Run anyway (Windows).',
+              ? context.l10n.updateNative
+              : context.l10n.updateBrowser,
           style: TextStyle(fontSize: layout.fontSizeSmall),
         ),
       ],

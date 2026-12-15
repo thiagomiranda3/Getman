@@ -19,6 +19,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// One planned save: the linked node to update and the config to write.
 typedef SaveAllEntry = ({String nodeId, HttpRequestConfigEntity config});
@@ -55,12 +56,12 @@ SaveAllPlan planSaveAllTabs({
 String saveAllSnackBarMessage({
   required int savedCount,
   required int skippedCount,
+  AppLocalizations? localizations,
 }) {
-  final skipClause = skippedCount == 0
-      ? ''
-      : ' · $skippedCount unlinked tab${skippedCount == 1 ? '' : 's'} skipped';
-  if (savedCount == 0) return 'Nothing to save$skipClause';
-  return 'Saved $savedCount request${savedCount == 1 ? '' : 's'}$skipClause';
+  final strings = localizations ?? english;
+  final skipClause = skippedCount == 0 ? '' : strings.skippedTabs(skippedCount);
+  if (savedCount == 0) return strings.nothingToSave(skipClause);
+  return strings.savedRequests(savedCount, skipClause);
 }
 
 /// Plan against live bloc state, dispatch one UpdateNodeRequest per dirty
@@ -81,6 +82,7 @@ void saveAllTabs(BuildContext context) {
   showAppSnackBar(
     context,
     saveAllSnackBarMessage(
+      localizations: context.l10n,
       savedCount: plan.toSave.length,
       skippedCount: plan.skippedCount,
     ),

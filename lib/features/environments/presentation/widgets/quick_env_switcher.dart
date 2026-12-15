@@ -14,6 +14,7 @@ import 'package:getman/features/environments/domain/entities/environment_entity.
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Cmd/Ctrl+E quick switcher: an arrow-navigable list of `No Environment` plus
 /// every saved environment. A smaller sibling of `CommandPalette` scoped to
@@ -56,7 +57,14 @@ class QuickEnvSwitcher extends StatefulWidget {
 }
 
 class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
-  late final List<_EnvRow> _rows = _buildRows();
+  late List<_EnvRow> _rows;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rows = _buildRows();
+  }
+
   // Index of the keyboard-highlighted row; opens on the active row so a stray
   // Enter is a harmless re-select.
   late final ValueNotifier<int> _selected = ValueNotifier<int>(
@@ -72,7 +80,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
   List<_EnvRow> _buildRows() {
     return [
       _EnvRow(
-        label: 'No Environment',
+        label: context.l10n.noEnvironment,
         envId: null,
         isActive: widget.activeId == null,
       ),
@@ -131,7 +139,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: const Text('SWITCH ENVIRONMENT'),
+      title: Text(context.l10n.switchEnvironment),
       content: SizedBox(
         width: context.isDialogFullscreen
             ? double.maxFinite
@@ -185,7 +193,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('CLOSE'),
+          child: Text(context.l10n.close),
         ),
       ],
     );

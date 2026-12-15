@@ -25,6 +25,7 @@ import 'package:getman/features/collections/presentation/widgets/delete_node_wit
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Shows the node's actions menu at [globalPosition] — the right-click path.
 /// Same items and actions as the row's trailing [CollectionNodeMenu] button.
@@ -98,7 +99,7 @@ List<PopupMenuEntry<String>> _menuItems(
       PopupMenuItem(
         value: 'favorite',
         child: Text(
-          node.isFavorite ? 'UNFAVORITE' : 'FAVORITE',
+          node.isFavorite ? context.l10n.unfavorite : context.l10n.favorite,
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
             fontWeight: FontWeight.bold,
@@ -108,7 +109,7 @@ List<PopupMenuEntry<String>> _menuItems(
     PopupMenuItem(
       value: 'rename',
       child: Text(
-        'RENAME',
+        context.l10n.rename,
         style: TextStyle(
           fontSize: layout.fontSizeSmall,
           fontWeight: FontWeight.bold,
@@ -118,7 +119,7 @@ List<PopupMenuEntry<String>> _menuItems(
     PopupMenuItem(
       value: 'describe',
       child: Text(
-        'EDIT DESCRIPTION',
+        context.l10n.editDescription,
         style: TextStyle(
           fontSize: layout.fontSizeSmall,
           fontWeight: FontWeight.bold,
@@ -129,7 +130,7 @@ List<PopupMenuEntry<String>> _menuItems(
       PopupMenuItem(
         value: 'variables',
         child: Text(
-          'VARIABLES',
+          context.l10n.variables,
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
             fontWeight: FontWeight.bold,
@@ -140,7 +141,7 @@ List<PopupMenuEntry<String>> _menuItems(
       PopupMenuItem(
         value: 'add_subfolder',
         child: Text(
-          'ADD SUBFOLDER',
+          context.l10n.addSubfolder,
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
             fontWeight: FontWeight.bold,
@@ -150,7 +151,7 @@ List<PopupMenuEntry<String>> _menuItems(
     PopupMenuItem(
       value: 'export',
       child: Text(
-        'EXPORT TO POSTMAN',
+        context.l10n.exportPostman,
         style: TextStyle(
           fontSize: layout.fontSizeSmall,
           fontWeight: FontWeight.bold,
@@ -160,7 +161,7 @@ List<PopupMenuEntry<String>> _menuItems(
     PopupMenuItem(
       value: 'export_docs',
       child: Text(
-        'EXPORT AS API DOCS…',
+        context.l10n.exportDocsMenu,
         style: TextStyle(
           fontSize: layout.fontSizeSmall,
           fontWeight: FontWeight.bold,
@@ -170,7 +171,7 @@ List<PopupMenuEntry<String>> _menuItems(
     PopupMenuItem(
       value: 'delete',
       child: Text(
-        'DELETE',
+        context.l10n.delete,
         style: TextStyle(
           fontSize: layout.fontSizeSmall,
           fontWeight: FontWeight.bold,
@@ -199,7 +200,9 @@ void _handleSelection(
       context.read<CollectionsBloc>().add(ToggleFavorite(node.id));
       showAppSnackBar(
         context,
-        node.isFavorite ? 'Removed from favorites' : 'Added to favorites',
+        node.isFavorite
+            ? context.l10n.removedFavorite
+            : context.l10n.addedFavorite,
       );
     case 'add_subfolder':
       _showAddSubfolderDialog(context, node);
@@ -228,15 +231,16 @@ void _showRenameDialog(BuildContext context, CollectionNodeEntity node) {
   final bloc = context.read<CollectionsBloc>();
   final tabsBloc = context.read<TabsBloc>();
   final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
       context,
-      title: 'RENAME',
+      title: context.l10n.rename,
       initialText: node.name,
       onConfirm: (name) {
         bloc.add(RenameNode(node.id, name));
         renameOpenTabsForNode(tabsBloc, node.id, name);
-        showAppSnackBarVia(messenger, 'Renamed to "$name"');
+        showAppSnackBarVia(messenger, strings.renamed(name));
       },
     ),
   );
@@ -260,17 +264,20 @@ void renameOpenTabsForNode(TabsBloc tabsBloc, String nodeId, String name) {
 void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
   final bloc = context.read<CollectionsBloc>();
   final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
       context,
-      title: 'DESCRIPTION',
+      title: context.l10n.description,
       initialText: node.description ?? '',
-      hintText: 'Notes for this ${node.isFolder ? 'folder' : 'request'}',
+      hintText: context.l10n.notes(
+        node.isFolder ? context.l10n.folder : context.l10n.requestNoun,
+      ),
       allowEmpty: true,
       multiline: true,
       onConfirm: (text) {
         bloc.add(UpdateNodeDescription(node.id, text.trim()));
-        showAppSnackBarVia(messenger, 'Description updated');
+        showAppSnackBarVia(messenger, strings.descriptionUpdated);
       },
     ),
   );
@@ -279,14 +286,15 @@ void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
 void _showAddSubfolderDialog(BuildContext context, CollectionNodeEntity node) {
   final bloc = context.read<CollectionsBloc>();
   final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
       context,
-      title: 'ADD SUBFOLDER',
-      confirmLabel: 'ADD',
+      title: context.l10n.addSubfolder,
+      confirmLabel: context.l10n.add,
       onConfirm: (name) {
         bloc.add(AddFolder(name, parentId: node.id));
-        showAppSnackBarVia(messenger, 'Folder "$name" created');
+        showAppSnackBarVia(messenger, strings.folderCreated(name));
       },
     ),
   );
@@ -302,6 +310,6 @@ Future<void> _exportNode(BuildContext context, CollectionNodeEntity node) {
       debugLabel: 'export.postmanCollection',
     ),
     fileName: '${slugFilename(node.name)}.postman_collection.json',
-    dialogTitle: 'EXPORT COLLECTION',
+    dialogTitle: context.l10n.exportCollection,
   );
 }

@@ -18,6 +18,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// AUTH tab — a fixed-field form over [HttpRequestConfigEntity.auth]. Holds its
 /// own controllers and suppresses echoes of its own emissions (same pattern as
@@ -33,12 +34,12 @@ class AuthTabView extends StatefulWidget {
 }
 
 class _AuthTabViewState extends State<AuthTabView> {
-  static const Map<AuthType, String> _labels = {
-    AuthType.none: 'NO AUTH',
-    AuthType.inherit: 'INHERIT FROM PARENT',
-    AuthType.bearer: 'BEARER TOKEN',
-    AuthType.basic: 'BASIC AUTH',
-    AuthType.apiKey: 'API KEY',
+  String _authLabel(AuthType type) => switch (type) {
+    AuthType.none => context.l10n.noAuth,
+    AuthType.inherit => context.l10n.inherit,
+    AuthType.bearer => context.l10n.bearer,
+    AuthType.basic => context.l10n.basicAuth,
+    AuthType.apiKey => context.l10n.apiKey,
   };
 
   late AuthType _type;
@@ -56,7 +57,7 @@ class _AuthTabViewState extends State<AuthTabView> {
 
   Map<String, String>? _lastEmitted;
 
-  /// Labels of obscurable fields currently revealed. Per-field and
+  /// Stable IDs of obscurable fields currently revealed. Per-field and
   /// session-only by design (B3) — never persisted.
   final Set<String> _revealedFields = {};
 
@@ -167,7 +168,7 @@ class _AuthTabViewState extends State<AuthTabView> {
         builder: (context, varContext) => ListView(
           padding: EdgeInsets.all(layout.pagePadding),
           children: [
-            _label(context, 'AUTH TYPE'),
+            _label(context, context.l10n.authType),
             SizedBox(height: layout.tabSpacing),
             DropdownButton<AuthType>(
               key: const ValueKey('auth_type_dropdown'),
@@ -175,7 +176,7 @@ class _AuthTabViewState extends State<AuthTabView> {
               isExpanded: true,
               items: [
                 for (final t in AuthType.values)
-                  DropdownMenuItem(value: t, child: Text(_labels[t]!)),
+                  DropdownMenuItem(value: t, child: Text(_authLabel(t))),
               ],
               onChanged: (next) {
                 if (next == null) return;
@@ -197,7 +198,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   ) {
     switch (_type) {
       case AuthType.none:
-        return [_hint(context, 'This request is sent without authentication.')];
+        return [_hint(context, context.l10n.noAuthHint)];
       case AuthType.inherit:
         // Folder-level auth doesn't exist yet, so there is nothing to
         // inherit — saying "inherits from the parent" here caused silent
@@ -206,8 +207,7 @@ class _AuthTabViewState extends State<AuthTabView> {
         return [
           _hint(
             context,
-            'Collections cannot hold auth yet, so this request is sent '
-            'without authentication. Pick an auth type here to authenticate.',
+            context.l10n.inheritHint,
           ),
         ];
       case AuthType.bearer:
@@ -215,6 +215,7 @@ class _AuthTabViewState extends State<AuthTabView> {
           _field(
             context,
             'TOKEN',
+            context.l10n.token,
             _token,
             _tokenFocus,
             varContext,
@@ -223,10 +224,18 @@ class _AuthTabViewState extends State<AuthTabView> {
         ];
       case AuthType.basic:
         return [
-          _field(context, 'USERNAME', _username, _usernameFocus, varContext),
+          _field(
+            context,
+            'USERNAME',
+            context.l10n.username,
+            _username,
+            _usernameFocus,
+            varContext,
+          ),
           _field(
             context,
             'PASSWORD',
+            context.l10n.password,
             _password,
             _passwordFocus,
             varContext,
@@ -235,28 +244,36 @@ class _AuthTabViewState extends State<AuthTabView> {
         ];
       case AuthType.apiKey:
         return [
-          _field(context, 'KEY', _apiKeyName, _apiKeyNameFocus, varContext),
+          _field(
+            context,
+            'KEY',
+            context.l10n.fieldKey,
+            _apiKeyName,
+            _apiKeyNameFocus,
+            varContext,
+          ),
           _field(
             context,
             'VALUE',
+            context.l10n.value,
             _apiKeyValue,
             _apiKeyValueFocus,
             varContext,
             obscurable: true,
           ),
-          _label(context, 'ADD TO'),
+          _label(context, context.l10n.addTo),
           SizedBox(height: context.appLayout.tabSpacing),
           DropdownButton<ApiKeyLocation>(
             value: _apiKeyLocation,
             isExpanded: true,
-            items: const [
+            items: [
               DropdownMenuItem(
                 value: ApiKeyLocation.header,
-                child: Text('HEADER'),
+                child: Text(context.l10n.header),
               ),
               DropdownMenuItem(
                 value: ApiKeyLocation.query,
-                child: Text('QUERY PARAM'),
+                child: Text(context.l10n.queryParam),
               ),
             ],
             onChanged: (next) {
@@ -289,6 +306,7 @@ class _AuthTabViewState extends State<AuthTabView> {
 
   Widget _field(
     BuildContext context,
+    String id,
     String label,
     VariableHighlightController controller,
     FocusNode focusNode,
@@ -296,7 +314,7 @@ class _AuthTabViewState extends State<AuthTabView> {
     bool obscurable = false,
   }) {
     final layout = context.appLayout;
-    final revealed = _revealedFields.contains(label);
+    final revealed = _revealedFields.contains(id);
     return Padding(
       padding: EdgeInsets.only(bottom: layout.sectionSpacing),
       child: Column(
@@ -305,7 +323,7 @@ class _AuthTabViewState extends State<AuthTabView> {
           _label(context, label),
           SizedBox(height: layout.tabSpacing),
           VariableTextField(
-            fieldKey: ValueKey('auth_field_$label'),
+            fieldKey: ValueKey('auth_field_$id'),
             variables: variables,
             controller: controller,
             focusNode: focusNode,
@@ -323,17 +341,19 @@ class _AuthTabViewState extends State<AuthTabView> {
               // key_value_list_editor.dart — same icon, tooltip, sizing.
               suffixIcon: obscurable
                   ? IconButton(
-                      key: ValueKey('auth_reveal_$label'),
+                      key: ValueKey('auth_reveal_$id'),
                       visualDensity: VisualDensity.compact,
                       icon: Icon(
                         revealed ? Icons.visibility_off : Icons.visibility,
                         size: layout.isCompact ? 18 : 20,
                       ),
-                      tooltip: revealed ? 'Hide value' : 'Reveal value',
+                      tooltip: revealed
+                          ? context.l10n.hideValue
+                          : context.l10n.revealValue,
                       onPressed: () => setState(() {
                         revealed
-                            ? _revealedFields.remove(label)
-                            : _revealedFields.add(label);
+                            ? _revealedFields.remove(id)
+                            : _revealedFields.add(id);
                       }),
                     )
                   : null,

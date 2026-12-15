@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Modal indeterminate-progress dialog shown while the update installer
 /// downloads. No actions and no dismissal ([PopScope] blocks Escape/back and
@@ -30,7 +31,7 @@ class UpdateDownloadDialog extends StatelessWidget {
     return PopScope(
       canPop: false,
       child: ResponsiveDialogScaffold(
-        title: const Text('DOWNLOADING UPDATE…'),
+        title: Text(context.l10n.downloading),
         content: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -38,8 +39,7 @@ class UpdateDownloadDialog extends StatelessWidget {
             SizedBox(width: layout.tabSpacing),
             Flexible(
               child: Text(
-                'Getman will close and run the installer when the download '
-                'finishes.',
+                context.l10n.updateWillClose,
                 style: TextStyle(fontSize: layout.fontSizeNormal),
               ),
             ),

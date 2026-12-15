@@ -288,7 +288,7 @@ ThemeData editorialTheme(
       typography,
       decoration,
       calmMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'Awaiting the first response'),
+      AppCopy(emptyResponse: (strings) => strings.awaitingFirst),
       editorialComponents(),
     ],
   );

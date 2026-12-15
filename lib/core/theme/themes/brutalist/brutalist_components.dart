@@ -12,6 +12,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents brutalistComponents({bool reduceEffects = false}) {
   return defaultAppComponents().copyWith(
@@ -23,7 +24,7 @@ AppComponents brutalistComponents({bool reduceEffects = false}) {
     statusBadge: (context, {required statusCode}) => BrutalStamp(
       text: '$statusCode',
       color: context.appPalette.statusColor(statusCode),
-      label: 'STATUS',
+      label: context.l10n.status,
     ),
     metric: (context, {required label, required value, unit, delta}) =>
         BrutalTickerChip(
@@ -45,7 +46,7 @@ AppComponents brutalistComponents({bool reduceEffects = false}) {
     dataRow: (context, {required label, required value, highlight = false}) =>
         BrutalPrintedRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) => BrutalPressIndicator(
-      label: label ?? 'PRINTING…',
+      label: label ?? context.l10n.printing,
       animate: !reduceEffects,
     ),
     statusBanner: (context, {required state, required message}) =>

@@ -34,6 +34,8 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | Path | Purpose | Key files |
 |---|---|---|
 | `lib` | App entry point. | `main.dart` (DI boot, MultiBlocProvider, global `Shortcuts` map, `MaterialApp.router`) |
+| `lib/l10n` | English, Portuguese and Spanish ARB catalogs, system locale matching and English fallback. | `l10n.dart`, `app_en.arb`, `app_pt.arb`, `app_es.arb` |
+| `lib/l10n/generated` | Flutter-generated delegates and typed messages. | `app_localizations.dart` |
 | `lib/core/di` | GetIt bootstrap. | `injection_container.dart` (settings-only boot, then storage worker and DI after the first frame) |
 | `lib/core/domain` | Cross-feature pure-domain helpers. | `auth_application.dart`, `persistence_limits.dart` |
 | `lib/core/domain/entities` | Shared entities used by >1 feature. | `request_config_entity.dart`, `auth_config.dart`, `body_type.dart`, `multipart_field_entity.dart` |
@@ -254,6 +256,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | JSONPath | `lib/core/utils/json_path.dart`, `lib/core/utils/json_path_builder.dart` |
 | JSON body syntax validation | `lib/features/tabs/domain/logic/json_body_validation.dart`, `lib/features/tabs/presentation/widgets/body_json_validation.dart` (debounced advisory + jump to error) |
 | Keyboard shortcuts | `lib/main.dart`, `lib/core/navigation/intents.dart`, `lib/core/navigation/shortcut_catalog.dart` (single-source labels/hints), `lib/core/ui/widgets/shortcut_reference_table.dart`, `lib/features/home/presentation/widgets/shortcuts_help_dialog.dart`, `lib/features/settings/presentation/widgets/settings_shortcuts_tab.dart` |
+| Language (localization, i18n) | `lib/l10n/l10n.dart`, `lib/features/settings/presentation/widgets/settings_dialog.dart`, `l10n.yaml` |
 | Large request editor loading and find | `lib/features/tabs/presentation/widgets/code_text_loader.dart` (async line preparation and stale-result guards), `lib/features/tabs/presentation/widgets/json_code_editor.dart` (syntax/layout budgets), `lib/features/tabs/presentation/widgets/large_line_find_guard.dart` (windowed find on oversized lines) |
 | Large responses | `lib/core/utils/large_response_text.dart`, `lib/features/tabs/presentation/widgets/response/large_response_text_view.dart`, `lib/core/domain/persistence_limits.dart`, `lib/features/tabs/presentation/widgets/response/response_large_body_view.dart` |
 | MCP (Model Context Protocol) | `lib/core/network/mcp_service.dart`, `lib/features/mcp/presentation/bloc/mcp_bloc.dart` |

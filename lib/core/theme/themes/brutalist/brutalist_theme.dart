@@ -311,7 +311,7 @@ ThemeData brutalistTheme(
       typography,
       decoration,
       brutalistMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'HIT SEND TO GET A RESPONSE'),
+      AppCopy(emptyResponse: (strings) => strings.hitSend),
       brutalistComponents(reduceEffects: reduceEffects),
     ],
   );

@@ -17,6 +17,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 enum ExportDocFormat { openApiJson, openApiYaml, markdown }
 
@@ -95,13 +96,13 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
     }
 
     return ResponsiveDialogScaffold(
-      title: const Text('EXPORT AS API DOCS'),
+      title: Text(context.l10n.exportDocs),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'FORMAT',
+            context.l10n.formatLabel,
             style: TextStyle(fontWeight: context.appTypography.titleWeight),
           ),
           RadioGroup<ExportDocFormat>(
@@ -139,7 +140,7 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
           ),
           SizedBox(height: layout.tabSpacing),
           Text(
-            'ENVIRONMENT',
+            context.l10n.environment,
             style: TextStyle(fontWeight: context.appTypography.titleWeight),
           ),
           DropdownButton<String?>(
@@ -147,8 +148,8 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
             isExpanded: true,
             value: _envId,
             items: [
-              const DropdownMenuItem<String?>(
-                child: Text('No Environment'),
+              DropdownMenuItem<String?>(
+                child: Text(context.l10n.noEnvironment),
               ),
               for (final e in envs)
                 DropdownMenuItem<String?>(value: e.id, child: Text(e.name)),
@@ -160,12 +161,12 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('CANCEL'),
+          child: Text(context.l10n.cancel),
         ),
         TextButton(
           key: const ValueKey('export_confirm'),
           onPressed: _exporting ? null : () => _export(context, envs),
-          child: const Text('EXPORT'),
+          child: Text(context.l10n.exportAction),
         ),
       ],
     );
@@ -197,7 +198,7 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
         context,
         content: out.content,
         fileName: out.fileName,
-        dialogTitle: 'EXPORT AS API DOCS',
+        dialogTitle: context.l10n.exportDocs,
         allowedExtensions: out.ext,
       );
       if (out.warnings.isNotEmpty && messenger != null) {
@@ -205,7 +206,9 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
       }
       if (context.mounted) navigator.pop();
     } on Object catch (error) {
-      if (context.mounted) showAppSnackBar(context, 'Export failed: $error');
+      if (context.mounted) {
+        showAppSnackBar(context, context.l10n.exportFailed(error));
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }

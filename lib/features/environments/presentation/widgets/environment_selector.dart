@@ -16,6 +16,7 @@ import 'package:getman/features/environments/presentation/widgets/environments_d
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 const String _manageEnvironmentsValue = '__manage__';
 const String _noEnvironmentValue = '__none__';
@@ -48,12 +49,12 @@ class _SelectorButton extends StatelessWidget {
   final List<EnvironmentEntity> environments;
   final String? activeId;
 
-  String _activeLabel() {
-    if (activeId == null) return 'No Environment';
+  String _activeLabel(BuildContext context) {
+    if (activeId == null) return context.l10n.noEnvironment;
     for (final env in environments) {
       if (env.id == activeId) return env.name;
     }
-    return 'No Environment';
+    return context.l10n.noEnvironment;
   }
 
   @override
@@ -72,7 +73,10 @@ class _SelectorButton extends StatelessWidget {
     );
     return PopupMenuButton<String>(
       key: const ValueKey('environment_selector'),
-      tooltip: 'Environment · ${_activeLabel()} — $envSwitcherHint',
+      tooltip: context.l10n.environmentHint(
+        _activeLabel(context),
+        envSwitcherHint,
+      ),
       position: PopupMenuPosition.under,
       color: theme.colorScheme.surface,
       onSelected: (value) => _onSelected(context, value),
@@ -102,7 +106,7 @@ class _SelectorButton extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 120),
                 child: Text(
-                  _activeLabel(),
+                  _activeLabel(context),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: layout.fontSizeSmall,
@@ -140,7 +144,7 @@ class _SelectorButton extends StatelessWidget {
             else
               SizedBox(width: layout.smallIconSize),
             const SizedBox(width: 6),
-            const Text('No Environment'),
+            Text(context.l10n.noEnvironment),
           ],
         ),
       ),
@@ -170,7 +174,7 @@ class _SelectorButton extends StatelessWidget {
           children: [
             Icon(Icons.tune, size: layout.smallIconSize),
             const SizedBox(width: 6),
-            const Text('Manage environments…'),
+            Text(context.l10n.manageEnvs),
           ],
         ),
       ),

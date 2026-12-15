@@ -63,6 +63,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
@@ -269,9 +270,11 @@ class MyApp extends StatelessWidget {
                 child: BranchSyncListener(
                   child: BlocBuilder<SettingsBloc, SettingsState>(
                     // Rebuilding here re-runs the theme builder and rebuilds
-                    // the entire MaterialApp — gate it to the three settings
+                    // the entire MaterialApp — gate it to the settings
                     // that actually feed it.
                     buildWhen: (prev, next) =>
+                        prev.settings.languageCode !=
+                            next.settings.languageCode ||
                         prev.settings.themeId != next.settings.themeId ||
                         prev.settings.isDarkMode != next.settings.isDarkMode ||
                         prev.settings.isCompactMode !=
@@ -295,6 +298,11 @@ class MyApp extends StatelessWidget {
                         shortcuts: appShortcuts,
                         child: MaterialApp.router(
                           title: 'GETMAN',
+                          locale: languageOverride(settings.languageCode),
+                          supportedLocales: AppLocalizations.supportedLocales,
+                          localizationsDelegates:
+                              AppLocalizations.localizationsDelegates,
+                          localeListResolutionCallback: resolveLanguage,
                           debugShowCheckedModeBanner: false,
                           // Lets coordinators mounted ABOVE this MaterialApp
                           // (BranchSyncListener, WorkspaceSyncListener) reach

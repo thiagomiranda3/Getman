@@ -6,6 +6,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// The selectable preview: folder rows (tristate group checkbox) with their
 /// indented request leaves, plus an environment summary and warnings.
@@ -33,9 +34,11 @@ class SpecImportPreview extends StatelessWidget {
 
     final environments = result.environments;
     final envLabel = environments.isEmpty
-        ? 'Creates no environments.'
-        : 'Creates ${environments.length} environment(s): '
-              '${environments.map((e) => e.name).join(', ')}';
+        ? context.l10n.createsNone
+        : context.l10n.createsEnvs(
+            environments.length,
+            environments.map((e) => e.name).join(', '),
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

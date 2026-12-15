@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:shimmer/shimmer.dart';
 
 /// Returns an [AppComponents] whose every slot reproduces today's rendering.
@@ -149,7 +150,7 @@ class _DefaultStatusBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'STATUS: ',
+            '${context.l10n.status}: ',
             style: TextStyle(
               color: textColor,
               fontSize: layout.fontSizeSmall,
@@ -362,17 +363,17 @@ class _LogLineRow extends StatelessWidget {
       ),
       AppLogLineKind.open => (
         Icons.link,
-        'OPEN',
+        context.l10n.logOpen,
         palette.statusSuccess,
       ),
       AppLogLineKind.close => (
         Icons.link_off,
-        'CLOSE',
+        context.l10n.logClose,
         theme.colorScheme.onSurface,
       ),
       AppLogLineKind.error => (
         Icons.error_outline,
-        'ERROR',
+        context.l10n.logError,
         palette.statusError,
       ),
     };
@@ -569,7 +570,7 @@ class _DefaultPendingIndicator extends StatelessWidget {
 
     return Semantics(
       key: const ValueKey('response_pending_indicator'),
-      label: label ?? 'Loading response',
+      label: label ?? context.l10n.loadingResponse,
       liveRegion: true,
       child: Shimmer.fromColors(
         baseColor: theme.dividerColor.withValues(alpha: 0.1),

@@ -17,9 +17,13 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
     this.padding,
     this.labelPadding,
     this.tabKeyPrefix,
+    this.tabIds,
     this.topIndicatorBorder = true,
     this.tabAlignment,
-  });
+  }) : assert(
+         tabIds == null || tabIds.length == labels.length,
+         'Each tab needs a stable ID',
+       );
   final List<String> labels;
   final TabController? controller;
   final bool isScrollable;
@@ -43,6 +47,9 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
   /// (e.g. request and response both have a `BODY` tab). Null leaves tabs
   /// unkeyed (the production default).
   final String? tabKeyPrefix;
+
+  /// Stable identifiers for tabs whose display labels change with the locale.
+  final List<String>? tabIds;
 
   @override
   Size get preferredSize => const Size.fromHeight(kTextTabBarHeight);
@@ -96,11 +103,11 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
         overflow: TextOverflow.fade,
       ),
       tabs: [
-        for (final label in labels)
+        for (final (index, label) in labels.indexed)
           Tab(
             key: tabKeyPrefix == null
                 ? null
-                : ValueKey('${tabKeyPrefix}_tab_$label'),
+                : ValueKey('${tabKeyPrefix}_tab_${tabIds?[index] ?? label}'),
             text: label,
           ),
       ],

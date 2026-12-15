@@ -93,19 +93,25 @@ on**. Output locations match what the release workflow packages.
 
 #### macOS
 
+Getman requires **macOS 12 (Monterey) or later**. Keep the deployment target
+in `macos/Podfile` and all Runner project configurations in sync. Pods with
+older targets inherit the project's minimum during installation.
+
 ```sh
 fvm flutter build macos --release
 ```
 
 - **Output:** `build/macos/Build/Products/Release/getman.app`
-- **Distribute:** zip the `.app` preserving symlinks (this is exactly what CI
-  does):
+- The release workflow packages the app in a DMG. For a local ZIP archive
+  that preserves symlinks, run
   ```sh
   ditto -c -k --sequesterRsrc --keepParent \
     build/macos/Build/Products/Release/getman.app getman-macos.zip
   ```
-- Builds for the host architecture — `macos-latest`/Apple Silicon produces an
-  **arm64** app. The binary is **unsigned**; see [§6](#6-signing--notarization).
+- On Xcode 27, universal builds use `macos/Flutter/getman_macos_assemble.sh`
+  to verify each architecture separately with `lipo` during Flutter's prepare
+  and assemble steps. Both checks must pass. No manual override is needed.
+- For signing and distribution, see [§6](#6-signing--notarization).
 
 #### Windows
 

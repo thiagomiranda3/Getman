@@ -19,6 +19,7 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
 /// Orchestrates closing a panel with optional save prompts for dirty tabs.
@@ -55,13 +56,13 @@ Future<void> closePanelWithSavePrompt(
     final count = panel.tabs.length;
     // A panel may be empty (zero tabs); drop the "and its N tabs" clause then.
     final message = count == 0
-        ? 'Close "${panel.name}"?'
-        : 'Close "${panel.name}" and its $count tab${count == 1 ? '' : 's'}?';
+        ? context.l10n.closeNamed(panel.name)
+        : context.l10n.closeNamedTabs(count, panel.name);
     await ConfirmDialog.show(
       context,
-      title: 'CLOSE PANEL?',
+      title: context.l10n.closePanelQuestion,
       message: message,
-      confirmLabel: 'CLOSE',
+      confirmLabel: context.l10n.close,
       onConfirm: () => tabsBloc.add(RemovePanel(panelId)),
     );
     return;
@@ -74,23 +75,21 @@ Future<void> closePanelWithSavePrompt(
       final theme = Theme.of(dialogContext);
       return ResponsiveDialogScaffold(
         title: Text(
-          '${panel.name.toUpperCase()} HAS ${dirty.length} UNSAVED TABS',
+          context.l10n.unsavedTitle(dirty.length, panel.name.toUpperCase()),
         ),
         content: Text(
-          '${dirty.length} tab${dirty.length == 1 ? '' : 's'} '
-          'in "${panel.name}" ${dirty.length == 1 ? 'has' : 'have'} '
-          'unsaved changes.',
+          context.l10n.unsavedCount(dirty.length, panel.name),
         ),
         actions: [
           TextButton(
             onPressed: () =>
                 Navigator.pop(dialogContext, _SummaryAction.cancel),
-            child: const Text('CANCEL'),
+            child: Text(context.l10n.cancel),
           ),
           TextButton(
             onPressed: () =>
                 Navigator.pop(dialogContext, _SummaryAction.review),
-            child: const Text('REVIEW & SAVE…'),
+            child: Text(context.l10n.reviewSave),
           ),
           TextButton(
             onPressed: () =>
@@ -98,7 +97,7 @@ Future<void> closePanelWithSavePrompt(
             style: TextButton.styleFrom(
               foregroundColor: theme.colorScheme.error,
             ),
-            child: const Text('DISCARD ALL & CLOSE'),
+            child: Text(context.l10n.discardClose),
           ),
         ],
       );
@@ -124,19 +123,19 @@ Future<void> closePanelWithSavePrompt(
   for (final tab in dirty) {
     if (!context.mounted) return;
 
-    final title = tab.displayTitle;
+    final title = tab.titleWithFallback(context.l10n.newRequest);
     final perTabAction = await showResponsiveDialog<_PerTabAction>(
       context,
       builder: (dialogContext) {
         final theme = Theme.of(dialogContext);
         return ResponsiveDialogScaffold(
-          title: Text("SAVE CHANGES TO '$title'?"),
-          content: const Text('Choose how to handle the unsaved changes.'),
+          title: Text(context.l10n.saveChanges(title)),
+          content: Text(context.l10n.howToHandle),
           actions: [
             TextButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, _PerTabAction.cancelReview),
-              child: const Text('CANCEL REVIEW'),
+              child: Text(context.l10n.cancelReview),
             ),
             TextButton(
               onPressed: () =>
@@ -144,11 +143,11 @@ Future<void> closePanelWithSavePrompt(
               style: TextButton.styleFrom(
                 foregroundColor: theme.colorScheme.error,
               ),
-              child: const Text('DISCARD'),
+              child: Text(context.l10n.discard),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, _PerTabAction.save),
-              child: const Text('SAVE'),
+              child: Text(context.l10n.save),
             ),
           ],
         );
@@ -233,9 +232,9 @@ Future<bool> _saveTab(
   var saved = false;
   await NamePromptDialog.show(
     context,
-    title: 'SAVE TO COLLECTION',
-    initialText: 'NEW REQUEST',
-    hintText: 'REQUEST NAME',
+    title: context.l10n.saveCollection,
+    initialText: context.l10n.newRequest,
+    hintText: context.l10n.requestName,
     onConfirm: (name) {
       saved = true;
       final confirmed = liveTab();

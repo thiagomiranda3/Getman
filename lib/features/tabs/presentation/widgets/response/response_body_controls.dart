@@ -33,6 +33,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
 /// The action-button cluster shown in both the small and large response-body
@@ -100,7 +101,7 @@ class ResponseBodyControls extends StatelessWidget {
   Widget _findButton(BuildContext context) {
     return IconButton(
       key: const ValueKey('response_find_button'),
-      tooltip: 'Find in response',
+      tooltip: context.l10n.findResponse,
       visualDensity: VisualDensity.compact,
       icon: Icon(Icons.search, size: context.appLayout.iconSize),
       onPressed: onFind,
@@ -115,7 +116,7 @@ class ResponseBodyControls extends StatelessWidget {
     final wrapOn = wordWrap ?? true;
     return IconButton(
       key: const ValueKey('word_wrap_toggle_button'),
-      tooltip: wrapOn ? 'Word wrap: on' : 'Word wrap: off',
+      tooltip: wrapOn ? context.l10n.wrapOn : context.l10n.wrapOff,
       visualDensity: VisualDensity.compact,
       isSelected: wrapOn,
       icon: Icon(Icons.wrap_text, size: context.appLayout.iconSize),
@@ -129,17 +130,18 @@ class ResponseBodyControls extends StatelessWidget {
 
   Future<void> _copyBody(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     final text = getCopyableText();
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
-    showAppSnackBarVia(messenger, 'Response copied');
+    showAppSnackBarVia(messenger, strings.responseCopied);
   }
 
   Widget _copyButton(BuildContext context) {
     return IconButton(
       tooltip: copyEnabled
-          ? 'Copy response'
-          : (copyDisabledTooltip ?? 'Copy unavailable'),
+          ? context.l10n.copyResponse
+          : (copyDisabledTooltip ?? context.l10n.unavailableCopy),
       visualDensity: VisualDensity.compact,
       icon: Icon(Icons.copy_all_outlined, size: context.appLayout.iconSize),
       onPressed: copyEnabled ? () => _copyBody(context) : null,
@@ -164,7 +166,7 @@ class ResponseBodyControls extends StatelessWidget {
         }
         return IconButton(
           key: const ValueKey('copy_bug_report_button'),
-          tooltip: 'Copy as bug report',
+          tooltip: context.l10n.copyBug,
           visualDensity: VisualDensity.compact,
           icon: Icon(
             Icons.bug_report_outlined,
@@ -178,6 +180,7 @@ class ResponseBodyControls extends StatelessWidget {
 
   Future<void> _copyBugReport(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     // Re-read at press time so the bundle matches what is on screen.
     final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
     final response = tab?.response;
@@ -205,7 +208,7 @@ class ResponseBodyControls extends StatelessWidget {
       secretKeys: {...collected.secretKeys, ...env?.secretKeys ?? const {}},
     );
     await Clipboard.setData(ClipboardData(text: report));
-    showAppSnackBarVia(messenger, 'Bug report copied');
+    showAppSnackBarVia(messenger, strings.copiedBug);
   }
 
   // ---------------------------------------------------------------------------
@@ -227,14 +230,14 @@ class ResponseBodyControls extends StatelessWidget {
       context,
       jsonString: text,
       fileName: 'response.json',
-      dialogTitle: 'SAVE RESPONSE',
+      dialogTitle: context.l10n.saveResponseTitle,
       allowedExtensions: const ['json', 'txt'],
     );
   }
 
   Widget _saveButton(BuildContext context) {
     return IconButton(
-      tooltip: 'Save response to file',
+      tooltip: context.l10n.saveResponseFile,
       visualDensity: VisualDensity.compact,
       icon: Icon(Icons.save_outlined, size: context.appLayout.iconSize),
       onPressed: saveEnabled ? () => _saveBody(context) : null,
@@ -265,7 +268,7 @@ class ResponseBodyControls extends StatelessWidget {
         }
         return IconButton(
           key: const ValueKey('save_as_example_button'),
-          tooltip: 'Save as example',
+          tooltip: context.l10n.saveExample,
           visualDensity: VisualDensity.compact,
           icon: Icon(
             Icons.bookmark_add_outlined,
@@ -286,12 +289,13 @@ class ResponseBodyControls extends StatelessWidget {
 
     final collectionsBloc = context.read<CollectionsBloc>();
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     final now = DateTime.now();
     final defaultName = '${response.statusCode} · ${_hhmm(now)}';
 
     await NamePromptDialog.show(
       context,
-      title: 'SAVE AS EXAMPLE',
+      title: context.l10n.saveExampleTitle,
       initialText: defaultName,
       onConfirm: (name) {
         final trimmed = name.trim().isEmpty ? defaultName : name.trim();
@@ -307,7 +311,7 @@ class ResponseBodyControls extends StatelessWidget {
           ),
         );
         collectionsBloc.add(SaveExampleToNode(nodeId, example));
-        showAppSnackBarVia(messenger, 'Saved example "$trimmed"');
+        showAppSnackBarVia(messenger, strings.exampleSaved(trimmed));
       },
     );
   }
@@ -337,7 +341,7 @@ class ResponseBodyControls extends StatelessWidget {
           id: ex.id,
           source: CompareTargetSource.example,
           label: ex.name,
-          subtitle: 'captured ${_hhmm(ex.capturedAt)}',
+          subtitle: context.l10n.captured(_hhmm(ex.capturedAt)),
           response: response,
         ),
       );
@@ -386,7 +390,7 @@ class ResponseBodyControls extends StatelessWidget {
         CompareTarget(
           id: entry.id,
           source: CompareTargetSource.timeline,
-          label: 'Response ${r.statusCode}',
+          label: context.l10n.responseStatus(r.statusCode),
           subtitle:
               '${r.durationMs} ms · '
               '${_hhmm(DateTime.fromMillisecondsSinceEpoch(entry.capturedAt))}',
@@ -429,8 +433,8 @@ class ResponseBodyControls extends StatelessWidget {
               return IconButton(
                 key: const ValueKey('compare_response_button'),
                 tooltip: hasTargets
-                    ? 'Compare response'
-                    : 'No saved examples or matching history to compare',
+                    ? context.l10n.compareResponse
+                    : context.l10n.noComparison,
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
                   Icons.difference_outlined,
@@ -473,7 +477,7 @@ class ResponseBodyControls extends StatelessWidget {
       context,
       builder: (_) => ResponseDiffView(
         model: model,
-        leftLabel: 'This response',
+        leftLabel: context.l10n.thisResponse,
         rightLabel: target.label,
       ),
     );

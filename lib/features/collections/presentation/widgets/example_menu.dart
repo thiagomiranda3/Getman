@@ -9,6 +9,7 @@ import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Rename/delete menu for a single saved example (works on desktop + phone).
 class ExampleMenu extends StatelessWidget {
@@ -51,7 +52,7 @@ class ExampleMenu extends StatelessWidget {
         PopupMenuItem(
           value: 'rename',
           child: Text(
-            'RENAME',
+            context.l10n.rename,
             style: TextStyle(
               fontSize: layout.fontSizeSmall,
               fontWeight: FontWeight.bold,
@@ -61,7 +62,7 @@ class ExampleMenu extends StatelessWidget {
         PopupMenuItem(
           value: 'delete',
           child: Text(
-            'DELETE',
+            context.l10n.delete,
             style: TextStyle(
               fontSize: layout.fontSizeSmall,
               fontWeight: FontWeight.bold,
@@ -76,14 +77,15 @@ class ExampleMenu extends StatelessWidget {
   void _rename(BuildContext context) {
     final bloc = context.read<CollectionsBloc>();
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'RENAME EXAMPLE',
+        title: context.l10n.renameExample,
         initialText: exampleName,
         onConfirm: (name) {
           bloc.add(RenameExample(nodeId, exampleId, name));
-          showAppSnackBarVia(messenger, 'Renamed to "$name"');
+          showAppSnackBarVia(messenger, strings.renamed(name));
         },
       ),
     );
@@ -96,6 +98,7 @@ class ExampleMenu extends StatelessWidget {
   void _delete(BuildContext context) {
     final bloc = context.read<CollectionsBloc>();
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     final node = CollectionsTreeHelper.findNode(
       bloc.state.collections,
       nodeId,
@@ -107,8 +110,8 @@ class ExampleMenu extends StatelessWidget {
     bloc.add(DeleteExample(nodeId, exampleId));
     showAppSnackBarVia(
       messenger,
-      'Deleted "$exampleName"',
-      actionLabel: 'UNDO',
+      strings.deletedNamed(exampleName),
+      actionLabel: strings.undo,
       duration: const Duration(seconds: 5),
       onAction: () => bloc.add(
         RestoreExample(nodeId: nodeId, example: example, exampleIndex: index),

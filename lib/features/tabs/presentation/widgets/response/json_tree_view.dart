@@ -19,6 +19,7 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_path_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_filter.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A collapsible, virtualized tree view of decoded JSON. Each node offers
 /// copy-value and copy-path (JSONPath) actions; container rows toggle on tap.
@@ -114,6 +115,7 @@ int _levelsBelow(Object? root) {
 /// the row id unique per truncated container without colliding with any
 /// JSONPath the builder can produce.
 JsonTreeNode _depthTruncationNode(
+  AppLocalizations strings,
   String parentPath,
   Object? parent,
   int depth,
@@ -121,9 +123,7 @@ JsonTreeNode _depthTruncationNode(
   final levels = _levelsBelow(parent);
   return JsonTreeNode(
     path: '$parentPath#truncated',
-    label: levels == 1
-        ? '[nested too deep — 1 more level]'
-        : '[nested too deep — $levels more levels]',
+    label: levels == 1 ? strings.deepOne : strings.deepMore(levels),
     value: null,
     depth: depth,
     isDepthTruncation: true,
@@ -146,6 +146,7 @@ JsonTreeNode _depthTruncationNode(
 List<JsonTreeNode> flattenVisibleJsonTree({
   required Object? data,
   required Set<String> expanded,
+  AppLocalizations? localizations,
   JsonTreeFilterResult? filter,
   int maxDepth = kTreeMaxDepth,
 }) {
@@ -172,7 +173,9 @@ List<JsonTreeNode> flattenVisibleJsonTree({
     if (hasChildren && depth + 1 >= maxDepth) {
       // Depth guard (kTreeMaxDepth): don't recurse — stand in for the whole
       // subtree with one marker leaf.
-      out.add(_depthTruncationNode(path, value, depth + 1));
+      out.add(
+        _depthTruncationNode(localizations ?? english, path, value, depth + 1),
+      );
       return;
     }
     final childUnderMatch =
@@ -236,6 +239,12 @@ List<JsonTreeNode> flattenVisibleJsonTree({
 
 class _JsonTreeViewState extends State<JsonTreeView> {
   final Set<String> _expanded = {};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _flat = null;
+  }
 
   // Cached flattened rows; invalidated only when data, expansion, or the
   // filter changes — not on theme/hover-driven rebuilds.
@@ -337,7 +346,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
       _flat = null;
     });
     if (plan.limitedToDepth) {
-      showAppSnackBar(context, 'Large tree — expanded to depth 3');
+      showAppSnackBar(context, context.l10n.largeTree);
     }
   }
 
@@ -395,7 +404,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         ? const JsonEncoder.withIndent('  ').convert(node.value)
         : node.value?.toString() ?? 'null';
     unawaited(Clipboard.setData(ClipboardData(text: text)));
-    showAppSnackBar(context, 'Value copied');
+    showAppSnackBar(context, context.l10n.valueCopied);
   }
 
   void _copyPath(JsonTreeNode node) {
@@ -403,11 +412,11 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     // (e.g. containing `]`) yields a path JsonPath will never parse — copying
     // it with a success snackbar would hand the user a broken rule input.
     if (!JsonPath.isValid(node.path)) {
-      showAppSnackBar(context, 'This key cannot be expressed as a JSON path');
+      showAppSnackBar(context, context.l10n.invalidPath);
       return;
     }
     unawaited(Clipboard.setData(ClipboardData(text: node.path)));
-    showAppSnackBar(context, 'Path copied: ${node.path}');
+    showAppSnackBar(context, context.l10n.pathCopied(node.path));
   }
 
   @override
@@ -421,6 +430,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         : ({..._expanded, ...filter.ancestorPaths}
             ..removeAll(_filterCollapsedOverrides));
     final nodes = _flat ??= flattenVisibleJsonTree(
+      localizations: context.l10n,
       data: widget.data,
       expanded: effectiveExpanded,
       filter: filter,
@@ -437,7 +447,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
             Padding(
               padding: EdgeInsets.symmetric(horizontal: layout.pagePadding),
               child: Text(
-                'Refine filter to see more',
+                context.l10n.refineFilter,
                 key: const ValueKey('tree_filter_truncated'),
                 style: TextStyle(
                   fontSize: layout.fontSizeSmall,
@@ -486,14 +496,14 @@ class _JsonTreeViewState extends State<JsonTreeView> {
               controller: _filterQuery,
               focusNode: widget.filterFocusNode,
               decoration: InputDecoration(
-                hintText: 'FILTER...',
+                hintText: context.l10n.filter,
                 isDense: true,
                 prefixIcon: Icon(Icons.search, size: layout.iconSize),
                 suffixText: filter == null
                     ? null
                     : (filter.matchCount == 1
-                          ? '1 MATCH'
-                          : '${filter.matchCount} MATCHES'),
+                          ? context.l10n.match
+                          : context.l10n.matches(filter.matchCount)),
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: layout.inputPadding,
                   vertical: layout.inputPaddingVertical,
@@ -503,14 +513,14 @@ class _JsonTreeViewState extends State<JsonTreeView> {
           ),
           IconButton(
             key: const ValueKey('tree_expand_all'),
-            tooltip: 'Expand all',
+            tooltip: context.l10n.expandAll,
             visualDensity: VisualDensity.compact,
             icon: Icon(Icons.unfold_more, size: layout.iconSize),
             onPressed: _expandAll,
           ),
           IconButton(
             key: const ValueKey('tree_collapse_all'),
-            tooltip: 'Collapse all',
+            tooltip: context.l10n.collapseAll,
             visualDensity: VisualDensity.compact,
             icon: Icon(Icons.unfold_less, size: layout.iconSize),
             onPressed: _collapseAll,
@@ -607,7 +617,7 @@ class _TreeRowState extends State<_TreeRow> {
                   duration: const Duration(milliseconds: 120),
                   child: PopupMenuButton<String>(
                     key: ValueKey('tree_menu_${node.path}'),
-                    tooltip: 'Node actions',
+                    tooltip: context.l10n.nodeActions,
                     icon: Icon(
                       Icons.more_vert,
                       size: layout.iconSize,
@@ -625,18 +635,18 @@ class _TreeRowState extends State<_TreeRow> {
                       }
                     },
                     itemBuilder: (context) => [
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'value',
-                        child: Text('Copy value'),
+                        child: Text(context.l10n.copyValue),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'path',
-                        child: Text('Copy path'),
+                        child: Text(context.l10n.copyPath),
                       ),
                       if (widget.onExtract != null)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'extract',
-                          child: Text('Extract to {{var}}'),
+                          child: Text(context.l10n.extractVar),
                         ),
                     ],
                   ),

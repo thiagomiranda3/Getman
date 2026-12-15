@@ -26,6 +26,7 @@ import 'package:getman/features/collections/presentation/bloc/review_state.dart'
 import 'package:getman/features/collections/presentation/widgets/semantic_diff_view.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Opens the Review Changes dialog and dispatches the initial [LoadReview].
 class ReviewChangesDialog {
@@ -106,9 +107,9 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'ADD REMOTE',
+        title: context.l10n.addRemote,
         hintText: 'https://github.com/you/repo.git',
-        confirmLabel: 'ADD REMOTE',
+        confirmLabel: context.l10n.addRemote,
         onConfirm: (url) {
           final trimmed = url.trim();
           if (trimmed.isEmpty) return;
@@ -129,11 +130,11 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
     String? addRemoteUrl,
   ) {
     if (gitSyncBloc.state.isBusy) {
-      showAppSnackBar(context, 'Git is busy — try again in a moment.');
+      showAppSnackBar(context, context.l10n.gitBusy);
       return;
     }
     gitSyncBloc.add(PushChanges(widget.root, addRemoteUrl: addRemoteUrl));
-    showAppSnackBar(context, 'Pushing to remote…');
+    showAppSnackBar(context, context.l10n.pushing);
     unawaited(Navigator.of(context).maybePop());
   }
 
@@ -177,8 +178,8 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
         return ResponsiveDialogScaffold(
           title: Text(
             state.branch == null
-                ? 'REVIEW CHANGES'
-                : 'REVIEW CHANGES · ${state.branch}',
+                ? context.l10n.reviewTitle
+                : context.l10n.reviewBranch(state.branch!),
           ),
           content: SizedBox(
             width: layout.dialogWidth * 1.8,
@@ -190,11 +191,11 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
               TextButton(
                 key: const ValueKey('review_push_button'),
                 onPressed: () => _push(context),
-                child: const Text('PUSH'),
+                child: Text(context.l10n.push),
               ),
             TextButton(
               onPressed: () => Navigator.of(context).maybePop(),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         );
@@ -204,19 +205,19 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
 
   Widget _body(BuildContext context, ReviewState state) {
     if (!state.gitAvailable) {
-      return const Center(child: Text('git was not found on your PATH.'));
+      return Center(child: Text(context.l10n.missingGit));
     }
     if (!state.repoExists) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('This workspace is not a git repository.'),
+            Text(context.l10n.noRepo),
             SizedBox(height: context.appLayout.inputPadding),
             ElevatedButton(
               onPressed: () =>
                   context.read<ReviewBloc>().add(InitRepo(widget.root)),
-              child: const Text('Initialize git here'),
+              child: Text(context.l10n.initGit),
             ),
           ],
         ),
@@ -238,7 +239,7 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
               errorBanner,
               SizedBox(height: context.appLayout.inputPadding),
             ],
-            const Text('No changes to review.'),
+            Text(context.l10n.noChanges),
           ],
         ),
       );
@@ -298,7 +299,7 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
               child: TextField(
                 controller: _message,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(hintText: 'Commit message…'),
+                decoration: InputDecoration(hintText: context.l10n.commitHint),
               ),
             ),
             SizedBox(width: context.appLayout.inputPadding),
@@ -307,8 +308,8 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
               onPressed: canCommit ? () => _commit(context) : null,
               child: Text(
                 state.status == ReviewStatus.committing
-                    ? 'COMMITTING…'
-                    : 'COMMIT (${state.stagedCount})',
+                    ? context.l10n.committing
+                    : context.l10n.commit(state.stagedCount),
               ),
             ),
           ],
@@ -367,13 +368,12 @@ class _GitIdentityDialogState extends State<_GitIdentityDialog> {
         _name.text.trim().isNotEmpty && _email.text.trim().isNotEmpty;
     return AlertDialog(
       key: const ValueKey('git_identity_dialog'),
-      title: const Text('WHO ARE YOU?'),
+      title: Text(context.l10n.identityTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'Getman needs a name and email to author commits — this is '
-            'stored in Getman only, never written to your git config.',
+          Text(
+            context.l10n.identityHint,
           ),
           SizedBox(height: layout.inputPadding),
           TextField(
@@ -381,26 +381,26 @@ class _GitIdentityDialogState extends State<_GitIdentityDialog> {
             controller: _name,
             autofocus: true,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Your name'),
+            decoration: InputDecoration(labelText: context.l10n.yourName),
           ),
           SizedBox(height: layout.inputPadding),
           TextField(
             key: const ValueKey('git_identity_email_field'),
             controller: _email,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Your email'),
+            decoration: InputDecoration(labelText: context.l10n.yourEmail),
           ),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('CANCEL'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           key: const ValueKey('git_identity_save'),
           onPressed: canSave ? _save : null,
-          child: const Text('SAVE'),
+          child: Text(context.l10n.save),
         ),
       ],
     );
@@ -465,7 +465,7 @@ class _SelectAllRow extends StatelessWidget {
         ),
         Expanded(
           child: Text(
-            all ? 'DESELECT ALL' : 'SELECT ALL',
+            all ? context.l10n.deselectAll : context.l10n.selectAll,
             style: TextStyle(
               fontSize: context.appLayout.fontSizeSmall,
               fontWeight: context.appTypography.titleWeight,

@@ -3,6 +3,7 @@
 // BLoC round-trip never resets the field mid-type.
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A single multiline `key: value` text view backing the bulk-edit mode of the
 /// params and headers tabs. Format-agnostic: it reports the **raw text** up via
@@ -96,7 +97,7 @@ class _BulkKvEditorState extends State<BulkKvEditor> {
       enableSuggestions: false,
       style: textStyle,
       decoration: InputDecoration(
-        hintText: 'Key: Value\nKey: Value',
+        hintText: context.l10n.bulkHint,
         hintMaxLines: 2,
         alignLabelWithHint: true,
         contentPadding: EdgeInsets.all(layout.inputPadding),

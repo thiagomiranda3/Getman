@@ -17,7 +17,11 @@ void main() {
     var starts = 0;
     await tester.pumpWidget(
       StartupGate(
-        settings: const SettingsEntity(themeId: 'dracula', isDarkMode: true),
+        settings: const SettingsEntity(
+          themeId: 'dracula',
+          isDarkMode: true,
+          languageCode: 'es',
+        ),
         initialize: () {
           starts++;
           return ready.future;
@@ -26,6 +30,7 @@ void main() {
     );
     final spinner = find.byType(CircularProgressIndicator).hitTestable();
     expect(spinner, findsOneWidget);
+    expect(Localizations.localeOf(tester.element(spinner)), const Locale('es'));
     expect(Theme.of(tester.element(spinner)).brightness, Brightness.dark);
     expect(
       Theme.of(tester.element(spinner)).colorScheme,

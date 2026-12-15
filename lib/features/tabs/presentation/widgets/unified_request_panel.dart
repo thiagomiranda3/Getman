@@ -22,6 +22,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_hist
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
     show ResponseSection;
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Narrow-width alternative to [RequestConfigSection] + [ResponseSection].
@@ -140,13 +141,13 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
           _StatusRibbon(tabId: widget.tabId),
           BrandedTabBar(
             controller: _tabController,
-            labels: const [
-              'PARAMS',
-              'AUTH',
-              'HEADERS',
-              'BODY',
-              'SCRIPTS',
-              'RESPONSE',
+            labels: [
+              context.l10n.params,
+              context.l10n.auth,
+              context.l10n.headers,
+              context.l10n.body,
+              context.l10n.scripts,
+              context.l10n.response,
             ],
             isScrollable: true,
           ),
@@ -221,7 +222,10 @@ class _StatusRibbon extends StatelessWidget {
             runSpacing: 6,
             children: [
               if (tab.isSending)
-                _Pill(label: 'SENDING', color: theme.colorScheme.secondary)
+                _Pill(
+                  label: context.l10n.sending,
+                  color: theme.colorScheme.secondary,
+                )
               else if (response != null) ...[
                 _Pill(
                   label: response.statusCode.toString(),

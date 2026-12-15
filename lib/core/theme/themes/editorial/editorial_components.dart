@@ -13,6 +13,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents editorialComponents() {
   return defaultAppComponents().copyWith(
@@ -25,7 +26,7 @@ AppComponents editorialComponents() {
     statusBadge: (context, {required statusCode}) => TypographicTag(
       text: '$statusCode',
       color: context.appPalette.statusColor(statusCode),
-      label: 'STATUS',
+      label: context.l10n.status,
     ),
     metric: (context, {required label, required value, unit, delta}) =>
         FootnoteMetric(
@@ -42,7 +43,7 @@ AppComponents editorialComponents() {
     dataRow: (context, {required label, required value, highlight = false}) =>
         ReferenceRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) =>
-        GalleyProof(label: label ?? 'SETTING TYPE…'),
+        GalleyProof(label: label ?? context.l10n.settingType),
     statusBanner: (context, {required state, required message}) =>
         EditorialNoteBar(state: state, message: message),
   );
@@ -345,9 +346,12 @@ class _DispatchRow extends StatelessWidget {
     final (label, color) = switch (line.kind) {
       AppLogLineKind.outgoing => ('OUT', theme.colorScheme.secondary),
       AppLogLineKind.incoming => ('IN', theme.colorScheme.onSurface),
-      AppLogLineKind.open => ('OPEN', palette.statusSuccess),
-      AppLogLineKind.close => ('CLOSE', theme.colorScheme.secondary),
-      AppLogLineKind.error => ('ERROR', palette.statusError),
+      AppLogLineKind.open => (context.l10n.logOpen, palette.statusSuccess),
+      AppLogLineKind.close => (
+        context.l10n.logClose,
+        theme.colorScheme.secondary,
+      ),
+      AppLogLineKind.error => (context.l10n.logError, palette.statusError),
     };
 
     return Container(

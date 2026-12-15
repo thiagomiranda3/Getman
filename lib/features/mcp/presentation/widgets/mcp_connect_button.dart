@@ -12,6 +12,7 @@ import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// CONNECT / DISCONNECT button for MCP requests, driven by the MCP connection
 /// status for this tab. Resolves `{{var}}` in the endpoint URL + headers at
@@ -97,8 +98,8 @@ class McpConnectButton extends StatelessWidget {
             ),
             child: Text(
               connected
-                  ? (isNarrow ? 'STOP' : 'DISCONNECT')
-                  : (connecting ? '...' : 'CONNECT'),
+                  ? (isNarrow ? context.l10n.stop : context.l10n.disconnect)
+                  : (connecting ? '...' : context.l10n.connect),
               style: TextStyle(
                 fontSize: layout.fontSizeTitle,
                 fontWeight: context.appTypography.displayWeight,

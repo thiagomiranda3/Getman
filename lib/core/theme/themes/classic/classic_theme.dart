@@ -295,7 +295,7 @@ ThemeData classicTheme(
       typography,
       decoration,
       calmMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'No response yet.'),
+      AppCopy(emptyResponse: (strings) => strings.noResponse),
       defaultAppComponents(),
     ],
   );

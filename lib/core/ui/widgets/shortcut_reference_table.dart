@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Renders every [shortcutCatalog] entry, grouped by section, as a row:
 /// title + description on the left, the key combo as bordered key caps on
@@ -22,7 +23,10 @@ class ShortcutReferenceTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     String? section;
-    for (final entry in shortcutCatalog(useMeta: useMeta ?? useMetaShortcuts)) {
+    for (final entry in shortcutCatalog(
+      localizations: context.l10n,
+      useMeta: useMeta ?? useMetaShortcuts,
+    )) {
       if (entry.section != section) {
         section = entry.section;
         children.add(_ShortcutSection(label: section));

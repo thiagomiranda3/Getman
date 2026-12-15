@@ -21,6 +21,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
 /// Cmd/Ctrl+K palette: fuzzy-jump to a saved request, switch environment, or
@@ -67,7 +68,14 @@ class _CommandPaletteState extends State<CommandPalette> {
   // changes (results reorder).
   final ValueNotifier<int> _selected = ValueNotifier<int>(0);
   final Debouncer _debouncer = Debouncer();
-  late final List<_Command> _all = _buildCommands();
+  late List<_Command> _all;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _all = _buildCommands();
+  }
+
   // Latest results, cached from the list builder so the key handlers can move
   // the selection / run a row without recomputing on every event.
   List<_Command> _currentResults = const [];
@@ -175,8 +183,8 @@ class _CommandPaletteState extends State<CommandPalette> {
 
     cmds.add(
       _Command(
-        label: 'No Environment',
-        subtitle: 'Environment',
+        label: context.l10n.noEnvironment,
+        subtitle: context.l10n.environmentLabel,
         icon: Icons.layers_clear_outlined,
         run: () =>
             widget.settingsBloc.add(const UpdateActiveEnvironmentId(null)),
@@ -186,7 +194,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       cmds.add(
         _Command(
           label: env.name,
-          subtitle: 'Environment',
+          subtitle: context.l10n.environmentLabel,
           icon: Icons.layers_outlined,
           run: () => widget.settingsBloc.add(UpdateActiveEnvironmentId(env.id)),
         ),
@@ -197,7 +205,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       cmds.add(
         _Command(
           label: t.displayName,
-          subtitle: 'Theme',
+          subtitle: context.l10n.themeLabel,
           icon: Icons.palette_outlined,
           run: () => widget.settingsBloc.add(UpdateThemeId(t.id)),
         ),
@@ -218,8 +226,8 @@ class _CommandPaletteState extends State<CommandPalette> {
     for (final config in widget.historyBloc.state.history) {
       cmds.add(
         _Command(
-          label: config.url.isEmpty ? '(NO URL)' : config.url,
-          subtitle: 'History',
+          label: config.url.isEmpty ? context.l10n.noUrl : config.url,
+          subtitle: context.l10n.historyLabel,
           icon: Icons.history,
           matchExtra: '${config.method} ${config.statusCode ?? ''}',
           run: () => widget.tabsBloc.add(
@@ -248,7 +256,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         out.add(
           _Command(
             label: node.name,
-            subtitle: path.isEmpty ? 'Request' : path,
+            subtitle: path.isEmpty ? context.l10n.requestLabel : path,
             icon: Icons.http,
             matchExtra: config == null ? '' : '${config.method} ${config.url}',
             run: () => widget.tabsBloc.add(
@@ -310,7 +318,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: const Text('COMMAND PALETTE'),
+      title: Text(context.l10n.palette),
       content: SizedBox(
         width: context.isDialogFullscreen ? double.maxFinite : 520,
         child: Column(
@@ -322,11 +330,9 @@ class _CommandPaletteState extends State<CommandPalette> {
               autofocus: true,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(
-                hintText:
-                    'Jump to a request, history entry, environment, '
-                    'or theme…',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: context.l10n.paletteSearch,
+                prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),
               onChanged: _onQueryChanged,
@@ -346,7 +352,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                     return Padding(
                       padding: EdgeInsets.all(layout.pagePadding),
                       child: Text(
-                        'NO MATCHES',
+                        context.l10n.noMatches,
                         style: TextStyle(
                           fontWeight: context.appTypography.titleWeight,
                           color: Theme.of(

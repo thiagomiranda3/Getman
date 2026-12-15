@@ -20,6 +20,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Editor for `urlencoded` / `multipart` form bodies. Backs the list of
 /// [MultipartFieldEntity] on `config.formFields`. When [allowFiles] is true
@@ -105,7 +106,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
     if (picked.path == null) {
       showAppSnackBar(
         context,
-        'File uploads need the desktop or mobile app.',
+        context.l10n.uploadNative,
       );
       return;
     }
@@ -172,7 +173,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
       autocorrect: false,
       enableSuggestions: false,
       decoration: InputDecoration(
-        hintText: 'KEY',
+        hintText: context.l10n.fieldKey,
         isDense: true,
         contentPadding: fieldPadding,
       ),
@@ -186,7 +187,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
 
     final valueWidget = row.isFile
         ? _FilePickButton(
-            label: row.fileLabel,
+            label: row.fileName ?? context.l10n.chooseFile,
             onTap: () => _pickFile(row),
           )
         : VariableTextField(
@@ -197,7 +198,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
             onChanged: (_) => _emit(),
             style: textStyle,
             decoration: InputDecoration(
-              hintText: 'VALUE',
+              hintText: context.l10n.value,
               isDense: true,
               contentPadding: fieldPadding,
             ),
@@ -218,7 +219,9 @@ class _FormDataEditorState extends State<FormDataEditor> {
               size: layout.isCompact ? 20 : 24,
               color: theme.colorScheme.onSurface,
             ),
-            tooltip: row.isFile ? 'Use a text value' : 'Attach a file',
+            tooltip: row.isFile
+                ? context.l10n.useText
+                : context.l10n.attachFile,
             onPressed: () {
               setState(() => row.isFile = !row.isFile);
               _emit();
@@ -349,8 +352,6 @@ class _RowState {
   // No UI input yet; preserved here so a content type set via import / the
   // workspace mirror survives an edit instead of being dropped on re-emit.
   String? contentType;
-
-  String get fileLabel => fileName ?? 'CHOOSE FILE';
 
   MultipartFieldEntity toEntity() => MultipartFieldEntity(
     name: nameController.text,

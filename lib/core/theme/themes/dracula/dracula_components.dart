@@ -14,6 +14,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_palette.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents draculaComponents({bool reduceEffects = false}) {
   return defaultAppComponents().copyWith(
@@ -46,7 +47,7 @@ AppComponents draculaComponents({bool reduceEffects = false}) {
     dataRow: (context, {required label, required value, highlight = false}) =>
         ConsoleKvRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) => BlinkingCursor(
-      label: label ?? 'awaiting response…',
+      label: label ?? context.l10n.awaitResponse,
       animate: !reduceEffects,
     ),
     statusBanner: (context, {required state, required message}) =>

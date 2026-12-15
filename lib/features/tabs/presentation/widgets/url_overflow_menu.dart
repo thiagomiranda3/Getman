@@ -2,6 +2,7 @@
 // layout-toggle behind a single "more actions" button.
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/l10n/l10n.dart';
 
 enum _OverflowAction { generateCode, save, toggleLayout }
 
@@ -30,7 +31,7 @@ class UrlOverflowMenu extends StatelessWidget {
     final layout = context.appLayout;
 
     return PopupMenuButton<_OverflowAction>(
-      tooltip: 'More actions',
+      tooltip: context.l10n.moreActions,
       position: PopupMenuPosition.under,
       color: theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
@@ -59,7 +60,7 @@ class UrlOverflowMenu extends StatelessWidget {
           child: _menuRow(
             context,
             isSaved ? Icons.save : Icons.save_as,
-            isSaved ? 'UPDATE REQUEST' : 'SAVE TO COLLECTION',
+            isSaved ? context.l10n.updateRequest : context.l10n.saveCollection,
             theme.colorScheme.secondary,
           ),
         ),
@@ -68,7 +69,7 @@ class UrlOverflowMenu extends StatelessWidget {
           child: _menuRow(
             context,
             Icons.code,
-            'GENERATE CODE',
+            context.l10n.generateCode,
             theme.colorScheme.secondary,
           ),
         ),
@@ -79,7 +80,9 @@ class UrlOverflowMenu extends StatelessWidget {
             isVerticalLayout
                 ? Icons.view_column_rounded
                 : Icons.view_agenda_rounded,
-            isVerticalLayout ? 'HORIZONTAL LAYOUT' : 'VERTICAL LAYOUT',
+            isVerticalLayout
+                ? context.l10n.horizontalTitle
+                : context.l10n.verticalTitle,
             theme.colorScheme.onSurface,
           ),
         ),

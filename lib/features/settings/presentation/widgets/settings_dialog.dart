@@ -31,6 +31,7 @@ import 'package:getman/features/settings/presentation/widgets/git_identity_setti
 import 'package:getman/features/settings/presentation/widgets/settings_pane.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_shortcuts_tab.dart';
 import 'package:getman/features/updates/presentation/widgets/update_settings_section.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Fixed width of the small numeric input boxes (history limit, timeouts, …).
 const double _numberFieldWidth = 96;
@@ -66,12 +67,12 @@ class SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<SettingsDialog>
     with SingleTickerProviderStateMixin {
   // Order must match SettingsTab (its index selects the tab + the pane).
-  static const _tabLabels = <String>[
-    'GENERAL',
-    'APPEARANCE',
-    'NETWORK',
-    'WORKSPACE',
-    'SHORTCUTS',
+  List<String> get _tabLabels => <String>[
+    context.l10n.general,
+    context.l10n.appearance,
+    context.l10n.network,
+    context.l10n.workspace,
+    context.l10n.shortcuts,
   ];
 
   late final TabController _tabController;
@@ -100,7 +101,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: _tabLabels.length,
+      length: SettingsTab.values.length,
       initialIndex: widget.initialTab.index,
       vsync: this,
     );
@@ -281,6 +282,13 @@ class _SettingsDialogState extends State<SettingsDialog>
               labels: _tabLabels,
               isScrollable: true,
               tabKeyPrefix: 'settingstab',
+              tabIds: const [
+                'GENERAL',
+                'APPEARANCE',
+                'NETWORK',
+                'WORKSPACE',
+                'SHORTCUTS',
+              ],
               // The tab strip is already framed by a divider above and below; a
               // tab top border would double up against the upper divider.
               topIndicatorBorder: false,
@@ -321,13 +329,13 @@ class _SettingsDialogState extends State<SettingsDialog>
               );
 
         return ResponsiveDialogScaffold(
-          title: const Text('SETTINGS'),
+          title: Text(context.l10n.settings),
           contentPadding: EdgeInsets.zero,
           content: content,
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         );
@@ -341,7 +349,32 @@ class _SettingsDialogState extends State<SettingsDialog>
     final bloc = context.read<SettingsBloc>();
     return settingsPane(context, [
       _SettingRow(
-        title: 'HISTORY LIMIT',
+        title: context.l10n.language,
+        icon: Icons.language,
+        trailing: DropdownButton<String>(
+          key: const ValueKey('language_dropdown'),
+          value: languageOverride(settings.languageCode)?.languageCode ?? '',
+          underline: const SizedBox.shrink(),
+          items: [
+            DropdownMenuItem(
+              value: '',
+              child: Text(context.l10n.systemDefault),
+            ),
+            for (final locale in AppLocalizations.supportedLocales)
+              DropdownMenuItem(
+                value: locale.languageCode,
+                child: Text(lookupAppLocalizations(locale).languageName),
+              ),
+          ],
+          onChanged: (code) {
+            if (code != null) {
+              bloc.add(UpdateLanguageCode(code.isEmpty ? null : code));
+            }
+          },
+        ),
+      ),
+      _SettingRow(
+        title: context.l10n.historyLimit,
         trailing: _numberField(
           context,
           _historyLimitController,
@@ -351,24 +384,23 @@ class _SettingsDialogState extends State<SettingsDialog>
       ),
       _switch(
         context,
-        title: 'SAVE RESPONSE',
+        title: context.l10n.saveResponseTitle,
         value: settings.saveResponseInHistory,
         onChanged: (v) => bloc.add(UpdateSaveResponseInHistory(save: v)),
       ),
       _switch(
         context,
-        title: 'ALWAYS PRETTIFY LARGE RESPONSES',
+        title: context.l10n.prettifyLarge,
         icon: Icons.data_object,
-        subtitle:
-            'Format & highlight big bodies instead of plain text (may be slow)',
+        subtitle: context.l10n.prettifyHint,
         value: settings.alwaysPrettifyLargeResponses,
         onChanged: (v) =>
             bloc.add(UpdateAlwaysPrettifyLargeResponses(value: v)),
       ),
       _SettingRow(
-        title: 'RESPONSE HISTORY (PER TAB)',
+        title: context.l10n.responseLimit,
         icon: Icons.history,
-        subtitle: 'Recent responses kept for time-travel (0 = off)',
+        subtitle: context.l10n.responseLimitHint,
         trailing: _numberField(
           context,
           _responseHistoryLimitController,
@@ -379,9 +411,9 @@ class _SettingsDialogState extends State<SettingsDialog>
       _switch(
         context,
         switchKey: const ValueKey('save_large_responses_switch'),
-        title: 'SAVE LARGE RESPONSES IN HISTORY',
+        title: context.l10n.saveLarge,
         icon: Icons.save_alt,
-        subtitle: 'Off keeps big bodies out of history (metadata only)',
+        subtitle: context.l10n.saveLargeHint,
         value: settings.saveLargeResponsesInHistory,
         onChanged: (v) => bloc.add(UpdateSaveLargeResponsesInHistory(value: v)),
       ),
@@ -394,13 +426,13 @@ class _SettingsDialogState extends State<SettingsDialog>
     return settingsPane(context, [
       _switch(
         context,
-        title: 'DARK MODE',
+        title: context.l10n.darkMode,
         icon: settings.isDarkMode ? Icons.dark_mode : Icons.light_mode,
         value: settings.isDarkMode,
         onChanged: (v) => bloc.add(UpdateDarkMode(isDarkMode: v)),
       ),
       _SettingRow(
-        title: 'THEME',
+        title: context.l10n.theme,
         icon: Icons.palette_outlined,
         trailing: DropdownButton<String>(
           key: const ValueKey('theme_dropdown'),
@@ -420,7 +452,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       ),
       _switch(
         context,
-        title: 'COMPACT MODE',
+        title: context.l10n.compactMode,
         icon: Icons.view_compact,
         value: settings.isCompactMode,
         onChanged: (v) => bloc.add(UpdateCompactMode(isCompactMode: v)),
@@ -433,7 +465,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final layout = context.appLayout;
     return settingsPane(context, [
       _SettingRow(
-        title: 'CONNECT TIMEOUT (ms)',
+        title: context.l10n.connectTimeout,
         trailing: _numberField(
           context,
           _connectTimeoutController,
@@ -441,7 +473,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
       ),
       _SettingRow(
-        title: 'SEND TIMEOUT (ms)',
+        title: context.l10n.sendTimeout,
         trailing: _numberField(
           context,
           _sendTimeoutController,
@@ -449,7 +481,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
       ),
       _SettingRow(
-        title: 'RECEIVE TIMEOUT (ms)',
+        title: context.l10n.receiveTimeout,
         trailing: _numberField(
           context,
           _receiveTimeoutController,
@@ -459,14 +491,14 @@ class _SettingsDialogState extends State<SettingsDialog>
       ),
       _switch(
         context,
-        title: 'FOLLOW REDIRECTS',
+        title: context.l10n.followRedirects,
         icon: Icons.alt_route,
         value: settings.followRedirects,
         onChanged: (v) => bloc.add(UpdateFollowRedirects(value: v)),
       ),
       if (settings.followRedirects)
         _SettingRow(
-          title: 'MAX REDIRECTS',
+          title: context.l10n.maxRedirects,
           trailing: _numberField(
             context,
             _maxRedirectsController,
@@ -475,19 +507,19 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
       _switch(
         context,
-        title: 'VERIFY SSL',
+        title: context.l10n.verifySsl,
         icon: Icons.lock_outline,
         value: settings.verifySsl,
         onChanged: (v) => bloc.add(UpdateVerifySsl(value: v)),
       ),
       _SettingRow(
-        title: 'PROXY (host:port)',
+        title: context.l10n.proxy,
         below: TextField(
           controller: _proxyController,
           autocorrect: false,
           enableSuggestions: false,
           decoration: InputDecoration(
-            hintText: 'e.g. 127.0.0.1:8888',
+            hintText: context.l10n.proxyExample,
             isDense: true,
             contentPadding: EdgeInsets.symmetric(
               horizontal: layout.inputPadding,
@@ -502,7 +534,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       ),
       const ClientCertificateTile(),
       _SettingRow(
-        title: 'COOKIES',
+        title: context.l10n.cookies,
         icon: Icons.cookie_outlined,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -510,11 +542,11 @@ class _SettingsDialogState extends State<SettingsDialog>
             TextButton(
               key: const ValueKey('cookies_manage_button'),
               onPressed: () => CookieManagerDialog.show(context),
-              child: const Text('MANAGE'),
+              child: Text(context.l10n.manage),
             ),
             TextButton(
               onPressed: () => _confirmClearCookies(context),
-              child: const Text('CLEAR'),
+              child: Text(context.l10n.clear),
             ),
           ],
         ),
@@ -533,15 +565,15 @@ class _SettingsDialogState extends State<SettingsDialog>
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'Clear cookies?',
-        message:
-            'Removes every stored cookie from the jar. This cannot be undone.',
-        confirmLabel: 'CLEAR',
+        title: context.l10n.clearCookies,
+        message: context.l10n.clearCookieWarning,
+        confirmLabel: context.l10n.clear,
         onConfirm: () async {
           final messenger = ScaffoldMessenger.of(context);
+          final strings = context.l10n;
           final store = context.read<CookieStore>();
           await store.clear();
-          showAppSnackBarVia(messenger, 'Cookie jar cleared');
+          showAppSnackBarVia(messenger, strings.cookiesCleared);
         },
       ),
     );

@@ -44,6 +44,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/large_respons
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_large_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/response_media_panel.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// How the response body is displayed in the sub-threshold path.
@@ -165,8 +166,23 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   void initState() {
     super.initState();
     _editorFindController = CodeFindController(widget.responseController);
+  }
+
+  AppLocalizations? _strings;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final strings = context.l10n;
+    if (identical(_strings, strings)) return;
+    final firstBuild = _strings == null;
+    _strings = strings;
     final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
-    unawaited(_syncBody(tab?.response?.body));
+    final body = tab?.response?.body;
+    // Locale changes only affect the two persisted metadata markers.
+    if (firstBuild || isResponseBodyPlaceholder(body)) {
+      unawaited(_syncBody(body));
+    }
   }
 
   @override
@@ -219,9 +235,12 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     // into the editor. The over-1-MB sentinel is known non-JSON, so render it
     // as plain text rather than spawning an isolate to fail-parse it.
     final isPlaceholder = isResponseBodyPlaceholder(rawBody);
-    final text = (_mode == _BodyMode.raw || isPlaceholder)
-        ? (rawBody ?? '')
-        : await JsonUtils.prettify(rawBody);
+    final text = switch (rawBody) {
+      kResponseBodyTooLargePlaceholder => _strings!.bodyNotSaved,
+      kHistoryBodyNotKeptPlaceholder => _strings!.bodyNotInHistory,
+      _ when _mode == _BodyMode.raw => rawBody ?? '',
+      _ => await JsonUtils.prettify(rawBody),
+    };
     // Only apply if no newer sync was started and we're still mounted.
     if (!mounted || syncId != _pendingSyncId) return;
     // Formatting can expand a compact response beyond the editor's budget.
@@ -306,7 +325,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         if (_mode == _BodyMode.tree) _mode = _BodyMode.pretty;
       }
     });
-    if (!treeOk) showAppSnackBar(context, 'Not a JSON object/array');
+    if (!treeOk) showAppSnackBar(context, context.l10n.invalidTree);
   }
 
   /// Resets tree state (large mode has no tree). Call inside a setState.
@@ -552,27 +571,18 @@ class _BodyModeToggle extends StatelessWidget {
         spacing: layout.tabSpacing,
         runSpacing: layout.tabSpacing,
         children: [
-          _seg(context, 'PRETTY', mode == _BodyMode.pretty, true, () {
-            onChanged(_BodyMode.pretty);
-          }),
-          _seg(context, 'RAW', mode == _BodyMode.raw, true, () {
-            onChanged(_BodyMode.raw);
-          }),
-          _seg(context, 'TREE', mode == _BodyMode.tree, treeEnabled, () {
-            onChanged(_BodyMode.tree);
-          }),
+          _seg(context, _BodyMode.pretty, context.l10n.pretty),
+          _seg(context, _BodyMode.raw, context.l10n.raw),
+          _seg(context, _BodyMode.tree, context.l10n.tree),
         ],
       ),
     );
   }
 
-  Widget _seg(
-    BuildContext context,
-    String label,
-    bool active,
-    bool enabled,
-    VoidCallback onTap,
-  ) {
+  Widget _seg(BuildContext context, _BodyMode target, String label) {
+    final active = target == mode;
+    final enabled = target != _BodyMode.tree || treeEnabled;
+    void onTap() => onChanged(target);
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final activeBg = context.appPalette.selectorActive;
@@ -585,7 +595,7 @@ class _BodyModeToggle extends StatelessWidget {
     final onActive = activeIsDark ? Colors.white : Colors.black;
     final disabledColor = theme.colorScheme.onSurface.withValues(alpha: 0.35);
     final seg = Container(
-      key: ValueKey('body_toggle_$label'),
+      key: ValueKey('body_toggle_${target.name.toUpperCase()}'),
       padding: EdgeInsets.symmetric(
         horizontal: layout.badgePaddingHorizontal + 4,
         vertical: layout.badgePaddingVertical + 2,
@@ -608,7 +618,7 @@ class _BodyModeToggle extends StatelessWidget {
     );
     if (!enabled) {
       return Tooltip(
-        message: 'Tree view needs a JSON object/array under the size limit',
+        message: context.l10n.treeHint,
         child: seg,
       );
     }

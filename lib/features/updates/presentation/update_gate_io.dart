@@ -23,6 +23,7 @@ import 'package:getman/features/updates/presentation/update_decision.dart';
 import 'package:getman/features/updates/presentation/update_phase.dart';
 import 'package:getman/features/updates/presentation/widgets/update_dialog.dart';
 import 'package:getman/features/updates/presentation/widgets/update_download_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:updat/updat.dart';
@@ -224,9 +225,10 @@ class _UpdateGateState extends State<UpdateGate> {
     if (!controller.manualInFlight && !settings.checkForUpdatesOnStartup) {
       return null;
     }
+    final strings = context.l10n;
     final release = await controller.fetchLatestRelease(_platform);
     if (release == null) {
-      throw StateError('Failed to fetch the latest release.');
+      throw StateError(strings.fetchReleaseFailed);
     }
     return release.version;
   }
@@ -275,8 +277,8 @@ class _UpdateGateState extends State<UpdateGate> {
     showAppSnackBar(
       context,
       ok
-          ? 'Opening the release page in your browser…'
-          : "Couldn't open your browser. Download from $_releasesUrl",
+          ? context.l10n.openingRelease
+          : context.l10n.browserFailed(_releasesUrl),
     );
   }
 
@@ -343,7 +345,7 @@ class _UpdateGateState extends State<UpdateGate> {
           if (!_inAppDownloadInFlight || !mounted) return;
           _inAppDownloadInFlight = false;
           _popDownloadDialogIfOpen();
-          showAppSnackBar(context, 'The update download timed out.');
+          showAppSnackBar(context, context.l10n.downloadTimeout);
           // If updat's downloader resolves after this fires, `_onStatus`'s
           // readyToInstall/error branches see `_inAppDownloadInFlight ==
           // false` and no-op, so a late completion is a harmless no-op rather
@@ -382,8 +384,7 @@ class _UpdateGateState extends State<UpdateGate> {
     _popDownloadDialogIfOpen();
     showAppSnackBar(
       context,
-      'Update downloaded to ${installer.path}, but it could not be opened — '
-      'run it manually.',
+      context.l10n.installerFailed(installer.path),
     );
   }
 
@@ -420,20 +421,20 @@ class _UpdateGateState extends State<UpdateGate> {
         case UpdatePhase.upToDate:
           if (controller.manualInFlight) {
             controller.manualInFlight = false;
-            showAppSnackBar(context, "You're on the latest version.");
+            showAppSnackBar(context, context.l10n.upToDate);
           }
         case UpdatePhase.error:
           if (inAppTerminal) {
             // The in-app download failed (not a version check): unblock the
             // UI and keep the app running.
             _popDownloadDialogIfOpen();
-            showAppSnackBar(context, "Couldn't download the update.");
+            showAppSnackBar(context, context.l10n.downloadFailed);
           } else if (controller.manualInFlight) {
             // A failed *check* only matters to surface when the user
             // explicitly pressed "Check for updates"; background checks stay
             // quiet.
             controller.manualInFlight = false;
-            showAppSnackBar(context, "Couldn't check for updates.");
+            showAppSnackBar(context, context.l10n.checkFailed);
           }
         case UpdatePhase.readyToInstall:
           if (inAppTerminal) {

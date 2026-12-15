@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Empty-state shown in the content area when no tabs are open: a hint + a
 /// "NEW REQUEST" button.
@@ -26,7 +27,7 @@ class EmptyTabsPlaceholder extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'NO OPEN TABS',
+            context.l10n.noOpenTabs,
             style: TextStyle(
               fontSize: context.appLayout.fontSizeSubtitle,
               fontWeight: context.appTypography.displayWeight,
@@ -38,8 +39,8 @@ class EmptyTabsPlaceholder extends StatelessWidget {
             // Shortcuts are platform-exclusive (⌘ on macOS, Ctrl elsewhere) —
             // Ctrl+N does nothing on a Mac, so the hint must match.
             Theme.of(context).platform == TargetPlatform.macOS
-                ? 'PRESS ⌘N TO CREATE A NEW REQUEST'
-                : 'PRESS CTRL+N TO CREATE A NEW REQUEST',
+                ? context.l10n.newRequestMac
+                : context.l10n.newRequestCtrl,
             style: TextStyle(
               fontSize: context.appLayout.fontSizeNormal,
               fontWeight: context.appTypography.titleWeight,
@@ -56,7 +57,7 @@ class EmptyTabsPlaceholder extends StatelessWidget {
                   vertical: context.appLayout.buttonPaddingVertical,
                 ),
               ),
-              child: const Text('NEW REQUEST'),
+              child: Text(context.l10n.newRequest),
             ),
           ),
         ],

@@ -13,6 +13,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:pdfx/pdfx.dart';
 
 /// Renders a PDF response inline via pdfx (native pdfium).
@@ -94,7 +95,7 @@ class _PdfResponseViewState extends State<PdfResponseView> {
         color: context.appPalette.codeBackground,
         child: Center(
           child: Text(
-            'Cannot render PDF',
+            context.l10n.renderPdf,
             style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           ),
         ),
@@ -118,7 +119,7 @@ class _PdfResponseViewState extends State<PdfResponseView> {
               const Center(child: CircularProgressIndicator()),
           errorBuilder: (_, error) => Center(
             child: Text(
-              'Cannot render PDF: $error',
+              context.l10n.pdfError(error),
               style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             ),
           ),

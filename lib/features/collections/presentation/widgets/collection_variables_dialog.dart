@@ -10,6 +10,7 @@ import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Editor for a folder's collection-scoped variables (with per-row secret
 /// toggles). Local state is committed on SAVE via [UpdateNodeVariables].
@@ -60,7 +61,7 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
   @override
   Widget build(BuildContext context) {
     return ResponsiveDialogScaffold(
-      title: Text('VARIABLES — ${widget.node.name}'),
+      title: Text(context.l10n.variablesTitle(widget.node.name)),
       content: SizedBox(
         width: 480,
         height: 420,
@@ -86,9 +87,9 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('CANCEL'),
+          child: Text(context.l10n.cancel),
         ),
-        TextButton(onPressed: _save, child: const Text('SAVE')),
+        TextButton(onPressed: _save, child: Text(context.l10n.save)),
       ],
     );
   }

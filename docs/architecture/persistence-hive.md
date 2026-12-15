@@ -107,7 +107,9 @@ interrupting editing.
 - **`skippedUpdateVersion`** at `HiveField(26)` (nullable; set via `SetSkippedUpdateVersion` when the user picks "Skip this version"). A still-newer release prompts again because `shouldPromptForUpdate` only suppresses the exact skipped version — the stored value is never cleared.
 - **`gitUserName`** at `HiveField(28)` and **`gitUserEmail`** at `HiveField(29)` — the git commit identity, used inline (`git -c user.name=…`) by the git-sync feature, never written to the user's global git config.
 
-**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 30.)**
+- **`languageCode`** at `HiveField(30)` — optional language override. Missing or null follows the operating system, including on upgrades.
+
+**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 31.)**
 
 ## Entity ↔ Model boundary
 

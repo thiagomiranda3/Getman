@@ -39,6 +39,7 @@ class SettingsEntity extends Equatable {
     this.skippedUpdateVersion,
     this.gitUserName,
     this.gitUserEmail,
+    this.languageCode,
   });
   final int historyLimit;
   final bool saveResponseInHistory;
@@ -111,6 +112,9 @@ class SettingsEntity extends Equatable {
   final String? gitUserName;
   final String? gitUserEmail;
 
+  /// Language override. Null follows the system locale.
+  final String? languageCode;
+
   SettingsEntity copyWith({
     int? historyLimit,
     bool? saveResponseInHistory,
@@ -140,6 +144,7 @@ class SettingsEntity extends Equatable {
     Object? skippedUpdateVersion = _unchanged,
     Object? gitUserName = _unchanged,
     Object? gitUserEmail = _unchanged,
+    Object? languageCode = _unchanged,
   }) {
     return SettingsEntity(
       historyLimit: historyLimit ?? this.historyLimit,
@@ -194,6 +199,9 @@ class SettingsEntity extends Equatable {
       gitUserEmail: identical(gitUserEmail, _unchanged)
           ? this.gitUserEmail
           : gitUserEmail as String?,
+      languageCode: identical(languageCode, _unchanged)
+          ? this.languageCode
+          : languageCode as String?,
     );
   }
 
@@ -241,5 +249,6 @@ class SettingsEntity extends Equatable {
     skippedUpdateVersion,
     gitUserName,
     gitUserEmail,
+    languageCode,
   ];
 }

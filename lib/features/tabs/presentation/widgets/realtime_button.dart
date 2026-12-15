@@ -11,6 +11,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// CONNECT / DISCONNECT button for WebSocket & SSE requests, driven by the
 /// realtime connection status for this tab.
@@ -84,7 +85,9 @@ class RealtimeButton extends StatelessWidget {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: Text(
-              connected ? (isNarrow ? 'STOP' : 'DISCONNECT') : 'CONNECT',
+              connected
+                  ? (isNarrow ? context.l10n.stop : context.l10n.disconnect)
+                  : context.l10n.connect,
               style: TextStyle(
                 fontSize: layout.fontSizeTitle,
                 fontWeight: context.appTypography.displayWeight,

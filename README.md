@@ -113,7 +113,7 @@ ritual, animated backgrounds, and optional sound cues.
 
 | Platform    | Download                                                                                           |
 |-------------|----------------------------------------------------------------------------------------------------|
-| macOS       | `getman-vX.Y.Z-macos-arm64.dmg` — open it, drag `Getman.app` into `/Applications`                  |
+| macOS 12+   | `getman-vX.Y.Z-macos-arm64.dmg` — open it, drag `getman.app` into `/Applications`                  |
 | Windows     | `getman-vX.Y.Z-windows-x64-setup.exe` — run the Inno Setup installer                               |
 | Linux (x64) | `getman-vX.Y.Z-linux-x86_64.AppImage` — `chmod +x getman-*.AppImage && ./getman-*.AppImage`        |
 | Web         | [Open the live demo](https://thiagomiranda3.github.io/Getman/) (CORS applies — see note below)     |

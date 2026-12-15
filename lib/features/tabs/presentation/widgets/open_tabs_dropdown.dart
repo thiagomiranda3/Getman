@@ -27,6 +27,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/open_tab_groups.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Width of the dropdown card: room for badge + ellipsized title + star.
 const double _menuWidth = 320;
@@ -122,7 +123,7 @@ class _OpenTabsDropdownState extends State<OpenTabsDropdown> {
           size: layout.iconSize,
           color: theme.colorScheme.onSurface,
         ),
-        tooltip: 'OPEN TABS',
+        tooltip: context.l10n.openTabs,
         onPressed: _toggleMenu,
       ),
     );
@@ -264,7 +265,7 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                 controller: _searchController,
                 autofocus: true,
                 decoration: InputDecoration(
-                  hintText: 'SEARCH TABS...',
+                  hintText: context.l10n.searchTabs,
                   hintStyle: TextStyle(
                     fontSize: layout.fontSizeSmall,
                     fontWeight: context.appTypography.displayWeight,
@@ -304,12 +305,16 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                     p.activePanelId != n.activePanelId ||
                     p.activeIndex != n.activeIndex,
                 builder: (context, state) {
-                  final groups = filterOpenTabGroups(state.panels, _query);
+                  final groups = filterOpenTabGroups(
+                    state.panels,
+                    _query,
+                    untitled: context.l10n.newRequest,
+                  );
                   if (groups.isEmpty) {
                     return Padding(
                       padding: EdgeInsets.all(layout.inputPadding),
                       child: Text(
-                        'NO MATCHING TABS',
+                        context.l10n.noMatchingTabs,
                         style: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,
@@ -423,7 +428,7 @@ class _OpenTabRow extends StatelessWidget {
             SizedBox(width: layout.tabSpacing),
             Expanded(
               child: Text(
-                tab.displayTitle,
+                tab.titleWithFallback(context.l10n.newRequest),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

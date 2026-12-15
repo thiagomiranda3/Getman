@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 class LargeLineFindGuard extends StatefulWidget {
@@ -123,8 +124,8 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
         initialQuery: _finder.findInputController.text.length <= 1024
             ? _finder.findInputController.text
             : '',
-        fallback: const Center(
-          child: Text('Search the full text. Close search to resume editing.'),
+        fallback: Center(
+          child: Text(context.l10n.fullText),
         ),
         onClose: _finder.close,
       ),

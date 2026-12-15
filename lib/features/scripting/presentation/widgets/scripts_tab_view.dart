@@ -17,6 +17,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:re_highlight/languages/javascript.dart';
 import 'package:re_highlight/re_highlight.dart';
@@ -240,9 +241,8 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                 padding: EdgeInsets.all(context.appLayout.inputPadding),
                 child: Column(
                   children: [
-                    const Text(
-                      'Scripts can read request and environment values. '
-                      'Review both sources before trusting this exact content.',
+                    Text(
+                      context.l10n.scriptWarning,
                     ),
                     TextButton(
                       onPressed: () async {
@@ -253,24 +253,24 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                         final approved = await showDialog<bool>(
                           context: context,
                           builder: (context) => AlertDialog(
-                            title: const Text('REVIEW SCRIPTS'),
+                            title: Text(context.l10n.reviewScripts),
                             content: SingleChildScrollView(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text('PRE-REQUEST'),
+                                  Text(context.l10n.preRequest),
                                   Text(
                                     scripts.preRequestEnabled
-                                        ? 'ENABLED'
-                                        : 'DISABLED',
+                                        ? context.l10n.enabled
+                                        : context.l10n.disabled,
                                   ),
                                   SelectableText(scripts.preRequest),
-                                  const Text('POST-RESPONSE'),
+                                  Text(context.l10n.postResponse),
                                   Text(
                                     scripts.postResponseEnabled
-                                        ? 'ENABLED'
-                                        : 'DISABLED',
+                                        ? context.l10n.enabled
+                                        : context.l10n.disabled,
                                   ),
                                   SelectableText(scripts.postResponse),
                                 ],
@@ -279,11 +279,11 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(context, false),
-                                child: const Text('CANCEL'),
+                                child: Text(context.l10n.cancel),
                               ),
                               TextButton(
                                 onPressed: () => Navigator.pop(context, true),
-                                child: const Text('TRUST EXACT CONTENT'),
+                                child: Text(context.l10n.trustExact),
                               ),
                             ],
                           ),
@@ -302,14 +302,14 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                           }
                         }
                       },
-                      child: const Text('TRUST SCRIPTS'),
+                      child: Text(context.l10n.trustScripts),
                     ),
                   ],
                 ),
               ),
             BrandedTabBar(
               controller: _tabs,
-              labels: const ['PRE-REQUEST', 'POST-RESPONSE'],
+              labels: [context.l10n.preRequest, context.l10n.postResponse],
               isScrollable: true,
             ),
             Expanded(
@@ -362,7 +362,13 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                     DropdownMenuItem(
                       value: snippet,
                       child: Text(
-                        snippet.title,
+                        switch (snippet.id) {
+                          'jwt-session' => context.l10n.jwtSession,
+                          'capture-token' => context.l10n.captureToken,
+                          'response-tests' => context.l10n.checkResponse,
+                          'capture-header' => context.l10n.captureHeader,
+                          _ => snippet.title,
+                        },
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -389,7 +395,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                     );
                 controller.replaceSelection(snippet.source);
               },
-              child: const Text('INSERT'),
+              child: Text(context.l10n.insert),
             ),
           ],
         ),
@@ -410,11 +416,11 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
               }
             },
           ),
-          const Text('ENABLED'),
+          Text(context.l10n.enabled),
           const Spacer(),
           TextButton(
             onPressed: () => ScriptHelpDialog.show(context),
-            child: const Text('HELP'),
+            child: Text(context.l10n.help),
           ),
         ],
       ),

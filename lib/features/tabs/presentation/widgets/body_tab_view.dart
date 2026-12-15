@@ -29,6 +29,7 @@ import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
     show kFindPanelHeight;
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Body editor: a body-type selector over conditional sub-editors. RAW keeps
@@ -121,18 +122,22 @@ class _BodyTypeSelector extends StatelessWidget {
   final String tabId;
   final BodyType active;
 
-  static const Map<BodyType, String> _labels = {
-    BodyType.none: 'NONE',
-    BodyType.raw: 'RAW',
-    BodyType.urlencoded: 'FORM',
-    BodyType.multipart: 'MULTIPART',
-    BodyType.binary: 'BINARY',
+  String _id(BodyType type) =>
+      type == BodyType.urlencoded ? 'FORM' : type.name.toUpperCase();
+
+  Map<BodyType, String> _labels(BuildContext context) => {
+    BodyType.none: context.l10n.none,
+    BodyType.raw: context.l10n.raw,
+    BodyType.urlencoded: context.l10n.form,
+    BodyType.multipart: context.l10n.multipart,
+    BodyType.binary: context.l10n.binary,
     BodyType.graphql: 'GRAPHQL',
   };
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
+    final labels = _labels(context);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: layout.pagePadding,
@@ -143,10 +148,12 @@ class _BodyTypeSelector extends StatelessWidget {
         runSpacing: layout.tabSpacing,
         children: [
           for (final type in BodyType.values)
-            if (_labels.containsKey(type))
+            if (labels.containsKey(type))
               _BodyTypeChip(
-                key: ValueKey('bodytype_${_labels[type]!}'),
-                label: _labels[type]!,
+                key: ValueKey(
+                  'bodytype_${_id(type)}',
+                ),
+                label: labels[type]!,
                 active: type == active,
                 onTap: () {
                   final bloc = context.read<TabsBloc>();
@@ -302,9 +309,10 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
                 color: theme.colorScheme.secondary,
                 size: layout.isCompact ? 20 : 24,
               ),
-              tooltip: 'Beautify JSON — $beautifyHint',
+              tooltip: context.l10n.formatTooltip(beautifyHint),
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);
+                final strings = context.l10n;
                 final controller = widget.controller;
                 final original = controller.text;
                 bool isCurrent() =>
@@ -323,11 +331,11 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
                     isCurrent: isCurrent,
                   );
                   if (!applied) return;
-                  showAppSnackBarVia(messenger, 'JSON formatted');
+                  showAppSnackBarVia(messenger, strings.formatted);
                 } else {
                   showAppSnackBarVia(
                     messenger,
-                    'Already formatted or not valid JSON',
+                    strings.alreadyFormatted,
                   );
                 }
               },
@@ -360,7 +368,7 @@ class _GraphqlBodyEditor extends StatelessWidget {
         Expanded(
           flex: 3,
           child: _GraphqlPane(
-            label: 'QUERY',
+            label: context.l10n.query,
             child: TabVariableContextBuilder(
               tabId: tabId,
               builder: (context, varContext) => BodyCodeEditor(
@@ -374,7 +382,7 @@ class _GraphqlBodyEditor extends StatelessWidget {
         Expanded(
           flex: 2,
           child: _GraphqlPane(
-            label: 'VARIABLES (JSON)',
+            label: context.l10n.variablesJson,
             child: _RawBodyEditor(
               tabId: tabId,
               controller: variablesController,
@@ -428,7 +436,7 @@ class _EmptyBodyHint extends StatelessWidget {
     final layout = context.appLayout;
     return Center(
       child: Text(
-        'THIS REQUEST HAS NO BODY',
+        context.l10n.noBody,
         style: TextStyle(
           fontSize: layout.fontSizeTitle,
           fontWeight: context.appTypography.displayWeight,
@@ -451,7 +459,7 @@ class _BinaryBodyPicker extends StatelessWidget {
       if (context.mounted) {
         showAppSnackBar(
           context,
-          'Binary bodies need the desktop or mobile app.',
+          context.l10n.binaryNative,
         );
       }
       return;
@@ -493,7 +501,7 @@ class _BinaryBodyPicker extends StatelessWidget {
                 ),
                 SizedBox(height: layout.sectionSpacing),
                 Text(
-                  name ?? 'NO FILE SELECTED',
+                  name ?? context.l10n.noFile,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: layout.fontSizeNormal,
@@ -504,7 +512,11 @@ class _BinaryBodyPicker extends StatelessWidget {
                 SizedBox(height: layout.sectionSpacing),
                 ElevatedButton(
                   onPressed: () => _pick(context),
-                  child: Text(name == null ? 'CHOOSE FILE' : 'CHANGE FILE'),
+                  child: Text(
+                    name == null
+                        ? context.l10n.chooseFile
+                        : context.l10n.changeFile,
+                  ),
                 ),
               ],
             ),

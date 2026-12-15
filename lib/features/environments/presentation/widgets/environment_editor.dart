@@ -26,6 +26,7 @@ import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 const ListEquality<String> _stringListEquality = ListEquality<String>();
 
@@ -191,7 +192,7 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
           key: const ValueKey('env_name_field'),
           controller: _nameController,
           focusNode: _nameFocus,
-          decoration: const InputDecoration(labelText: 'NAME'),
+          decoration: InputDecoration(labelText: context.l10n.name),
           style: TextStyle(
             fontSize: layout.fontSizeTitle,
             fontWeight: context.appTypography.titleWeight,
@@ -200,7 +201,7 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
         ),
         SizedBox(height: layout.sectionSpacing),
         Text(
-          'VARIABLES',
+          context.l10n.variables,
           style: TextStyle(
             fontSize: layout.fontSizeNormal,
             fontWeight: context.appTypography.titleWeight,

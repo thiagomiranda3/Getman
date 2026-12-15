@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Wraps a data row (header/cookie) and reveals a copy icon on hover that
 /// copies [value] — always the row's VALUE, never the label — to the
@@ -33,8 +34,9 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
 
   Future<void> _copy() async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     await Clipboard.setData(ClipboardData(text: widget.value));
-    showAppSnackBarVia(messenger, 'Value copied');
+    showAppSnackBarVia(messenger, strings.valueCopied);
   }
 
   @override
@@ -59,7 +61,7 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
                   type: MaterialType.transparency,
                   child: IconButton(
                     key: const ValueKey('row_copy_value_button'),
-                    tooltip: 'Copy value',
+                    tooltip: context.l10n.copyValue,
                     visualDensity: VisualDensity.compact,
                     icon: Icon(
                       Icons.copy_outlined,

@@ -12,6 +12,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppLogLineKind _logKindFor(RealtimeDirection d) => switch (d) {
   RealtimeDirection.incoming => AppLogLineKind.incoming,
@@ -82,7 +83,9 @@ class _RealtimePanelState extends State<RealtimePanel> {
             return context.appComponents.statusBanner(
               context,
               state: connected ? AppBannerState.success : AppBannerState.error,
-              message: connected ? 'CONNECTED' : 'DISCONNECTED',
+              message: connected
+                  ? context.l10n.connected
+                  : context.l10n.disconnected,
             );
           },
         ),
@@ -102,8 +105,8 @@ class _RealtimePanelState extends State<RealtimePanel> {
                       return Center(
                         child: Text(
                           kind == RequestKind.sse
-                              ? 'CONNECT TO STREAM EVENTS'
-                              : 'CONNECT TO START MESSAGING',
+                              ? context.l10n.connectForEvents
+                              : context.l10n.connectForMessages,
                           style: TextStyle(
                             fontSize: layout.fontSizeNormal,
                             fontWeight: context.appTypography.titleWeight,
@@ -145,8 +148,8 @@ class _RealtimePanelState extends State<RealtimePanel> {
                       enabled: connected,
                       autocorrect: false,
                       enableSuggestions: false,
-                      decoration: const InputDecoration(
-                        hintText: 'Message…',
+                      decoration: InputDecoration(
+                        hintText: context.l10n.message,
                         isDense: true,
                       ),
                       onSubmitted: (_) => _send(),
@@ -158,7 +161,7 @@ class _RealtimePanelState extends State<RealtimePanel> {
                       key: const ValueKey('realtime_send_button'),
                       onPressed: connected ? _send : null,
                       child: Text(
-                        'SEND',
+                        context.l10n.send,
                         style: TextStyle(
                           fontWeight: context.appTypography.displayWeight,
                         ),

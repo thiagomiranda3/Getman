@@ -17,6 +17,7 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Lists `git stash` entries with pop/drop. Without this, a stash Getman
 /// creates would be invisible work the user cannot get back to.
@@ -59,7 +60,7 @@ class StashListBody extends StatelessWidget {
             width: layout.dialogWidth,
             height: layout.settingsDialogHeight,
             child: stashes.isEmpty
-                ? const Center(child: Text('No stashes.'))
+                ? Center(child: Text(context.l10n.noStashes))
                 : ListView.builder(
                     itemCount: stashes.length,
                     itemBuilder: (context, i) {
@@ -80,14 +81,14 @@ class StashListBody extends StatelessWidget {
                                   : () => context.read<GitSyncBloc>().add(
                                       PopStash(root, s.index),
                                     ),
-                              child: const Text('POP'),
+                              child: Text(context.l10n.popStash),
                             ),
                             TextButton(
                               key: ValueKey('stash_drop_${s.index}'),
                               onPressed: busy
                                   ? null
                                   : () => _confirmDrop(context, s.index),
-                              child: const Text('DROP'),
+                              child: Text(context.l10n.drop),
                             ),
                           ],
                         ),
@@ -98,7 +99,7 @@ class StashListBody extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).maybePop(),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         );
@@ -111,9 +112,9 @@ class StashListBody extends StatelessWidget {
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'DROP STASH',
-        message: 'This discards the stashed changes for good.',
-        confirmLabel: 'DROP',
+        title: context.l10n.dropStash,
+        message: context.l10n.dropWarning,
+        confirmLabel: context.l10n.drop,
         onConfirm: () => bloc.add(DropStash(root, index)),
       ),
     );

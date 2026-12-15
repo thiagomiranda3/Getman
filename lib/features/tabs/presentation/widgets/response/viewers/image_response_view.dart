@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Renders an image response from raw bytes, pannable/zoomable on a themed
 /// surface. Falls back to a short note if the bytes don't decode.
@@ -24,7 +25,7 @@ class ImageResponseView extends StatelessWidget {
               bytes,
               fit: BoxFit.contain,
               errorBuilder: (context, error, stack) => Text(
-                'Cannot decode image',
+                context.l10n.decodeImage,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),

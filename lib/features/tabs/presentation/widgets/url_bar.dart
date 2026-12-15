@@ -54,6 +54,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_kind_method_se
 import 'package:getman/features/tabs/presentation/widgets/revert_tab_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/unresolved_vars_chip.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_overflow_menu.dart';
+import 'package:getman/l10n/l10n.dart';
 
 void _setControllerPreservingEnd(
   TextEditingController controller,
@@ -395,8 +396,8 @@ class _UrlBarState extends State<UrlBar> {
                                   fontWeight: FontWeight.w600,
                                   color: theme.colorScheme.onSurface,
                                 ),
-                                decoration: const InputDecoration(
-                                  hintText: 'Enter URL or paste cURL...',
+                                decoration: InputDecoration(
+                                  hintText: context.l10n.urlHint,
                                   border: InputBorder.none,
                                   enabledBorder: InputBorder.none,
                                   focusedBorder: InputBorder.none,
@@ -438,7 +439,7 @@ class _UrlBarState extends State<UrlBar> {
                                   color: theme.colorScheme.secondary,
                                   size: iconSize,
                                 ),
-                                tooltip: 'Generate code',
+                                tooltip: context.l10n.generateCodeLabel,
                                 // Read the CURRENT config at press time: this
                                 // BlocBuilder's buildWhen excludes config.url
                                 // (the editor must not rebuild per keystroke),
@@ -467,8 +468,8 @@ class _UrlBarState extends State<UrlBar> {
                           if (tab.config.kind == RequestKind.http)
                             Tooltip(
                               message: tab.isSending
-                                  ? 'Cancel request'
-                                  : 'Send — $sendHint',
+                                  ? context.l10n.cancelRequest
+                                  : context.l10n.sendTooltip(sendHint),
                               child: context.appDecoration.wrapInteractive(
                                 child: ElevatedButton(
                                   onPressed: tab.isSending
@@ -515,7 +516,9 @@ class _UrlBarState extends State<UrlBar> {
                                               sendingSpinner,
                                               SizedBox(width: isNarrow ? 4 : 8),
                                               Text(
-                                                isNarrow ? 'STOP' : 'CANCEL',
+                                                isNarrow
+                                                    ? context.l10n.stop
+                                                    : context.l10n.cancel,
                                                 style: TextStyle(
                                                   fontSize:
                                                       layout.fontSizeTitle,
@@ -527,7 +530,7 @@ class _UrlBarState extends State<UrlBar> {
                                             ],
                                           )
                                         : Text(
-                                            'SEND',
+                                            context.l10n.send,
                                             key: const ValueKey('send'),
                                             style: TextStyle(
                                               fontSize: layout.fontSizeTitle,
@@ -601,8 +604,8 @@ class _UrlBarState extends State<UrlBar> {
                                   size: iconSize,
                                 ),
                                 tooltip: tab.collectionNodeId != null
-                                    ? 'Update Request — $saveHint'
-                                    : 'Save to Collection — $saveHint',
+                                    ? context.l10n.updateTooltip(saveHint)
+                                    : context.l10n.saveTooltip(saveHint),
                                 onPressed: widget.onSave,
                               ),
                             ),
@@ -617,8 +620,8 @@ class _UrlBarState extends State<UrlBar> {
                                   size: iconSize,
                                 ),
                                 tooltip: settings.isVerticalLayout
-                                    ? 'Horizontal Layout'
-                                    : 'Vertical Layout',
+                                    ? context.l10n.horizontal
+                                    : context.l10n.vertical,
                                 onPressed: () =>
                                     context.read<SettingsBloc>().add(
                                       UpdateVerticalLayout(

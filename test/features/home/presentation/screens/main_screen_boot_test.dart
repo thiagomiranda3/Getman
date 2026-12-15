@@ -38,6 +38,7 @@ import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/home/presentation/widgets/request_tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/side_menu.dart';
+import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/main.dart';
@@ -176,6 +177,65 @@ void main() {
   });
 
   group('MainScreen full boot', () {
+    testWidgets('language changes live, persists and can follow the OS again', (
+      tester,
+    ) async {
+      final platform = tester.binding.platformDispatcher;
+      addTearDown(platform.clearLocalesTestValue);
+      platform.localesTestValue = const [Locale('pt', 'BR')];
+      await _bootGetman(tester);
+      expect(find.text('ENVIAR').hitTestable(), findsOneWidget);
+      expect(find.text('COLEÇÕES').hitTestable(), findsOneWidget);
+      final ids = _chipTabIds(tester);
+      final readSettings = di.sl<GetSettingsUseCase>();
+      expect((await readSettings()).languageCode, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('settings_button')));
+      await _pumpBounded(tester);
+      expect(find.text('IDIOMA').hitTestable(), findsOneWidget);
+
+      Future<void> choose(String name) async {
+        await tester.tap(find.byKey(const ValueKey('language_dropdown')));
+        await _pumpBounded(tester, rounds: 4);
+        await tester.tap(find.text(name).hitTestable().last);
+        await tester.pump();
+        await _pumpBounded(tester, rounds: 4);
+      }
+
+      await choose('Español');
+      expect(find.text('CONFIGURACIÓN').hitTestable(), findsOneWidget);
+      expect((await readSettings()).languageCode, 'es');
+      platform.localesTestValue = const [Locale('fr', 'CA')];
+      await tester.pump();
+      expect(find.text('CONFIGURACIÓN').hitTestable(), findsOneWidget);
+
+      await choose('Idioma del sistema');
+      expect(find.text('SETTINGS').hitTestable(), findsOneWidget);
+      expect((await readSettings()).languageCode, isNull);
+      await tester.tap(find.text('CLOSE').hitTestable());
+      await _pumpBounded(tester);
+      expect(find.text('SEND').hitTestable(), findsOneWidget);
+      expect(_chipTabIds(tester), ids);
+      platform.localesTestValue = const [Locale('es', 'MX')];
+      await tester.pump();
+      expect(find.text('COLECCIONES').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Spanish settings stay usable on a narrow screen', (
+      tester,
+    ) async {
+      final platform = tester.binding.platformDispatcher;
+      addTearDown(platform.clearLocalesTestValue);
+      platform.localesTestValue = const [Locale('es', 'ES')];
+      await _bootGetman(tester, window: const Size(360, 800));
+      await tester.tap(find.byTooltip('ABRIR MENÚ'));
+      await _pumpBounded(tester);
+      await tester.tap(find.byKey(const ValueKey('settings_button')));
+      await _pumpBounded(tester);
+      expect(find.text('Idioma del sistema').hitTestable(), findsOneWidget);
+    });
+
     testWidgets('boots the desktop shell with the seeded first-run tab', (
       tester,
     ) async {

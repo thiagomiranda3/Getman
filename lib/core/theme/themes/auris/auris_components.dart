@@ -19,6 +19,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// True when an [AurisScheme] is present on the active theme. Every `Auris*`
 /// widget force-unwraps `Theme.of(context).extension<AurisScheme>()!`, so the
@@ -206,7 +207,7 @@ Widget _aurisStatusBadge(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Text(
-          'STATUS ',
+          '${context.l10n.status} ',
           style: TextStyle(
             fontFamily: AurisTokens.fontBody,
             fontFamilyFallback: AurisTokens.fontBodyFallback,
@@ -397,7 +398,7 @@ Widget _aurisSelect(BuildContext context, AppSelectSpec spec) {
     ],
     value: spec.selectedIndex >= 0 ? spec.selectedIndex : null,
     onChanged: spec.onSelected,
-    placeholder: spec.placeholder ?? 'SELECT',
+    placeholder: spec.placeholder ?? context.l10n.select,
   );
 }
 
@@ -439,7 +440,7 @@ Widget _aurisPendingIndicator(
   BuildContext context, {
   String? label,
 }) {
-  return _AurisPendingScan(label: label ?? 'AWAITING SIGNAL');
+  return _AurisPendingScan(label: label ?? context.l10n.awaitSignal);
 }
 
 class _AurisPendingScan extends StatefulWidget {

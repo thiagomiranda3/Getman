@@ -15,6 +15,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents rpgComponents({bool reduceEffects = false}) {
   return defaultAppComponents().copyWith(
@@ -43,7 +44,7 @@ AppComponents rpgComponents({bool reduceEffects = false}) {
     dataRow: (context, {required label, required value, highlight = false}) =>
         QuestLedgerRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) => SummoningRing(
-      label: label ?? 'SUMMONING…',
+      label: label ?? context.l10n.summoning,
       animate: !reduceEffects,
     ),
     statusBanner: (context, {required state, required message}) =>
@@ -254,7 +255,7 @@ class GemBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'STATUS: ',
+            '${context.l10n.status}: ',
             style: TextStyle(
               color: on,
               fontSize: layout.fontSizeSmall,
@@ -695,7 +696,7 @@ class _SummoningRingState extends State<SummoningRing>
               ),
               const SizedBox(height: 12),
               Text(
-                'CASTING SPELL…',
+                context.l10n.castingSpell,
                 style: TextStyle(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                   fontSize: layout.fontSizeSmall,

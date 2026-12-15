@@ -11,6 +11,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 
 const _pickerChannel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
@@ -37,7 +38,10 @@ void main() {
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
+      MaterialApp(
+        theme: classicTheme(Brightness.light),
+        home: const Scaffold(body: SizedBox.shrink()),
+      ),
     );
     return tester.element(find.byType(SizedBox));
   }

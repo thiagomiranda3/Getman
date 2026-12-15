@@ -33,6 +33,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Mirrors collection changes to the on-disk workspace when one is configured,
 /// and imports the workspace from disk once per session BEFORE the first
@@ -128,6 +129,7 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
     // absent. (Tests host it under a Scaffold and assert the snackbar.)
     final messenger =
         ScaffoldMessenger.maybeOf(context) ?? appMessengerKey.currentState;
+    final strings = messenger?.context.l10n ?? english;
     try {
       await sync.withMirroringSuspended(() async {
         final List<CollectionNodeEntity> onDisk;
@@ -138,11 +140,7 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
           // wiped (the in-app tree is left as loaded from Hive) and sync.read
           // has already sticky-blocked mirroring for this root, so the stale
           // forest can never be written over the files on disk.
-          const message =
-              'The workspace on disk could not be read — the in-app tree was '
-              'loaded from local data and mirroring to this workspace is '
-              'paused. Fix or remove the malformed file, then RELOAD FROM '
-              'DISK in Settings → Workspace.';
+          final message = strings.bootReadFailed;
           if (messenger != null) {
             showAppSnackBarVia(messenger, message);
           } else {

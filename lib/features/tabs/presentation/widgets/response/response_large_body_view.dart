@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/utils/byte_format.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Banner shown at the top of the large-response view (bodies over
 /// [kLargeResponseViewerChars]).
@@ -78,10 +79,10 @@ class ResponseLargeBodyView extends StatelessWidget {
           children: [
             Text(
               highlightingOptedIn
-                  ? 'LARGE RESPONSE ($sizeLabel) — HIGHLIGHTING ENABLED'
+                  ? context.l10n.largeHighlight(sizeLabel)
                   : formatted
-                  ? 'LARGE RESPONSE ($sizeLabel) — FORMATTED'
-                  : 'LARGE RESPONSE ($sizeLabel) — HIGHLIGHTING DISABLED',
+                  ? context.l10n.largeFormatted(sizeLabel)
+                  : context.l10n.largePlain(sizeLabel),
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 fontWeight: typography.titleWeight,
@@ -92,7 +93,9 @@ class ResponseLargeBodyView extends StatelessWidget {
               TextButton(
                 onPressed: formatting ? null : onPrettifyAndOptIn,
                 child: Text(
-                  formatting ? 'FORMATTING…' : 'PRETTIFY ANYWAY',
+                  formatting
+                      ? context.l10n.formatting
+                      : context.l10n.prettifyAnyway,
                   style: TextStyle(
                     fontSize: layout.fontSizeSmall,
                     fontWeight: typography.titleWeight,
@@ -103,7 +106,7 @@ class ResponseLargeBodyView extends StatelessWidget {
                 TextButton(
                   onPressed: onShowFull,
                   child: Text(
-                    'SHOW FULL',
+                    context.l10n.showFull,
                     style: TextStyle(
                       fontSize: layout.fontSizeSmall,
                       fontWeight: typography.titleWeight,

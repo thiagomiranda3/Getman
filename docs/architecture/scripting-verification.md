@@ -70,11 +70,12 @@ loads real PDF.js required by the existing pdfx debug plugin; cleanup restores
 the product index and terminates the server/driver. The scripting runtime itself
 loads only checked-in offline assets. See `integration_test/run_scripts_web.sh`.
 
-This workstation's Xcode reports an outdated CoreSimulator and rejects its
-legacy 10.15 deployment target. Native app tests use a temporary xcconfig
-setting `MACOSX_DEPLOYMENT_TARGET = 12.0` through `XCODE_XCCONFIG_FILE`; this does
-not change the product deployment target or system installation. Flutter builds
-and tests must run serially: simultaneous platform builds rewrite shared native
+For this verification run, Xcode rejected the former macOS 10.15 target.
+Native app tests used a temporary xcconfig to target macOS 12. The project
+now targets macOS 12 and handles Xcode 27's universal build checks directly.
+Use the [current build commands](../BUILD.md#macos) for new runs.
+
+Run Flutter builds and tests serially. Simultaneous platform builds rewrite shared native
 asset and shader outputs and can make unrelated tests fail to load artifacts.
 
 The original universal build failed inside Flutter's `release_unpack_macos`:

@@ -32,6 +32,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_config_section
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:uuid/uuid.dart';
 
@@ -217,8 +218,8 @@ class _RequestViewState extends State<RequestView> {
               return const Center(child: CircularProgressIndicator());
             }
             if (_bodyLoader.error != null || _graphqlLoader.error != null) {
-              return const Center(
-                child: Text('Unable to load request editor.'),
+              return Center(
+                child: Text(context.l10n.editorFailed),
               );
             }
             final tab = tabsState.tabs.byId(widget.tabId);
@@ -399,7 +400,7 @@ class _RequestViewState extends State<RequestView> {
       );
       showAppSnackBar(
         context,
-        'REQUEST UPDATED!',
+        context.l10n.requestUpdated,
         duration: const Duration(seconds: 1),
       );
       return;
@@ -423,9 +424,9 @@ class _RequestViewState extends State<RequestView> {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'SAVE TO COLLECTION',
-        initialText: 'NEW REQUEST',
-        hintText: 'REQUEST NAME',
+        title: context.l10n.saveCollection,
+        initialText: context.l10n.newRequest,
+        hintText: context.l10n.requestName,
         onConfirm: (name) {
           // Generate the node id at the call site so the open tab can link to
           // the new node immediately (otherwise it stays unlinked: shows dirty,

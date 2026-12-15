@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/utils/line_diff.dart';
 import 'package:getman/features/collections/domain/logic/semantic_diff.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Read-only render of a [SemanticDiff]: one block per changed field.
 /// Multi-line scalar values (e.g. body) render as a per-line add/remove diff.
@@ -18,7 +19,7 @@ class SemanticDiffView extends StatelessWidget {
     if (diff.isEmpty) {
       return Center(
         child: Text(
-          'No field-level changes',
+          context.l10n.noFieldChanges,
           style: TextStyle(fontWeight: typo.bodyWeight),
         ),
       );

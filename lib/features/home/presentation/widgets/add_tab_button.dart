@@ -7,6 +7,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/hover_highlight.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class AddTabButton extends StatelessWidget {
   const AddTabButton({super.key});
@@ -35,7 +36,7 @@ class AddTabButton extends StatelessWidget {
       child: context.appDecoration.wrapInteractive(
         child: IconButton(
           key: const ValueKey('add_tab_button'),
-          tooltip: 'New Tab — $newTabHint',
+          tooltip: context.l10n.newTabTooltip(newTabHint),
           icon: Icon(
             Icons.add,
             size: layout.addIconSize,

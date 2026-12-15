@@ -13,6 +13,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/utils/variable_autocomplete_query.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
+import 'package:getman/l10n/l10n.dart';
 
 typedef VariableSuggestionsProvider =
     List<VariableSuggestion> Function(String query);
@@ -458,7 +459,9 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
     final isSecret = c.kind == VariableValueKind.secret;
     final isDynamic = c.kind == VariableValueKind.dynamicValue;
     final preview = isSecret ? '••••' : (c.value ?? '');
-    final source = isDynamic ? 'dynamic' : (c.environmentName ?? '');
+    final source = isDynamic
+        ? context.l10n.dynamicValue
+        : (c.environmentName ?? '');
     final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
 
     return InkWell(

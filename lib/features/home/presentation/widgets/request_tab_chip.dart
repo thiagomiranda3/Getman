@@ -25,6 +25,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Delay before the hover tooltip appears, so a quick pass across the tab
 /// strip doesn't flash it. Durations aren't part of the theme extensions; this
@@ -179,7 +180,7 @@ class _RequestTabChipState extends State<RequestTabChip>
           selector: (collState) =>
               dirtyChecker(tab: tab, savedConfigs: collState.configById),
           builder: (context, isDirty) {
-            final title = tab.displayTitle;
+            final title = tab.titleWithFallback(context.l10n.newRequest);
             final displayTitle = title.length > layout.tabTitleMaxLength
                 ? '${title.substring(0, layout.tabTitleMaxLength)}...'
                 : title;
@@ -213,8 +214,8 @@ class _RequestTabChipState extends State<RequestTabChip>
                         ),
                         child: Semantics(
                           tooltip: tab.config.url.isEmpty
-                              ? tab.displayTitle
-                              : '${tab.displayTitle}\n${tab.config.url}',
+                              ? title
+                              : '$title\n${tab.config.url}',
                           child: AnimatedContainer(
                             key: ValueKey(context.appDecoration.tabShape),
                             duration: const Duration(milliseconds: 200),
@@ -318,8 +319,8 @@ class _RequestTabChipState extends State<RequestTabChip>
                       ),
                       child: Semantics(
                         tooltip: tab.config.url.isEmpty
-                            ? tab.displayTitle
-                            : '${tab.displayTitle}\n${tab.config.url}',
+                            ? title
+                            : '$title\n${tab.config.url}',
                         child: AnimatedContainer(
                           // Re-key per theme so a theme switch REPLACES this
                           // container instead of tweening into the new shape.
@@ -476,12 +477,11 @@ class _RequestTabChipState extends State<RequestTabChip>
       unawaited(
         ConfirmDialog.show(
           context,
-          title: 'UNSAVED CHANGES',
+          title: context.l10n.unsaved,
           message: dirtyCount == 1
-              ? '1 TAB HAS UNSAVED CHANGES. ARE YOU SURE YOU WANT TO CLOSE IT?'
-              : '$dirtyCount TABS HAVE UNSAVED CHANGES. ARE YOU SURE YOU '
-                    'WANT TO CLOSE THEM?',
-          confirmLabel: 'CLOSE ANYWAY',
+              ? context.l10n.dirtyTab
+              : context.l10n.dirtyTabs(dirtyCount),
+          confirmLabel: context.l10n.closeAnyway,
           onConfirm: () => tabsBloc.add(buildEvent()),
         ),
       );
@@ -526,7 +526,7 @@ class _RequestTabChipState extends State<RequestTabChip>
         items: <PopupMenuEntry<void>>[
           PopupMenuItem(
             onTap: _handleClose,
-            child: _buildMenuItem(context, Icons.close, 'CLOSE'),
+            child: _buildMenuItem(context, Icons.close, context.l10n.close),
           ),
           PopupMenuItem(
             onTap: () => _bulkClose(
@@ -538,7 +538,7 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: _buildMenuItem(
               context,
               Icons.tab_unselected,
-              'CLOSE OTHERS',
+              context.l10n.closeOthers,
             ),
           ),
           PopupMenuItem(
@@ -551,7 +551,7 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: _buildMenuItem(
               context,
               Icons.keyboard_double_arrow_left,
-              'CLOSE TO THE LEFT',
+              context.l10n.closeLeft,
             ),
           ),
           PopupMenuItem(
@@ -564,7 +564,7 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: _buildMenuItem(
               context,
               Icons.keyboard_double_arrow_right,
-              'CLOSE TO THE RIGHT',
+              context.l10n.closeRight,
             ),
           ),
           PopupMenuItem(
@@ -584,7 +584,7 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: _buildMenuItem(
               context,
               Icons.done_all,
-              'CLOSE SAVED TABS',
+              context.l10n.closeSaved,
             ),
           ),
           PopupMenuItem(
@@ -594,7 +594,7 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: _buildMenuItem(
               context,
               Icons.restore_page_outlined,
-              'REOPEN CLOSED TAB',
+              context.l10n.reopen,
               enabled: tabsBloc.canReopenClosedTab,
             ),
           ),
@@ -602,16 +602,16 @@ class _RequestTabChipState extends State<RequestTabChip>
           PopupMenuItem(
             onTap: () {
               tabsBloc.add(DuplicateTab(tab.tabId));
-              showAppSnackBar(context, 'Tab duplicated');
+              showAppSnackBar(context, context.l10n.duplicated);
             },
-            child: _buildMenuItem(context, Icons.copy, 'DUPLICATE'),
+            child: _buildMenuItem(context, Icons.copy, context.l10n.duplicate),
           ),
           PopupMenuItem(
             onTap: () {
               unawaited(Clipboard.setData(ClipboardData(text: tab.config.url)));
-              showAppSnackBar(context, 'URL copied');
+              showAppSnackBar(context, context.l10n.urlCopied);
             },
-            child: _buildMenuItem(context, Icons.link, 'COPY URL'),
+            child: _buildMenuItem(context, Icons.link, context.l10n.copyUrl),
           ),
           if (canRevert)
             PopupMenuItem(
@@ -625,9 +625,9 @@ class _RequestTabChipState extends State<RequestTabChip>
                   unawaited(
                     ConfirmDialog.show(
                       context,
-                      title: 'REVERT CHANGES?',
-                      message: 'Discard unsaved changes to this request?',
-                      confirmLabel: 'REVERT',
+                      title: context.l10n.revertQuestion,
+                      message: context.l10n.discardQuestion,
+                      confirmLabel: context.l10n.revert,
                       onConfirm: () => tabsBloc.add(
                         RevertTab(tabId: tab.tabId, savedConfig: savedConfig),
                       ),
@@ -638,7 +638,7 @@ class _RequestTabChipState extends State<RequestTabChip>
               child: _buildMenuItem(
                 context,
                 Icons.settings_backup_restore,
-                'REVERT CHANGES',
+                context.l10n.revertChanges,
               ),
             ),
           if (tabsBloc.state.panels.length > 1)
@@ -655,7 +655,7 @@ class _RequestTabChipState extends State<RequestTabChip>
               child: _buildMenuItem(
                 context,
                 Icons.drive_file_move_outline,
-                'MOVE TO PANEL',
+                context.l10n.movePanel,
               ),
             ),
         ],
@@ -719,7 +719,7 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: _buildMenuItem(
               context,
               Icons.add,
-              'NEW PANEL…',
+              context.l10n.newPanelMenu,
             ),
           ),
         ],
@@ -838,7 +838,7 @@ class _TabTooltipCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tab.displayTitle,
+                    tab.titleWithFallback(context.l10n.newRequest),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

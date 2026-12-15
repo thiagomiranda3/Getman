@@ -114,7 +114,7 @@ ThemeData aurisTheme(
       decoration,
       // AURIS HUD motion (Phase E1).
       aurisMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: '// NO SIGNAL'),
+      AppCopy(emptyResponse: (strings) => strings.noSignal),
       // AURIS component slots: each surface maps to its Auris* widget.
       aurisComponents(),
     ],

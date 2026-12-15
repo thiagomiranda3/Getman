@@ -24,6 +24,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
     show kFindDebounce;
+import 'package:getman/l10n/l10n.dart';
 
 /// Find bar + windowed snippet view over a large plain-text [body].
 ///
@@ -213,7 +214,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
                 controller: _query,
                 autofocus: true,
                 decoration: InputDecoration(
-                  hintText: 'FIND...',
+                  hintText: context.l10n.find,
                   isDense: true,
                   prefixIcon: Icon(Icons.search, size: layout.iconSize),
                   suffixIcon: _scanning

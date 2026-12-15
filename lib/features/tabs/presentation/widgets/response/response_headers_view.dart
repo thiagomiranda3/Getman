@@ -18,6 +18,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_row_filter_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// HEADERS tab: lists the response headers as key/value rows with a
 /// magnifier-toggled name+value row filter and a COPY ALL toolbar button.
@@ -40,9 +41,10 @@ class _ResponseHeadersViewState extends State<ResponseHeadersView> {
     List<MapEntry<String, String>> entries,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     final text = [for (final e in entries) '${e.key}: ${e.value}'].join('\n');
     await Clipboard.setData(ClipboardData(text: text));
-    showAppSnackBarVia(messenger, 'Headers copied');
+    showAppSnackBarVia(messenger, strings.headersCopied);
   }
 
   @override
@@ -65,7 +67,7 @@ class _ResponseHeadersViewState extends State<ResponseHeadersView> {
         if (headers == null || headers.isEmpty) {
           return Center(
             child: Text(
-              'NO RESPONSE HEADERS',
+              context.l10n.noResponseHeaders,
               style: TextStyle(
                 fontSize: layout.fontSizeNormal,
                 fontWeight: context.appTypography.displayWeight,
@@ -106,7 +108,7 @@ class _ResponseHeadersViewState extends State<ResponseHeadersView> {
                       size: layout.smallIconSize,
                     ),
                     label: Text(
-                      'COPY ALL',
+                      context.l10n.copyAll,
                       style: TextStyle(
                         fontSize: layout.fontSizeSmall,
                         fontWeight: context.appTypography.titleWeight,
@@ -120,7 +122,7 @@ class _ResponseHeadersViewState extends State<ResponseHeadersView> {
               child: visibleEntries.isEmpty
                   ? Center(
                       child: Text(
-                        'NO MATCHES',
+                        context.l10n.noMatches,
                         key: const ValueKey('row_filter_no_matches'),
                         style: TextStyle(
                           fontSize: layout.fontSizeNormal,

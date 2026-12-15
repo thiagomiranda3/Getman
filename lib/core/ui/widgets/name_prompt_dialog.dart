@@ -2,6 +2,7 @@
 // collections/tabs for rename, new-folder, and save-to-collection flows.
 import 'package:flutter/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Single-line name prompt used across collections / tabs for rename,
 /// new-folder, save-to-collection, etc. Caller receives the final text via
@@ -14,16 +15,16 @@ class NamePromptDialog extends StatefulWidget {
     super.key,
     this.initialText,
     this.hintText,
-    this.confirmLabel = 'SAVE',
-    this.cancelLabel = 'CANCEL',
+    this.confirmLabel,
+    this.cancelLabel,
     this.allowEmpty = false,
     this.multiline = false,
   });
   final String title;
   final String? initialText;
   final String? hintText;
-  final String confirmLabel;
-  final String cancelLabel;
+  final String? confirmLabel;
+  final String? cancelLabel;
   final ValueChanged<String> onConfirm;
 
   /// When true, an empty value is allowed (confirm stays enabled) — used by
@@ -40,8 +41,8 @@ class NamePromptDialog extends StatefulWidget {
     required ValueChanged<String> onConfirm,
     String? initialText,
     String? hintText,
-    String confirmLabel = 'SAVE',
-    String cancelLabel = 'CANCEL',
+    String? confirmLabel,
+    String? cancelLabel,
     bool allowEmpty = false,
     bool multiline = false,
   }) {
@@ -108,7 +109,7 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(widget.cancelLabel),
+          child: Text(widget.cancelLabel ?? context.l10n.cancel),
         ),
         // Disable confirm while the field is empty so the no-op isn't silent
         // (unless empty is explicitly allowed, e.g. clearing a description).
@@ -118,7 +119,7 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
             onPressed: (!widget.allowEmpty && value.text.trim().isEmpty)
                 ? null
                 : _submit,
-            child: Text(widget.confirmLabel),
+            child: Text(widget.confirmLabel ?? context.l10n.save),
           ),
         ),
       ],

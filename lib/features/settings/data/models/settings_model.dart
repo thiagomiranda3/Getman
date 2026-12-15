@@ -41,6 +41,7 @@ class SettingsModel extends HiveObject {
     this.skippedUpdateVersion,
     this.gitUserName,
     this.gitUserEmail,
+    this.languageCode,
   });
 
   factory SettingsModel.fromJson(Map<String, dynamic> json) => SettingsModel(
@@ -74,6 +75,7 @@ class SettingsModel extends HiveObject {
     skippedUpdateVersion: json['skippedUpdateVersion'] as String?,
     gitUserName: json['gitUserName'] as String?,
     gitUserEmail: json['gitUserEmail'] as String?,
+    languageCode: json['languageCode'] as String?,
   );
 
   factory SettingsModel.fromEntity(SettingsEntity entity) => SettingsModel(
@@ -105,6 +107,7 @@ class SettingsModel extends HiveObject {
     skippedUpdateVersion: entity.skippedUpdateVersion,
     gitUserName: entity.gitUserName,
     gitUserEmail: entity.gitUserEmail,
+    languageCode: entity.languageCode,
   );
   @HiveField(0, defaultValue: 100)
   int historyLimit;
@@ -193,6 +196,10 @@ class SettingsModel extends HiveObject {
   @HiveField(29)
   String? gitUserEmail;
 
+  /// Language override. Null follows the system locale.
+  @HiveField(30)
+  String? languageCode;
+
   SettingsModel copyWith({
     int? historyLimit,
     bool? saveResponseInHistory,
@@ -222,6 +229,7 @@ class SettingsModel extends HiveObject {
     Object? skippedUpdateVersion = _unchanged,
     Object? gitUserName = _unchanged,
     Object? gitUserEmail = _unchanged,
+    Object? languageCode = _unchanged,
   }) {
     return SettingsModel(
       historyLimit: historyLimit ?? this.historyLimit,
@@ -276,6 +284,9 @@ class SettingsModel extends HiveObject {
       gitUserEmail: identical(gitUserEmail, _unchanged)
           ? this.gitUserEmail
           : gitUserEmail as String?,
+      languageCode: identical(languageCode, _unchanged)
+          ? this.languageCode
+          : languageCode as String?,
     );
   }
 
@@ -308,6 +319,7 @@ class SettingsModel extends HiveObject {
     'skippedUpdateVersion': skippedUpdateVersion,
     'gitUserName': gitUserName,
     'gitUserEmail': gitUserEmail,
+    'languageCode': languageCode,
   };
 
   SettingsEntity toEntity() => SettingsEntity(
@@ -339,5 +351,6 @@ class SettingsModel extends HiveObject {
     skippedUpdateVersion: skippedUpdateVersion,
     gitUserName: gitUserName,
     gitUserEmail: gitUserEmail,
+    languageCode: languageCode,
   );
 }

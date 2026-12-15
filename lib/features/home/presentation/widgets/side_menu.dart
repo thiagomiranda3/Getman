@@ -13,6 +13,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class SideMenu extends StatelessWidget {
   const SideMenu({super.key});
@@ -40,11 +41,12 @@ class SideMenu extends StatelessWidget {
                   ),
                 ),
               ),
-              child: const BrandedTabBar(
-                labels: ['COLLECTIONS', 'HISTORY'],
+              child: BrandedTabBar(
+                labels: [context.l10n.collections, context.l10n.history],
                 padding: EdgeInsets.zero,
-                labelPadding: EdgeInsets.symmetric(horizontal: 4),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                 tabKeyPrefix: 'menutab',
+                tabIds: const ['COLLECTIONS', 'HISTORY'],
               ),
             ),
             const Expanded(
@@ -105,7 +107,7 @@ class _SideMenuHeader extends StatelessWidget {
                     color: theme.colorScheme.onSurface,
                     size: layout.iconSize,
                   ),
-                  tooltip: 'NEW FOLDER',
+                  tooltip: context.l10n.newFolder,
                   onPressed: () => _showNewFolderDialog(context),
                 ),
               ),
@@ -117,7 +119,7 @@ class _SideMenuHeader extends StatelessWidget {
                     color: theme.colorScheme.onSurface,
                     size: layout.iconSize,
                   ),
-                  tooltip: 'SETTINGS',
+                  tooltip: context.l10n.settings,
                   onPressed: () => _showSettingsDialog(context),
                 ),
               ),
@@ -133,9 +135,9 @@ class _SideMenuHeader extends StatelessWidget {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'NEW FOLDER',
-        hintText: 'FOLDER NAME',
-        confirmLabel: 'CREATE',
+        title: context.l10n.newFolder,
+        hintText: context.l10n.folderName,
+        confirmLabel: context.l10n.create,
         onConfirm: (name) => bloc.add(AddFolder(name)),
       ),
     );

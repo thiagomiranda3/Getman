@@ -303,7 +303,7 @@ ThemeData glassTheme(
       typography,
       effectiveDecoration,
       glassMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'SEND A REQUEST TO SEE THE RESPONSE'),
+      AppCopy(emptyResponse: (strings) => strings.sendForResponse),
       glassComponents(reduceEffects: reduceEffects),
     ],
   );
