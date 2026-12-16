@@ -45,16 +45,21 @@ import 'package:getman/features/home/presentation/widgets/side_menu.dart';
 import 'package:getman/features/home/presentation/widgets/tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
 import 'package:getman/features/home/presentation/widgets/tab_strip_double_click.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_server_dialog.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/open_tabs_dropdown.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_selector.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_all_coordinator.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/features/updates/presentation/update_gate.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -67,6 +72,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   double? _localSideMenuWidth;
+  final _quick = QuickSwitcher();
   final FocusNode _mainFocusNode = FocusNode();
   final ScrollController _tabScrollController = ScrollController();
 
@@ -86,6 +92,7 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   void dispose() {
+    _quick.dispose();
     _mainFocusNode.dispose();
     _tabScrollController.dispose();
     super.dispose();
@@ -283,6 +290,8 @@ class _MainScreenState extends State<MainScreen> {
           builder: (context, tabsState) {
             final activeIndex = tabsState.activeIndex;
             final tabs = tabsState.tabs;
+            final library = context.watch<EditorLibraryCubit?>();
+            final zen = library?.state.zen ?? false;
             final useDrawer =
                 context.useDrawerNav ||
                 (tabsState.isSplit &&
@@ -421,9 +430,10 @@ class _MainScreenState extends State<MainScreen> {
                             .read<CollectionsBloc>()
                             .state
                             .collections,
-                        collectionNodeId: liveTabs[liveIndex].collectionNodeId,
+                        collectionNodeId: liveTabs[liveIndex].variableNodeId,
                       );
-                      context.read<TabsBloc>().add(
+                      dispatchPreflight(
+                        context,
                         SendRequest(
                           tabId: liveTabs[liveIndex].tabId,
                           variables: variables,
@@ -438,27 +448,13 @@ class _MainScreenState extends State<MainScreen> {
                 ),
                 NextTabIntent: CallbackAction<NextTabIntent>(
                   onInvoke: (_) {
-                    // Live-read (K4): stepping from a stale activeIndex lands
-                    // on the wrong neighbor when chords arrive within one
-                    // frame (e.g. two rapid Ctrl+Tab presses).
-                    final s = context.read<TabsBloc>().state;
-                    if (s.tabs.length < 2) return null;
-                    context.read<TabsBloc>().add(
-                      SetActiveIndex((s.activeIndex + 1) % s.tabs.length),
-                    );
+                    _quick.step(context, 1);
                     return null;
                   },
                 ),
                 PrevTabIntent: CallbackAction<PrevTabIntent>(
                   onInvoke: (_) {
-                    // Live-read (K4) — see NextTabIntent above.
-                    final s = context.read<TabsBloc>().state;
-                    if (s.tabs.length < 2) return null;
-                    context.read<TabsBloc>().add(
-                      SetActiveIndex(
-                        (s.activeIndex - 1 + s.tabs.length) % s.tabs.length,
-                      ),
-                    );
+                    _quick.step(context, -1);
                     return null;
                   },
                 ),
@@ -530,27 +526,58 @@ class _MainScreenState extends State<MainScreen> {
               child: Focus(
                 focusNode: _mainFocusNode,
                 child: Scaffold(
-                  drawer: useDrawer ? const Drawer(child: SideMenu()) : null,
-                  body: Stack(
+                  drawer: useDrawer && !zen
+                      ? const Drawer(child: SideMenu())
+                      : null,
+                  body: Column(
                     children: [
-                      if (useDrawer)
-                        _buildDrawerShell(
-                          context,
-                          theme,
-                          tabsState,
-                          activeIndex,
-                          tabs,
-                        )
-                      else
-                        _buildSplitShell(
-                          context,
-                          theme,
-                          tabsState,
-                          activeIndex,
-                          tabs,
-                          currentSideMenuWidth,
+                      AgentBanner(key: agentShellKey),
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            if (zen)
+                              Column(
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton.icon(
+                                      onPressed: library!.toggleZen,
+                                      icon: const Icon(Icons.fullscreen_exit),
+                                      label: Text(context.l10n.workExitZen),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: _buildContent(
+                                      context,
+                                      theme,
+                                      tabsState,
+                                      activeIndex,
+                                      tabs,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else if (useDrawer)
+                              _buildDrawerShell(
+                                context,
+                                theme,
+                                tabsState,
+                                activeIndex,
+                                tabs,
+                              )
+                            else
+                              _buildSplitShell(
+                                context,
+                                theme,
+                                tabsState,
+                                activeIndex,
+                                tabs,
+                                currentSideMenuWidth,
+                              ),
+                            const UpdateGate(),
+                          ],
                         ),
-                      const UpdateGate(),
+                      ),
                     ],
                   ),
                 ),
@@ -699,119 +726,154 @@ class _MainScreenState extends State<MainScreen> {
 
     _ensureActiveTabVisible(activeIndex, tabs, layout);
 
-    return Container(
-      height: layout.tabBarHeight,
-      decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        border: Border(
-          bottom: BorderSide(
-            color: theme.dividerColor,
-            width: layout.borderThick,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (includeMenuButton)
-            Builder(
-              builder: (scaffoldContext) =>
-                  context.appDecoration.wrapInteractive(
-                    child: IconButton(
-                      icon: Icon(Icons.menu, size: layout.iconSize),
-                      tooltip: context.l10n.openMenu,
-                      onPressed: () =>
-                          Scaffold.of(scaffoldContext).openDrawer(),
-                    ),
-                  ),
+    final data = context.read<EditorLibraryCubit?>()?.state.data;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (data != null) GroupRow(data, tabs),
+        Container(
+          height: layout.tabBarHeight,
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor,
+            border: Border(
+              bottom: BorderSide(
+                color: theme.dividerColor,
+                width: layout.borderThick,
+              ),
             ),
-          Expanded(
-            child: context.useTabSwitcher
-                ? TabChip(onRequestClose: _requestCloseConfirmation)
-                // Double-click on the strip's empty area = the "+" button
-                // (Postman parity). Chip clicks are excluded via
-                // TabChipHitTarget below.
-                : TabStripDoubleClickDetector(
-                    onNewTab: () =>
-                        context.read<TabsBloc>().add(const AddTab()),
-                    child: Listener(
-                      onPointerSignal: _handleTabBarPointerSignal,
-                      child: Scrollbar(
-                        controller: _tabScrollController,
-                        thumbVisibility: true,
-                        // Pin the horizontal scrollbar to the bottom edge of
-                        // the strip so it never paints over the tabs' top.
-                        scrollbarOrientation: ScrollbarOrientation.bottom,
-                        thickness: 4,
-                        radius: const Radius.circular(2),
-                        child: ReorderableListView.builder(
-                          scrollController: _tabScrollController,
-                          scrollDirection: Axis.horizontal,
-                          itemCount: tabs.length,
-                          buildDefaultDragHandles: false,
-                          // panelId pins the reorder to the strip actually
-                          // dragged (the builder snapshot's panel — it IS
-                          // this strip): a mid-drag panel switch (Cmd+Shift+],
-                          // reopen-tab) must not apply these indices to
-                          // whichever panel is active at drop time.
-                          onReorderItem: (oldIndex, newIndex) =>
-                              context.read<TabsBloc>().add(
-                                ReorderTabs(
-                                  oldIndex,
-                                  newIndex,
-                                  panelId: panelId,
-                                ),
-                              ),
-                          proxyDecorator: (child, index, animation) => Material(
-                            color: theme.scaffoldBackgroundColor,
-                            elevation: 4,
-                            child: child,
-                          ),
-                          itemBuilder: (context, index) {
-                            final tab = tabs[index];
-                            return _ChipEntrance(
-                              key: ValueKey('tab_${tab.tabId}'),
-                              child: TabChipHitTarget(
-                                child: RequestTabChip(
-                                  tabId: tab.tabId,
-                                  index: index,
-                                  isActive: activeIndex == index,
-                                  onTap: () => context.read<TabsBloc>().add(
-                                    SetActiveIndex(index),
-                                  ),
-                                  onClose: () => _requestCloseConfirmation(
-                                    context,
-                                    tab.tabId,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
+          ),
+          child: Row(
+            children: [
+              if (includeMenuButton)
+                Builder(
+                  builder: (scaffoldContext) =>
+                      context.appDecoration.wrapInteractive(
+                        child: IconButton(
+                          icon: Icon(Icons.menu, size: layout.iconSize),
+                          tooltip: context.l10n.openMenu,
+                          onPressed: () =>
+                              Scaffold.of(scaffoldContext).openDrawer(),
                         ),
                       ),
-                    ),
-                  ),
+                ),
+              Expanded(
+                child: context.useTabSwitcher
+                    ? TabChip(onRequestClose: _requestCloseConfirmation)
+                    // Double-click on the strip's empty area = the "+" button
+                    // (Postman parity). Chip clicks are excluded via
+                    // TabChipHitTarget below.
+                    : TabStripDoubleClickDetector(
+                        onNewTab: () =>
+                            context.read<TabsBloc>().add(const AddTab()),
+                        child: Listener(
+                          onPointerSignal: _handleTabBarPointerSignal,
+                          child: Scrollbar(
+                            controller: _tabScrollController,
+                            thumbVisibility: true,
+                            // Pin the scrollbar to the bottom of
+                            // the strip so it never paints over the tabs' top.
+                            scrollbarOrientation: ScrollbarOrientation.bottom,
+                            thickness: 4,
+                            radius: const Radius.circular(2),
+                            child: ReorderableListView.builder(
+                              scrollController: _tabScrollController,
+                              scrollDirection: Axis.horizontal,
+                              itemCount: tabs.length,
+                              buildDefaultDragHandles: false,
+                              // panelId pins the reorder to the strip actually
+                              // dragged (the builder snapshot's panel — it IS
+                              // this strip): a mid-drag panel switch,
+                              // reopen-tab) must not apply these indices to
+                              // whichever panel is active at drop time.
+                              onReorderItem: (oldIndex, newIndex) =>
+                                  context.read<TabsBloc>().add(
+                                    ReorderTabs(
+                                      oldIndex,
+                                      newIndex,
+                                      panelId: panelId,
+                                    ),
+                                  ),
+                              proxyDecorator: (child, index, animation) =>
+                                  Material(
+                                    color: theme.scaffoldBackgroundColor,
+                                    elevation: 4,
+                                    child: child,
+                                  ),
+                              itemBuilder: (context, index) {
+                                final tab = tabs[index];
+                                final group = data?.groups[tab.tabId];
+                                if (group != null &&
+                                    data!.collapsed.contains(group) &&
+                                    activeIndex != index) {
+                                  return SizedBox.shrink(
+                                    key: ValueKey('hidden_${tab.tabId}'),
+                                  );
+                                }
+                                return _ChipEntrance(
+                                  key: ValueKey('tab_${tab.tabId}'),
+                                  child: TabChipHitTarget(
+                                    child: DecoratedBox(
+                                      position: DecorationPosition.foreground,
+                                      decoration: BoxDecoration(
+                                        border: group == null
+                                            ? null
+                                            : Border(
+                                                top: BorderSide(
+                                                  width: layout.borderThick,
+                                                  color: tabColor(
+                                                    context,
+                                                    data!,
+                                                    group,
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
+                                      child: RequestTabChip(
+                                        tabId: tab.tabId,
+                                        index: index,
+                                        isActive: activeIndex == index,
+                                        onTap: () =>
+                                            context.read<TabsBloc>().add(
+                                              SetActiveIndex(index),
+                                            ),
+                                        onClose: () =>
+                                            _requestCloseConfirmation(
+                                              context,
+                                              tab.tabId,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+              if (context.read<TabsBloc>().state.isSplit)
+                IconButton(
+                  tooltip: context.l10n.closeSplit,
+                  icon: const Icon(Icons.close_fullscreen),
+                  onPressed: () =>
+                      context.read<TabsBloc>().add(const SetSplitView(null)),
+                ),
+              const AddTabButton(),
+              // D1: open-tabs list — desktop/tablet only; compact-phone keeps the
+              // TabSwitcherSheet.
+              if (!context.useTabSwitcher) const OpenTabsDropdown(),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+                child: const PanelSelector(),
+              ),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+                child: const EnvironmentSelector(),
+              ),
+            ],
           ),
-          if (context.read<TabsBloc>().state.isSplit)
-            IconButton(
-              tooltip: context.l10n.closeSplit,
-              icon: const Icon(Icons.close_fullscreen),
-              onPressed: () =>
-                  context.read<TabsBloc>().add(const SetSplitView(null)),
-            ),
-          const AddTabButton(),
-          // D1: open-tabs list — desktop/tablet only; compact-phone keeps the
-          // TabSwitcherSheet.
-          if (!context.useTabSwitcher) const OpenTabsDropdown(),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
-            child: const PanelSelector(),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
-            child: const EnvironmentSelector(),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

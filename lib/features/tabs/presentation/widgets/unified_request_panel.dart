@@ -19,6 +19,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_config_section
     show RequestConfigSection;
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
@@ -202,7 +203,10 @@ class _StatusRibbon extends StatelessWidget {
       buildWhen: (prev, next) {
         final p = prev.tabs.byId(tabId);
         final n = next.tabs.byId(tabId);
-        return p?.response != n?.response ||
+        return !identical(p?.response, n?.response) ||
+            p?.inspection != n?.inspection ||
+            p?.playground != n?.playground ||
+            p?.config.id != n?.config.id ||
             p?.isSending != n?.isSending ||
             p?.responseHistory.length != n?.responseHistory.length ||
             // Time-travel between value-equal responses only moves the
@@ -243,6 +247,7 @@ class _StatusRibbon extends StatelessWidget {
                   label: formatBytes(responseSizeBytes(response)),
                   color: theme.colorScheme.secondary,
                 ),
+                ResponseTools(tab: tab),
                 ResponseHistoryTimeline(
                   tabId: tabId,
                   history: tab.responseHistory,

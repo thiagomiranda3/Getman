@@ -3,6 +3,7 @@
 // request time (bindCancel) so domain code never imports dio directly.
 
 import 'package:getman/core/network/network_service.dart' show NetworkService;
+import 'package:getman/core/network/request_inspection.dart';
 
 /// Pure-Dart cancellation handle carried across the send pipeline.
 ///
@@ -12,6 +13,8 @@ import 'package:getman/core/network/network_service.dart' show NetworkService;
 /// request dispatches is safe — a late [bindCancel] fires immediately so the
 /// in-flight request is still torn down.
 class NetworkCancelHandle {
+  /// Set by the HTTP repository only after the OAuth exchange completes.
+  RequestInspection? inspection;
   bool _cancelled = false;
   String _reason = 'Cancelled';
   void Function(String reason)? _onCancel;

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/backup_codec.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
@@ -13,6 +14,7 @@ import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/features/collections/data/datasources/collections_local_data_source.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/data/repositories/collections_repository_impl.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/cookies/data/hive_cookie_persistence.dart';
 import 'package:getman/features/cookies/data/models/stored_cookie_model.dart';
@@ -31,6 +33,7 @@ import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:getman/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart';
 import 'package:getman/features/tabs/data/repositories/hive_tabs_persistence.dart';
+import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:hive_ce/hive.dart';
 
@@ -43,6 +46,7 @@ class StorageBackend {
     return box;
   }
 
+  late final journal = HiveRequestJournal(Hive.box(HiveBoxes.requestJournal));
   final tabs = HiveTabsPersistence(TabsLocalDataSourceImpl());
   final collections = CollectionsRepositoryImpl(
     CollectionsLocalDataSourceImpl(),
@@ -64,6 +68,7 @@ class StorageBackend {
     HiveBoxes.history,
     HiveBoxes.tabs,
     HiveBoxes.tabsMeta,
+    HiveBoxes.requestJournal,
     HiveBoxes.collections,
     HiveBoxes.cookies,
     HiveBoxes.panels,
@@ -79,6 +84,7 @@ class StorageBackend {
         _open<HttpRequestConfig>(HiveBoxes.history),
         _open<HttpRequestTabModel>(HiveBoxes.tabs),
         _open(HiveBoxes.tabsMeta),
+        _open(HiveBoxes.requestJournal),
         _open<CollectionNode>(HiveBoxes.collections),
         _open<StoredCookieModel>(HiveBoxes.cookies),
         _open<PanelModel>(HiveBoxes.panels),
@@ -114,8 +120,41 @@ class StorageBackend {
       case StorageOperation.backupValidate:
         await BackupCodec.read(args! as Uint8List, apply: false);
         return null;
+      case StorageOperation.collectionLibraryGet:
+        return BackupCodec.decodeLibrary(
+          Hive.box<dynamic>(HiveBoxes.tabsMeta).get(BackupCodec.collectionKey)
+              as String?,
+        );
+      case StorageOperation.collectionLibraryPut:
+        await Hive.box<dynamic>(HiveBoxes.tabsMeta).put(
+          BackupCodec.collectionKey,
+          BackupCodec.encodeLibrary(args! as CollectionLibrary),
+        );
+        return null;
+      case StorageOperation.libraryGet:
+        return Hive.box<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1');
+      case StorageOperation.libraryPut:
+        await Hive.box<dynamic>(
+          HiveBoxes.tabsMeta,
+        ).put('editor_library_v1', args! as String);
+        return null;
       case StorageOperation.backupApply:
         return BackupCodec.read(args! as Uint8List, apply: true);
+      case StorageOperation.revisions:
+        return journal.revisions(args! as String);
+      case StorageOperation.checkpoint:
+        final (config, name) = args! as (HttpRequestConfigEntity, String?);
+        await journal.checkpoint(config, name: name);
+        return null;
+      case StorageOperation.clearRevisions:
+        await journal.clearRevisions(args! as String);
+        return null;
+      case StorageOperation.baseline:
+        return journal.baseline(args! as String);
+      case StorageOperation.setBaseline:
+        final (id, response) = args! as (String, HttpResponseEntity?);
+        await journal.setBaseline(id, response);
+        return null;
       case StorageOperation.tabsGet:
         return tabs.getTabs();
       case StorageOperation.tabsSave:

@@ -1,0 +1,273 @@
+// The same Inspector and baseline controls appear on both metadata ribbons.
+// Ignore comparisons that finish after a later send.
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/core/ui/widgets/response_diff_view.dart';
+import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/core/utils/response_diff_builder.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
+import 'package:getman/features/tabs/domain/usecases/compare_baseline.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/insights_and_pages.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/request_inspector.dart';
+import 'package:getman/l10n/l10n.dart';
+
+class ResponseTools extends StatefulWidget {
+  const ResponseTools({required this.tab, super.key});
+  final HttpRequestTabEntity tab;
+  @override
+  State<ResponseTools> createState() => _ResponseToolsState();
+}
+
+class _ResponseToolsState extends State<ResponseTools> {
+  HttpResponseEntity? _reference;
+  BaselineReport? _report;
+  int _generation = 0;
+  late final RequestJournal? _journal;
+  bool _failed = false;
+  @override
+  void initState() {
+    super.initState();
+    _journal = context.read<RequestJournal?>();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(ResponseTools oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab.config.id != widget.tab.config.id ||
+        oldWidget.tab.playground != widget.tab.playground ||
+        !identical(oldWidget.tab.response, widget.tab.response) ||
+        oldWidget.tab.isSending != widget.tab.isSending) {
+      _reference = null;
+      _report = null;
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    final tab = widget.tab;
+    final generation = ++_generation;
+    final current = tab.response;
+    if (_journal == null ||
+        tab.isSending ||
+        tab.playground != null ||
+        current == null) {
+      return;
+    }
+    try {
+      final before = await _journal.baseline(tab.config.id);
+      if (!mounted || generation != _generation) return;
+      final report = before == null || !canSetBaseline(current)
+          ? null
+          : await compute(compareBaseline, (before: before, after: current));
+      if (mounted && generation == _generation) {
+        setState(() {
+          _failed = false;
+          _reference = before;
+          _report = report;
+        });
+      }
+    } on Object {
+      if (mounted && generation == _generation) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _update(String id, HttpResponseEntity? value) async {
+    try {
+      await _journal!.setBaseline(id, value);
+      if (mounted) await _load();
+    } on Object {
+      if (mounted) showAppSnackBar(context, context.l10n.journalError);
+    }
+  }
+
+  Future<void> _details() async {
+    final s = context.l10n;
+    final before = _reference;
+    final report = _report;
+    final current = widget.tab.response!;
+    final id = widget.tab.config.id;
+    if (_failed) {
+      showAppSnackBar(context, s.journalError);
+      await _load();
+      return;
+    }
+    final label = before == null ? s.useBaseline : s.replaceBaseline;
+    String title(FieldChange kind) => switch (kind) {
+      FieldChange.added => s.addedFields,
+      FieldChange.removed => s.removedFields,
+      FieldChange.type => s.changedTypes,
+      FieldChange.value => s.changedValues,
+    };
+    await showResponsiveDialog<void>(
+      context,
+      builder: (dialog) {
+        void confirm({required bool remove}) {
+          unawaited(
+            ConfirmDialog.show(
+              dialog,
+              title: s.baselineTitle,
+              message: remove ? s.deleteReference : s.baselineConfirm,
+              destructive: remove || before != null,
+              confirmLabel: remove ? s.removeBaseline : label,
+              onConfirm: () {
+                Navigator.of(dialog).pop();
+                unawaited(_update(id, remove ? null : current));
+              },
+            ),
+          );
+        }
+
+        final layout = dialog.appLayout;
+        return ResponsiveDialogScaffold(
+          title: Text(s.baselineTitle),
+          content: SizedBox(
+            width: layout.settingsDialogWidth,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (before != null) ...[
+                    Text(
+                      '${s.baselineTitle} · ${before.statusCode} '
+                      '· ${before.durationMs} ms',
+                    ),
+                    Text(
+                      '${s.baselineCurrent} · ${current.statusCode} '
+                      '· ${current.durationMs} ms',
+                    ),
+                  ],
+                  if (report != null) ...[
+                    SizedBox(height: layout.sectionSpacing),
+                    Text(
+                      report.changed ? s.baselineChanged : s.baselineMatch,
+                      style: Theme.of(dialog).textTheme.titleMedium,
+                    ),
+                    if (report.slower) Text(s.baselineSlower),
+                    for (final e in report.paths.entries) ...[
+                      SizedBox(height: layout.tabSpacing),
+                      Text(
+                        title(e.key),
+                        style: Theme.of(dialog).textTheme.labelLarge,
+                      ),
+                      SelectableText(
+                        e.value.join('\n'),
+                        style: TextStyle(
+                          fontFamily: dialog.appTypography.codeFontFamily,
+                        ),
+                      ),
+                    ],
+                    TextButton(
+                      onPressed: () async {
+                        final model = await ResponseDiffBuilder.build(
+                          before!,
+                          current,
+                        );
+                        if (!dialog.mounted) return;
+                        await showResponsiveDialog<void>(
+                          dialog,
+                          builder: (_) => ResponseDiffView(
+                            model: model,
+                            leftLabel: s.baselineTitle,
+                            rightLabel: s.baselineCurrent,
+                          ),
+                        );
+                      },
+                      child: Text(s.compareResponse),
+                    ),
+                  ],
+                  if (!canSetBaseline(current))
+                    Text(s.baselineLimit)
+                  else
+                    FilledButton(
+                      onPressed: () => confirm(remove: false),
+                      child: Text(label),
+                    ),
+                  if (before != null)
+                    TextButton(
+                      onPressed: () => confirm(remove: true),
+                      child: Text(s.removeBaseline),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: Text(s.close),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = widget.tab;
+    if (tab.isSending || tab.response == null) return const SizedBox.shrink();
+    final s = context.l10n;
+    final changed = _report?.changed;
+    final hint = changed == null
+        ? s.baselineTitle
+        : changed
+        ? s.baselineChanged
+        : s.baselineMatch;
+    return Wrap(
+      children: [
+        if (tab.viewedHistoryEntryId == null &&
+            (tab.inspection?.hops.isNotEmpty ?? false))
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: s.inspectorTitle,
+            onPressed: () => unawaited(showRequestInspector(context, tab)),
+            icon: Icon(Icons.manage_search, size: context.appLayout.iconSize),
+          ),
+        if (_journal != null && tab.responseHistory.isNotEmpty)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: s.workInsights,
+            onPressed: () => unawaited(showInsights(context, tab)),
+            icon: Icon(Icons.insights, size: context.appLayout.iconSize),
+          ),
+        if (_journal != null && tab.config.method == 'GET')
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: s.workPages,
+            onPressed: () => unawaited(showPages(context, tab)),
+            icon: Icon(Icons.skip_next, size: context.appLayout.iconSize),
+          ),
+        if (_journal != null && tab.playground == null)
+          IconButton(
+            key: const ValueKey('response_baseline'),
+            visualDensity: VisualDensity.compact,
+            tooltip: hint,
+            onPressed: _details,
+            icon: Icon(
+              _failed
+                  ? Icons.error_outline
+                  : changed == null
+                  ? Icons.outlined_flag
+                  : changed
+                  ? Icons.warning_amber_rounded
+                  : Icons.check_circle_outline,
+              size: context.appLayout.iconSize,
+              color: changed == true
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+            ),
+          ),
+      ],
+    );
+  }
+}

@@ -13,7 +13,7 @@
 // dialog was open, the delete is a no-op with an informational snackbar.
 //
 // Gotcha: only the LATEST snackbar is undoable — a newer delete replaces the
-// previous snackbar (standard messenger behavior; accepted loss per spec).
+// previous snackbar. Older deletions can still be restored through Trash.
 import 'dart:async';
 
 import 'package:flutter/material.dart';

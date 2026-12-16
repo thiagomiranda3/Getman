@@ -68,6 +68,7 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// How [KeyValueListEditor] translates its own row indices into the host's
@@ -708,6 +709,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
     );
 
     final keyField = TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: widget.fieldPrefix == null
           ? null
           : ValueKey('${widget.fieldPrefix}_key_${widget.rowIndex}'),
@@ -796,6 +798,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
     final Widget valueFieldWithAutocomplete =
         (ctx == null || valController is! VariableHighlightController)
         ? TextField(
+            contextMenuBuilder: toolboxTextMenu,
             key: widget.fieldPrefix == null
                 ? null
                 : ValueKey('${widget.fieldPrefix}_val_${widget.rowIndex}'),

@@ -7,6 +7,7 @@ class HiveBoxes {
 
   static const String settings = 'settings';
   static const String pendingRestore = 'pending_restore';
+  static const String requestJournal = 'request_journal';
   static const String tabs = 'tabs';
 
   /// Untyped companion box for [tabs]: stores the explicit tab order as a

@@ -31,6 +31,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/branch_chip.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/collections/presentation/widgets/example_row.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
@@ -264,7 +265,16 @@ class _CollectionsListState extends State<CollectionsList> {
     if (query.isEmpty) return nodes;
     final lowerQuery = query.toLowerCase();
     final result = <CollectionNodeEntity>[];
+    final tags = context.read<CollectionsBloc>().state.library.tags;
+    final tagQuery = lowerQuery.startsWith('#')
+        ? lowerQuery.substring(1)
+        : lowerQuery;
     for (final node in nodes) {
+      // Every descendant also carries a matching folder tag.
+      if (tags[node.id]?.any((tag) => tag.contains(tagQuery)) ?? false) {
+        result.add(node);
+        continue;
+      }
       final matchesSelf =
           node.name.toLowerCase().contains(lowerQuery) ||
           (node.config?.url.toLowerCase().contains(lowerQuery) ?? false) ||
@@ -290,7 +300,9 @@ class _CollectionsListState extends State<CollectionsList> {
     return MultiBlocListener(
       listeners: [
         BlocListener<CollectionsBloc, CollectionsState>(
-          listenWhen: (prev, next) => prev.collections != next.collections,
+          listenWhen: (prev, next) =>
+              prev.collections != next.collections ||
+              prev.library.tags != next.library.tags,
           listener: (_, _) => _rebuildTree(),
         ),
         BlocListener<TabsBloc, TabsState>(
@@ -322,10 +334,13 @@ class _CollectionsListState extends State<CollectionsList> {
                               alpha: 0.5,
                             ),
                           ),
-                          prefixIcon: Icon(
-                            Icons.search,
-                            size: layout.iconSize,
-                            color: theme.colorScheme.onSurface,
+                          prefixIcon: IconButton(
+                            tooltip: context.l10n.workUniversal,
+                            onPressed: () => showLibrary(context),
+                            icon: Icon(
+                              Icons.manage_search,
+                              size: layout.iconSize,
+                            ),
                           ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(

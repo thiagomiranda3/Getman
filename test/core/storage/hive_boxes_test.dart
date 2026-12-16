@@ -23,6 +23,7 @@ void main() {
       HiveBoxes.pendingRestore,
       HiveBoxes.tabs,
       HiveBoxes.tabsMeta,
+      HiveBoxes.requestJournal,
       HiveBoxes.history,
       HiveBoxes.collections,
       HiveBoxes.environments,

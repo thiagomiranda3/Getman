@@ -54,18 +54,29 @@ class DeveloperToolboxDialog extends StatefulWidget {
     required this.run,
     super.key,
     this.initial = DeveloperTool.jwt,
+    this.selection,
+    this.anchor,
   });
   final RunDeveloperTool run;
   final DeveloperTool initial;
+  final String? selection;
+  final Offset? anchor;
 
   static Future<void> show(
     BuildContext context, {
     DeveloperTool initial = DeveloperTool.jwt,
+    String? selection,
+    Offset? anchor,
   }) {
     final run = context.read<RunDeveloperTool>();
     return showResponsiveDialog<void>(
       context,
-      builder: (_) => DeveloperToolboxDialog(run: run, initial: initial),
+      builder: (_) => DeveloperToolboxDialog(
+        run: run,
+        initial: initial,
+        selection: selection,
+        anchor: anchor,
+      ),
     );
   }
 
@@ -87,7 +98,8 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
   void initState() {
     super.initState();
     _tool = widget.initial;
-    _mode = _tool.operations.first;
+    _input.text = widget.selection ?? '';
+    _mode = _initialMode(_tool);
     unawaited(_convert(++_generation));
   }
 
@@ -130,12 +142,20 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
     }
   }
 
+  ToolOperation _initialMode(DeveloperTool tool) {
+    if (widget.selection != null &&
+        tool.operations.contains(ToolOperation.decode)) {
+      return ToolOperation.decode;
+    }
+    return tool.operations.first;
+  }
+
   void _choose(DeveloperTool? tool) {
     if (tool == null || tool == _tool) return;
-    _input.clear();
+    if (widget.selection == null) _input.clear();
     _secret.clear();
     _tool = tool;
-    _mode = tool.operations.first;
+    _mode = _initialMode(tool);
     _refresh();
   }
 
@@ -188,147 +208,178 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
       fontFamily: context.appTypography.codeFontFamily,
       fontSize: layout.fontSizeCode,
     );
-    return ResponsiveDialogScaffold(
-      title: Text(s.developerToolbox),
-      content: SizedBox(
-        width: layout.settingsDialogWidth,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButton<DeveloperTool>(
-                key: const ValueKey('toolbox_picker'),
-                isExpanded: true,
-                value: _tool,
-                items: [
-                  for (final item in DeveloperTool.values)
-                    DropdownMenuItem(
-                      value: item,
-                      child: Row(
-                        children: [
-                          Icon(item.icon, size: layout.iconSize),
-                          SizedBox(width: layout.inputPadding),
-                          Expanded(
-                            child: Text(
-                              item.label(s),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+    final content = SizedBox(
+      width: layout.settingsDialogWidth,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButton<DeveloperTool>(
+              key: const ValueKey('toolbox_picker'),
+              isExpanded: true,
+              value: _tool,
+              items: [
+                for (final item in DeveloperTool.values)
+                  DropdownMenuItem(
+                    value: item,
+                    child: Row(
+                      children: [
+                        Icon(item.icon, size: layout.iconSize),
+                        SizedBox(width: layout.inputPadding),
+                        Expanded(
+                          child: Text(
+                            item.label(s),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
-                      ),
-                    ),
-                ],
-                onChanged: _choose,
-              ),
-              gap,
-              if (_tool.operations.length > 1) ...[
-                Wrap(
-                  spacing: layout.tabSpacing,
-                  children: [
-                    for (final mode in _tool.operations)
-                      ChoiceChip(
-                        key: ValueKey('toolbox_${mode.name}'),
-                        label: Text(_modeLabel(mode, s)),
-                        selected: mode == _mode,
-                        onSelected: (_) {
-                          _mode = mode;
-                          _refresh();
-                        },
-                      ),
-                  ],
-                ),
-                gap,
-              ],
-              if (_tool == DeveloperTool.uuid)
-                FilledButton.icon(
-                  key: const ValueKey('toolbox_generate'),
-                  onPressed: _refresh,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(s.toolGenerate),
-                )
-              else ...[
-                if (_tool == DeveloperTool.hmac) ...[
-                  TextField(
-                    controller: _secret,
-                    obscureText: true,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    decoration: InputDecoration(labelText: s.toolKey),
-                    onChanged: (_) => _refresh(delay: true),
-                  ),
-                  gap,
-                ],
-                if (_tool == DeveloperTool.jwt ||
-                    _tool == DeveloperTool.timestamp) ...[
-                  Text(
-                    _tool == DeveloperTool.jwt ? s.toolJwtHint : s.toolTimeHint,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  gap,
-                ],
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        s.toolInput,
-                        style: TextStyle(
-                          fontWeight: context.appTypography.titleWeight,
                         ),
-                      ),
+                      ],
                     ),
-                    if (_tool == DeveloperTool.timestamp)
-                      TextButton(
-                        onPressed: () {
-                          _input.text = DateTime.now().millisecondsSinceEpoch
-                              .toString();
-                          _refresh();
-                        },
-                        child: Text(s.toolNow),
-                      ),
-                    IconButton(
-                      onPressed: () => unawaited(_paste()),
-                      icon: const Icon(Icons.content_paste),
-                      tooltip: s.paste,
-                    ),
-                    IconButton(
-                      onPressed: () {
-                        _input.clear();
-                        _secret.clear();
+                  ),
+              ],
+              onChanged: _choose,
+            ),
+            gap,
+            if (_tool.operations.length > 1) ...[
+              Wrap(
+                spacing: layout.tabSpacing,
+                children: [
+                  for (final mode in _tool.operations)
+                    ChoiceChip(
+                      key: ValueKey('toolbox_${mode.name}'),
+                      label: Text(_modeLabel(mode, s)),
+                      selected: mode == _mode,
+                      onSelected: (_) {
+                        _mode = mode;
                         _refresh();
                       },
-                      icon: const Icon(Icons.clear),
-                      tooltip: s.clear,
                     ),
-                  ],
-                ),
+                ],
+              ),
+              gap,
+            ],
+            if (_tool == DeveloperTool.uuid)
+              FilledButton.icon(
+                key: const ValueKey('toolbox_generate'),
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
+                label: Text(s.toolGenerate),
+              )
+            else ...[
+              if (_tool == DeveloperTool.hmac) ...[
                 TextField(
-                  key: const ValueKey('toolbox_input'),
-                  style: code,
-                  controller: _input,
-                  minLines: _tool == DeveloperTool.timestamp ? 1 : 3,
-                  maxLines: 6,
-                  autocorrect: false,
+                  controller: _secret,
+                  obscureText: true,
                   enableSuggestions: false,
-                  smartDashesType: SmartDashesType.disabled,
-                  smartQuotesType: SmartQuotesType.disabled,
+                  autocorrect: false,
+                  decoration: InputDecoration(labelText: s.toolKey),
                   onChanged: (_) => _refresh(delay: true),
-                  decoration: InputDecoration(
-                    errorText: _invalid ? s.toolInvalid : null,
-                    errorMaxLines: 2,
-                  ),
                 ),
-              ],
-              for (final entry in _results.entries) ...[
                 gap,
-                _result(context, entry.key, entry.value, code),
               ],
-              SizedBox(height: layout.sectionSpacing),
-              Text(s.toolLocal, style: Theme.of(context).textTheme.bodySmall),
+              if (_tool == DeveloperTool.jwt ||
+                  _tool == DeveloperTool.timestamp) ...[
+                Text(
+                  _tool == DeveloperTool.jwt ? s.toolJwtHint : s.toolTimeHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                gap,
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.toolInput,
+                      style: TextStyle(
+                        fontWeight: context.appTypography.titleWeight,
+                      ),
+                    ),
+                  ),
+                  if (_tool == DeveloperTool.timestamp)
+                    TextButton(
+                      onPressed: () {
+                        _input.text = DateTime.now().millisecondsSinceEpoch
+                            .toString();
+                        _refresh();
+                      },
+                      child: Text(s.toolNow),
+                    ),
+                  IconButton(
+                    onPressed: () => unawaited(_paste()),
+                    icon: const Icon(Icons.content_paste),
+                    tooltip: s.paste,
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      _input.clear();
+                      _secret.clear();
+                      _refresh();
+                    },
+                    icon: const Icon(Icons.clear),
+                    tooltip: s.clear,
+                  ),
+                ],
+              ),
+              TextField(
+                key: const ValueKey('toolbox_input'),
+                style: code,
+                controller: _input,
+                minLines: _tool == DeveloperTool.timestamp ? 1 : 3,
+                maxLines: 6,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartDashesType: SmartDashesType.disabled,
+                smartQuotesType: SmartQuotesType.disabled,
+                onChanged: (_) => _refresh(delay: true),
+                decoration: InputDecoration(
+                  errorText: _invalid ? s.toolInvalid : null,
+                  errorMaxLines: 2,
+                ),
+              ),
+            ],
+            for (final entry in _results.entries) ...[
+              gap,
+              _result(context, entry.key, entry.value, code),
+            ],
+            SizedBox(height: layout.sectionSpacing),
+            Text(s.toolLocal, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+    );
+    final anchor = widget.anchor;
+    final size = MediaQuery.sizeOf(context);
+    if (anchor != null && size.width > layout.settingsDialogWidth) {
+      return Dialog(
+        alignment: Alignment(
+          (anchor.dx / size.width * 2 - 1).clamp(-1, 1),
+          (anchor.dy / size.height * 2 - 1).clamp(-1, 1),
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(layout.pagePadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.developerToolbox,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const CloseButton(),
+                ],
+              ),
+              Flexible(child: content),
             ],
           ),
         ),
-      ),
+      );
+    }
+    return ResponsiveDialogScaffold(
+      title: Text(s.developerToolbox),
+      content: content,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

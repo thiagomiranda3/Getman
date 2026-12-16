@@ -94,3 +94,11 @@ Scripts replace the former Rules feature. `gm.environment.set/unset` proposes
 patches to the environment captured at SEND. ExecuteRequestUseCase confirms them
 only after a successful stage, using the serialized repository described below.
 There is no cross-BLoC write-back listener. See [scripting.md](scripting.md).
+
+## Variable explorer
+
+The explorer indexes definitions and literal template references in the
+live collection forest, environments and tabs across panels. Rename
+requires confirmation, rejects collisions, migrates secret flags and
+checks that the original snapshots are still current before dispatch.
+History, examples and arbitrary JavaScript string keys stay unchanged.

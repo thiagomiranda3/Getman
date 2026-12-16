@@ -9,8 +9,9 @@ Persistence is `hive_ce` + `hive_ce_flutter` (the community Hive fork — binary
 Native builds have one persistent storage isolate (`getman.storage`). Only the
 small `settings` box belongs to the UI isolate, so the first frame has the saved
 appearance. After that frame, `di.initServices` opens `StorageConnection`; its
-worker owns **all nine feature boxes** (tabs, panels, tabs_meta, history,
-collections, environments, cookies, body_field_dictionary and script_trust).
+worker owns **all ten feature boxes** (tabs, panels, tabs_meta, history,
+collections, environments, cookies, body_field_dictionary, script_trust and
+request_journal).
 Opening/decoding, legacy migrations, model/entity conversion, deduplication,
 sorting and Hive serialization run inside `StorageBackend` in that isolate.
 Settings writes remain on the UI isolate. No schema, typeId, field index, file
@@ -91,6 +92,21 @@ GETMAN01 envelope, PBKDF2-HMAC-SHA256, a fresh salt and AES-256-GCM.
 The codec reads live entries through the generated adapters. Extend its
 adapter registry and validation when adding models or portable boxes.
 
+## Local request journal
+
+A saved response baseline retains the cumulative timing boundaries in
+`StoredResponseModel.timingUs`, including after an encrypted restore.
+Earlier baselines still load with an empty list.
+
+`HiveBoxes.requestJournal` is a worker-owned dynamic box. For each SHA-256
+digest of a config ID, key prefix `v` holds up to 20 rows of name, epoch
+milliseconds and an existing HttpRequestConfig without response columns.
+Prefix `b` holds a StoredResponseModel reference. No additional adapters are
+needed. The journal is local to the profile, persists across tab closure
+and participates in encrypted backups. Older snapshots restore an empty
+journal. Both entries can contain literal secrets. Only raw request templates
+are checkpointed, never the resolved Inspector trace.
+
 ## JSON field dictionary (primitive box)
 
 `body_field_dictionary` (`HiveBoxes.bodyFieldDictionary`) stores global, local
@@ -157,3 +173,25 @@ Each value is a SHA-256 digest of API version and both source strings. It is
 installation-local, never part of workspace/Postman exports. Stage enablement
 does not grant trust. Transient tests, logs, patches and execution IDs are never
 persisted with requests. Field 19 stores only the request-owned script bundle.
+
+## Editor library
+
+The storage worker stores one versioned JSON string at editor_library_v1
+in tabs_meta. Group membership, theme color indices, collapsed names and
+named snippets share the existing portable backup. The library never
+enters the Git mirror. Treat snippets as local plaintext. Old profiles
+start with an empty library. Zen mode and the MRU order are transient.
+
+## Local collection library
+
+`HiveBoxes.tabsMeta` holds `collection_library_v1`, a JSON value written by
+the storage worker. `BackupCodec` encodes trashed nodes through the portable
+collection adapter and validates this entry on backup import. Older profiles
+start empty. Tags, smart queries and trash are local and included in encrypted
+backups. There are no new Hive type IDs or fields.
+
+The serialized tree save queue flushes deletion, restore and permanent removal
+immediately. It writes newly trashed subtrees before removing live nodes and
+retains earlier trash until the tree is saved. Restoring therefore writes
+the recovered tree before dropping the snapshot. MCP pairing lives outside
+the boxes and stays out of backups.

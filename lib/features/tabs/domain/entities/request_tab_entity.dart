@@ -8,12 +8,15 @@
 import 'package:collection/collection.dart';
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 
 // Sentinel used by copyWith to distinguish "not provided" from "explicitly
 // null".
+typedef PlaygroundSource = ({String tabId, String? nodeId});
 const Object _unset = Object();
 
 extension HttpRequestTabLookup on Iterable<HttpRequestTabEntity> {
@@ -37,12 +40,15 @@ class HttpRequestTabEntity extends Equatable {
     required this.config,
     required this.tabId,
     this.response,
+    this.inspection,
+    this.networkFailure,
     this.executionId,
     this.scriptExecutionPhase = ScriptExecutionPhase.idle,
     this.scriptExecutionResult,
     this.scriptSecretValues = const {},
     this.isSending = false,
     this.isPinned = false,
+    this.playground,
     this.collectionNodeId,
     this.collectionName,
     this.responseHistory = const [],
@@ -55,8 +61,12 @@ class HttpRequestTabEntity extends Equatable {
   /// newest send; time-travel (`ViewResponseHistoryEntry`) swaps it to an older
   /// [responseHistory] entry without mutating the history.
   final HttpResponseEntity? response;
+  final RequestInspection? inspection;
+  final NetworkFailureType? networkFailure;
   final bool isSending;
   final bool isPinned;
+  final PlaygroundSource? playground;
+  String? get variableNodeId => collectionNodeId ?? playground?.nodeId;
   final String? executionId;
   final ScriptExecutionPhase scriptExecutionPhase;
   final ExecuteRequestResult? scriptExecutionResult;
@@ -81,8 +91,11 @@ class HttpRequestTabEntity extends Equatable {
   HttpRequestTabEntity copyWith({
     HttpRequestConfigEntity? config,
     Object? response = _unset,
+    Object? inspection = _unset,
+    Object? networkFailure = _unset,
     bool? isSending,
     bool? isPinned,
+    Object? playground = _unset,
     Object? executionId = _unset,
     ScriptExecutionPhase? scriptExecutionPhase,
     Object? scriptExecutionResult = _unset,
@@ -95,11 +108,20 @@ class HttpRequestTabEntity extends Equatable {
   }) {
     return HttpRequestTabEntity(
       config: config ?? this.config,
+      networkFailure: identical(networkFailure, _unset)
+          ? this.networkFailure
+          : networkFailure as NetworkFailureType?,
+      inspection: identical(inspection, _unset)
+          ? this.inspection
+          : inspection as RequestInspection?,
       response: identical(response, _unset)
           ? this.response
           : response as HttpResponseEntity?,
       isSending: isSending ?? this.isSending,
       isPinned: isPinned ?? this.isPinned,
+      playground: identical(playground, _unset)
+          ? this.playground
+          : playground as PlaygroundSource?,
       executionId: identical(executionId, _unset)
           ? this.executionId
           : executionId as String?,
@@ -126,8 +148,11 @@ class HttpRequestTabEntity extends Equatable {
   List<Object?> get props => [
     config,
     response,
+    inspection,
+    networkFailure,
     isSending,
     isPinned,
+    playground,
     executionId,
     scriptExecutionPhase,
     scriptExecutionResult,

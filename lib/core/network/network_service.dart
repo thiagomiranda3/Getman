@@ -30,10 +30,13 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/content_encoding.dart';
+import 'package:getman/core/network/default_user_agent.dart';
 import 'package:getman/core/network/dio_adapter_config.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_config.dart';
+import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/utils/byte_format.dart';
+import 'package:getman/core/utils/header_utils.dart';
 import 'package:getman/core/utils/response_media.dart';
 
 // Re-exported so existing data-layer / test importers of `network_service.dart`
@@ -178,6 +181,8 @@ class NetworkService {
         );
 
         final status = response.statusCode ?? 0;
+        final trace = cancelHandle?.inspection;
+        if (trace != null) _inspect(trace, response.requestOptions, status);
         final location = response.headers.value('location')?.trim();
         final ref = (location == null || location.isEmpty)
             ? null
@@ -257,11 +262,68 @@ class NetworkService {
       }
     } on DioException catch (e) {
       stopwatch.stop();
+      final trace = cancelHandle?.inspection;
+      if (trace != null &&
+          trace.hops.length == redirects &&
+          !CancelToken.isCancel(e)) {
+        _inspect(trace, e.requestOptions, e.response?.statusCode ?? 0);
+      }
       throw mapDioException(e);
     } catch (e) {
       stopwatch.stop();
       throw NetworkFailure(e.toString(), type: NetworkFailureType.unknown);
     }
+  }
+
+  static void _inspect(
+    RequestInspection trace,
+    RequestOptions options,
+    int status,
+  ) {
+    final headers = <String, String>{
+      for (final e in options.headers.entries)
+        if (e.value != null)
+          e.key: trace.oauth && e.key.toLowerCase() == 'authorization'
+              ? 'Bearer ***'
+              : e.value.toString(),
+    };
+    final agent = defaultUserAgent();
+    if (agent != null) {
+      if (!HeaderUtils.hasHeader(headers, 'user-agent')) {
+        headers['User-Agent'] = agent;
+      }
+      if (!HeaderUtils.hasHeader(headers, 'accept-encoding')) {
+        headers['Accept-Encoding'] = 'gzip';
+      }
+      if (!HeaderUtils.hasHeader(headers, 'host')) {
+        headers['Host'] = options.uri.replace(userInfo: '').authority;
+      }
+    }
+    final data = options.data;
+    final preview = data is FormData || data is List<int>;
+    final text = switch (data) {
+      null => '',
+      final FormData form => [
+        for (final e in form.fields) '${e.key}=${e.value}',
+        for (final e in form.files) '${e.key}=@${e.value.filename ?? ''}',
+      ].join('\n'),
+      final List<int> bytes => '${bytes.length} bytes',
+      final Map<String, dynamic> map => Transformer.urlEncodeMap(
+        map,
+        options.listFormat,
+      ),
+      _ => data.toString(),
+    };
+    trace.hops.add((
+      method: options.method,
+      url: options.uri.removeFragment().toString(),
+      status: status,
+      headers: headers,
+      body: text.length > RequestInspection.limit
+          ? text.substring(0, RequestInspection.limit)
+          : text,
+      previewOnly: preview || text.length > RequestInspection.limit,
+    ));
   }
 
   /// Reads [response]'s body (capping at [_maxResponseBytes]) and classifies it

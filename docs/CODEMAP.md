@@ -136,14 +136,15 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/home/presentation/screens` | `main_screen.dart` (app shell; hosts every keyboard `Action` + tab strip). |
 | `lib/features/home/presentation/widgets` | `side_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame before feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
 
-### `mcp` — Model Context Protocol client (bloc-over-service)
+### `mcp` — Model Context Protocol client and desktop server
 
 | Path | Purpose |
 |---|---|
-| `lib/features/mcp/domain` | `mcp_argument_resolver.dart` (`{{var}}` substitution in tool-call args). |
+| `lib/features/mcp/data` | `agent_server_io.dart` loopback HTTP listener and `agent_server_stub.dart` for web. |
+| `lib/features/mcp/domain` | `agent_protocol.dart`, `agent_server.dart`, `agent_diagnostics.dart` for scoped tools. `agent_commands.dart`, `agent_edits.dart` for full access. `mcp_argument_resolver.dart` (`{{var}}` substitution in tool-call args). |
 | `lib/features/mcp/domain/entities` | `mcp_session.dart`, `mcp_tool.dart`, `mcp_tool_result.dart`. |
-| `lib/features/mcp/presentation/bloc` | `mcp_bloc.dart` / `mcp_event.dart` / `mcp_state.dart` (per-tab session map). |
-| `lib/features/mcp/presentation/widgets` | `mcp_connect_button.dart`, `mcp_panel.dart` (tool picker + CALL + log). |
+| `lib/features/mcp/presentation/bloc` | `agent_server_cubit.dart` owns sharing and approvals. `mcp_bloc.dart` / `mcp_event.dart` / `mcp_state.dart` (per-tab session map). |
+| `lib/features/mcp/presentation/widgets` | `agent_server_dialog.dart`, `agent_workspace.dart` bridge the server to the editor. `agent_desktop.dart` dispatches workspace commands, `agent_window.dart` handles Flutter screenshots and input. `mcp_connect_button.dart`, `mcp_panel.dart` (tool picker + CALL + log). |
 
 ### `realtime` — WebSocket + SSE (bloc-over-service)
 
@@ -236,6 +237,19 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Collection-scoped variables | `lib/core/utils/request_variable_resolver.dart`, `lib/features/collections/presentation/widgets/collection_variables_dialog.dart` |
 | Collections tree | `lib/features/collections/presentation/widgets/collections_list.dart`, `lib/features/collections/domain/logic/collections_tree_helper.dart` |
 | Developer Toolbox, JWT, Base64, URL encoding, JSON formatting, Unix time, UUID, hashes and HMAC | `lib/features/developer_toolbox/domain/developer_tool.dart`, `lib/features/developer_toolbox/data/local_toolbox_repository.dart`, `lib/features/developer_toolbox/presentation/developer_toolbox_dialog.dart` |
+| Contextual Developer Toolbox, editor selection menus | `lib/features/developer_toolbox/presentation/contextual_toolbox.dart` |
+| Request Inspector, redacted cURL, redirect hops | `lib/core/network/request_inspection.dart`, `lib/features/tabs/presentation/widgets/response/request_inspector.dart` |
+| Request Playground, apply or discard a temporary tab | `lib/features/tabs/presentation/widgets/playground_bar.dart`, `TabsBloc` |
+| Request Time Machine, checkpoints | `lib/features/tabs/presentation/widgets/request_time_machine.dart`, `lib/features/tabs/domain/repositories/request_journal.dart` |
+| Response baselines, JSON field changes | `lib/features/tabs/domain/usecases/compare_baseline.dart`, `lib/features/tabs/presentation/widgets/response/response_tools.dart`, `lib/features/tabs/data/repositories/request_journal_impl.dart` |
+| Request tools sidebar menu and palette actions | `lib/features/tabs/presentation/widgets/request_tools_menu.dart` |
+| Tab groups, Ctrl+Tab quick switcher and Zen mode | `lib/features/tabs/presentation/widgets/tab_groups.dart`, `lib/features/tabs/presentation/bloc/editor_library_cubit.dart`, `lib/features/home/presentation/screens/main_screen.dart` |
+| Snippet library and tab group storage | `lib/features/tabs/domain/repositories/editor_library.dart`, `lib/features/tabs/data/repositories/editor_library_impl.dart`, `lib/features/tabs/presentation/widgets/snippet_library.dart` |
+| Variable explorer and request preflight | `lib/features/tabs/presentation/widgets/variable_explorer.dart`, `lib/features/tabs/presentation/widgets/request_preflight.dart`, `lib/features/tabs/domain/logic/request_edits.dart` |
+| Playground merge and Time Machine timeline | `lib/features/tabs/domain/logic/request_edits.dart`, `lib/features/tabs/presentation/widgets/request_time_machine.dart` |
+| HAR import and HTTP file support (.http, .rest) | `lib/features/tabs/domain/logic/request_files.dart`, `lib/features/tabs/presentation/widgets/request_file_dialog.dart` |
+| GraphQL explorer, schema introspection and autocomplete | `lib/features/tabs/domain/logic/graphql_schema.dart`, `lib/features/tabs/presentation/widgets/graphql_explorer.dart` |
+| Response insights and pagination navigator | `lib/features/tabs/domain/logic/response_analysis.dart`, `lib/features/tabs/presentation/widgets/response/insights_and_pages.dart` |
 | Command palette | `lib/features/command_palette/presentation/widgets/command_palette.dart`, `lib/core/utils/fuzzy_matcher.dart` |
 | Compare / diff responses | `lib/core/utils/response_diff_builder.dart`, `lib/core/ui/widgets/response_diff_view.dart`, `lib/core/utils/line_diff.dart` |
 | Confirm dialog | `lib/core/ui/widgets/confirm_dialog.dart` |
@@ -275,6 +289,11 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Language (localization, i18n) | `lib/l10n/l10n.dart`, `lib/features/settings/presentation/widgets/settings_dialog.dart`, `l10n.yaml` |
 | Large request editor loading and find | `lib/features/tabs/presentation/widgets/code_text_loader.dart` (async line preparation and stale-result guards), `lib/features/tabs/presentation/widgets/json_code_editor.dart` (syntax/layout budgets), `lib/features/tabs/presentation/widgets/large_line_find_guard.dart` (windowed find on oversized lines) |
 | Large responses | `lib/core/utils/large_response_text.dart`, `lib/features/tabs/presentation/widgets/response/large_response_text_view.dart`, `lib/core/domain/persistence_limits.dart`, `lib/features/tabs/presentation/widgets/response/response_large_body_view.dart` |
+| Agent pairing, scope and auto-start | `agent_server_io.dart`, `agent_server_dialog.dart`, `agent_server_cubit.dart` |
+| MCP events, agent cursor and semantic UI control | `agent_events.dart`, `agent_workspace.dart`, `agent_cursor.dart`, `agent_semantics.dart` |
+| Universal search, collection tags, smart collections and trash | `features/collections/domain/logic/workspace_search.dart`, `collection_library.dart`, `collection_library_impl.dart`, `collection_library_dialog.dart`, [Collections](architecture/collections.md) |
+| MCP full access / desktop control | `lib/features/mcp/domain/agent_commands.dart`, `lib/features/mcp/presentation/widgets/agent_desktop.dart`, `lib/features/mcp/presentation/widgets/agent_window.dart` |
+| MCP server / local AI agent | `lib/features/mcp/presentation/bloc/agent_server_cubit.dart`, `tool/getman_mcp.py`, [MCP architecture](architecture/mcp.md) |
 | MCP (Model Context Protocol) | `lib/core/network/mcp_service.dart`, `lib/features/mcp/presentation/bloc/mcp_bloc.dart` |
 | Media / binary response viewers | `lib/features/tabs/presentation/widgets/response/viewers/response_media_panel.dart` |
 | Method colors / badge | `lib/core/theme/extensions/app_palette.dart`, `lib/core/ui/widgets/method_badge.dart` |

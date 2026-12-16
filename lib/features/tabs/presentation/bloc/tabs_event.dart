@@ -9,6 +9,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/request_edits.dart';
 
 abstract class TabsEvent extends Equatable {
   const TabsEvent();
@@ -103,6 +104,31 @@ class ReorderTabs extends TabsEvent {
   List<Object?> get props => [oldIndex, newIndex, panelId];
 }
 
+class StartPlayground extends TabsEvent {
+  const StartPlayground(this.tabId, {this.pageUrl, this.createdTabId});
+  final String? createdTabId;
+  final String? pageUrl;
+  final String tabId;
+  @override
+  List<Object?> get props => [tabId, pageUrl, createdTabId];
+}
+
+class ApplyPlayground extends TabsEvent {
+  const ApplyPlayground(this.tabId, {this.parts});
+  final Set<RequestPart>? parts;
+  final String tabId;
+  @override
+  List<Object?> get props => [tabId, parts];
+}
+
+class RestoreRevision extends TabsEvent {
+  const RestoreRevision(this.tabId, this.config);
+  final String tabId;
+  final HttpRequestConfigEntity config;
+  @override
+  List<Object?> get props => [tabId, config];
+}
+
 class UpdateTab extends TabsEvent {
   const UpdateTab(this.tab);
   final HttpRequestTabEntity tab;
@@ -149,12 +175,14 @@ class SendRequest extends TabsEvent {
     required this.tabId,
     this.envVars = const {},
     this.variables,
+    this.approvedConfig,
     this.responseHistoryLimit = 5,
     this.saveLargeResponsesInHistory = true,
   });
   final String tabId;
   final Map<String, String> envVars;
   final ScriptVariableSnapshot? variables;
+  final HttpRequestConfigEntity? approvedConfig;
 
   /// How many recent responses to retain for time-travel (0 disables history).
   /// Carried on the event (like [envVars]) because the dispatcher reads it from
@@ -169,6 +197,7 @@ class SendRequest extends TabsEvent {
     tabId,
     envVars,
     variables,
+    approvedConfig,
     responseHistoryLimit,
     saveLargeResponsesInHistory,
   ];

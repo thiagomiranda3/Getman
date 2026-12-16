@@ -28,6 +28,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/playground_bar.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
@@ -273,6 +274,10 @@ class _RequestViewState extends State<RequestView> {
                   ),
                   child: Column(
                     children: [
+                      PlaygroundBar(
+                        tabId: widget.tabId,
+                        onSave: () => _handleSave(context),
+                      ),
                       UrlBar(
                         tabId: widget.tabId,
                         onSave: () => _handleSave(context),

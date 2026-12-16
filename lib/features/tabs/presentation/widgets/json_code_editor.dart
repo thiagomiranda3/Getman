@@ -19,6 +19,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/large_line_find_guard.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_json_span_builder.dart';
@@ -234,6 +235,7 @@ class JsonCodeEditor extends StatelessWidget {
           // -> crash. The controller key makes Flutter reparent the single
           // editor element instead, preserving its state across the toggle.
           key: GlobalObjectKey(controller),
+          toolbarController: ToolboxCodeMenu(controller, readOnly: readOnly),
           controller: controller,
           findController: finder,
           readOnly: readOnly,

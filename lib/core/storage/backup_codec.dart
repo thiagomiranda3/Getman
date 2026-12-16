@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/data/models/saved_example_model.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/cookies/data/models/stored_cookie_model.dart';
 import 'package:getman/features/environments/data/models/environment_model.dart';
 import 'package:getman/features/history/data/models/request_config_model.dart';
@@ -17,6 +18,7 @@ import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/parked_param_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:getman/features/tabs/data/models/stored_response_model.dart';
+import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:hive_ce/hive.dart';
 
 final _adapters = <Type, TypeAdapter<dynamic>>{
@@ -91,6 +93,42 @@ class _RecordReader implements BinaryReader {
 /// The worker validates every box before the first mutation. All writes are
 /// idempotent, so an interrupted boot can retry the pending restore.
 class BackupCodec {
+  static const collectionKey = 'collection_library_v1';
+  static String encodeLibrary(CollectionLibrary data) => jsonEncode({
+    'tags': data.tags.map((id, tags) => MapEntry(id, tags.toList())),
+    'smart': data.smart,
+    'trash': [
+      for (final t in data.trash.values)
+        {
+          'node': _encode(CollectionNode.fromEntity(t.node)),
+          'ancestors': t.ancestors,
+          'index': t.index,
+          'deletedAt': t.deletedAt,
+        },
+    ],
+  });
+  static CollectionLibrary decodeLibrary(String? raw) {
+    if (raw == null) return const CollectionLibrary();
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final trash = <String, TrashedNode>{};
+    for (final row in (data['trash'] as List).cast<Map<String, dynamic>>()) {
+      final node = (_decode(row['node'])! as CollectionNode).toEntity();
+      trash[node.id] = (
+        node: node,
+        ancestors: List<String>.from(row['ancestors'] as List),
+        index: row['index'] as int,
+        deletedAt: row['deletedAt'] as int,
+      );
+    }
+    return CollectionLibrary(
+      tags: (data['tags'] as Map<String, dynamic>).map(
+        (k, v) => MapEntry(k, Set<String>.from(v as List)),
+      ),
+      smart: Map<String, String>.from(data['smart'] as Map),
+      trash: trash,
+    );
+  }
+
   static SettingsEntity _portable(SettingsEntity settings) => settings.copyWith(
     workspacePath: null,
     workspaceBookmark: null,
@@ -134,6 +172,9 @@ class BackupCodec {
           throw const FormatException();
         }
         final value = _decode(row.last) as T;
+        if (name == HiveBoxes.tabsMeta && key == collectionKey) {
+          decodeLibrary(value as String);
+        }
         validate(value);
         values[key] = value;
       }
@@ -147,6 +188,9 @@ class BackupCodec {
       });
     }
 
+    // Backups created before the journal existed restore an empty journal.
+    json.putIfAbsent(HiveBoxes.requestJournal, () => <dynamic>[]);
+    prepare<dynamic>(HiveBoxes.requestJournal, HiveRequestJournal.validate);
     prepare<CollectionNode>(HiveBoxes.collections, (m) => m.toEntity());
     prepare<EnvironmentModel>(HiveBoxes.environments, (m) => m.toEntity());
     prepare<HttpRequestConfig>(HiveBoxes.history, (m) => m.toEntity());

@@ -44,8 +44,8 @@ class TabVariableContextBuilder extends StatelessWidget {
           builder: (context, envState) {
             return BlocBuilder<TabsBloc, TabsState>(
               buildWhen: (p, n) =>
-                  p.tabs.byId(tabId)?.collectionNodeId !=
-                  n.tabs.byId(tabId)?.collectionNodeId,
+                  p.tabs.byId(tabId)?.variableNodeId !=
+                  n.tabs.byId(tabId)?.variableNodeId,
               builder: (context, tabsState) {
                 return BlocBuilder<CollectionsBloc, CollectionsState>(
                   buildWhen: (p, n) => p.collections != n.collections,
@@ -54,7 +54,7 @@ class TabVariableContextBuilder extends StatelessWidget {
                       envState.environments,
                       settingsState.settings.activeEnvironmentId,
                     );
-                    final nodeId = tabsState.tabs.byId(tabId)?.collectionNodeId;
+                    final nodeId = tabsState.tabs.byId(tabId)?.variableNodeId;
                     final collected = nodeId == null
                         ? (
                             variables: const <String, String>{},

@@ -19,6 +19,7 @@ import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/core/utils/path_utils.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -29,6 +30,7 @@ import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
     show kFindPanelHeight;
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/graphql_explorer.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -369,6 +371,7 @@ class _GraphqlBodyEditor extends StatelessWidget {
           flex: 3,
           child: _GraphqlPane(
             label: context.l10n.query,
+            tabId: tabId,
             child: TabVariableContextBuilder(
               tabId: tabId,
               builder: (context, varContext) => BodyCodeEditor(
@@ -396,7 +399,8 @@ class _GraphqlBodyEditor extends StatelessWidget {
 }
 
 class _GraphqlPane extends StatelessWidget {
-  const _GraphqlPane({required this.label, required this.child});
+  const _GraphqlPane({required this.label, required this.child, this.tabId});
+  final String? tabId;
   final String label;
   final Widget child;
 
@@ -412,13 +416,34 @@ class _GraphqlPane extends StatelessWidget {
             horizontal: layout.pagePadding,
             vertical: layout.isCompact ? 4 : 6,
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: layout.fontSizeSmall,
-              fontWeight: context.appTypography.displayWeight,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeSmall,
+                    fontWeight: context.appTypography.displayWeight,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                  ),
+                ),
+              ),
+              if (tabId != null && context.read<TabsRepository?>() != null)
+                IconButton(
+                  tooltip: context.l10n.workGraph,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.account_tree_outlined,
+                    size: layout.iconSize,
+                  ),
+                  onPressed: () async {
+                    final tab = context.read<TabsBloc>().state.tabs.byId(
+                      tabId!,
+                    );
+                    if (tab != null) await showGraph(context, tab);
+                  },
+                ),
+            ],
           ),
         ),
         Expanded(child: child),

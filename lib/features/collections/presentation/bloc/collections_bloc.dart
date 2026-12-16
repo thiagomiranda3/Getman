@@ -23,6 +23,7 @@ import 'dart:developer';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/error/failures.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
@@ -34,8 +35,26 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   CollectionsBloc({
     required this._getCollectionsUseCase,
     required this._saveCollectionsUseCase,
+    this._library,
     this._saveDebounce = const Duration(seconds: 2),
   }) : super(CollectionsState()) {
+    on<SetNodeTags>((e, emit) {
+      if (CollectionsTreeHelper.findNode(state.collections, e.id) != null) {
+        _updateLibrary(emit, state.library.tag(e.id, e.tags));
+      }
+    });
+    on<SaveSmartCollection>(
+      (e, emit) =>
+          _updateLibrary(emit, state.library.filter(e.name, e.expression)),
+    );
+    on<PurgeTrash>((e, emit) {
+      var next = state.library;
+      for (final id in e.ids) {
+        next = next.removeTrash(id, purgeAgainst: state.collections);
+      }
+      _updateLibrary(emit, next);
+      unawaited(_flush());
+    });
     on<LoadCollections>(_onLoadCollections);
     on<AddFolder>(_onAddFolder);
     on<SaveRequestToCollection>(_onSaveRequestToCollection);
@@ -54,6 +73,13 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     on<ImportCollections>(_onImportCollections);
     on<ReplaceCollections>(_onReplaceCollections);
   }
+  final CollectionLibraryRepository? _library;
+  CollectionLibrary _persisted = const CollectionLibrary();
+  void _updateLibrary(Emitter<CollectionsState> emit, CollectionLibrary next) {
+    emit(state.copyWith(library: next));
+    _scheduleSave();
+  }
+
   final GetCollectionsUseCase _getCollectionsUseCase;
   final SaveCollectionsUseCase _saveCollectionsUseCase;
   static const Uuid _uuid = Uuid();
@@ -130,8 +156,23 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     if (!_pendingSave) return;
     _pendingSave = false;
     try {
-      await _saveCollectionsUseCase(state.collections);
+      final snapshot = state;
+      final next = snapshot.library;
+      final changed = _library != null && !identical(_persisted, next);
+      // A crash between writes must leave at least one recoverable copy.
+      if (changed &&
+          next.trash.keys.any((id) => !_persisted.trash.containsKey(id))) {
+        await _library.save(
+          next.copyWith(trash: {..._persisted.trash, ...next.trash}),
+        );
+      }
+      await _saveCollectionsUseCase(snapshot.collections);
+      if (changed) {
+        await _library.save(next);
+        _persisted = next;
+      }
     } on PersistenceFailure catch (f) {
+      _pendingSave = true;
       log('Collections save failed: ${f.message}', name: 'CollectionsBloc');
     }
   }
@@ -195,9 +236,19 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     emit(state.copyWith(isLoading: true));
     try {
       final collections = await _getCollectionsUseCase();
+      // A broken local index must not hide a healthy collection tree.
+      try {
+        _persisted = await _library?.load() ?? state.library;
+      } on PersistenceFailure catch (f) {
+        log(
+          'Collection library load failed: ${f.message}',
+          name: 'CollectionsBloc',
+        );
+      }
       emit(
         state.copyWith(
           collections: CollectionsTreeHelper.sort(collections),
+          library: _persisted,
           isLoading: false,
         ),
       );
@@ -208,7 +259,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   }
 
   Future<void> _onAddFolder(AddFolder event, Emitter<CollectionsState> emit) {
-    final newNode = CollectionNodeEntity(id: _uuid.v4(), name: event.name);
+    final newNode = CollectionNodeEntity(
+      id: event.id ?? _uuid.v4(),
+      name: event.name,
+    );
     return _commit(emit, _addToTree(newNode, event.parentId));
   }
 
@@ -243,10 +297,19 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   }
 
   Future<void> _onDeleteNode(DeleteNode event, Emitter<CollectionsState> emit) {
-    return _commit(
-      emit,
-      CollectionsTreeHelper.removeFromTree(state.collections, event.id),
+    final node = CollectionsTreeHelper.findNode(state.collections, event.id);
+    if (node == null) return Future.value();
+    emit(
+      state.copyWith(
+        collections: CollectionsTreeHelper.removeFromTree(
+          state.collections,
+          event.id,
+        ),
+        library: state.library.capture(state.collections, node),
+      ),
     );
+    _scheduleSave();
+    return _library == null ? Future.value() : _flush();
   }
 
   Future<void> _onRenameNode(RenameNode event, Emitter<CollectionsState> emit) {
@@ -368,26 +431,34 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     RestoreNodeSubtree event,
     Emitter<CollectionsState> emit,
   ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.node.id) !=
-        null) {
+    // A stale UNDO must not resurrect an item after permanent deletion.
+    if (_library != null &&
+        state.library.trash[event.node.id]?.node != event.node) {
       return Future.value();
     }
     String? parentId;
     for (final id in event.ancestorIds.reversed) {
-      if (CollectionsTreeHelper.findNode(state.collections, id) != null) {
+      if (CollectionsTreeHelper.findNode(state.collections, id)?.isFolder ??
+          false) {
         parentId = id;
         break;
       }
     }
-    return _commit(
-      emit,
-      CollectionsTreeHelper.insertIntoTree(
-        state.collections,
-        parentId,
-        event.node,
-        event.siblingIndex,
+    if (!canRestore(state.collections, event.node)) return Future.value();
+    final tree = CollectionsTreeHelper.insertIntoTree(
+      state.collections,
+      parentId,
+      event.node,
+      event.siblingIndex,
+    );
+    emit(
+      state.copyWith(
+        collections: CollectionsTreeHelper.sort(tree),
+        library: state.library.removeTrash(event.node.id),
       ),
     );
+    _scheduleSave();
+    return _library == null ? Future.value() : _flush();
   }
 
   /// UNDO of DeleteExample. No-op when the owning node vanished.

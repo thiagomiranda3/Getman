@@ -18,6 +18,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_menu.dart'
     show renameOpenTabsForNode;
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
@@ -37,6 +38,7 @@ class NodeActionSheet {
       context: context,
       backgroundColor: Colors.transparent,
       useSafeArea: true,
+      isScrollControlled: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(context.appShape.sheetRadius),
@@ -51,7 +53,7 @@ class NodeActionSheet {
           ),
           child: ColoredBox(
             color: Theme.of(sheetContext).scaffoldBackgroundColor,
-            child: _SheetBody(node: node),
+            child: SingleChildScrollView(child: _SheetBody(node: node)),
           ),
         ),
       ),
@@ -118,6 +120,14 @@ class _SheetBody extends StatelessWidget {
                 Navigator.of(context).pop();
               },
             ),
+          _Action(
+            icon: Icons.label_outline,
+            label: context.l10n.workTags,
+            onTap: () {
+              Navigator.of(context).pop();
+              unawaited(editTags(context, node.id));
+            },
+          ),
           _Action(
             icon: Icons.edit,
             label: context.l10n.rename,

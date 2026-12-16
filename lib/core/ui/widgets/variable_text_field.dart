@@ -10,6 +10,7 @@ import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_hover_popover.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 
 /// A [TextField] that highlights `{{var}}` tokens, offers a `{{`-triggered
 /// autocomplete overlay, and shows a hover popover resolving each token —
@@ -72,6 +73,7 @@ class _VariableTextFieldState extends State<VariableTextField> {
       ..onVariableExit = _hover.scheduleHide;
 
     final field = TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: widget.fieldKey,
       controller: widget.controller,
       focusNode: widget.focusNode,

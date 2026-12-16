@@ -68,3 +68,29 @@ Postman and API-doc export mapping/serialization also run in workers; callbacks
 are top-level/static so widget contexts and services never cross the boundary.
 File export encodes once and reuses those bytes for the picker and disk write.
 Flutter web `compute` still runs on the main event loop (no Worker implied).
+
+## HAR and plain HTTP imports
+
+The sidebar and palette invoke request_file_dialog.dart. Parse HAR or
+plain .http/.rest in compute, select rows and dispatch one ImportCollections
+event with fresh IDs. HAR excludes credential headers and cookies by
+default. The text reader accepts ### boundaries, @variables, headers and
+inline bodies. Embedded scripts and external bodies are unsupported.
+Export serializes the active request using enabled headers and inline data.
+
+## Universal search, tags, smart collections and trash
+
+`collection_library_dialog.dart` opens from the tree, Request tools and
+command palette. `searchWorkspace` combines terms with AND and evaluates
+tag, method, status, favorite and source filters. Tags and favorites flow
+down the tree. Results carry stable IDs. The debounced dialog discards
+stale compute results and resolves IDs against the current state on open.
+Smart collections store a name and query and search only saved requests.
+Changes to the collections tree or annotations refresh an open search.
+
+`CollectionsBloc` owns `CollectionLibrary`. DeleteNode captures the live
+subtree, ancestors, sibling index and time. Only explicit node deletes go
+into Trash. Replacing a Git tree and deleting an individual example do
+not populate it. Restore and UNDO share the ancestor fallback and reject
+ID collisions anywhere in the subtree. Purging drops the snapshot and
+orphaned tags. See [storage ordering](persistence-hive.md).

@@ -56,22 +56,6 @@ verification record for platform coverage. No Rules migration is provided.
 
 ---
 
-## 🗂️ Collections & Runner
-
-### H4 — Collection runner (batch-run a folder)
-- **Files**: new `lib/features/collections/domain/usecases/run_folder_use_case.dart`;
-  `tabs_bloc.dart` send path; `node_action_sheet.dart` (add a Run action).
-- **Problem**: No batch orchestration; scripts run one request at a time. Per-request results are available through
-  `ExecuteRequestUseCase` and `ExecuteRequestResult`.
-- **Fix**: `RunFolderUseCase` walks a `CollectionNodeEntity` subtree, sends each
-  leaf sequentially through the existing script + HTTP pipeline (reuse active-env
-  resolution), aggregates pass/fail, emits a run-summary state. Surface a "Run"
-  folder action + a results panel. Include optional CSV/JSON iteration data,
-  stop-on-failure, reruns of failed cases and an HTML report.
-- **Effort**: L. **Verify**: use-case test over a small tree with a mocked send.
-
----
-
 ## 🧭 UX, Layout & Accessibility
 
 ### L13 — Compact-phone (≤500px) can't close a panel  *(tab-panels follow-up)*
@@ -154,13 +138,6 @@ verification record for platform coverage. No Rules migration is provided.
 > Make Getman the client people *enjoy* using daily, and good at the things
 > Postman does poorly.
 
-### DL2 — Inline JWT / base64 decoder
-- **Status**: script helpers `gm.jwt.decode`, `gm.base64` and `gm.base64url` are implemented. The inline decoded preview remains a separate UI enhancement.
-- **Idea**: detect a JWT or base64 blob in a body/header/auth value and offer a
-  decoded view (JWT header/payload/exp; base64 → text).
-- **Seam**: response views + a small pure-Dart util in `core/utils`.
-- **Effort**: S.
-
 ### DL7 — Pinned quick-access request bar
 - **Idea**: favorites exist in the tree; add a pinned launch strip for daily-
   driver requests, one tap to open as a tab.
@@ -175,13 +152,6 @@ verification record for platform coverage. No Rules migration is provided.
 > "It fits how I already work." Dev-native interchange + variable ergonomics,
 > kept lean. (A headless CI runner was considered and **declined** — see
 > **🚫 Deferred / Non-goals**.)
-
-### DW1 — `.http` file import / export (VS Code / JetBrains REST Client)
-- **Idea**: import/export the `.http` REST-client format devs already keep in
-  their repos — a dev-native interchange standard alongside Postman + OpenAPI.
-- **Seam**: a new parser in `core/utils` + the picker/snackbar plumbing in
-  `json_file_io.dart`.
-- **Effort**: M.
 
 ### DW2 — `.env` import + OS-environment vars at send time
 - **Idea**: import a `.env` file into an environment; optionally resolve a new
@@ -232,19 +202,21 @@ verification record for platform coverage. No Rules migration is provided.
 
 | ID | Feature | First useful increment |
 |---|---|---|
-| UX1 | Compare environments | Run the same request against two environments with confirmation for mutations. Compare status, headers, latency and JSON, ignoring selected paths. |
-| UX2 | Environment colors and production safeguards | Color the active environment and let users confirm or block selected HTTP methods per environment. |
-| UX3 | Visual assertions | Turn a JSON tree selection into an editable script assertion for existence, value or type. |
-| UX4 | Request inspector | Inspect the final request after scripts, including generated headers, cookies, redirects and redacted cURL. |
 | UX5 | JSONPath filter | Filter the displayed response without modifying its raw body. |
 | UX6 | Private notes | Keep local Markdown notes separate from shared request descriptions. |
-| UX7 | Zen mode | Temporarily hide navigation and other editor chrome. |
 | UX8 | Contract validation | Check a response against the matching OpenAPI operation and identify mismatching paths. |
 | UX9 | OpenAPI sync | Extend DW4 with selective updates that preserve local edits. |
-| UX10 | Request playground | Experiment in a disposable copy of a saved request. |
-| UX11 | Response to model | Generate Dart, TypeScript, Java and Kotlin types from JSON. |
-| UX12 | Snippet library | Reuse scripts, headers and authentication templates across collections. |
-| UX13 | Response insights | Chart latency across sends and flag slow waits or missing cache headers. |
+
+## Excluded from future suggestions
+
+The project owner explicitly declined these on 2026-12-16. Do not propose
+them again, including under new names.
+
+- Visual Assertions (UX3)
+- Compare Environments (UX1)
+- Collection Runner (H4)
+- Environment Safety (UX2)
+- Response to Model (UX11)
 
 ## 🚫 Deferred / Non-goals (for now)
 
@@ -258,8 +230,7 @@ verification record for platform coverage. No Rules migration is provided.
   surface for a client whose identity is "lightweight + local." Deferred.
 - **Headless `getman` CLI / CI runner** — considered as a Newman replacement
   (the domain layer is already Flutter-decoupled), but declined for now to avoid
-  a second entrypoint/binary and the maintenance surface. The in-app collection
-  runner (**H4**) covers the interactive case.
+  a second entrypoint/binary and the maintenance surface.
 
 ---
 

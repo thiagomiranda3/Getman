@@ -36,6 +36,7 @@ import 'package:getman/core/utils/variable_suggestions.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/environments/domain/logic/active_environment_helper.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
@@ -51,6 +52,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_export_dialog.dart';
 import 'package:getman/features/tabs/presentation/widgets/realtime_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_kind_method_selector.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/features/tabs/presentation/widgets/revert_tab_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/features/tabs/presentation/widgets/unresolved_vars_chip.dart';
@@ -126,7 +128,7 @@ class _UrlBarState extends State<UrlBar> {
       environments: envState.environments,
       activeEnvironmentId: settings.activeEnvironmentId,
       collections: collections,
-      collectionNodeId: tab?.collectionNodeId,
+      collectionNodeId: tab?.variableNodeId,
     );
   }
 
@@ -145,7 +147,7 @@ class _UrlBarState extends State<UrlBar> {
             .state
             .tabs
             .byId(tabId)
-            ?.collectionNodeId,
+            ?.variableNodeId,
       ),
       responseHistoryLimit: settings.responseHistoryLimit,
       saveLargeResponsesInHistory: settings.saveLargeResponsesInHistory,
@@ -170,11 +172,11 @@ class _UrlBarState extends State<UrlBar> {
       settings.activeEnvironmentId,
     );
     final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
-    final collected = tab?.collectionNodeId == null
+    final collected = tab?.variableNodeId == null
         ? (variables: const <String, String>{}, secretKeys: const <String>{})
         : CollectionsTreeHelper.collectVariables(
             context.read<CollectionsBloc>().state.collections,
-            tab!.collectionNodeId!,
+            tab!.variableNodeId!,
           );
     return (
       envVars: env?.variables ?? const {},
@@ -417,6 +419,7 @@ class _UrlBarState extends State<UrlBar> {
                                               )
                                             else
                                               item,
+                                          ...textTools(context, editable),
                                         ],
                                       ),
                                   controller: _urlController,
@@ -507,7 +510,8 @@ class _UrlBarState extends State<UrlBar> {
                                       ? () => context.read<TabsBloc>().add(
                                           CancelRequest(tab.tabId),
                                         )
-                                      : () => context.read<TabsBloc>().add(
+                                      : () => dispatchPreflight(
+                                          context,
                                           _sendEvent(context, tab.tabId),
                                         ),
                                   style: ElevatedButton.styleFrom(
@@ -690,7 +694,7 @@ class _UrlBarState extends State<UrlBar> {
         current.config.kind != RequestKind.http) {
       return;
     }
-    tabsBloc.add(_sendEvent(context, current.tabId));
+    dispatchPreflight(context, _sendEvent(context, current.tabId));
     _urlFocusNode.requestFocus();
   }
 

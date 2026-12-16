@@ -4,6 +4,7 @@
 // linked-tab check.
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart'
     show TabDirtyChecker;
@@ -14,10 +15,12 @@ import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart'
 class CollectionsState extends Equatable {
   CollectionsState({
     this.collections = const [],
+    this.library = const CollectionLibrary(),
     this.isLoading = false,
   });
   final List<CollectionNodeEntity> collections;
   final bool isLoading;
+  final CollectionLibrary library;
 
   /// Flat index of every node id → its request config, built lazily and
   /// memoized once per state instance. Lets [TabDirtyChecker] do an O(1) lookup
@@ -44,14 +47,16 @@ class CollectionsState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [collections, isLoading];
+  List<Object?> get props => [collections, isLoading, library];
 
   CollectionsState copyWith({
     List<CollectionNodeEntity>? collections,
     bool? isLoading,
+    CollectionLibrary? library,
   }) {
     return CollectionsState(
       collections: collections ?? this.collections,
+      library: library ?? this.library,
       isLoading: isLoading ?? this.isLoading,
     );
   }

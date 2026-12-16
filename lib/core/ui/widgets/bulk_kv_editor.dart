@@ -3,6 +3,7 @@
 // BLoC round-trip never resets the field mid-type.
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// A single multiline `key: value` text view backing the bulk-edit mode of the
@@ -84,6 +85,7 @@ class _BulkKvEditorState extends State<BulkKvEditor> {
     );
 
     return TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: widget.fieldPrefix == null
           ? null
           : ValueKey('${widget.fieldPrefix}_bulk'),

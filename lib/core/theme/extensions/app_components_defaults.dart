@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:shimmer/shimmer.dart';
 
@@ -464,6 +465,7 @@ class _DefaultDataRow extends StatelessWidget {
           ),
           subtitle: SelectableText(
             value,
+            contextMenuBuilder: toolboxTextMenu,
             style: TextStyle(
               fontSize: layout.fontSizeNormal,
               fontWeight: highlight ? context.appTypography.titleWeight : null,

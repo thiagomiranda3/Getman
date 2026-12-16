@@ -69,6 +69,19 @@ class _CollectionNodeRowState extends State<CollectionNodeRow> {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final node = widget.node;
+    final tags = context.select<CollectionsBloc?, Set<String>?>(
+      (bloc) => bloc?.state.library.tags[node.id],
+    );
+    final tagIndicator = tags == null || tags.isEmpty
+        ? null
+        : Tooltip(
+            message: tags.map((tag) => '#$tag').join(' · '),
+            child: Icon(
+              Icons.label_outline,
+              size: layout.iconSize,
+              color: theme.colorScheme.primary,
+            ),
+          );
     final isExpanded = widget.isExpanded;
     final indent = widget.depth * layout.depthPaddingMultiplier;
     final isPhone = context.isPhone;
@@ -157,6 +170,7 @@ class _CollectionNodeRowState extends State<CollectionNodeRow> {
                           ),
                         ),
                       ),
+                      ?tagIndicator,
                       CollectionNodeMenu(node: node),
                     ],
                   ),
@@ -297,6 +311,7 @@ class _CollectionNodeRowState extends State<CollectionNodeRow> {
                             ),
                           ),
                         ),
+                      ?tagIndicator,
                       CollectionNodeMenu(node: node),
                     ],
                   ),

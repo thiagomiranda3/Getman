@@ -19,11 +19,12 @@ class LoadCollections extends CollectionsEvent {
 }
 
 class AddFolder extends CollectionsEvent {
-  const AddFolder(this.name, {this.parentId});
+  const AddFolder(this.name, {this.parentId, this.id});
+  final String? id;
   final String name;
   final String? parentId;
   @override
-  List<Object?> get props => [name, parentId];
+  List<Object?> get props => [name, parentId, id];
 }
 
 class SaveRequestToCollection extends CollectionsEvent {
@@ -181,4 +182,27 @@ class RestoreExample extends CollectionsEvent {
   final int exampleIndex;
   @override
   List<Object?> get props => [nodeId, example, exampleIndex];
+}
+
+class SetNodeTags extends CollectionsEvent {
+  const SetNodeTags(this.id, this.tags);
+  final String id;
+  final Set<String> tags;
+  @override
+  List<Object?> get props => [id, tags];
+}
+
+class SaveSmartCollection extends CollectionsEvent {
+  const SaveSmartCollection(this.name, this.expression);
+  final String name;
+  final String? expression;
+  @override
+  List<Object?> get props => [name, expression];
+}
+
+class PurgeTrash extends CollectionsEvent {
+  const PurgeTrash(this.ids);
+  final Set<String> ids;
+  @override
+  List<Object?> get props => [ids];
 }

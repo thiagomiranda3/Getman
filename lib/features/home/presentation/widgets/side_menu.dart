@@ -14,6 +14,8 @@ import 'package:getman/features/collections/presentation/widgets/collections_lis
 import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class SideMenu extends StatelessWidget {
@@ -85,14 +87,21 @@ class _SideMenuHeader extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                'GETMAN',
-                style: TextStyle(
-                  fontWeight: context.appTypography.displayWeight,
-                  fontSize: layout.headerFontSize,
-                  color: theme.colorScheme.onSurface,
-                  letterSpacing: -1,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (context.read<EditorLibraryCubit?>() != null)
+                    const RequestToolsMenu(),
+                  Text(
+                    'GETMAN',
+                    style: TextStyle(
+                      fontWeight: context.appTypography.displayWeight,
+                      fontSize: layout.headerFontSize,
+                      color: theme.colorScheme.onSurface,
+                      letterSpacing: -1,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

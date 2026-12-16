@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/utils/large_response_text.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 
 class LargeResponseTextView extends StatefulWidget {
   const LargeResponseTextView({required this.text, super.key});
@@ -24,6 +25,7 @@ class LargeResponseTextView extends StatefulWidget {
 class _LargeResponseTextViewState extends State<LargeResponseTextView> {
   List<int>? _ends;
   int _generation = 0;
+  String _selection = '';
   bool _allSelected = false;
   late final FocusNode _selectionFocus = FocusNode(
     onKeyEvent: (node, event) {
@@ -108,35 +110,45 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
                 ),
               },
               child: SelectionArea(
+                onSelectionChanged: (value) =>
+                    _selection = value?.plainText ?? '',
                 focusNode: _selectionFocus,
                 contextMenuBuilder: (context, region) =>
                     AdaptiveTextSelectionToolbar.buttonItems(
                       anchors: region.contextMenuAnchors,
-                      buttonItems: region.contextMenuButtonItems.map((
-                        item,
-                      ) {
-                        return ContextMenuButtonItem(
-                          type: item.type,
-                          label: item.label,
-                          onPressed: () {
-                            if (item.type == ContextMenuButtonType.copy &&
-                                _allSelected) {
-                              unawaited(
-                                Clipboard.setData(
-                                  ClipboardData(text: widget.text),
-                                ),
-                              );
-                              region.hideToolbar();
-                            } else {
-                              item.onPressed?.call();
-                              if (item.type ==
-                                  ContextMenuButtonType.selectAll) {
-                                _allSelected = true;
+                      buttonItems: [
+                        ...region.contextMenuButtonItems.map((
+                          item,
+                        ) {
+                          return ContextMenuButtonItem(
+                            type: item.type,
+                            label: item.label,
+                            onPressed: () {
+                              if (item.type == ContextMenuButtonType.copy &&
+                                  _allSelected) {
+                                unawaited(
+                                  Clipboard.setData(
+                                    ClipboardData(text: widget.text),
+                                  ),
+                                );
+                                region.hideToolbar();
+                              } else {
+                                item.onPressed?.call();
+                                if (item.type ==
+                                    ContextMenuButtonType.selectAll) {
+                                  _allSelected = true;
+                                }
                               }
-                            }
-                          },
-                        );
-                      }).toList(),
+                            },
+                          );
+                        }),
+                        ...selectionTools(
+                          context,
+                          _allSelected ? widget.text : _selection,
+                          region.contextMenuAnchors,
+                          region.hideToolbar,
+                        ),
+                      ],
                     ),
                 child: ListView.builder(
                   // New documents start at the beginning, even when

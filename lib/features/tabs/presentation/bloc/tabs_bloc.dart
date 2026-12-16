@@ -48,6 +48,8 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/request_edits.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
@@ -61,6 +63,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     required this._repository,
     required this._sendRequestUseCase,
     this._executeRequestUseCase,
+    this._journal,
   }) : super(const TabsState()) {
     on<LoadTabs>(_onLoadTabs);
     on<AddTab>(_onAddTab);
@@ -70,6 +73,9 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<RemoveTab>(_onRemoveTab);
     on<SetActiveIndex>(_onSetActiveIndex);
     on<ReorderTabs>(_onReorderTabs);
+    on<StartPlayground>(_onStartPlayground);
+    on<ApplyPlayground>(_onApplyPlayground);
+    on<RestoreRevision>(_onRestoreRevision);
     on<UpdateTab>(_onUpdateTab);
     on<RevertTab>(_onRevertTab);
     on<CloseOtherTabs>(_onCloseOtherTabs);
@@ -138,6 +144,8 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     String panelId,
     int stripIndex,
   ) {
+    _lastEdit.remove(tab.tabId);
+    if (tab.playground != null) return;
     _closedTabs.add((
       tab: tab.isSending ? tab.copyWith(isSending: false) : tab,
       panelId: panelId,
@@ -163,7 +171,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     for (final id in pending) {
       _dirtyTabIds.remove(id);
       final tab = _findTab(id);
-      if (tab == null) continue;
+      if (tab == null || tab.playground != null) continue;
       try {
         await traceAsync('tabs.putTab', () => _repository.putTab(tab));
       } on PersistenceFailure catch (f) {
@@ -274,8 +282,18 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     return 'Panel $n';
   }
 
-  Future<void> _persistPanel(PanelEntity panel) =>
-      _guardWrite(() => _repository.putPanel(panel));
+  Future<void> _persistPanel(PanelEntity panel) {
+    if (!panel.tabs.any((t) => t.playground != null)) {
+      return _guardWrite(() => _repository.putPanel(panel));
+    }
+    final tabs = panel.tabs.where((t) => t.playground == null).toList();
+    final active = tabs.byId(panel.activeTabId) ?? tabs.firstOrNull;
+    return _guardWrite(
+      () => _repository.putPanel(
+        panel.copyWith(tabs: tabs, activeTabId: active?.tabId ?? ''),
+      ),
+    );
+  }
 
   /// Persist the LIVE version of [snapshot]'s panel, resolved from [state] at
   /// write time (falling back to [snapshot] if the panel vanished meanwhile).
@@ -458,7 +476,9 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     tabs.insert(_pinCount(tabs), tab);
     final updated = panel.copyWith(tabs: tabs);
     emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
-    await _guardWrite(() => _repository.putTab(tab));
+    if (tab.playground == null) {
+      await _guardWrite(() => _repository.putTab(tab));
+    }
     await _persistLivePanel(updated);
   }
 
@@ -545,14 +565,131 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     await _persistPanel(updated);
   }
 
-  void _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) {
+  final _recent = <String>[];
+  @override
+  void onChange(Change<TabsState> change) {
+    super.onChange(change);
+    final next = change.nextState;
+    final id = next.activePanel?.activeTabId;
+    if (id == null ||
+        id.isEmpty ||
+        (_recent.firstOrNull == id &&
+            next.panels.length == state.panels.length &&
+            next.tabs.length == state.tabs.length)) {
+      return;
+    }
+    final live = next.panels.expand((p) => p.tabs).map((t) => t.tabId).toSet();
+    _recent
+      ..removeWhere((k) => k == id || !live.contains(k))
+      ..insert(0, id);
+  }
+
+  final RequestJournal? _journal;
+  final _lastEdit = <String, DateTime>{};
+
+  void _capture(HttpRequestTabEntity tab, {bool editing = false}) {
+    final repo = _journal;
+    if (repo == null || tab.playground != null) return;
+    final now = DateTime.now();
+    final last = _lastEdit[tab.tabId];
+    if (editing) {
+      _lastEdit[tab.tabId] = now;
+      if (last != null && now.difference(last) < const Duration(seconds: 3)) {
+        return;
+      }
+    } else {
+      _lastEdit.remove(tab.tabId);
+    }
+    if (tab.config == HttpRequestConfigEntity(id: tab.config.id)) return;
+    unawaited(
+      repo.checkpoint(tab.config).catchError((Object error) {
+        log('Could not save request checkpoint', name: 'TabsBloc');
+      }),
+    );
+  }
+
+  void _onRestoreRevision(RestoreRevision event, Emitter<TabsState> emit) {
+    final tab = _findTab(event.tabId);
+    if (tab == null || tab.config.id != event.config.id || tab.isSending) {
+      return;
+    }
+    _capture(tab);
+    emit(
+      _derive(
+        _replaceTabAcrossPanels(tab.copyWith(config: event.config)),
+        state.activePanelId,
+      ),
+    );
+    _markResponseDirty(tab.tabId);
+  }
+
+  void _onStartPlayground(StartPlayground event, Emitter<TabsState> emit) {
+    final original = _findTab(event.tabId);
+    if (original == null ||
+        original.playground != null && event.pageUrl == null) {
+      return;
+    }
+    final active = _activePanel;
+    final config = requestOnly(original.config).withId(_uuid.v4());
+    final scratch = HttpRequestTabEntity(
+      tabId: event.createdTabId ?? _uuid.v4(),
+      config: event.pageUrl == null
+          ? config
+          : config.copyWith(url: event.pageUrl, disabledParams: const []),
+      playground:
+          original.playground ??
+          (tabId: original.tabId, nodeId: original.collectionNodeId),
+    );
+    final updated = active.copyWith(
+      tabs: [...active.tabs, scratch],
+      activeTabId: scratch.tabId,
+    );
+    emit(_derive(_replacePanel(state.panels, updated), state.activePanelId));
+  }
+
+  Future<void> _onApplyPlayground(
+    ApplyPlayground event,
+    Emitter<TabsState> emit,
+  ) async {
+    final scratch = _findTab(event.tabId);
+    final source = scratch?.playground;
+    if (scratch == null || source == null || scratch.isSending) return;
+    final original = _findTab(source.tabId);
+    if (original == null || original.isSending) return;
+    _onRestoreRevision(
+      RestoreRevision(
+        original.tabId,
+        event.parts == null
+            ? scratch.config.withId(original.config.id)
+            : mergeRequest(original.config, scratch.config, event.parts!),
+      ),
+      emit,
+    );
+    await _onRemoveTab(RemoveTab(scratch.tabId), emit);
+    if (!emit.isDone) await _onActivateTab(ActivateTab(original.tabId), emit);
+  }
+
+  Future<void> _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) async {
     final current = _findTab(event.tab.tabId);
     if (current == null) return;
-    // A delayed editor event must never undo a structural pin change.
-    final edited = current.isPinned == event.tab.isPinned
-        ? event.tab
-        : event.tab.copyWith(isPinned: current.isPinned);
+    if (current.config != event.tab.config) _capture(current, editing: true);
+    // A delayed editor event must not undo structural changes.
+    final edited = event.tab.copyWith(
+      isPinned: current.isPinned,
+      playground: event.tab.collectionNodeId == null
+          ? current.playground
+          : null,
+    );
     emit(_derive(_replaceTabAcrossPanels(edited), state.activePanelId));
+    if (current.playground != null && edited.playground == null) {
+      // Save as new promotes a transient editor into its owning panel.
+      final owner = state.panels.firstWhere(
+        (p) => p.tabs.byId(edited.tabId) != null,
+      );
+      await _guardWrite(() => _repository.putTab(edited));
+      await _persistLivePanel(owner);
+      return;
+    }
     _dirtyTabIds.add(event.tab.tabId);
     _scheduleSave();
   }
@@ -562,6 +699,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   void _onRevertTab(RevertTab event, Emitter<TabsState> emit) {
     final tab = _findTab(event.tabId);
     if (tab == null || tab.collectionNodeId == null) return;
+    _capture(tab);
     emit(
       _derive(
         _replaceTabAcrossPanels(tab.copyWith(config: event.savedConfig)),
@@ -786,6 +924,8 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
 
     final tabId = tab.tabId;
     final config = tab.config;
+    if (event.approvedConfig != null && event.approvedConfig != config) return;
+    _capture(tab);
     final handle = _requests.start(tabId);
     final executionId = _uuid.v4();
 
@@ -795,6 +935,8 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         _replaceTabAcrossPanels(
           tab.copyWith(
             isSending: true,
+            inspection: null,
+            networkFailure: null,
             executionId: executionId,
             scriptExecutionResult: null,
             scriptSecretValues: const {},
@@ -811,6 +953,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         final result = await execute(
           executionId: executionId,
           tabId: tabId,
+          recordHistory: tab.playground == null,
           config: config,
           variables:
               event.variables ??
@@ -861,6 +1004,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
             isSending: false,
             scriptExecutionPhase: ScriptExecutionPhase.idle,
             scriptExecutionResult: result,
+            inspection: handle.inspection,
             scriptSecretValues: result.secretValues,
           );
         });
@@ -872,6 +1016,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       }
       final response = await _sendRequestUseCase(
         config: config,
+        canRecordHistory: tab.playground == null ? null : () => false,
         envVars: event.envVars,
         cancelHandle: handle,
       );
@@ -880,7 +1025,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         emit,
         tabId,
         (live) => _recordResponse(
-          live,
+          live.copyWith(inspection: handle.inspection),
           response,
           event.responseHistoryLimit,
           saveLarge: event.saveLargeResponsesInHistory,
@@ -912,7 +1057,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         emit,
         tabId,
         (live) => _recordResponse(
-          live,
+          live.copyWith(inspection: handle.inspection, networkFailure: f.type),
           errorResponse,
           event.responseHistoryLimit,
           saveLarge: event.saveLargeResponsesInHistory,
@@ -1240,5 +1385,17 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     await _persistPanel(newPanel);
     await _persistLivePanel(detached.source);
     await _persistPanelMeta();
+  }
+}
+
+// Ordered snapshot for the keyboard switcher.
+extension RecentTabs on TabsBloc {
+  List<HttpRequestTabEntity> get recentTabs {
+    final tabs = state.panels.expand((p) => p.tabs);
+    final byId = {for (final t in tabs) t.tabId: t};
+    return [
+      for (final id in _recent) ?byId.remove(id),
+      ...byId.values,
+    ];
   }
 }

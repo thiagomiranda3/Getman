@@ -22,10 +22,13 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_time_machine.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Delay before the hover tooltip appears, so a quick pass across the tab
@@ -182,7 +185,9 @@ class _RequestTabChipState extends State<RequestTabChip>
           selector: (collState) =>
               dirtyChecker(tab: tab, savedConfigs: collState.configById),
           builder: (context, isDirty) {
-            final title = tab.titleWithFallback(context.l10n.newRequest);
+            final title = tab.playground == null
+                ? tab.titleWithFallback(context.l10n.newRequest)
+                : context.l10n.playground;
             final displayTitle = title.length > layout.tabTitleMaxLength
                 ? '${title.substring(0, layout.tabTitleMaxLength)}...'
                 : title;
@@ -619,6 +624,35 @@ class _RequestTabChipState extends State<RequestTabChip>
             ),
           ),
           const PopupMenuDivider(),
+          if (context.read<EditorLibraryCubit?>() != null &&
+              tab.playground == null)
+            PopupMenuItem(
+              onTap: () => unawaited(showTabGroups(context, tab.tabId)),
+              child: _buildMenuItem(
+                context,
+                Icons.folder_copy_outlined,
+                context.l10n.workGroups,
+              ),
+            ),
+          if (tab.playground == null) ...[
+            PopupMenuItem(
+              onTap: () => tabsBloc.add(StartPlayground(tab.tabId)),
+              child: _buildMenuItem(
+                context,
+                Icons.science_outlined,
+                context.l10n.playground,
+              ),
+            ),
+            PopupMenuItem(
+              onTap: () =>
+                  unawaited(RequestTimeMachine.show(context, tab.tabId)),
+              child: _buildMenuItem(
+                context,
+                Icons.history,
+                context.l10n.timeMachine,
+              ),
+            ),
+          ],
           PopupMenuItem(
             onTap: () => tabsBloc.add(ToggleTabPin(tab.tabId)),
             child: _buildMenuItem(

@@ -20,6 +20,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
@@ -148,6 +149,7 @@ List<PopupMenuEntry<String>> _menuItems(
           ),
         ),
       ),
+    PopupMenuItem(value: 'tags', child: Text(context.l10n.workTags)),
     PopupMenuItem(
       value: 'export',
       child: Text(
@@ -188,6 +190,8 @@ void _handleSelection(
   String value,
 ) {
   switch (value) {
+    case 'tags':
+      unawaited(editTags(context, node.id));
     case 'rename':
       _showRenameDialog(context, node);
     case 'describe':

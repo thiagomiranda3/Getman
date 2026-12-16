@@ -1,6 +1,6 @@
-# MCP — Model Context Protocol client
+# MCP — Model Context Protocol client and desktop server
 
-> Deep-dive for the MCP feature (a Model Context Protocol client: connect to an MCP server, list its tools, call them). Loaded on demand — see the routing table in CLAUDE.md. For "where is X" lookups use docs/CODEMAP.md.
+> Getman can connect to an MCP server as a client or host its own opt-in agent session. Loaded on demand — see the routing table in CLAUDE.md. For "where is X" lookups use docs/CODEMAP.md.
 
 ## What it does
 
@@ -37,3 +37,88 @@ MCP is a fourth **request kind** alongside HTTP / WebSocket / SSE (`RequestKind.
 ## Wiring
 
 Bloc-over-service by design. `injection_container.dart` registers `McpService` and `McpBloc` as lazy singletons; `McpBloc` is provided in the root `MultiBlocProvider`. The connect button and panel render in the request area (`url_bar.dart` + `response_area.dart`), gated on `RequestKind.mcp`.
+
+## Desktop MCP server
+
+The server is independent of MCP request tabs. Open **Request tools → MCP
+server** or use the command palette. A single app-scoped `AgentServerCubit`
+owns the session. Sharing is off by default. A saved pairing enables automatic startup.
+The web stub and mobile platforms hide the command.
+
+- `AgentServerRepository` is injected at boot. Its native implementation
+  binds IPv4 loopback on a new port at Start or the saved port on resume. POST /mcp accepts
+  JSON up to 64 KiB with a session Bearer token. Host must match the bound
+  address and any Origin must match the local origin. GET returns 405.
+  Session credentials never enter the emitted state, logs or storage.
+  Explicit copy actions can put the token on the system clipboard.
+- `AgentProtocol` implements stateless Streamable HTTP with JSON replies,
+  initialize, ping, notifications and tools/list + tools/call. Supported
+  protocol revisions are 2025-11-25, 2025-06-18 and 2025-03-26.
+  `tool/getman_mcp.py` optionally adapts newline-delimited stdio via Python 3.
+  It takes GETMAN_MCP_PORT and GETMAN_MCP_TOKEN from the environment.
+- In the two scoped modes, `EditorWorkspace` maps selected aliases to live HTTP tabs across panels.
+  `agent_diagnostics.dart` uses an explicit allowlist. Keep raw URLs,
+  request/response data, field names, test names, logs and errors out of
+  scoped tool results. `networkFailure` on a request tab is a transient enum reset
+  on send. Metrics describe the displayed response, which can differ from
+  the latest execution after time travel or a failed pre-request script.
+- Control tools are omitted from the default catalog. With **Allow control**,
+  one temporary copy
+  per source per session is allowed. A send runs preflight first. Approval
+  is bound to a single snapshot and serial for 60 seconds. Check the live
+  tab, execution ID and variables at approval, then guard the config again
+  in TabsBloc before dispatch. Normal script trust and history rules apply.
+  Stop invalidates pending actions and credentials before closing the socket.
+  Already dispatched requests follow the normal cancellation flow.
+- Exercise both transports with
+  `GETMAN_TEST_STDIO=1 fvm flutter test test/features/mcp/agent_server_test.dart`
+  on macOS or Linux with Python 3. The full boot harness verifies the dialog,
+  default mode, session banner and stop action.
+
+### Full access
+
+This mode requires explicit confirmation. A paired full session reuses
+that grant and passes the desktop dispatcher to the resumed listener.
+Without it, AgentProtocol neither advertises nor routes AgentCommand tools.
+A full session starts with zero or more tabs. It uses live tab IDs across
+all panels and includes tabs opened later. There is no RPC to escalate
+from either restricted mode. Stop revokes the dispatcher and bearer token.
+
+- `agent_commands.dart` defines the additional tools and validates schema
+  keys, types, enums and bounds. `agent_edits.dart` patches configs, merges
+  variable changes, and pages text or base64 content. Full access can read
+  credentials and sensitive data. Never put parameters in activity labels.
+- `agent_desktop.dart` resolves the current shell and dispatches through the
+  same blocs as the interface. Replies reflect live state or describe a
+  pending operation. Network requests, disk saves and dialog decisions can
+  outlive the tool call. Use getman_diagnose and getman_get_response to
+  check completion. HTTP sends still check preflight and script trust.
+  Full access grants send approval at session start.
+- `agent_window.dart` renders the Flutter RepaintBoundary to a PNG MCP
+  image and routes pointer, focus and text events inside the app. It
+  excludes the session management dialog and does not synthesize OS events.
+  The visible application can contain credentials. The user must trust
+  every client with the token for the entire session.
+- The boot test runs the HTTP MCP client against an isolated app profile,
+  sends a real request to an ephemeral loopback fixture and exercises live
+  collections, panel, tab, environment, screenshot and input commands.
+
+### Pairing, events and semantic controls
+
+- **Pair this agent** persists the chosen port, scope and SHA-256 digest of
+  the random bearer token in `mcp-pair-v1.json` beside the profile. The
+  app never saves the raw bearer. Scoped pairs keep the selected IDs across
+  launches. A missing tab does not grant access to another one. The editor
+  banner requests resume on mount. Bind failure leaves a visible recovery
+  action. Closing the app preserves the pairing. STOP forgets it.
+- **Full access** exposes `getman_wait_for_event`. Each session owns
+  `AgentEvents`, fed from live editor blocs. The command dispatcher captures
+  a cursor before changing state. Pass it as `after` to read even an event
+  that arrived before the command completed. The ring stores the last 128
+  events with type, optional tab and status. Up to 12 concurrent waits run
+  outside the edit lock. Stop ends waits and drops all entries.
+- `getman_ui` lists Flutter semantics and acts on a unique name or node ID.
+  `agent_window.dart` checks session and dialog availability across the
+  frame boundary. The cursor overlay owns the temporary semantics handle.
+  `getman_search` and `getman_organize` share [collection logic](collections.md)
+  with the UI. Permanent purges require the normal confirmation dialog.

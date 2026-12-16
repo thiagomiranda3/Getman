@@ -15,6 +15,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_body
 import 'package:getman/features/tabs/presentation/widgets/response/response_cookies_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_headers_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
@@ -52,10 +53,10 @@ class ResponseSection extends StatelessWidget {
         return p.scriptExecutionResult != n.scriptExecutionResult ||
             p.scriptExecutionPhase != n.scriptExecutionPhase ||
             p.isSending != n.isSending ||
-            p.response?.statusCode != n.response?.statusCode ||
-            p.response?.durationMs != n.response?.durationMs ||
-            p.response?.timingUs != n.response?.timingUs ||
-            p.response?.body.length != n.response?.body.length ||
+            !identical(p.response, n.response) ||
+            p.inspection != n.inspection ||
+            p.playground != n.playground ||
+            p.config.id != n.config.id ||
             p.responseHistory.length != n.responseHistory.length ||
             // Time-travel between value-equal responses only moves the
             // viewed-entry id — without this the timeline badge never flips.
@@ -140,6 +141,7 @@ class ResponseSection extends StatelessWidget {
                       label: context.l10n.size,
                       value: formatBytes(responseSizeBytes(response)),
                     ),
+                    ResponseTools(tab: tab),
                     ResponseHistoryTimeline(
                       tabId: tabId,
                       history: tab.responseHistory,

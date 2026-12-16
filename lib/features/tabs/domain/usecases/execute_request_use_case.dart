@@ -38,6 +38,7 @@ class ExecuteRequestUseCase {
     required ScriptVariableSnapshot variables,
     required ScriptCancellation cancellation,
     NetworkCancelHandle? cancelHandle,
+    bool recordHistory = true,
     void Function(ScriptExecutionPhase phase)? onPhase,
     void Function(ExecuteRequestResult result)? onProgress,
   }) async {
@@ -195,7 +196,7 @@ class ExecuteRequestUseCase {
         response = await sendRequest(
           config: effective,
           historyConfig: config,
-          canRecordHistory: current,
+          canRecordHistory: () => recordHistory && current(),
           envVars: {...variables.collectionVariables, ...env, ...temporary},
           cancelHandle: cancelHandle,
         );
@@ -227,6 +228,11 @@ class ExecuteRequestUseCase {
       }
       return result();
     } on NetworkFailure {
+      // Without a pre-request script, a failed send has not yet published
+      // the original secret variables used to mask the Inspector.
+      if (pre == null && secrets.isNotEmpty && current()) {
+        onProgress?.call(result());
+      }
       rethrow;
     } on Object catch (error) {
       if (!current()) return const ExecuteRequestResult.cancelled();

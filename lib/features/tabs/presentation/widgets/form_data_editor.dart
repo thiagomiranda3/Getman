@@ -16,6 +16,7 @@ import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/path_utils.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -167,6 +168,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
     final fieldPadding = EdgeInsets.all(layout.isCompact ? 8 : 12);
 
     final nameField = TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: ValueKey('name_${row.id}'),
       controller: row.nameController,
       style: textStyle,

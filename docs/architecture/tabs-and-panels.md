@@ -264,3 +264,46 @@ Shortcuts: **Cmd/Ctrl+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev pan
 - Otherwise compare with the default `HttpRequestConfigEntity(id: tab.config.id)`.
 
 Consumed by the tab close/save flows: `request_tab_chip.dart` (close / close-others confirms), `panel_close_coordinator.dart` (close-panel save prompt), and `request_view.dart` (SAVE-to-collection).
+
+## Temporary tabs, versions and response comparisons
+
+Request Playground starts a tab with fresh tab and request IDs. Its
+`playground` source supplies variable scope without linking collection writes.
+Ignore it when persisting panels, flushing tabs, recording history, saving
+versions and remembering closed tabs. Save as new promotes it to a linked
+tab. Apply restores the config into the source by ID, keeping the source's
+identity and response. Real sends still run scripts and use the cookie jar.
+
+Request Time Machine snapshots the previous config before a burst of edits
+(three seconds of inactivity separate bursts), a send, revert or restore.
+Named checkpoints take precedence at the 20-entry cap. The dialog uses the
+response diff renderer over request documents. Restoration changes editor
+state only. Both features are available from the tab menu and command palette.
+
+ResponseTools loads a per-config reference for the displayed response.
+Ignore stale asynchronous results on a new send. The automatic report
+compares status and text, walks JSON objects without regard to key order,
+compares arrays by index and limits output to 100 paths. A slowdown needs
+both 100 ms and 20 percent. The full diff also includes headers.
+
+## Groups, request editing and response navigation
+
+EditorLibraryCubit stores group names by stable tab ID. GroupRow toggles
+visibility of inactive chips only. Keep strip positions intact for drag
+and keyboard shortcuts. Snippets are named body, GraphQL, header or
+script templates. Header merges compare keys case-insensitively.
+
+The timeline interleaves checkpoints and automatic snapshots with recent
+response events. Selecting a send uses ViewResponseHistoryEntry. Partial
+restore and Playground merge share changedParts and mergeRequest. Query
+strings and disabled parameters travel together. A selective apply uses
+the current source ID, records its previous config and closes the copy.
+
+Send, Enter and the shell shortcut share dispatchPreflight. Check the
+captured variable snapshot before scripts execute. The warning can be
+overridden. Manual preflight runs the same checks without sending.
+
+Response insights use the retained tab history and the same byte counts
+as the status ribbon. The pagination navigator accepts same-origin GET
+links and selected JSON pagination conventions. Following a link creates
+a temporary Playground editor with the original variable scope.

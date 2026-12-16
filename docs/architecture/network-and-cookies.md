@@ -132,3 +132,21 @@ Desktop authorization code uses S256 PKCE and the system browser.
 callback host, path and state, and closes on completion, timeout or cancellation.
 This needs the macOS network server entitlement. The web stub cannot bind
 a receiver. Client credentials requires no browser.
+
+## Request Inspector
+
+TabsRepositoryImpl attaches an execution-local RequestInspection to the
+cancellation handle. NetworkService copies Dio request options after the
+interceptors on each hop and includes inferred native transport defaults.
+Failures without an HTTP status use zero. OAuth Authorization is masked at
+capture. Other sensitive fields and known secret values are masked by
+default at display and cURL export. Previews of multipart, binary and text
+over 64 Ki characters disable export. Only the latest send has a trace.
+
+## GraphQL explorer
+
+Load schema issues an explicit GraphQL introspection POST through the
+TabsRepository with the current auth, headers and variable map. It skips
+scripts and request history. Closing the explorer cancels the fetch.
+Field suggestions, argument types and documentation come from this
+schema. Confirming a field path changes the editor only.

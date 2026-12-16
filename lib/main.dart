@@ -51,7 +51,10 @@ import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/home/presentation/widgets/startup_gate.dart';
 import 'package:getman/features/home/presentation/widgets/tab_close_teardown_listener.dart';
+import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_cursor.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
@@ -61,7 +64,10 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/network_settings_listener.dart';
 import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
+import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
@@ -228,6 +234,12 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider<RequestSectionIndex>.value(
           value: di.sl<RequestSectionIndex>(),
         ),
+        RepositoryProvider<TabsRepository>.value(
+          value: di.sl<TabsRepository>(),
+        ),
+        RepositoryProvider<RequestJournal>.value(
+          value: di.sl<RequestJournal>(),
+        ),
         RepositoryProvider<RunDeveloperTool>.value(
           value: di.sl<RunDeveloperTool>(),
         ),
@@ -254,6 +266,7 @@ class MyApp extends StatelessWidget {
       ],
       child: MultiBlocProvider(
         providers: [
+          BlocProvider(create: (_) => di.sl<EditorLibraryCubit>()),
           BlocProvider(create: (_) => di.sl<SettingsBloc>()),
           // HistoryBloc loads itself by subscribing to watchHistory().
           BlocProvider(create: (_) => di.sl<HistoryBloc>()),
@@ -269,6 +282,7 @@ class MyApp extends StatelessWidget {
           ),
           BlocProvider(create: (_) => di.sl<RealtimeBloc>()),
           BlocProvider(create: (_) => di.sl<McpBloc>()),
+          BlocProvider(create: (_) => di.sl<AgentServerCubit>()),
           BlocProvider(create: (_) => di.sl<ReviewBloc>()),
           BlocProvider(create: (_) => di.sl<GitSyncBloc>()),
           BlocProvider(create: (_) => di.sl<PullRequestsBloc>()),
@@ -348,7 +362,16 @@ class MyApp extends StatelessWidget {
                                 reduceEffects: false,
                                 child: context.appDecoration.scaffoldBackground(
                                   context,
-                                  child: child ?? const SizedBox.shrink(),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      RepaintBoundary(
+                                        key: agentSurfaceKey,
+                                        child: child ?? const SizedBox.shrink(),
+                                      ),
+                                      AgentCursor(key: agentCursorKey),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );

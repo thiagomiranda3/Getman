@@ -6,6 +6,7 @@ import 'package:getman/core/error/exceptions.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_service.dart';
+import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/core/utils/header_utils.dart';
 import 'package:getman/core/utils/http_url.dart';
@@ -148,6 +149,12 @@ class TabsRepositoryImpl implements TabsRepository {
       );
     }
 
+    if (cancelHandle != null) {
+      cancelHandle.inspection = RequestInspection(
+        apiKey: EnvironmentResolver.resolve(auth.apiKeyName, envVars),
+        oauth: auth.type == AuthType.oauth2,
+      );
+    }
     return networkService.request(
       url: resolvedBase,
       method: config.method,

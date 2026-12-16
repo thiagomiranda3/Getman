@@ -31,6 +31,8 @@ import 'package:getman/features/settings/presentation/widgets/settings_dialog.da
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_time_machine.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dart';
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
@@ -296,6 +298,16 @@ class _CommandPaletteState extends State<CommandPalette> {
         run: () => unawaited(DeveloperToolboxDialog.show(shell, initial: tool)),
       );
     }
+    for (final item in toolCommands(shell, palette: true)) {
+      yield _Command(
+        label: item.label,
+        action: true,
+        subtitle: strings.workMenu,
+        icon: item.icon,
+        matchExtra: item.search,
+        run: item.run,
+      );
+    }
     final collections = widget.collectionsBloc;
     final state = tabs.state;
     final active = state.activePanel?.activeTabId;
@@ -309,6 +321,21 @@ class _CommandPaletteState extends State<CommandPalette> {
       );
     }
     if (tab != null) {
+      if (tab.playground == null) {
+        yield _Command(
+          label: strings.timeMachine,
+          subtitle: strings.actionLabel,
+          icon: Icons.history,
+          action: true,
+          matchExtra: 'Request Time Machine',
+          run: () => unawaited(RequestTimeMachine.show(shell, tab.tabId)),
+        );
+        yield action(
+          strings.playground,
+          Icons.science_outlined,
+          () => tabs.add(StartPlayground(tab.tabId)),
+        );
+      }
       yield action(
         strings.smartPaste,
         Icons.content_paste,

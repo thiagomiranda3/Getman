@@ -14,24 +14,33 @@ class ResponseDiffView extends StatelessWidget {
     required this.model,
     required this.leftLabel,
     required this.rightLabel,
+    this.requestVersions = false,
     super.key,
   });
 
   final ResponseDiffModel model;
   final String leftLabel;
   final String rightLabel;
+  final bool requestVersions;
 
   @override
   Widget build(BuildContext context) {
     return ResponsiveDialogScaffold(
-      title: Text(context.l10n.compareResponseTitle),
+      title: Text(
+        requestVersions
+            ? context.l10n.versionDiff
+            : context.l10n.compareResponseTitle,
+      ),
       content: SizedBox(
         width: context.appLayout.dialogWidth * 1.6,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _summary(context),
+            if (requestVersions)
+              Text('$leftLabel → $rightLabel')
+            else
+              _summary(context),
             SizedBox(height: context.appLayout.sectionSpacing / 2),
             Flexible(child: _body(context)),
           ],
