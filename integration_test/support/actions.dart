@@ -318,3 +318,16 @@ Future<void> openDrawer(PatrolTester $) async {
   await $.pumpAndSettle();
   await slowMo($);
 }
+
+/// Pick a command by its visible label, independent of the ranking of recents.
+Future<void> runCommand(PatrolTester $, String name) async {
+  await sendShortcut($, LogicalKeyboardKey.keyK, meta: true);
+  await $(const ValueKey('palette_search_field')).enterText('>$name');
+  await $.tester.pump(const Duration(milliseconds: 300));
+  await $(find.text(name).hitTestable().first).tap();
+}
+
+Future<void> requestTool(PatrolTester $, String name) async {
+  await $(find.byTooltip('Request tools')).tap();
+  await $(find.text(name).hitTestable().first).tap();
+}

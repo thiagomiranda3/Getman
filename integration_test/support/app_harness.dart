@@ -103,7 +103,7 @@ Future<void> resizeWindow(
 ///   // ... drive the app via `$` ...
 /// });
 /// ```
-Future<void> bootGetman(
+Future<Directory> bootGetman(
   PatrolTester $, {
   Size windowSize = kE2eWindowSize,
   bool settleResize = false,
@@ -141,6 +141,20 @@ Future<void> bootGetman(
   // Flutter frame; an unfocused cold window can otherwise stall that wait.
   await resizeWindow($, windowSize, settle: settleResize);
   await $.pumpWidgetAndSettle(MyApp(initialSettings: settings));
+  // The shell requests its initial keyboard focus in a post-frame callback.
+  // Flush that focus change before a flow sends a shortcut as its first action.
+  await $.tester.pump();
+  return tempDir;
+}
+
+/// Mount a fresh app on the temp profile owned by [bootGetman].
+/// Unmount before resetting DI so the old providers release their resources.
+Future<void> restartGetman(PatrolTester $, Directory profile) async {
+  await $.pumpWidgetAndSettle(const SizedBox.shrink());
+  await di.reset();
+  final settings = await di.init(storageDirectoryOverride: profile.path);
+  await disableStartupUpdateCheck();
+  await $.pumpWidgetAndSettle(MyApp(initialSettings: settings));
 }
 
 /// Disables the startup auto-update check on the freshly-booted SettingsBloc.
@@ -157,8 +171,9 @@ Future<void> bootGetman(
 /// restart-persistence flows that call `di.init` + pump `MyApp` themselves)
 /// must call it after each `di.init`, before pumping `MyApp`.
 Future<void> disableStartupUpdateCheck() async {
-  final settingsBloc = di.sl<SettingsBloc>()
-    ..add(const UpdateCheckForUpdatesOnStartup(enabled: false));
+  final settingsBloc = di.sl<SettingsBloc>();
+  if (!settingsBloc.state.settings.checkForUpdatesOnStartup) return;
+  settingsBloc.add(const UpdateCheckForUpdatesOnStartup(enabled: false));
   await settingsBloc.stream.firstWhere(
     (s) => !s.settings.checkForUpdatesOnStartup,
   );

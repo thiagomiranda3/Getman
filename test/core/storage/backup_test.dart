@@ -9,12 +9,15 @@ import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/storage_connection.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 
 void main() {
@@ -90,7 +93,37 @@ void main() {
       ];
       await storage.invoke<void>(StorageOperation.collectionsSave, roots);
       await storage.invoke<void>(StorageOperation.historyAdd, (tab.config, 10));
+      final deleted = CollectionNodeEntity(
+        id: 'removed',
+        name: 'Removed',
+        children: [
+          CollectionNodeEntity(
+            id: 'old',
+            name: 'Old',
+            isFolder: false,
+            config: tab.config,
+          ),
+        ],
+      );
+      final annotations = const CollectionLibrary()
+          .tag('root', [' Billing '])
+          .filter('Billing', 'tag:billing')
+          .capture([deleted], deleted);
+      await di.sl<CollectionLibraryRepository>().save(annotations);
       const password = 'test password';
+      const library = EditorLibrary(
+        groups: {'t': 'API'},
+        colors: {'API': 2},
+        collapsed: {'API'},
+        snippets: {'log': (kind: SnippetKind.pre, text: 'gm.log(1)')},
+      );
+      await di.sl<EditorLibraryRepository>().save(library);
+      final journal = di.sl<RequestJournal>();
+      await journal.checkpoint(tab.config, name: 'original');
+      for (var i = 0; i < maxRequestRevisions + 2; i++) {
+        await journal.checkpoint(tab.config.copyWith(body: i.toString()));
+      }
+      await journal.setBaseline('req', tab.response);
       final data = await backups.export(
         initial.copyWith(
           languageCode: 'es',
@@ -106,6 +139,12 @@ void main() {
       await storage.invoke<void>(StorageOperation.dictionaryRecord, {
         'other': 1,
       });
+      await di.sl<EditorLibraryRepository>().save(const EditorLibrary());
+      await di.sl<CollectionLibraryRepository>().save(
+        const CollectionLibrary(),
+      );
+      await journal.clearRevisions('req');
+      await journal.setBaseline('req', null);
       await tabs.deleteTabs(['t']);
       await storage.invoke<void>(StorageOperation.historyClear);
       await storage.invoke<void>(
@@ -133,6 +172,24 @@ void main() {
         (await di.sl<TabsRepository>().getPanels()).single.tabs.single,
         tab,
       );
+      expect(await di.sl<EditorLibraryRepository>().load(), library);
+      final metadata = await di.sl<CollectionLibraryRepository>().load();
+      expect(metadata.smart, annotations.smart);
+      expect(metadata.tags, {
+        'root': {'billing'},
+      });
+      expect(metadata.trash['removed']?.node, deleted);
+      expect(
+        metadata.trash['removed']?.deletedAt,
+        annotations.trash['removed']?.deletedAt,
+      );
+      final saved = di.sl<RequestJournal>();
+      final revisions = await saved.revisions('req');
+      expect(revisions, hasLength(maxRequestRevisions));
+      expect(revisions.last.name, 'original');
+      expect(revisions.last.config, tab.config);
+      expect(revisions.first.config.body, '21');
+      expect(await saved.baseline('req'), tab.response);
       final after = di.sl<StorageConnection>();
       expect(
         await after.invoke<bool>(StorageOperation.trustCheck, ('req', scripts)),

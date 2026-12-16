@@ -20,8 +20,19 @@ import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.da
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'workspace_storage_contract.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('browser workspace and nested trash survive IndexedDB reopens', (
+    tester,
+  ) async {
+    addTearDown(di.reset);
+    await checkWorkspaceStorage(() async {
+      await di.init();
+    });
+  });
+
   testWidgets('web real login JWT request and Hive commit', (tester) async {
     const base = String.fromEnvironment('SCRIPT_FIXTURE_BASE_URL');
     expect(base, isNotEmpty);

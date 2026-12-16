@@ -26,7 +26,7 @@ bash integration_test/run_macos.sh
 ```
 
 This runs `all_flows_test.dart`, an aggregator that composes every flow into a
-single entry point. One build (~12-15s), then each case takes ~1s.
+single entry point. It builds once and runs cases sequentially. Allow several minutes for the full suite.
 
 The macOS runners use a bounded watchdog and, when available, `caffeinate -di`
 to prevent display and idle sleep for the test process. No system power setting
@@ -109,6 +109,7 @@ the pixels instead of resizing, which defeats responsive testing.)
 ```
 integration_test/
   all_flows_test.dart        # aggregator — runs every flow in one build/launch
+  workspace_flows_test.dart # focused editor, collection and agent journeys
   pipeline_smoke_test.dart   # toolchain guard (bare widget, no app)
   run_macos.sh               # runs the aggregator
   BACKLOG.md                 # coverage not yet automated ("deep later")
@@ -121,6 +122,9 @@ integration_test/
                              # openSideMenuTab / setParam / setHeader / setBodyType /
                              # enterPromptText / openSettings / openEnvironmentSelector
   flows/
+    agent_control_test.dart         # pairing across restarts, UI, HTTP, WS, HAR and .http
+    collection_library_test.dart    # localized settings, tags, saved queries and trash
+    workflow_tools_test.dart        # tabs, editor tools, OAuth, GraphQL and responses
     smoke_test.dart                 # app boots to the tabs view
     request_send_test.dart          # send a GET → render the 200 response
     json_fold_test.dart             # JSON response shows the fold gutter
@@ -223,6 +227,23 @@ verbatim UI labels; add a new key in `lib/` only when there's no stable anchor.
 See [`BACKLOG.md`](BACKLOG.md) for the full list of not-yet-automated coverage
 (command palette, saved examples, drag-and-drop, deeper settings/error states,
 …) with a suggested approach per item.
+
+## Workspace integration
+
+Run the editor, collection and local MCP server journeys together with
+`bash integration_test/run_macos.sh workspace_flows_test.dart`. These cases
+also run as part of the full suite. `bootGetman` returns its temporary
+profile so `restartGetman` can mount a fresh app with the same data. Flush
+debounced writes before restarting when they are part of the scenario.
+
+The native worker and browser IndexedDB share a persistence test in
+`web/workspace_storage_contract.dart`. It exercises rapid nested deletions,
+ancestor fallback, tags, saved queries, examples, variables, snippets, group
+membership, checkpoints and response timing across two reopens. The shared
+file lives under `web/` because the Flutter web driver resolves local imports
+relative to the entry point's directory. Run the VM copy with
+`fvm flutter test test/workspace_storage_integration_test.dart` and the
+browser copy with the Chrome runner below.
 
 ## JavaScript corpus and real runtime journeys
 

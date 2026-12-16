@@ -9,6 +9,7 @@ import 'package:getman/core/network/in_memory_cookie_store.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/network/network_service.dart';
+import 'package:getman/core/network/request_inspection.dart';
 
 /// One scripted response hop.
 class _Hop {
@@ -85,6 +86,32 @@ String? _headerValue(RequestOptions options, String name) {
 }
 
 void main() {
+  test(
+    'inspector tracks POST rewrite and cookies after interceptors',
+    () async {
+      final h = _harness([
+        _Hop(303, location: '/two', setCookie: 'sid=abc; Path=/'),
+        _Hop(200, body: 'ok'),
+      ]);
+      final trace = RequestInspection(oauth: true);
+      await h.svc.request(
+        url: 'https://api.dev/one',
+        method: 'POST',
+        headers: {'Authorization': 'Bearer private'},
+        cancelHandle: NetworkCancelHandle()..inspection = trace,
+      );
+      expect(trace.hops.map((h) => h.method), ['POST', 'GET']);
+      expect(trace.hops.first.status, 303);
+      expect(trace.hops.first.headers.values, contains('Bearer ***'));
+      expect(trace.hops.last.url, 'https://api.dev/two');
+      expect(trace.hops.last.headers.values, contains('sid=abc'));
+      expect(
+        trace.display(1, {}, reveal: false).headers.values,
+        isNot(contains('sid=abc')),
+      );
+    },
+  );
+
   test('waterfall records each redirect, headers and body in order', () async {
     final h = _harness([
       _Hop(302, location: '/two'),

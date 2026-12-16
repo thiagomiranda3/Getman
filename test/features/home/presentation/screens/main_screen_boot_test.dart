@@ -29,20 +29,34 @@
 // modifier — keyboard tests below therefore send Ctrl chords.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/network/mcp_service.dart';
+import 'package:getman/core/network/request_inspection.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/home/presentation/widgets/request_tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/side_menu.dart';
+import 'package:getman/features/mcp/domain/agent_server.dart';
+import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
+import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/main.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -179,6 +193,602 @@ void main() {
   });
 
   group('MainScreen full boot', () {
+    Future<void> tool(WidgetTester tester, String name) async {
+      await tester.tap(find.byTooltip('Request tools'));
+      await _pumpBounded(tester);
+      await tester.tap(find.text(name).hitTestable().first);
+      await _pumpBounded(tester);
+    }
+
+    testWidgets(
+      'universal search saves a live filter and restores from trash',
+      (tester) async {
+        await _bootGetman(tester);
+        final collections = di.sl<CollectionsBloc>()
+          ..add(
+            const SaveRequestToCollection(
+              'Invoices',
+              HttpRequestConfigEntity(id: 'config', body: 'quarterly billing'),
+              id: 'invoice',
+            ),
+          );
+        await _pumpBounded(tester);
+        await tester.tap(
+          find.byTooltip('Universal search').hitTestable().first,
+        );
+        await _pumpBounded(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('workspace_search')),
+          '"quarterly billing"',
+        );
+        await _pumpBounded(tester);
+        await tester.tap(find.byTooltip('Tags').hitTestable().last);
+        await _pumpBounded(tester);
+        final prompt = find.byKey(const ValueKey('name_prompt_field'));
+        await tester.enterText(prompt, 'Sales, Billing');
+        await tester.pump();
+        await tester.tap(find.text('SAVE').hitTestable().last);
+        await _pumpBounded(tester);
+        expect(collections.state.library.tags['invoice'], {'sales', 'billing'});
+        await tester.tap(find.byTooltip('Save smart collection'));
+        await _pumpBounded(tester);
+        await tester.enterText(prompt, 'Quarterly');
+        await tester.pump();
+        await tester.tap(find.text('SAVE').hitTestable().last);
+        await _pumpBounded(tester);
+        expect(find.text('Quarterly'), findsOneWidget);
+        expect(find.byTooltip('Tags'), findsOneWidget);
+        collections.add(const DeleteNode('invoice'));
+        await _pumpBounded(tester);
+        expect(find.byTooltip('Tags'), findsNothing);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Trash'));
+        await _pumpBounded(tester);
+        await tester.tap(find.byTooltip('Restore').hitTestable().last);
+        await _pumpBounded(tester);
+        expect(collections.state.collections.single.id, 'invoice');
+        expect(collections.state.library.trash, isEmpty);
+        await tester.tap(find.text('CLOSE').hitTestable().last);
+        await _pumpBounded(tester);
+      },
+    );
+
+    testWidgets('MCP sharing starts disabled in diagnostics mode', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      await tool(tester, 'MCP server');
+      expect(find.text('Diagnostics only'), findsOneWidget);
+      expect(find.text('Start session'), findsOneWidget);
+      expect(find.text('Copy token'), findsNothing);
+      await tester.tap(find.text('Start session'));
+      await _pumpBounded(tester);
+      expect(find.text('Copy token'), findsOneWidget);
+      expect(find.text('tab-1'), findsOneWidget);
+      await tester.tap(find.text('CLOSE').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(find.text('MCP server · Diagnostics only'), findsOneWidget);
+      await tester.tap(find.text('STOP').hitTestable().first);
+      await _pumpBounded(tester);
+      expect(find.text('MCP server · Diagnostics only'), findsNothing);
+    });
+
+    testWidgets('MCP full access drives the real editor and HTTP pipeline', (
+      tester,
+    ) async {
+      final previous = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() {
+        HttpOverrides.global = previous;
+      });
+      final received = <String>[];
+      final api = (await tester.runAsync(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((req) async {
+          received.add(await utf8.decoder.bind(req).join());
+          req.response
+            ..persistentConnection = false
+            ..statusCode = 201
+            ..write('created');
+          await req.response.close();
+        });
+        return server;
+      }))!;
+      addTearDown(() => api.close(force: true));
+      await _bootGetman(tester);
+      await tool(tester, 'MCP server');
+      await tester.tap(find.text('Full access'));
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Start session'));
+      await _pumpBounded(tester);
+      final server = agentShellKey.currentContext!.read<AgentServerCubit>();
+      expect(server.state.running, isFalse);
+      await tester.tap(find.text('Start session').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(server.state.full, isTrue);
+      final client = await _awaitWithPumps(
+        tester,
+        McpService().connect(
+          server.state.url,
+          headers: {'Authorization': 'Bearer ${server.connectionToken()}'},
+        ),
+      );
+      addTearDown(client.close);
+      Future<AgentJson> call(String name, [AgentJson args = const {}]) async {
+        final reply = await _awaitWithPumps(
+          tester,
+          client.callTool('getman_$name', args),
+        );
+        expect(reply.isError, isFalse, reason: '$name ${reply.textBlocks}');
+        return jsonDecode(reply.textBlocks.single) as AgentJson;
+      }
+
+      final tools = await _awaitWithPumps(tester, client.listTools());
+      expect(tools.map((e) => e.name), contains('getman_workspace'));
+      expect(
+        (await _awaitWithPumps(
+          tester,
+          client.callTool('getman_screenshot', {}),
+        )).isError,
+        isTrue,
+      );
+      await tester.tap(find.text('CLOSE').hitTestable().last);
+      await _pumpBounded(tester);
+      final ui = await call('ui', {'action': 'list', 'query': 'Request tools'});
+      expect(ui['controls'], isNotEmpty);
+      await call('ui', {'action': 'tap', 'name': 'Request tools'});
+      await _pumpBounded(tester);
+      expect(find.text('Snippet library').hitTestable(), findsWidgets);
+      await call('key', {'action': 'escape'});
+      await _pumpBounded(tester);
+      final folder = (await call('collection', {
+        'action': 'create_folder',
+        'name': 'Customers',
+      }))['node'];
+      final panel = (await call('panel', {
+        'action': 'create',
+        'name': 'Requests',
+      }))['panel'];
+      final env = (await call('environments', {
+        'action': 'create',
+        'name': 'Fixture',
+        'variables': {'base': 'http://127.0.0.1:${api.port}'},
+      }))['environment'];
+      await call('environments', {'action': 'activate', 'environment': env});
+      final tab = (await call('new_tab', {
+        'url': '{{base}}/customers',
+        'method': 'POST',
+      }))['tab'];
+      await call('edit_request', {'tab': tab, 'body': '{"id":42}'});
+      final node = (await call('save_request', {
+        'tab': tab,
+        'parent': folder,
+        'name': 'Create customer',
+      }))['node'];
+      await call('collection', {
+        'action': 'rename',
+        'node': node,
+        'name': 'Create',
+      });
+      expect(
+        (await call('list_collections', {'parent': folder}))['nodes'],
+        hasLength(1),
+      );
+      expect((await call('workspace'))['activePanel'], panel);
+      expect((await call('get_request', {'tab': tab}))['body'], '{"id":42}');
+      await call('organize', {
+        'action': 'tags',
+        'node': folder,
+        'tags': ['Clients'],
+      });
+      await call('organize', {
+        'action': 'save_smart',
+        'name': 'Writes',
+        'query': 'tag:clients method:POST',
+      });
+      final matches = await call('search', {'name': 'Writes'});
+      expect((matches['results']! as List).single, containsPair('node', node));
+      final sent = await call('request_send', {'tab': tab});
+      expect(sent['dispatched'], isTrue);
+      await _pumpBounded(tester);
+      for (
+        var i = 0;
+        i < 15 && di.sl<TabsBloc>().state.tabs.any((t) => t.isSending);
+        i++
+      ) {
+        await _pumpBounded(tester, rounds: 2);
+      }
+      final result = await call('get_response', {'tab': tab, 'limit': 4});
+      expect(received, ['{"id":42}'], reason: '$result');
+      final response = result['response']! as AgentJson;
+      expect(response['status'], 201);
+      final event = await call('wait_for_event', {
+        'tab': tab,
+        'after': sent['cursor'],
+        'event': 'response',
+        'timeoutMs': 0,
+      });
+      expect(event['status'], 201);
+      expect(response['body'], 'crea');
+      expect(response['nextOffset'], 4);
+      final copy = (await call('tab', {
+        'action': 'duplicate',
+        'tab': tab,
+      }))['tab'];
+      await call('tab', {'action': 'pin', 'tab': copy});
+      await call('tab', {'action': 'split', 'tab': tab});
+      expect((await call('workspace'))['splitRight'], tab);
+      await call('exit_split');
+      await call('tab', {'action': 'close', 'tab': tab});
+      expect((await call('workspace'))['activeTab'], copy);
+      await call('reopen_tab');
+      final shot = await _awaitWithPumps(
+        tester,
+        client.callTool('getman_screenshot', {}),
+      );
+      expect(
+        shot.rawBlocks.last['type'],
+        'image',
+        reason: '${shot.textBlocks}',
+      );
+      final position = tester.getCenter(find.byTooltip('Request tools'));
+      await call('pointer', {
+        'action': 'click',
+        'x': position.dx,
+        'y': position.dy,
+      });
+      await _pumpBounded(tester);
+      expect(find.text('Snippet library').hitTestable(), findsWidgets);
+      await call('key', {'action': 'escape'});
+      await _pumpBounded(tester);
+      expect(find.text('Snippet library').hitTestable(), findsNothing);
+      final urlField = find.byKey(const ValueKey('url_field')).hitTestable();
+      final urlPos = tester.getCenter(urlField.first);
+      await call('pointer', {
+        'action': 'click',
+        'x': urlPos.dx,
+        'y': urlPos.dy,
+      });
+      await call('type_text', {'text': '{{base}}/edited', 'replace': true});
+      await _pumpBounded(tester);
+      expect(
+        (await call('get_request', {'tab': tab}))['url'],
+        '{{base}}/edited',
+      );
+      final imported = await call('import_request', {
+        'action': 'curl',
+        'text': 'curl https://example.test/example',
+      });
+      final exported = await call('export', {
+        'action': 'http',
+        'tab': imported['tab'],
+      });
+      expect(exported['text'], contains('GET https://example.test/example'));
+      final json = await call('export', {'action': 'postman', 'node': folder});
+      expect(json['text'], contains('Create'));
+      await call('collection', {'action': 'delete', 'node': folder});
+      await _pumpBounded(tester);
+      await tester.tap(find.text('DELETE').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(
+        (await call('organize', {'action': 'trash'}))['trash'],
+        hasLength(1),
+      );
+      await call('organize', {'action': 'restore', 'node': folder});
+      await _pumpBounded(tester);
+      expect((await call('organize', {'action': 'trash'}))['trash'], isEmpty);
+      expect(
+        (await call('search', {'name': 'Writes'}))['results'],
+        hasLength(1),
+      );
+      await _awaitWithPumps(tester, server.stop());
+    });
+
+    testWidgets('snippet and variable dialogs edit the same request', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      await tool(tester, 'Snippet library');
+      await tester.tap(find.text('New snippet').hitTestable().last);
+      await _pumpBounded(tester);
+      final fields = find.byType(TextField).hitTestable();
+      await tester.enterText(fields.first, 'Customer');
+      await tester.enterText(fields.last, '{"user":"{{userId}}"}');
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'SAVE').hitTestable().last,
+      );
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Customer').hitTestable().first);
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Replace').hitTestable().first);
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Replace').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(bloc.state.tabs.single.config.body, contains('{{userId}}'));
+      await tool(tester, 'Variable explorer');
+      await tester.tap(find.text('userId').hitTestable().first);
+      await _pumpBounded(tester);
+      await tester.tap(find.text('RENAME').hitTestable().last);
+      await _pumpBounded(tester);
+      await tester.enterText(fields.last, 'customerId');
+      await tester.pump();
+      await tester.tap(
+        find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
+      );
+      await _pumpBounded(tester);
+      await tester.tap(
+        find.widgetWithText(TextButton, 'RENAME').hitTestable().last,
+      );
+      await _pumpBounded(tester);
+      expect(bloc.state.tabs.single.config.body, contains('{{customerId}}'));
+    });
+
+    testWidgets('pagination previews and merge can leave body unchanged', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      final original = bloc.state.tabs.single;
+      bloc.add(
+        UpdateTab(
+          original.copyWith(
+            response: const HttpResponseEntity(
+              statusCode: 200,
+              durationMs: 42,
+              body: '{"next":"?page=2"}',
+              headers: {},
+            ),
+          ),
+        ),
+      );
+      await _pumpBounded(tester);
+      await tester.tap(
+        find.byTooltip('Pagination navigator').hitTestable().last,
+      );
+      await _pumpBounded(tester, rounds: 16);
+      await tester.tap(find.text('Next page').hitTestable().last);
+      await _pumpBounded(tester);
+      final scratch = bloc.state.tabs.last;
+      expect(scratch.config.url, endsWith('?page=2'));
+      expect(scratch.response, isNull);
+      bloc.add(
+        UpdateTab(
+          scratch.copyWith(config: scratch.config.copyWith(body: 'discard')),
+        ),
+      );
+      await _pumpBounded(tester);
+      await tester.tap(find.byTooltip('Playground merge').hitTestable().last);
+      await _pumpBounded(tester);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'BODY'));
+      await tester.pump();
+      await tester.tap(find.text('Apply to original').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(bloc.state.tabs.single.config.url, endsWith('?page=2'));
+      expect(bloc.state.tabs.single.config.body, original.config.body);
+    });
+
+    testWidgets('request tools, Zen mode and Ctrl+Tab work across tabs', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      final first = bloc.state.tabs.single.tabId;
+      await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+      await _pumpBounded(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await _pumpBounded(tester);
+      expect(find.textContaining('Quick switcher'), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _pumpBounded(tester);
+      expect(bloc.state.activePanel?.activeTabId, first);
+      await tester.tap(find.byTooltip('Request tools'));
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Zen mode').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(find.byType(SideMenu), findsNothing);
+      await tester.tap(find.text('Exit Zen mode'));
+      await _pumpBounded(tester);
+      expect(find.byType(SideMenu), findsOneWidget);
+      expect(bloc.state.activePanel?.activeTabId, first);
+    });
+
+    testWidgets('group chip folds inactive members without closing them', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      await tester.tap(find.byTooltip('Request tools'));
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Tab groups').hitTestable().first);
+      await _pumpBounded(tester);
+      await tester.tap(find.text('New group').hitTestable().last);
+      await _pumpBounded(tester);
+      await tester.enterText(find.byType(TextField).hitTestable().last, 'API');
+      await tester.pump();
+      await tester.tap(
+        find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
+      );
+      await _pumpBounded(tester);
+      expect(find.text('API · 1'), findsOneWidget);
+      await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+      await _pumpBounded(tester);
+      expect(_chipTabIds(tester), hasLength(2));
+      await tester.tap(find.text('API · 1'));
+      await _pumpBounded(tester);
+      expect(di.sl<TabsBloc>().state.tabs, hasLength(2));
+      expect(_chipTabIds(tester), hasLength(1));
+      await tester.tap(find.text('API · 1'));
+      await _pumpBounded(tester);
+      expect(_chipTabIds(tester), hasLength(2));
+    });
+
+    testWidgets('preflight reports unresolved values and cancels safely', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('url_field')),
+        'https://site.test/{{unresolved}}',
+      );
+      await _pumpBounded(tester);
+      await tester.tap(find.text('SEND').hitTestable().first);
+      await _pumpBounded(tester);
+      expect(find.text('Unresolved variables'), findsOneWidget);
+      await tester.tap(find.text('CANCEL').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(di.sl<TabsBloc>().state.tabs.single.response, isNull);
+    });
+
+    testWidgets('selection opens toolbox with decoded text', (tester) async {
+      await _bootGetman(tester);
+      final field = find.byKey(const ValueKey('url_field'));
+      await tester.enterText(field, 'SGVsbG8=');
+      final editable = tester.state<EditableTextState>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      );
+      editable.widget.controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 8,
+      );
+      await tester.pump();
+      editable.showToolbar();
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Developer Toolbox').hitTestable().last);
+      await _pumpBounded(tester);
+      expect(find.text('Hello'), findsOneWidget);
+    });
+
+    testWidgets('playground applies changes and time machine restores', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      final field = find.byKey(const ValueKey('url_field')).hitTestable();
+      await tester.enterText(field, 'https://old.test');
+      await _pumpBounded(tester);
+      final original = bloc.state.tabs.single;
+      Future<void> command(String name) async {
+        await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+        await _pumpBounded(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('palette_search_field')),
+          '>$name',
+        );
+        await _pumpBounded(tester);
+        await tester.tap(find.text(name).hitTestable().first);
+        await _pumpBounded(tester);
+      }
+
+      Future<void> confirm(String name) async {
+        await tester.tap(find.byTooltip(name).hitTestable().first);
+        await _pumpBounded(tester);
+        await tester.tap(
+          find.widgetWithText(TextButton, name).hitTestable().last,
+        );
+        await _pumpBounded(tester);
+      }
+
+      await command('Request Playground');
+      expect(bloc.state.tabs.last.playground?.tabId, original.tabId);
+      expect(bloc.state.tabs.last.config.id, isNot(original.config.id));
+      await tester.enterText(field, 'https://new.test');
+      await _pumpBounded(tester);
+      expect(bloc.state.tabs.first.config.url, 'https://old.test');
+      await confirm('Apply to original');
+      expect(bloc.state.tabs.single.config.url, 'https://new.test');
+      final versions = await _awaitWithPumps(
+        tester,
+        di.sl<RequestJournal>().revisions(original.config.id),
+      );
+      expect(versions.first.config, original.config);
+      await command('Request Time Machine');
+      await confirm('Restore version');
+      expect(bloc.state.tabs.single.config, original.config);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'https://old.test',
+      );
+    });
+
+    testWidgets('saving a Playground copy promotes it to a separate tab', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      final original = bloc.state.tabs.single;
+      bloc.add(StartPlayground(original.tabId));
+      await _pumpBounded(tester);
+      final scratch = bloc.state.tabs.last;
+      final repository = di.sl<TabsRepository>();
+      final before = await _awaitWithPumps(tester, repository.getPanels());
+      expect(before.single.tabs.single.tabId, original.tabId);
+      await tester.tap(find.byTooltip('Save as new'));
+      await _pumpBounded(tester);
+      await tester.enterText(
+        find.byType(TextField).hitTestable().last,
+        'A copy',
+      );
+      await tester.tap(
+        find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
+      );
+      await _pumpBounded(tester);
+      final after = await _awaitWithPumps(tester, repository.getPanels());
+      expect(after.single.tabs, hasLength(2));
+      expect(after.single.tabs.last.tabId, scratch.tabId);
+      expect(after.single.tabs.last.collectionName, 'A copy');
+      expect(bloc.state.tabs.last.playground, isNull);
+      expect(bloc.state.tabs.first, original);
+    });
+
+    testWidgets('inspect a send and set its response as a baseline', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      final trace = RequestInspection();
+      trace.hops.add((
+        method: 'GET',
+        url: 'https://api.dev',
+        body: '',
+        status: 200,
+        headers: {'Cookie': 'secret'},
+        previewOnly: false,
+      ));
+      const response = HttpResponseEntity(
+        statusCode: 200,
+        headers: {},
+        durationMs: 100,
+        body: 'ok',
+      );
+      final tab = bloc.state.tabs.single.copyWith(
+        inspection: trace,
+        response: response,
+      );
+      bloc.add(UpdateTab(tab));
+      await _pumpBounded(tester);
+      await tester.tap(find.byTooltip('Request Inspector').hitTestable().first);
+      await _pumpBounded(tester);
+      expect(find.text('Cookie: ***'), findsOneWidget);
+      await tester.tap(find.text('CLOSE').hitTestable().last);
+      await _pumpBounded(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('response_baseline')).hitTestable().first,
+      );
+      await _pumpBounded(tester);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Set as baseline').hitTestable().last);
+        await _pumpBounded(tester);
+      }
+      final saved = await _awaitWithPumps(
+        tester,
+        di.sl<RequestJournal>().baseline(tab.config.id),
+      );
+      expect(saved?.body, 'ok');
+      bloc.add(UpdateTab(tab.copyWith(response: response.copyWithBody('new'))));
+      await _pumpBounded(tester, rounds: 16);
+      expect(find.byTooltip('Changes detected'), findsOneWidget);
+    });
+
     testWidgets('toolbox opens from sidebar and palette with fresh input', (
       tester,
     ) async {
@@ -210,6 +820,55 @@ void main() {
       await _pumpBounded(tester);
       expect(tester.widget<TextField>(input).controller!.text, 'R2V0bWFu');
       expect(find.text('Getman'), findsOneWidget);
+    });
+
+    testWidgets('Smart Paste cancel and apply keep headers out of the URL', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final tabs = di.sl<TabsBloc>();
+      final field = find.byKey(const ValueKey('url_field'));
+      await tester.enterText(field, 'https://orders.test/items');
+      await _pumpBounded(tester);
+      final before = tabs.state.tabs.single.config;
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => call.method == 'Clipboard.getData'
+              ? {'text': 'X-Team: orders\nX-Trace: 123'}
+              : null,
+        );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      Future<void> paste() async {
+        await tester.tap(field);
+        await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+        await _pumpBounded(tester);
+        expect(find.text('Smart Paste').hitTestable(), findsOneWidget);
+      }
+
+      await paste();
+      await tester.tap(find.text('CANCEL').hitTestable());
+      await _pumpBounded(tester);
+      expect(tabs.state.tabs.single.config, before);
+      await paste();
+      await tester.tap(find.text('Apply').hitTestable());
+      await _pumpBounded(tester);
+      expect(tester.widget<TextField>(field).controller!.text, before.url);
+      expect(
+        tabs.state.tabs.single.config.headers,
+        containsPair('X-Team', 'orders'),
+      );
+      expect(
+        tabs.state.tabs.single.config.headers,
+        containsPair('X-Trace', '123'),
+      );
+      expect(
+        find.byKey(const ValueKey('header_key_0')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(tabs.state.tabs.single.response, isNull);
     });
 
     testWidgets('URL paste routes query pairs and preserves the original URL', (
