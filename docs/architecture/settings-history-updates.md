@@ -65,8 +65,13 @@ queued writes, so they never snapshot the intermediate delete-before-add state.
 
 ## Auto-update (GitHub-release)
 
-On startup (when `checkForUpdatesOnStartup` is `true`) one `releases/latest`
-check via `GithubReleaseDataSource`; if a newer version is found, `UpdateDialog`
+On startup, when `checkForUpdatesOnStartup` is enabled, `GithubReleaseDataSource`
+queries the GitHub REST API. On failure, `GithubPublicRelease` reads the public
+`releases/latest` redirect, checks the platform asset with HEAD and extracts
+the matching notes from the tagged CHANGELOG.md. If both sources fail, the
+gate retries once after five minutes. Manual checks share an in-flight check
+or supersede a scheduled retry. They use both sources and surface a final error.
+If a newer version is found, `UpdateDialog`
 prompts Update now / Skip this version / Later. Logic lives in
 `update_decision.dart` (`isNewerVersion` + `shouldPromptForUpdate`);
 `UpdateController` (a `ChangeNotifier`) drives dialog state and is provided via

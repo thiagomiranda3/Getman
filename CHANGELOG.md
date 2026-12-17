@@ -5,6 +5,14 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.1] - 2026-12-17
+
+### Fixed
+
+- Desktop update checks now use the public GitHub release page when the API
+  is unavailable or rate limited. If both sources fail at startup, Getman
+  silently retries once after five minutes. Your update preferences still apply.
+
 ## [1.13.0] - 2026-12-17
 
 Getman now speaks English, Portuguese and Spanish. You can work on two
@@ -768,6 +776,7 @@ workflow. Runs on macOS, Windows, and Linux.
   machine.
 - Ships for **macOS**, **Windows**, and **Linux** desktop.
 
+[1.13.1]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.13.1
 [1.13.0]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.13.0
 [1.12.2]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.2
 [1.12.1]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.1
