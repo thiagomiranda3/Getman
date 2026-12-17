@@ -41,7 +41,7 @@ target you actually build:
 
 | Target  | What you need |
 |---------|---------------|
-| **macOS**   | Xcode (full install, not just CLT) + an accepted license, then `xcodebuild -runFirstLaunch`. CocoaPods (`sudo gem install cocoapods` or `brew install cocoapods`). |
+| **macOS**   | Full Xcode with Swift Package Manager and an accepted license. Run `xcodebuild -runFirstLaunch` after installing Xcode. |
 | **Windows** | Visual Studio 2022 with the **"Desktop development with C++"** workload (MSVC toolchain, Windows 10/11 SDK, CMake). |
 | **Linux**   | `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev` — on Debian/Ubuntu: `sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev`. |
 | **Web**     | A Chromium-based browser for `-d chrome`. Nothing extra to build the bundle. |
@@ -93,9 +93,17 @@ on**. Output locations match what the release workflow packages.
 
 #### macOS
 
-Getman requires **macOS 12 (Monterey) or later**. Keep the deployment target
-in `macos/Podfile` and all Runner project configurations in sync. Pods with
-older targets inherit the project's minimum during installation.
+Getman requires **macOS 12 (Monterey) or later**. All native plugins use
+Swift Package Manager. Flutter generates the plugin package under
+`macos/Flutter/ephemeral`. Keep the Runner configurations at macOS 12 or
+later to match MediaKit. The first build needs access to GitHub Releases
+for the libmpv frameworks. SwiftPM checks each archive against its manifest.
+
+Until both plugins ship SwiftPM support on pub.dev, keep `media_kit_video`
+and the `media_kit_libs_macos_video` override pinned to the same upstream
+commit. When updating them, test a real macOS window with
+`bash integration_test/run_macos.sh response_media`. This checks PDF page
+rendering, audio playback progress and video frame delivery.
 
 ```sh
 fvm flutter build macos --release
@@ -205,7 +213,7 @@ itself.
 |---|---|
 | `flutter` uses the wrong version | Prefix every command with `fvm`. Re-run `fvm install`; check `fvm list`. |
 | `build_runner` "conflicting outputs" | `dart run build_runner build --delete-conflicting-outputs`. |
-| macOS: CocoaPods / pod errors | `cd macos && pod repo update && pod install`, then rebuild. |
+| macOS package resolution fails | Check access to GitHub release assets and run `fvm flutter pub get`. If SwiftPM was disabled locally, run `fvm flutter config --enable-swift-package-manager` and rebuild. |
 | macOS: "CommandLineTools" / no Xcode | Install full Xcode, `sudo xcode-select -s /Applications/Xcode.app`, `sudo xcodebuild -runFirstLaunch`. |
 | Linux: `CMake … could not find` GTK/etc. | Install the apt deps in [§1](#platform-toolchains); re-run `fvm flutter doctor`. |
 | Windows: "Unable to find suitable Visual Studio" | Install VS 2022 **Desktop development with C++** workload. |

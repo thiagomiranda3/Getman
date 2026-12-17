@@ -779,13 +779,14 @@ packages:
     source: hosted
     version: "1.2.1"
   media_kit_libs_macos_video:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: media_kit_libs_macos_video
-      sha256: f26aa1452b665df288e360393758f84b911f70ffb3878032e1aabba23aa1032d
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.4"
+      path: "libs/macos/media_kit_libs_macos_video"
+      ref: "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+      resolved-ref: "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+      url: "https://github.com/media-kit/media-kit.git"
+    source: git
+    version: "1.1.5"
   media_kit_libs_video:
     dependency: "direct main"
     description:
@@ -805,10 +806,11 @@ packages:
   media_kit_video:
     dependency: "direct main"
     description:
-      name: media_kit_video
-      sha256: afaa509e7b7e0bf247557a3a740cde903a52c34ace9810f94500e127bd7b043d
-      url: "https://pub.dev"
-    source: hosted
+      path: media_kit_video
+      ref: "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+      resolved-ref: "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+      url: "https://github.com/media-kit/media-kit.git"
+    source: git
     version: "2.0.1"
   meta:
     dependency: transitive
@@ -974,10 +976,10 @@ packages:
     dependency: "direct main"
     description:
       name: pdfx
-      sha256: "29db9b71d46bf2335e001f91693f2c3fbbf0760e4c2eb596bf4bafab211471c1"
+      sha256: "13c56d8ba4a7bc1e4f8f2e9cc043a6644430dfba4d5b5691f7d965147a578ad0"
       url: "https://pub.dev"
     source: hosted
-    version: "2.9.2"
+    version: "2.11.1"
   petitparser:
     dependency: transitive
     description:

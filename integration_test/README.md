@@ -127,6 +127,7 @@ integration_test/
     workflow_tools_test.dart        # tabs, editor tools, OAuth, GraphQL and responses
     smoke_test.dart                 # app boots to the tabs view
     request_send_test.dart          # send a GET → render the 200 response
+    response_media_test.dart        # CSV, HTML, images and native macOS PDF, WAV and MP4 previews
     json_fold_test.dart             # JSON response shows the fold gutter
     variable_substitution_test.dart # {{$timestamp}} resolves before sending
     tabs_test.dart                  # open/close tabs + cURL paste
@@ -270,8 +271,8 @@ uses 1800 seconds). Native profiles use isolated temporary directories; the web
 runner starts a disposable ChromeDriver session and a random Flutter origin.
 
 The web runner needs Chrome and a compatible `chromedriver` on `PATH`. It
-installs real PDF.js 4.6.82 into a temporary harness directory before starting
-the browser, to satisfy the existing pdfx plugin startup requirement. Its EXIT
+installs PDF.js 4.6.82 into a temporary harness directory before starting
+the browser so pdfx can open PDF documents locally. Its EXIT
 trap restores the original `web/index.html`, removes the temporary files and
 stops ChromeDriver and the local server. Browser test traffic uses localhost.
 

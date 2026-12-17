@@ -157,6 +157,9 @@ class _AudioTransport extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
+    // open() can publish the duration before this widget subscribes.
+    // Seed each stream from the already-open player's current state.
+    final state = player.state;
     return Padding(
       padding: EdgeInsets.all(layout.pagePadding),
       child: Column(
@@ -164,7 +167,7 @@ class _AudioTransport extends StatelessWidget {
         children: [
           StreamBuilder<bool>(
             stream: player.stream.playing,
-            initialData: false,
+            initialData: state.playing,
             builder: (context, snap) {
               final playing = snap.data ?? false;
               return IconButton(
@@ -177,11 +180,11 @@ class _AudioTransport extends StatelessWidget {
           ),
           StreamBuilder<Duration>(
             stream: player.stream.position,
-            initialData: Duration.zero,
+            initialData: state.position,
             builder: (context, posSnap) {
               return StreamBuilder<Duration>(
                 stream: player.stream.duration,
-                initialData: Duration.zero,
+                initialData: state.duration,
                 builder: (context, durSnap) {
                   final dur = durSnap.data ?? Duration.zero;
                   final pos = posSnap.data ?? Duration.zero;
