@@ -258,8 +258,11 @@ ThemeData rpgTheme(
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: gold,
-        side: BorderSide(color: gold, width: layout.borderThin),
+        foregroundColor: isDark ? gold : text,
+        side: BorderSide(
+          color: isDark ? gold : border,
+          width: layout.borderThin,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(shape.buttonRadius),
         ),

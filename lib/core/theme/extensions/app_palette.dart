@@ -39,8 +39,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// Background for the active segment of a selector/toggle (body-type chips,
   /// response Pretty/Raw toggle). Each theme maps it to its signature accent.
-  /// Pair with [Color]-derived contrast text via
-  /// `ThemeData.estimateBrightnessForColor`.
+  /// Pair with [onColor] for contrast text.
   final Color selectorActive;
 
   /// Background tint behind a find/filter match in the windowed plain-text

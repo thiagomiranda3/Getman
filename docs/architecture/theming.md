@@ -21,6 +21,12 @@ Every theme builder attaches these base `ThemeExtension`s:
 
 ## Component slots (`AppComponents`)
 
+`core/theme/extensions/component_parts.dart` shares toggle labels, selectable
+log text and metric formatting. Animated pending indicators that extend
+`PendingIndicatorState` retain their theme painters. A static indicator
+starts without a controller. Switching motion off stops the ticker and
+switching it back on reuses the controller until disposal.
+
 A shared `defaultAppComponents()` (`app_components_defaults.dart`) reproduces the standard rendering. **Every theme except Classic ships its own bespoke `<name>Components()` = `defaultAppComponents().copyWith(...)`** — it overrides the high-personality slots and inherits the rest (`select` is inherited everywhere, per VM-F2):
 
 - **AURIS** composes the external `auris` sci-fi-HUD kit (`auris_components.dart`).

@@ -187,6 +187,23 @@ void main() {
 
   group('numeric settings fields commit on blur/submit, not per keystroke', () {
     testWidgets(
+      'clamping twice to the same limit restores the effective value',
+      (tester) async {
+        final bloc = _bloc();
+        addTearDown(bloc.close);
+        await _open(tester, bloc);
+        final field = find.byKey(
+          const ValueKey('response_history_limit_field'),
+        );
+        for (final value in ['100', '101']) {
+          await tester.enterText(field, value);
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump();
+          expect(tester.widget<TextField>(field).controller!.text, '50');
+        }
+      },
+    );
+    testWidgets(
       'typing a partial value does not dispatch until blur',
       (tester) async {
         final (bloc, save) = _blocWithMock();
@@ -383,6 +400,23 @@ void main() {
       expect(bloc.state.settings.verifySsl, isFalse);
     });
 
+    testWidgets('editing the proxy does not rebuild timeout fields', (
+      tester,
+    ) async {
+      final bloc = _bloc();
+      addTearDown(bloc.close);
+      await _open(tester, bloc, initialTab: SettingsTab.network);
+      final timeout = find.byKey(const ValueKey('receive_timeout_field'));
+      final before = tester.widget<TextField>(timeout);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'e.g. 127.0.0.1:8888'),
+        'localhost:8080',
+      );
+      await tester.pump();
+      expect(bloc.state.settings.proxyUrl, 'localhost:8080');
+      await tester.pump();
+      expect(tester.widget<TextField>(timeout), same(before));
+    });
     testWidgets('proxy field sets proxyUrl per keystroke; blank clears it', (
       tester,
     ) async {

@@ -10,6 +10,7 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 
 abstract class TabsEvent extends Equatable {
   const TabsEvent();
@@ -136,25 +137,32 @@ class UpdateTab extends TabsEvent {
   List<Object?> get props => [tab];
 }
 
-class CloseOtherTabs extends TabsEvent {
-  const CloseOtherTabs(this.tabId);
+sealed class CloseRelatedTabs extends TabsEvent {
+  const CloseRelatedTabs(this.tabId);
   final String tabId;
+  TabCloseScope get scope;
+  Set<String> targets(List<HttpRequestTabEntity> tabs) =>
+      relatedTabIds(tabs, tabId, scope);
   @override
   List<Object?> get props => [tabId];
 }
 
-class CloseTabsToTheRight extends TabsEvent {
-  const CloseTabsToTheRight(this.tabId);
-  final String tabId;
+class CloseOtherTabs extends CloseRelatedTabs {
+  const CloseOtherTabs(super.tabId);
   @override
-  List<Object?> get props => [tabId];
+  TabCloseScope get scope => TabCloseScope.others;
 }
 
-class CloseTabsToTheLeft extends TabsEvent {
-  const CloseTabsToTheLeft(this.tabId);
-  final String tabId;
+class CloseTabsToTheRight extends CloseRelatedTabs {
+  const CloseTabsToTheRight(super.tabId);
   @override
-  List<Object?> get props => [tabId];
+  TabCloseScope get scope => TabCloseScope.right;
+}
+
+class CloseTabsToTheLeft extends CloseRelatedTabs {
+  const CloseTabsToTheLeft(super.tabId);
+  @override
+  TabCloseScope get scope => TabCloseScope.left;
 }
 
 class DuplicateTab extends TabsEvent {

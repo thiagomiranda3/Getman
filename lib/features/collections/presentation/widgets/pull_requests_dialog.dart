@@ -82,8 +82,12 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
           title: Text(context.l10n.pullRequests),
           content: SizedBox(
             width: layout.dialogWidth,
-            height: layout.settingsDialogHeight,
-            child: _view(context, state),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: layout.settingsDialogHeight,
+              ),
+              child: _view(context, state),
+            ),
           ),
           actions: [
             TextButton(
@@ -99,9 +103,9 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
   Widget _view(BuildContext context, PullRequestsState state) {
     switch (state.availability) {
       case GhAvailability.notInstalled:
-        return const _InstallPrompt();
+        return const SingleChildScrollView(child: _InstallPrompt());
       case GhAvailability.notAuthenticated:
-        return _AuthPrompt(root: widget.root);
+        return SingleChildScrollView(child: _AuthPrompt(root: widget.root));
       case GhAvailability.available:
         return _AvailableView(root: widget.root, state: state);
     }
@@ -213,9 +217,14 @@ class _AvailableView extends StatelessWidget {
     final layout = context.appLayout;
     final busy = _busy;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: layout.controlSpacing,
+          runSpacing: layout.tabSpacing,
           children: [
             OutlinedButton(
               key: const ValueKey('pr_refresh'),
@@ -226,7 +235,6 @@ class _AvailableView extends StatelessWidget {
                     ),
               child: Text(context.l10n.refresh),
             ),
-            const Spacer(),
             FilledButton(
               key: const ValueKey('pr_create'),
               onPressed: busy ? null : () => _openCreateForm(context),
@@ -235,7 +243,7 @@ class _AvailableView extends StatelessWidget {
           ],
         ),
         SizedBox(height: layout.tabSpacing),
-        Expanded(child: _list(context)),
+        Flexible(child: _list(context)),
       ],
     );
   }
@@ -245,9 +253,13 @@ class _AvailableView extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
     if (state.prs.isEmpty) {
-      return Center(child: Text(context.l10n.noPr));
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: context.appLayout.inputPadding),
+        child: Text(context.l10n.noPr),
+      );
     }
     return ListView.builder(
+      shrinkWrap: true,
       itemCount: state.prs.length,
       itemBuilder: (context, i) => _PrRow(pr: state.prs[i]),
     );

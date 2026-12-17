@@ -34,7 +34,6 @@ ThemeData glassTheme(
   final codeBackground = isDark
       ? GlassPalette.codeBackgroundDark
       : GlassPalette.codeBackgroundLight;
-  const onAccent = Colors.white;
 
   final layout = isCompact ? AppLayout.compact : AppLayout.normal;
   const shape = AppShape(
@@ -96,6 +95,8 @@ ThemeData glassTheme(
     diffRemovedForeground: GlassPalette.statusError,
     diffRemovedBackground: GlassPalette.statusError.withValues(alpha: 0.16),
   );
+
+  final onAccent = palette.onColor(accent);
 
   // Full effects add real frost + an animated wallpaper + animated press;
   // reduced effects keep the identity frost (default), a static wallpaper, and
@@ -183,11 +184,11 @@ ThemeData glassTheme(
       ),
       labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
     ),
-    // Explicit switch styling: an always-visible white thumb, an accent track
-    // when on and a translucent hairline-outlined track when off. Without this
-    // the M3 default produced a near-invisible thumb on the glass surface.
+    // Use contrasting ink on the accent track and surface ink when off.
     switchTheme: SwitchThemeData(
-      thumbColor: const WidgetStatePropertyAll(onAccent),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? onAccent : text,
+      ),
       trackColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) return accent;
         return isDark

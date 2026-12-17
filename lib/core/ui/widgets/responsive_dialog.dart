@@ -30,13 +30,36 @@ class ResponsiveDialogScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final inset = layout.pagePadding;
+    final titleInsets = EdgeInsets.fromLTRB(inset, inset, inset, 0);
+    final bodyInsets =
+        contentPadding ??
+        EdgeInsets.fromLTRB(
+          inset,
+          layout.inputPadding,
+          inset,
+          layout.inputPadding,
+        );
+    final footerInsets = EdgeInsets.fromLTRB(
+      inset,
+      layout.tabSpacing,
+      inset,
+      layout.inputPadding,
+    );
     if (!context.isDialogFullscreen) {
       final surface = context.appDecoration.dialogSurface;
       if (surface == null) {
         return AlertDialog(
-          title: DefaultTextStyle.merge(child: title, style: const TextStyle()),
+          title: title,
+          titlePadding: titleInsets,
+          actionsPadding: footerInsets,
+          actionsOverflowButtonSpacing: layout.tabSpacing,
+          buttonPadding: EdgeInsets.symmetric(
+            horizontal: layout.tabSpacing / 2,
+          ),
           content: content,
-          contentPadding: contentPadding,
+          contentPadding: bodyInsets,
           actions: actions,
         );
       }
@@ -52,12 +75,18 @@ class ResponsiveDialogScaffold extends StatelessWidget {
           // Match AlertDialog's intrinsic sizing before the body stretches
           // its children; otherwise even explicitly sized content fills the
           // window under Dialog's loose constraints.
-          child: IntrinsicWidth(
-            child: _DialogBody(
-              title: title,
-              content: content,
-              actions: actions,
-              contentPadding: contentPadding,
+          // Ink belongs above the frosted background, including list tiles.
+          child: Material(
+            type: MaterialType.transparency,
+            child: IntrinsicWidth(
+              child: _DialogBody(
+                title: title,
+                content: content,
+                actions: actions,
+                contentPadding: bodyInsets,
+                titlePadding: titleInsets,
+                actionsPadding: footerInsets,
+              ),
             ),
           ),
         ),
@@ -65,7 +94,6 @@ class ResponsiveDialogScaffold extends StatelessWidget {
     }
 
     final theme = Theme.of(context);
-    final layout = context.appLayout;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -94,31 +122,79 @@ class ResponsiveDialogScaffold extends StatelessWidget {
           ? null
           : SafeArea(
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: layout.pagePadding,
-                  vertical: layout.tabSpacing,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    for (int i = 0; i < actions!.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      actions![i],
-                    ],
-                  ],
-                ),
+                padding: footerInsets,
+                child: _DialogActions(actions!),
               ),
             ),
     );
   }
 }
 
-// Material AlertDialog default paddings + button gap, reproduced so the
-// frosted-card dialog matches the standard dialog layout exactly.
-const EdgeInsets _kDialogTitlePadding = EdgeInsets.fromLTRB(24, 24, 24, 0);
-const EdgeInsets _kDialogContentPadding = EdgeInsets.fromLTRB(24, 20, 24, 24);
-const EdgeInsets _kDialogActionsPadding = EdgeInsets.fromLTRB(8, 0, 8, 8);
-const double _kDialogButtonSpacing = 8;
+class _DialogActions extends StatelessWidget {
+  const _DialogActions(this.actions);
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => OverflowBar(
+    alignment: MainAxisAlignment.end,
+    spacing: context.appLayout.tabSpacing,
+    overflowSpacing: context.appLayout.tabSpacing,
+    overflowAlignment: OverflowBarAlignment.end,
+    children: actions,
+  );
+}
+
+/// Leading glyph and a wrapping title for editor tools and their subdialogs.
+class DialogHeading extends StatelessWidget {
+  const DialogHeading(this.icon, this.label, {super.key});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: context.appLayout.controlSpacing,
+    children: [
+      Icon(icon, size: context.appLayout.iconSize),
+      Flexible(child: Text(label)),
+    ],
+  );
+}
+
+/// Bounded scroll area shared by standard and frosted dialogs. Short lists
+/// size to their content, long lists keep the footer in view.
+class DialogList extends StatelessWidget {
+  const DialogList(this.children, {super.key});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    return SizedBox(
+      width: layout.settingsDialogWidth,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: layout.settingsDialogHeight),
+        child: ListTileTheme.merge(
+          contentPadding: EdgeInsets.zero,
+          horizontalTitleGap: layout.controlSpacing,
+          minLeadingWidth: layout.iconSize,
+          child: ListView.separated(
+            shrinkWrap: true,
+            primary: false,
+            padding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
+            itemCount: children.length,
+            itemBuilder: (_, i) => children[i],
+            separatorBuilder: (_, i) => SizedBox(
+              height: children[i] is ListTile && children[i + 1] is ListTile
+                  ? 0
+                  : layout.controlSpacing,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The inner column of a frosted-card dialog: title, scrollable content, and
 /// an actions bar — mirroring `AlertDialog`'s structure so content does not
@@ -134,14 +210,18 @@ class _DialogBody extends StatelessWidget {
   const _DialogBody({
     required this.title,
     required this.content,
+    required this.contentPadding,
+    required this.titlePadding,
+    required this.actionsPadding,
     this.actions,
-    this.contentPadding,
   });
 
+  final EdgeInsetsGeometry titlePadding;
+  final EdgeInsetsGeometry actionsPadding;
   final Widget title;
   final Widget content;
   final List<Widget>? actions;
-  final EdgeInsetsGeometry? contentPadding;
+  final EdgeInsetsGeometry contentPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +231,7 @@ class _DialogBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: _kDialogTitlePadding,
+          padding: titlePadding,
           // namesRoute mirrors AlertDialog so screen readers announce the
           // dialog by its title (the AlertDialog path gets this for free).
           child: Semantics(
@@ -165,7 +245,7 @@ class _DialogBody extends StatelessWidget {
         ),
         Flexible(
           child: SingleChildScrollView(
-            padding: contentPadding ?? _kDialogContentPadding,
+            padding: contentPadding,
             child: DefaultTextStyle.merge(
               style: dialogTheme.contentTextStyle ?? const TextStyle(),
               child: content,
@@ -174,13 +254,8 @@ class _DialogBody extends StatelessWidget {
         ),
         if (actions != null && actions!.isNotEmpty)
           Padding(
-            padding: _kDialogActionsPadding,
-            child: OverflowBar(
-              alignment: MainAxisAlignment.end,
-              spacing: _kDialogButtonSpacing,
-              overflowAlignment: OverflowBarAlignment.end,
-              children: actions!,
-            ),
+            padding: actionsPadding,
+            child: _DialogActions(actions!),
           ),
       ],
     );

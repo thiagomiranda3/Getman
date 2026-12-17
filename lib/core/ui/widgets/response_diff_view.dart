@@ -42,7 +42,14 @@ class ResponseDiffView extends StatelessWidget {
             else
               _summary(context),
             SizedBox(height: context.appLayout.sectionSpacing / 2),
-            Flexible(child: _body(context)),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: context.appLayout.settingsDialogHeight,
+                ),
+                child: _body(context),
+              ),
+            ),
           ],
         ),
       ),
@@ -243,6 +250,7 @@ class ResponseDiffView extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.all(context.appLayout.pagePadding),
       child: Center(
+        heightFactor: 1,
         child: Text(
           text,
           textAlign: TextAlign.center,

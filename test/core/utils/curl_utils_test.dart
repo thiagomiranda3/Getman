@@ -7,6 +7,14 @@ import 'package:getman/core/utils/curl_utils.dart';
 
 void main() {
   group('CurlUtils.parse', () {
+    test('keeps Unicode and malformed escapes across adjacent quotes', () {
+      final config = CurlUtils.parse(
+        r'''curl https://example.test --data-raw '☀️'"🦊"$'\x21\u00E9\xGZ\u12' ''',
+        id: 'unicode',
+      );
+      expect(config!.body, r'☀️🦊!é\xGZ\u12');
+    });
+
     test('parses method, url, headers, and body', () {
       final config = CurlUtils.parse(
         "curl -X POST 'https://api.dev/login' "

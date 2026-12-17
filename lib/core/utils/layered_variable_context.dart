@@ -40,7 +40,8 @@ class LayeredVariableContext extends Equatable {
     ...environmentSecrets,
   };
 
-  bool get isEmpty => allVariables.isEmpty;
+  bool get isEmpty =>
+      environmentVariables.isEmpty && collectionVariables.isEmpty;
 
   ResolvedVariable classify(String name) =>
       VariableResolutionHelper.classifyLayered(

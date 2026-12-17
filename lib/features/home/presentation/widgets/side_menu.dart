@@ -47,7 +47,9 @@ class SideMenu extends StatelessWidget {
               child: BrandedTabBar(
                 labels: [context.l10n.collections, context.l10n.history],
                 padding: EdgeInsets.zero,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                labelPadding: EdgeInsets.symmetric(
+                  horizontal: layout.tabSpacing / 2,
+                ),
                 tabKeyPrefix: 'menutab',
                 tabIds: const ['COLLECTIONS', 'HISTORY'],
               ),
@@ -90,8 +92,10 @@ class _SideMenuHeader extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (context.read<EditorLibraryCubit?>() != null)
+                  if (context.read<EditorLibraryCubit?>() != null) ...[
                     const RequestToolsMenu(),
+                    SizedBox(width: layout.tabSpacing),
+                  ],
                   Text(
                     'GETMAN',
                     style: TextStyle(
@@ -105,7 +109,7 @@ class _SideMenuHeader extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: layout.tabSpacing),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [

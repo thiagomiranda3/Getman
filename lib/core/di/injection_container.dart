@@ -141,6 +141,18 @@ Future<void> initServices(SettingsEntity initialSettings) async {
       dispose: (connection) => connection.close(),
     )
     ..registerSingleton<BackupRepository>(BackupRepositoryImpl(storage));
+  await _registerEditorLibrary(storage);
+  _registerSettings(initialSettings);
+  _registerHistory(storage);
+  _registerCollections(storage);
+  await _registerEnvironments(storage);
+  _registerScripting(storage);
+  await _registerTabs(storage);
+  _registerShell();
+  await _registerNetwork(storage, initialSettings);
+}
+
+Future<void> _registerEditorLibrary(StorageConnection storage) async {
   const emptyLibrary = EditorLibrary();
   final library = BackgroundEditorLibrary(storage);
   final initialLibrary = await library.load().catchError(
@@ -149,15 +161,9 @@ Future<void> initServices(SettingsEntity initialSettings) async {
   sl
     ..registerSingleton<EditorLibraryRepository>(library)
     ..registerFactory(() => EditorLibraryCubit(sl(), initialLibrary));
-  final environments = BackgroundEnvironmentsRepository(storage);
-  final initialEnvironments = await environments.getEnvironments();
-  final cookies = await storage.invoke<List<NetworkCookie>>(
-    StorageOperation.cookiesGet,
-  );
-  final dictionary = await storage.invoke<List<BodyFieldEntry>>(
-    StorageOperation.dictionaryGet,
-  );
+}
 
+void _registerSettings(SettingsEntity initialSettings) {
   sl
     // Features - Settings
     ..registerLazySingleton(
@@ -173,7 +179,11 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     )
     ..registerLazySingleton<SettingsLocalDataSource>(
       SettingsLocalDataSourceImpl.new,
-    )
+    );
+}
+
+void _registerHistory(StorageConnection storage) {
+  sl
     // Features - History
     ..registerLazySingleton(
       () => HistoryBloc(
@@ -190,7 +200,11 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerLazySingleton(() => RestoreHistoryEntriesUseCase(sl()))
     ..registerLazySingleton<HistoryRepository>(
       () => BackgroundHistoryRepository(storage),
-    )
+    );
+}
+
+void _registerCollections(StorageConnection storage) {
+  sl
     // Features - Collections
     ..registerSingleton<CollectionLibraryRepository>(
       BackgroundCollectionLibrary(storage),
@@ -225,7 +239,13 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerFactory(() => ReviewBloc(service: sl()))
     ..registerFactory(() => GitSyncBloc(service: sl()))
     ..registerFactory(() => PullRequestsBloc(service: sl()))
-    ..registerFactory(() => ConflictBloc(service: sl()))
+    ..registerFactory(() => ConflictBloc(service: sl()));
+}
+
+Future<void> _registerEnvironments(StorageConnection storage) async {
+  final environments = BackgroundEnvironmentsRepository(storage);
+  final initialEnvironments = await environments.getEnvironments();
+  sl
     // Features - Environments
     ..registerLazySingleton(
       () => EnvironmentsBloc(
@@ -244,7 +264,11 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerLazySingleton(() => DeleteEnvironmentUseCase(sl()))
     ..registerLazySingleton<EnvironmentsRepository>(
       () => environments,
-    )
+    );
+}
+
+void _registerScripting(StorageConnection storage) {
+  sl
     ..registerLazySingleton<ScriptRuntimeRepository>(
       ScriptRuntimeRepositoryImpl.new,
       dispose: (runtime) => runtime.close(),
@@ -261,7 +285,14 @@ Future<void> initServices(SettingsEntity initialSettings) async {
         trust: sl(),
         registry: sl(),
       ),
-    )
+    );
+}
+
+Future<void> _registerTabs(StorageConnection storage) async {
+  final dictionary = await storage.invoke<List<BodyFieldEntry>>(
+    StorageOperation.dictionaryGet,
+  );
+  sl
     // Features - Tabs
     ..registerLazySingleton<RequestJournal>(
       () => BackgroundRequestJournal(storage),
@@ -295,7 +326,11 @@ Future<void> initServices(SettingsEntity initialSettings) async {
         persistence: BackgroundTabsPersistence(storage),
         networkService: sl(),
       ),
-    )
+    );
+}
+
+void _registerShell() {
+  sl
     // Features - Realtime (WebSocket / SSE). RealtimeService itself is
     // registered below, alongside NetworkService, once the cookie store and
     // initial NetworkConfig it needs (H2) are available.
@@ -326,7 +361,15 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerLazySingleton<WorkspacePulseController>(
       WorkspacePulseController.new,
     );
+}
 
+Future<void> _registerNetwork(
+  StorageConnection storage,
+  SettingsEntity initialSettings,
+) async {
+  final cookies = await storage.invoke<List<NetworkCookie>>(
+    StorageOperation.cookiesGet,
+  );
   // Core. The cookie snapshot came from the worker; hydrate the jar
   // before the network service can be used so the first send sees stored
   // cookies.

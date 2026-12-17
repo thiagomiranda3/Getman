@@ -16,12 +16,11 @@
 // frame (the double-frost regression). The tile only paints the translucent
 // panelBox fill; the consumer-owned frost supplies the blur.
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -41,10 +40,7 @@ AppComponents glassComponents({bool reduceEffects = false}) {
     metric: (context, {required label, required value, unit, delta}) =>
         FrostedLozengeMetric(
           label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
+          value: metricText(value, unit, delta),
         ),
     toggle: (context, {required value, required onChanged, label}) =>
         LiquidSwitch(
@@ -163,9 +159,8 @@ class GlassLozenge extends StatelessWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final isDark = theme.brightness == Brightness.dark;
-    // Legible label color against the low-alpha tint: the full-strength method
-    // / status color on the glass, which keeps its semantic hue.
-    final textColor = color;
+    // Hue is carried by the border and fill. Keep the text distinct.
+    final textColor = theme.colorScheme.onSurface;
     return Container(
       margin: label != null
           ? EdgeInsets.only(right: layout.isCompact ? 8 : 12)
@@ -375,22 +370,7 @@ class _LiquidSwitchState extends State<LiquidSwitch> {
       ),
     );
 
-    if (widget.label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          widget.label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: widget.label, track: track);
   }
 }
 
@@ -462,14 +442,7 @@ class _TerminalRow extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
+            child: LogPayload(line.text),
           ),
         ],
       ),
@@ -559,44 +532,17 @@ class FrostedRipple extends StatefulWidget {
   State<FrostedRipple> createState() => _FrostedRippleState();
 }
 
-class _FrostedRippleState extends State<FrostedRipple>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _c;
-
+class _FrostedRippleState extends PendingIndicatorState<FrostedRipple> {
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) {
-      _c = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1800),
-      );
-      unawaited(_c!.repeat());
-    }
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
-  // Painter built once per build (not per frame). When animating it reads
-  // progress from the controller inside paint() and uses _c as its repaint
-  // notifier; static mode passes a null animation (no controller, no repaint).
-  late _RipplePainter _painter;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _painter = _RipplePainter(
-      animation: _c,
-      color: Theme.of(context).primaryColor,
-    );
-  }
-
+  Duration get period => const Duration(milliseconds: 1800);
   @override
   Widget build(BuildContext context) {
+    final painter = _RipplePainter(
+      animation: animation,
+      color: Theme.of(context).primaryColor,
+    );
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
@@ -623,7 +569,7 @@ class _FrostedRippleState extends State<FrostedRipple>
                 child: SizedBox(
                   width: 96,
                   height: 96,
-                  child: CustomPaint(painter: _painter),
+                  child: CustomPaint(painter: painter),
                 ),
               ),
             ],

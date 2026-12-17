@@ -422,6 +422,8 @@ class _AuthTabViewState extends State<AuthTabView> {
       if (repo != null)
         Wrap(
           spacing: context.appLayout.tabSpacing,
+          runSpacing: context.appLayout.tabSpacing,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             ElevatedButton(
               onPressed: () => _acquiring != null

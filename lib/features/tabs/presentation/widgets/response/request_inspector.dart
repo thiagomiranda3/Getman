@@ -38,7 +38,7 @@ Future<void> showRequestInspector(
         );
         final gap = SizedBox(height: layout.sectionSpacing);
         return ResponsiveDialogScaffold(
-          title: Text(s.inspectorTitle),
+          title: DialogHeading(Icons.manage_search, s.inspectorTitle),
           content: SizedBox(
             width: layout.settingsDialogWidth,
             child: SingleChildScrollView(
@@ -58,6 +58,7 @@ Future<void> showRequestInspector(
                   ),
                   Wrap(
                     spacing: layout.tabSpacing,
+                    runSpacing: layout.tabSpacing,
                     children: [
                       for (var i = 0; i < trace.hops.length; i++)
                         ChoiceChip(
@@ -81,6 +82,7 @@ Future<void> showRequestInspector(
                     s.headers,
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
+                  SizedBox(height: layout.tabSpacing),
                   SelectableText(
                     hop.headers.entries
                         .map((e) => '${e.key}: ${e.value}')
@@ -91,6 +93,7 @@ Future<void> showRequestInspector(
                   if (hop.body.isNotEmpty) ...[
                     gap,
                     Text(s.body, style: Theme.of(context).textTheme.labelLarge),
+                    SizedBox(height: layout.tabSpacing),
                     if (hop.previewOnly) Text(s.summaryOnly),
                     SelectableText(
                       hop.body,

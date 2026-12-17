@@ -56,18 +56,20 @@ class CompareTargetPicker extends StatelessWidget {
       title: Text(context.l10n.compareWith),
       content: SizedBox(
         width: context.appLayout.dialogWidth,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (timeline.isNotEmpty) ...[
-              _section(context, context.l10n.previousResponses, timeline),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (timeline.isNotEmpty) ...[
+                _section(context, context.l10n.previousResponses, timeline),
+                SizedBox(height: context.appLayout.sectionSpacing / 2),
+              ],
+              _section(context, context.l10n.savedExamples, examples),
               SizedBox(height: context.appLayout.sectionSpacing / 2),
+              _section(context, context.l10n.recent, history),
             ],
-            _section(context, context.l10n.savedExamples, examples),
-            SizedBox(height: context.appLayout.sectionSpacing / 2),
-            _section(context, context.l10n.recent, history),
-          ],
+          ),
         ),
       ),
       actions: [

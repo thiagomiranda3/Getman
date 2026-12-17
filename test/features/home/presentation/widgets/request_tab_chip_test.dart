@@ -166,6 +166,32 @@ void main() {
     return gesture;
   }
 
+  testWidgets(
+    'repeated body edits only rebuild the chip when dirtiness changes',
+    (tester) async {
+      final tab = _emptyTab();
+      final bloc = await pumpTab(tester, tab);
+      final title = find.text('NEW REQUEST');
+      final clean = tester.widget<Text>(title);
+      Future<void> edit(String value) async {
+        bloc.add(
+          UpdateTab(tab.copyWith(config: tab.config.copyWith(body: value))),
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await edit('one');
+      final dirty = tester.widget<Text>(title);
+      expect(dirty, isNot(same(clean)));
+      expect(find.text('*'), findsOneWidget);
+      await edit('two');
+      expect(tester.widget<Text>(title), same(dirty));
+      await edit('');
+      expect(find.text('*'), findsNothing);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
   testWidgets('shows name + URL in a tooltip after the hover delay', (
     tester,
   ) async {

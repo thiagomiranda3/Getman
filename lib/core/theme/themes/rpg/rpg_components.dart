@@ -6,13 +6,13 @@
 // Rules: no data/GetIt/BLoC imports; RpgPalette constants are allowed
 // (file is under lib/core/theme/, exempt from avoid_hardcoded_brand_colors).
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -27,10 +27,7 @@ AppComponents rpgComponents({bool reduceEffects = false}) {
     metric: (context, {required label, required value, unit, delta}) =>
         RunestoneChip(
           label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
+          value: metricText(value, unit, delta),
         ),
     toggle: (context, {required value, required onChanged, label}) =>
         EnchantedLever(
@@ -235,11 +232,7 @@ class GemBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final color = context.appPalette.statusColor(statusCode);
-    // Deliberate contrast on a variable-colored gem badge
-    // (docs/architecture/theming.md exception): status text is always white
-    // for legibility on jewel tones.
-    // ignore: avoid_hardcoded_brand_colors
-    const on = Colors.white;
+    final on = context.appPalette.onColor(color);
     return Container(
       height: 36,
       margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
@@ -457,22 +450,7 @@ class EnchantedLever extends StatelessWidget {
       ),
     );
 
-    if (label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: label, track: track);
   }
 }
 
@@ -527,14 +505,7 @@ class _GrimoireRow extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
+            child: LogPayload(line.text),
           ),
         ],
       ),
@@ -628,43 +599,14 @@ class SummoningRing extends StatefulWidget {
   State<SummoningRing> createState() => _SummoningRingState();
 }
 
-class _SummoningRingState extends State<SummoningRing>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _c;
-
+class _SummoningRingState extends PendingIndicatorState<SummoningRing> {
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) {
-      _c = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 2400),
-      );
-      unawaited(_c!.repeat());
-    }
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
-  // Painter is constructed once per build (not per frame). When animating,
-  // it reads angle from the controller directly inside paint() and uses _c as
-  // its repaint notifier — no AnimatedBuilder rebuild needed.
-  late _SummoningRingPainter _painter;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Rebuild the painter when dependencies (e.g. theme brightness) change;
-    // at 60fps the animation itself does NOT trigger a build — only repaint.
-    _painter = _SummoningRingPainter(animation: _c);
-  }
-
+  Duration get period => const Duration(milliseconds: 2400);
   @override
   Widget build(BuildContext context) {
+    final painter = _SummoningRingPainter(animation: animation);
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
@@ -691,7 +633,7 @@ class _SummoningRingState extends State<SummoningRing>
                 child: SizedBox(
                   width: 96,
                   height: 96,
-                  child: CustomPaint(painter: _painter),
+                  child: CustomPaint(painter: painter),
                 ),
               ),
               const SizedBox(height: 12),

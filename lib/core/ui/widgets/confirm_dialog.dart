@@ -1,6 +1,7 @@
 // Yes/no confirmation dialog for irreversible actions (delete, clear);
 // destructive confirms tint the confirm button with the theme's error color.
 import 'package:flutter/material.dart';
+import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart'
     show NamePromptDialog;
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -56,7 +57,10 @@ class ConfirmDialog extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return ResponsiveDialogScaffold(
       title: Text(title),
-      content: Text(message),
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: context.appLayout.dialogWidth),
+        child: SingleChildScrollView(child: Text(message)),
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),

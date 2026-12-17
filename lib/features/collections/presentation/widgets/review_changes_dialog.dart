@@ -183,8 +183,15 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
           ),
           content: SizedBox(
             width: layout.dialogWidth * 1.8,
-            height: layout.settingsDialogHeight,
-            child: _body(context, state),
+            height: state.entries.isEmpty ? null : layout.settingsDialogHeight,
+            child: state.entries.isEmpty
+                ? SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      vertical: layout.controlSpacing,
+                    ),
+                    child: _body(context, state),
+                  )
+                : _body(context, state),
           ),
           actions: [
             if (state.repoExists)

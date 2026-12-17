@@ -42,10 +42,10 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/error` | Failure / Exception hierarchy. | `failures.dart`, `exceptions.dart`, `guard.dart` |
 | `lib/core/git` | Abstract `git`/`gh` CLI gateways (+ io/stub impls). | `git_service.dart`, `git_service_io.dart`, `gh_service.dart`, `gh_output_parser.dart` |
 | `lib/core/navigation` | Router + keyboard intents + shortcut labels. | `app_router.dart`, `intents.dart`, `url_focus_registry.dart`, `shortcut_catalog.dart`, `app_messenger.dart` (root ScaffoldMessenger key for coordinators above MaterialApp) |
-| `lib/core/network` | Dio client, cookies, realtime, MCP transport. | `network_service.dart`, `realtime_service.dart`, `mcp_service.dart`, `cookie_interceptor.dart`, `web_socket_connector.dart` (io/stub: WS handshake headers on desktop), `auto_generated_headers.dart` (what the client adds at send), `default_user_agent.dart` (io/stub) |
+| `lib/core/network` | Dio client, cookies, realtime, MCP transport. | `network_service.dart`, `redirect_chain.dart`, `response_reader.dart`, `inspect_hop.dart`, `realtime_service.dart`, `mcp_service.dart`, `cookie_interceptor.dart`, `web_socket_connector.dart` (io/stub: WS handshake headers on desktop), `auto_generated_headers.dart` (what the client adds at send), `default_user_agent.dart` (io/stub) |
 | `lib/core/storage` | Persistent native storage owner and repository RPC; local web fallback. | `storage_connection.dart` (+ io/stub), `storage_backend.dart` (feature stores), `background_repositories.dart` (UI proxies), `hive_adapters.dart`, `hive_boxes.dart`, `hive_helpers.dart` |
 | `lib/core/theme` | Theme registry + responsive tiers. | `theme_registry.dart`, `theme_ids.dart`, `responsive.dart`, `app_theme.dart` |
-| `lib/core/theme/extensions` | The 8 `ThemeExtension`s + `context.app*` accessors. | `app_palette.dart`, `app_components.dart`, `app_theme_access.dart`, `app_layout.dart` |
+| `lib/core/theme/extensions` | The 8 `ThemeExtension`s + `context.app*` accessors. | `app_palette.dart`, `app_components.dart`, `component_parts.dart`, `app_theme_access.dart`, `app_layout.dart` |
 | `lib/core/theme/motion` | Ambient/pulse/theme-switch motion helpers. | `ambient_signals.dart`, `workspace_pulse_controller.dart`, `theme_switch_transition.dart` |
 | `lib/core/theme/themes/auris` | AURIS "sci-fi HUD" theme (composes `auris` pub kit). | `auris_theme.dart`, `auris_components.dart`, `auris_ambient.dart` |
 | `lib/core/theme/themes/brutalist` | Brutalist ink-press theme. | `brutalist_theme.dart`, `brutalist_components.dart`, `brutalist_palette.dart` |
@@ -55,12 +55,12 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/theme/themes/glass` | Liquid Glass frosted theme. | `glass_theme.dart`, `glass_components.dart`, `glass_decorations.dart` |
 | `lib/core/theme/themes/rpg` | Arcane Quest RPG grimoire theme. | `rpg_theme.dart`, `rpg_components.dart`, `rpg_decorations.dart` |
 | `lib/core/theme/themes/shared` | Motion/press helpers shared across themes. | `calm_motion.dart`, `subtle_press.dart` |
-| `lib/core/ui/widgets` | Cross-feature reusable atoms. | `key_value_list_editor.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `splitter.dart` |
-| `lib/core/utils` | Pure helpers (JSON, cURL, env, diff, media…). | `json_utils.dart`, `curl_utils.dart`, `environment_resolver.dart`, `code_gen_service.dart` |
+| `lib/core/ui/widgets` | Cross-feature reusable atoms. | `key_value_list_editor.dart`, `key_value_editor_row.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `splitter.dart` |
+| `lib/core/utils` | Conversion, search, JSON, cURL, environment, diff and media helpers. | `json_utils.dart`, `curl_utils.dart`, `curl_flags.dart`, `curl_tokenizer.dart`, `environment_resolver.dart`, `fuzzy_matcher.dart`, `request_conversion.dart`, `code_gen_service.dart` and its `code_gen_*.dart` generators |
 | `lib/core/utils/apidoc` | Collection → OpenAPI/Markdown API-docs export. | `collection_to_api_doc.dart`, `openapi_serializer.dart`, `markdown_doc_serializer.dart` |
 | `lib/core/utils/io` | File-byte reader (io/stub conditional export). | `file_reader.dart`, `file_reader_io.dart`, `file_reader_stub.dart` |
 | `lib/core/utils/openapi` | OpenAPI 3.x / Swagger 2.0 import pipeline. | `spec_normalizer.dart`, `openapi_v3_normalizer.dart`, `collection_builder.dart`, `auth_mapper.dart` |
-| `lib/core/utils/postman` | Postman v2.1 collection/environment mappers. | `postman_collection_mapper.dart`, `postman_environment_mapper.dart` |
+| `lib/core/utils/postman` | Postman v2.1 collection/environment mappers. | `postman_collection_mapper.dart`, `postman_import.dart`, `postman_export.dart`, `postman_request.dart`, `postman_url.dart`, `postman_auth.dart`, `postman_body.dart`, `postman_environment_mapper.dart` |
 | `lib/core/utils/workspace` | On-disk git-workspace (de)serialization + picker. | `workspace_collection_serializer.dart`, `workspace_picker.dart`, `workspace_bookmark.dart` |
 
 ### `collections` — tree of folders/requests, git workspace, imports
@@ -77,13 +77,13 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/collections/domain/repositories` | `collections_repository.dart` (abstract). |
 | `lib/features/collections/domain/usecases` | `collections_usecases.dart`. |
 | `lib/features/collections/presentation/bloc` | `collections_bloc.dart` + git blocs (`git_sync_bloc.dart`, `review_bloc.dart`, `pull_requests_bloc.dart`, `conflict_bloc.dart`). |
-| `lib/features/collections/presentation/widgets` | Tree UI + git UI: `collections_list.dart`, `collection_node_row.dart`, `node_drag_data.dart`, `branch_chip.dart`, `review_changes_dialog.dart`, `conflict_resolution_dialog.dart`, `spec_import_dialog.dart`. |
+| `lib/features/collections/presentation/widgets` | Tree UI + git UI: `collections_list.dart`, `collection_filter.dart`, `collection_toolbar.dart`, `collection_node_row.dart`, `node_drag_data.dart`, `branch_chip.dart`, `review_changes_dialog.dart`, `conflict_resolution_dialog.dart`, `spec_import_dialog.dart`. |
 
 ### `command_palette` — Cmd/Ctrl+K fuzzy jump
 
 | Path | Purpose |
 |---|---|
-| `lib/features/command_palette/presentation/widgets` | `command_palette.dart` (fuzzy jump to requests, open tabs, history, environments and themes, plus > action mode). |
+| `lib/features/command_palette/presentation/widgets` | `command_palette.dart` and `command_catalog.dart` (fuzzy jump to requests, open tabs, history, environments and themes, plus > action mode). |
 
 ### `cookies` — Hive-backed cookie jar (infra-only, no domain/data split)
 
@@ -133,8 +133,8 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | Path | Purpose |
 |---|---|
 | `lib/features/home/domain/usecases` | `tab_dirty_checker.dart` (unsaved-changes detection). |
-| `lib/features/home/presentation/screens` | `main_screen.dart` (app shell; hosts every keyboard `Action` + tab strip). |
-| `lib/features/home/presentation/widgets` | `side_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame before feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
+| `lib/features/home/presentation/screens` | `main_screen.dart` (workspace layout and navigation). |
+| `lib/features/home/presentation/widgets` | `side_menu.dart`, `main_screen_actions.dart`, `tab_strip.dart`, `request_tab_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame before feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
 
 ### `mcp` — Model Context Protocol client and desktop server
 
@@ -144,7 +144,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/mcp/domain` | `agent_protocol.dart`, `agent_server.dart`, `agent_diagnostics.dart` for scoped tools. `agent_commands.dart`, `agent_edits.dart` for full access. `mcp_argument_resolver.dart` (`{{var}}` substitution in tool-call args). |
 | `lib/features/mcp/domain/entities` | `mcp_session.dart`, `mcp_tool.dart`, `mcp_tool_result.dart`. |
 | `lib/features/mcp/presentation/bloc` | `agent_server_cubit.dart` owns sharing and approvals. `mcp_bloc.dart` / `mcp_event.dart` / `mcp_state.dart` (per-tab session map). |
-| `lib/features/mcp/presentation/widgets` | `agent_server_dialog.dart`, `agent_workspace.dart` bridge the server to the editor. `agent_desktop.dart` dispatches workspace commands, `agent_window.dart` handles Flutter screenshots and input. `mcp_connect_button.dart`, `mcp_panel.dart` (tool picker + CALL + log). |
+| `lib/features/mcp/presentation/widgets` | `agent_server_dialog.dart`, `agent_workspace.dart` bridge the server to the editor. `agent_desktop.dart` dispatches workspace commands to `agent_*_commands.dart`. `agent_window.dart` handles Flutter screenshots and input. `mcp_connect_button.dart`, `mcp_panel.dart` (tool picker + CALL + log). |
 
 ### `realtime` — WebSocket + SSE (bloc-over-service)
 
@@ -175,7 +175,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/settings/domain/repositories` | `settings_repository.dart` (abstract). |
 | `lib/features/settings/domain/usecases` | `settings_usecases.dart`. |
 | `lib/features/settings/presentation/bloc` | `settings_bloc.dart` (one handler per `Update*`; no load event). |
-| `lib/features/settings/presentation/widgets` | `settings_dialog.dart` (5 tabs), `network_settings_listener.dart`, `client_certificate_tile.dart`, `git_identity_settings_tile.dart`, `settings_shortcuts_tab.dart`. |
+| `lib/features/settings/presentation/widgets` | `settings_dialog.dart` (5 tabs), `settings_tabs.dart`, `settings_network_tab.dart`, `settings_controls.dart`, `network_settings_listener.dart`, `client_certificate_tile.dart`, `git_identity_settings_tile.dart`, `settings_shortcuts_tab.dart`. |
 
 ### `tabs` — request/response editor (most complex feature)
 
@@ -186,13 +186,13 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/tabs/data/models` | `request_tab_model.dart` (typeId 2), `panel_model.dart` (12), `stored_response_model.dart` (11), `multipart_field_model.dart` (5). |
 | `lib/features/tabs/data/repositories` | `tabs_repository_impl.dart` (composes persistence + send; env substitution), `hive_tabs_persistence.dart` (mapping/caps in storage owner), `body_field_dictionary_repository_impl.dart` (local learned JSON names/counts). |
 | `lib/features/tabs/domain/entities` | `request_tab_entity.dart`, `panel_entity.dart`, `response_history_entry.dart`, `body_field_entry.dart`. |
-| `lib/features/tabs/domain/logic` | `body_completion.dart` (caret context/replacement ranges), `json_field_extractor.dart` (incomplete JSON key counts), `body_field_dictionary_limits.dart` (name eligibility), `json_body_validation.dart` (template syntax diagnostics). |
+| `lib/features/tabs/domain/logic` | `response_history.dart`, `tab_close_plan.dart`, `body_completion.dart` (caret context/replacement ranges), `json_field_extractor.dart` (incomplete JSON key counts), `body_field_dictionary_limits.dart` (name eligibility), `json_body_validation.dart` (template syntax diagnostics). |
 | `lib/features/tabs/domain/repositories` | `tabs_repository.dart`, `tabs_persistence.dart` (storage contract without HTTP), `body_field_dictionary_repository.dart` (abstract). |
 | `lib/features/tabs/domain/usecases` | `send_request_use_case.dart` (couples send + history write). |
-| `lib/features/tabs/presentation/bloc` | `tabs_bloc.dart` (panel-aware), `tabs_event.dart`, `tabs_state.dart`, `request_manager.dart`, `body_field_dictionary_cubit.dart` (shared learned names). |
+| `lib/features/tabs/presentation/bloc` | `tabs_bloc.dart` (panel-aware), `panel_events.dart`, `tab_lifecycle.dart`, `tab_closing.dart`, `tab_moves.dart`, `tab_playground.dart`, `tabs_event.dart`, `tabs_state.dart`, `request_manager.dart`, `tab_request_run.dart`, `tab_writes.dart`, `body_field_dictionary_cubit.dart` (shared learned names). |
 | `lib/features/tabs/presentation/screens` | `request_view.dart` (per-tab request/response screen; owns code controllers + split). |
-| `lib/features/tabs/presentation/widgets` | Editor tabs + URL bar + panels: `url_bar.dart`, `params_tab_view.dart`, `headers_tab_view.dart`, `auto_generated_headers_section.dart`, `body_tab_view.dart`, `body_code_editor.dart` (caret autocomplete), `body_json_validation.dart` (syntax advisory), `auth_tab_view.dart`, `panel_selector.dart`, `json_code_editor.dart`, `response_section.dart`. |
-| `lib/features/tabs/presentation/widgets/response` | Response pane tab bodies: `response_body_view.dart`, `response_headers_view.dart`, `response_cookies_view.dart`, `response_tests_view.dart`, `json_tree_view.dart`, `response_history_timeline.dart`. |
+| `lib/features/tabs/presentation/widgets` | Editor tabs + URL bar + panels: `url_bar.dart`, `url_field.dart`, `http_send_button.dart`, `request_rows.dart`, `params_tab_view.dart`, `headers_tab_view.dart`, `auto_generated_headers_section.dart`, `body_tab_view.dart`, `body_code_editor.dart` (caret autocomplete), `body_json_validation.dart` (syntax advisory), `auth_tab_view.dart`, `panel_selector.dart`, `json_code_editor.dart`, `response_section.dart`. |
+| `lib/features/tabs/presentation/widgets/response` | Response pane tab bodies: `response_body_view.dart`, `response_headers_view.dart`, `response_cookies_view.dart`, `response_tests_view.dart`, `json_tree_view.dart`, `json_tree_filter.dart`, `response_history_timeline.dart`. |
 | `lib/features/tabs/presentation/widgets/response/viewers` | Media/binary response viewers: `response_media_panel.dart`, `image_response_view.dart`, `pdf_response_view.dart`, `media_response_view.dart`, `csv_response_view.dart`, `html_response_view.dart`, `binary_response_view.dart`. |
 
 ### `updates` — GitHub-release auto-updater
@@ -260,7 +260,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Cookies (jar + interceptor) | `lib/core/network/cookie_interceptor.dart`, `lib/core/network/in_memory_cookie_store.dart`, `lib/features/cookies/data/hive_cookie_persistence.dart`, `lib/features/cookies/presentation/widgets/cookie_manager_dialog.dart` |
 | Smart Paste (URL bar and command palette) | `lib/core/utils/smart_paste.dart`, `lib/features/tabs/presentation/widgets/smart_paste_action.dart` |
 | HTTP scheme inference | `lib/core/utils/http_url.dart`, `lib/features/tabs/data/repositories/tabs_repository_impl.dart`, `lib/core/utils/code_gen_service.dart` |
-| cURL parse / paste | `lib/core/utils/curl_utils.dart`, `lib/features/tabs/presentation/widgets/url_bar.dart` |
+| cURL parse / paste | `lib/core/utils/curl_utils.dart`, `lib/features/tabs/presentation/widgets/url_field.dart` |
 | Debounce | `lib/core/utils/debouncer.dart` |
 | Delete-with-undo (collections tree + examples) | `lib/features/collections/presentation/widgets/delete_node_with_undo.dart`, `lib/features/collections/presentation/bloc/collections_event.dart` (`RestoreNodeSubtree`/`RestoreExample`) |
 | Dirty tracking | `lib/features/home/domain/usecases/tab_dirty_checker.dart` |
@@ -318,7 +318,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Snackbars | `lib/core/ui/widgets/app_snack_bar.dart` |
 | Splitters (pane dividers) | `lib/core/ui/widgets/splitter.dart` |
 | SSE (Server-Sent Events) | `lib/core/network/sse_parser.dart`, `lib/core/network/realtime_service.dart` |
-| Tab strip / chips | `lib/features/home/presentation/screens/main_screen.dart`, `lib/features/home/presentation/widgets/request_tab_chip.dart`, `lib/features/home/presentation/widgets/tab_strip_double_click.dart` |
+| Tab strip / chips | `lib/features/home/presentation/widgets/tab_strip.dart`, `lib/features/home/presentation/widgets/request_tab_chip.dart`, `lib/features/home/presentation/widgets/tab_strip_double_click.dart` |
 | Tabs (request editor) | `lib/features/tabs/presentation/bloc/tabs_bloc.dart`, `lib/features/tabs/domain/entities/request_tab_entity.dart` |
 | Theme accessors (`context.app*`) | `lib/core/theme/extensions/app_theme_access.dart`, `lib/core/theme/app_theme.dart` |
 | Themes + component slots | `lib/core/theme/theme_registry.dart`, `lib/core/theme/extensions/app_components.dart` |
@@ -340,12 +340,12 @@ features; follow them to trace an end-to-end behavior.
 
 ### 1. Send an HTTP request
 
-1. `lib/features/tabs/presentation/widgets/url_bar.dart` — SEND button dispatches `SendRequest(tabId, envVars)`; also the `SendRequestIntent` in `lib/features/home/presentation/screens/main_screen.dart`. Both resolve env vars at press time.
-2. `lib/features/tabs/presentation/bloc/tabs_bloc.dart` — `_onSendRequest` sets `isSending`, binds a cancel handle (`request_manager.dart`), calls the use case.
+1. `lib/features/tabs/presentation/widgets/request_preflight.dart` — `dispatchPreflight` reads live variables and history settings for SEND, Enter and the shortcut in `main_screen_actions.dart`.
+2. `lib/features/tabs/presentation/bloc/tabs_bloc.dart` — `_onSendRequest` delegates the send, progress and cancellation checks to `TabRequestRun` in `tab_request_run.dart`.
 3. `lib/features/tabs/domain/usecases/send_request_use_case.dart` — couples the network send with best-effort history recording.
 4. `lib/features/tabs/data/repositories/tabs_repository_impl.dart` — resolves `{{var}}` in URL/params/headers/body directly via `EnvironmentResolver`; `lib/features/tabs/data/request_serializer.dart` handles auth injection + body building (also resolving vars in auth/body values), then the repository calls the network service.
 5. `lib/core/network/network_service.dart` — performs the send with the manual redirect loop; the cookie interceptor (`cookie_interceptor.dart`) runs per hop.
-6. `lib/features/tabs/presentation/bloc/tabs_bloc.dart` — `_recordResponse` stores the response, trims time-travel history, publishes script phase results through ExecuteRequestUseCase.
+6. `lib/features/tabs/domain/logic/response_history.dart` — `recordResponse` stores the response and trims time-travel history. `TabRequestRun` applies results to the live tab.
 7. `lib/features/tabs/presentation/widgets/response_section.dart` (+ `response/` tab bodies) — renders the response.
    - Side branch: `lib/core/storage/background_repositories.dart` → `lib/features/history/data/datasources/history_local_data_source.dart` — the use case writes the templated (unresolved) config to history through the storage owner.
 
@@ -360,7 +360,7 @@ features; follow them to trace an end-to-end behavior.
 
 1. `lib/core/utils/environment_resolver.dart` — resolves `{{name}}` (and `{{$dynamic}}`) tokens in strings/maps.
 2. `lib/features/environments/domain/logic/active_environment_helper.dart` — picks the active environment's variables by id (`SettingsEntity.activeEnvironmentId`).
-3. SEND dispatchers (`lib/features/tabs/presentation/widgets/url_bar.dart`, `lib/features/home/presentation/screens/main_screen.dart`) — read that map and pass it as `SendRequest.envVars`.
+3. `lib/features/tabs/presentation/widgets/request_preflight.dart` — `RequestVariableResolver.snapshotFor` combines the active environment with collection variables for `SendRequest.variables`.
 4. `lib/core/ui/widgets/variable_highlight_controller.dart` — colors `{{var}}` tokens resolved vs unresolved in the URL/field editors.
 
 ### 4. Dirty tracking
@@ -380,7 +380,7 @@ features; follow them to trace an end-to-end behavior.
 
 1. `lib/features/tabs/presentation/bloc/tabs_bloc.dart` — panel events (`AddPanel`/`RemovePanel`/`MoveTabToPanel`/`SetActivePanel`…) mutate the panel-aware state.
 2. `lib/features/tabs/data/models/panel_model.dart` — persists panels (ids only) to the `panels` box; order/active in `tabs_meta`.
-3. `lib/features/tabs/presentation/widgets/panel_selector.dart` — panel dropdown in the tab strip; `lib/features/home/presentation/screens/main_screen.dart` (`_buildTabBar`) + `lib/features/home/presentation/widgets/request_tab_chip.dart` render the strip; `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart` is the compact-phone stand-in.
+3. `lib/features/tabs/presentation/widgets/panel_selector.dart` — panel dropdown in the tab strip; `lib/features/home/presentation/widgets/tab_strip.dart` + `lib/features/home/presentation/widgets/request_tab_chip.dart` render the strip; `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart` is the compact-phone stand-in.
 
 ### 7. JavaScript scripts and confirmed variable captures
 

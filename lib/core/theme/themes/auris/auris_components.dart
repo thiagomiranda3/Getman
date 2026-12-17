@@ -222,7 +222,7 @@ Widget _aurisStatusBadge(
             fontFamily: AurisTokens.fontMono,
             fontFamilyFallback: AurisTokens.fontMonoFallback,
             fontSize: 13,
-            color: color,
+            color: scheme.textBright,
           ),
         ),
       ],

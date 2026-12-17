@@ -6,6 +6,24 @@ import 'package:getman/features/tabs/presentation/widgets/response/json_tree_vie
 
 void main() {
   group('filterJsonTree', () {
+    test('over-budget matches still count and later shallow matches fit', () {
+      final result = filterJsonTree(
+        data: {
+          'a': [
+            {'x': 'found'},
+          ],
+          'b.b': 'found',
+          'list': ['found', 'found'],
+        },
+        query: 'found',
+        maxRevealed: 2,
+      );
+      expect(result.matchCount, 4);
+      expect(result.matchedPaths, {r'$["b.b"]'});
+      expect(result.ancestorPaths, isEmpty);
+      expect(result.truncated, isTrue);
+    });
+
     final data = {
       'user': {
         'name': 'Ada Lovelace',

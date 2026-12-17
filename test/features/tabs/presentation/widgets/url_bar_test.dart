@@ -376,6 +376,33 @@ void main() {
     },
   );
 
+  testWidgets(
+    'in-flight changes leave the URL editor and method selector intact',
+    (tester) async {
+      const tab = HttpRequestTabEntity(
+        tabId: 'stable',
+        config: HttpRequestConfigEntity(
+          id: 'stable',
+          url: 'https://example.com',
+        ),
+      );
+      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc, tab.tabId);
+      final url = find.byKey(const ValueKey('url_field'));
+      final kind = find.byKey(const ValueKey('request_kind_selector'));
+      final field = tester.widget<TextField>(url);
+      final dropdown = tester.widget<Widget>(kind);
+      bloc.add(UpdateTab(tab.copyWith(isSending: true)));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('cancel')), findsOneWidget);
+      expect(tester.widget<TextField>(url), same(field));
+      expect(tester.widget<Widget>(kind), same(dropdown));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
   testWidgets('tapping SEND button marks tab isSending=true', (tester) async {
     const tab = HttpRequestTabEntity(
       tabId: 'u3',

@@ -11,7 +11,7 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
-import 'package:getman/core/utils/environment_resolver.dart';
+import 'package:getman/core/utils/request_conversion.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// "Generate code" dialog: pick a target language and copy a request snippet.
@@ -49,18 +49,41 @@ class CodeExportDialog extends StatefulWidget {
 class _CodeExportDialogState extends State<CodeExportDialog> {
   CodeGenTarget _target = CodeGenTarget.curl;
 
+  late FutureOr<String> _snippet = _generate();
+
+  FutureOr<String> _generate() => generateRequestSnippet(
+    widget.config,
+    _target,
+    variables: widget.vars,
+  );
+
+  @override
+  void didUpdateWidget(CodeExportDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.config, widget.config) ||
+        !identical(oldWidget.vars, widget.vars)) {
+      _snippet = _generate();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final code = _snippet;
+    if (code is String) return _dialog(context, code);
+    // Changing targets drops the previous snapshot and disables stale copies.
+    return FutureBuilder<String>(
+      key: ObjectKey(code),
+      future: code,
+      builder: (context, result) =>
+          _dialog(context, result.data, error: result.error),
+    );
+  }
+
+  Widget _dialog(BuildContext context, String? code, {Object? error}) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final code = CodeGenService.generate(
-      widget.config,
-      _target,
-      resolve: (value) => EnvironmentResolver.resolve(value, widget.vars),
-    );
-
     return ResponsiveDialogScaffold(
-      title: Text(context.l10n.generateCode),
+      title: DialogHeading(Icons.code, context.l10n.generateCode),
       content: SizedBox(
         width: context.isDialogFullscreen ? double.maxFinite : 520,
         child: Column(
@@ -76,7 +99,11 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
                   DropdownMenuItem(value: t, child: Text(t.label)),
               ],
               onChanged: (next) {
-                if (next != null) setState(() => _target = next);
+                if (next == null || next == _target) return;
+                setState(() {
+                  _target = next;
+                  _snippet = _generate();
+                });
               },
             ),
             SizedBox(height: layout.sectionSpacing),
@@ -96,15 +123,19 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
                   ),
                 ),
                 child: SingleChildScrollView(
-                  child: SelectableText(
-                    code,
-                    key: const ValueKey('generated_code_text'),
-                    style: TextStyle(
-                      fontFamily: context.appTypography.codeFontFamily,
-                      fontSize: layout.fontSizeCode,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
+                  child: error != null
+                      ? Text(context.l10n.exportFailed(error.toString()))
+                      : code == null
+                      ? const Center(child: CircularProgressIndicator())
+                      : SelectableText(
+                          code,
+                          key: const ValueKey('generated_code_text'),
+                          style: TextStyle(
+                            fontFamily: context.appTypography.codeFontFamily,
+                            fontSize: layout.fontSizeCode,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -113,14 +144,16 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () {
-            unawaited(Clipboard.setData(ClipboardData(text: code)));
-            showAppSnackBar(
-              context,
-              context.l10n.codeCopied,
-              backgroundColor: theme.colorScheme.secondary,
-            );
-          },
+          onPressed: code == null
+              ? null
+              : () {
+                  unawaited(Clipboard.setData(ClipboardData(text: code)));
+                  showAppSnackBar(
+                    context,
+                    context.l10n.codeCopied,
+                    backgroundColor: theme.colorScheme.secondary,
+                  );
+                },
           child: Text(
             context.l10n.copy,
             style: TextStyle(fontWeight: context.appTypography.titleWeight),

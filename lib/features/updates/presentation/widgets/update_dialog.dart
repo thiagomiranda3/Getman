@@ -83,12 +83,17 @@ class UpdateDialog extends StatelessWidget {
 
     return ResponsiveDialogScaffold(
       title: Text(context.l10n.updateAvailable),
-      content: _DialogBody(
-        latestVersion: latestVersion,
-        currentVersion: currentVersion,
-        changelog: changelog,
-        layout: layout,
-        installsInApp: installsInApp,
+      content: SizedBox(
+        width: layout.settingsDialogWidth,
+        child: SingleChildScrollView(
+          child: _DialogBody(
+            latestVersion: latestVersion,
+            currentVersion: currentVersion,
+            changelog: changelog,
+            layout: layout,
+            installsInApp: installsInApp,
+          ),
+        ),
       ),
       actions: [
         TextButton(
@@ -169,18 +174,11 @@ class _DialogBody extends StatelessWidget {
           context.l10n.versionAvailable(currentVersion, latestVersion),
           style: TextStyle(fontSize: layout.fontSizeNormal),
         ),
-        SizedBox(height: layout.tabSpacing),
-        if (changelog != null && changelog!.trim().isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 220),
-            child: SingleChildScrollView(
-              child: Text(
-                changelog!,
-                style: TextStyle(fontSize: layout.fontSizeSmall),
-              ),
-            ),
-          ),
-        SizedBox(height: layout.tabSpacing),
+        if (changelog != null && changelog!.trim().isNotEmpty) ...[
+          SizedBox(height: layout.controlSpacing),
+          Text(changelog!, style: TextStyle(fontSize: layout.fontSizeNormal)),
+        ],
+        SizedBox(height: layout.controlSpacing),
         Text(
           installsInApp
               ? context.l10n.updateNative

@@ -49,28 +49,48 @@ Future<void> showInsights(
       if (list.isEmpty)
         Text(s.workNoData)
       else ...[
-        Text('${s.workMean} · $mean ms    Max · $peakTime ms'),
-        for (final e in statuses.entries) ...[
-          Text('${s.status} ${e.key} · ${e.value}/${list.length}'),
-          LinearProgressIndicator(value: e.value / list.length),
-        ],
-        SizedBox(height: ctx.appLayout.sectionSpacing),
-        Text(s.workInspectHistory),
+        Text(
+          '${s.workMean} · $mean ms    Max · $peakTime ms',
+          style: Theme.of(ctx).textTheme.titleMedium,
+        ),
+        for (final e in statuses.entries)
+          _Measure(
+            '${s.status} ${e.key} · ${e.value}/${list.length}',
+            e.value / list.length,
+          ),
+        Text(s.workInspectHistory, style: Theme.of(ctx).textTheme.titleSmall),
         for (final item in list) ...[
-          const Divider(),
           Text(
             '${item.status}   ${stamp(item.at)}',
+            style: Theme.of(ctx).textTheme.labelLarge,
           ),
-          Text('${s.time} · ${item.time} ms'),
-          LinearProgressIndicator(value: item.time / peakTime),
-          Text('${s.size} · ${formatBytes(item.bytes)}'),
-          LinearProgressIndicator(
-            value: item.bytes / peakSize,
+          _Measure('${s.time} · ${item.time} ms', item.time / peakTime),
+          _Measure(
+            '${s.size} · ${formatBytes(item.bytes)}',
+            item.bytes / peakSize,
             color: Theme.of(ctx).colorScheme.secondary,
           ),
+          if (item != list.last) Divider(height: ctx.appLayout.tabSpacing),
         ],
       ],
-    ]),
+    ], icon: Icons.insights),
+  );
+}
+
+class _Measure extends StatelessWidget {
+  const _Measure(this.label, this.value, {this.color});
+  final String label;
+  final double value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: context.appLayout.tabSpacing,
+    children: [
+      Text(label),
+      LinearProgressIndicator(value: value, color: color),
+    ],
   );
 }
 
@@ -127,6 +147,6 @@ Future<void> showPages(BuildContext context, HttpRequestTabEntity tab) async {
             Navigator.pop(ctx);
           },
         ),
-    ]),
+    ], icon: Icons.skip_next),
   );
 }

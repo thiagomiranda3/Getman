@@ -24,7 +24,7 @@ A leading `$` marks a built-in resolved at send time without an environment — 
 
 ### Resolution plumbing
 
-The `SendRequest` event carries `tabId` plus `Map<String, String> envVars`. Dispatchers that need real substitution — the SEND button in `UrlBar`, the `SendRequestIntent` shortcut in `MainScreen` — compute it via `ActiveEnvironmentHelper.variablesFor(environments, activeEnvironmentId)` read from `EnvironmentsBloc` + `SettingsBloc`. Omitting `envVars` sends `{{var}}` placeholders to the network verbatim.
+For HTTP requests the SEND button, Enter in `UrlField` and `SendRequestIntent` in `MainScreenActions` call `dispatchPreflight`. It reads the live tab, collects the history settings and uses `RequestVariableResolver.snapshotFor` to build `SendRequest.variables`. Validation and execution share that snapshot.
 
 ### Request-body template assistance
 
@@ -48,7 +48,7 @@ the unresolved-variable chip's concern, and neither advisory blocks sending.
 
 ### URL highlighting
 
-`VariableHighlightController` (in `lib/core/ui/widgets/`, a `TextEditingController` subclass) overrides `buildTextSpan` to color each `{{var}}` token. Colors are theme-dependent so the constructor takes none — the owning widget pushes variable + color updates via `updateVariables` / `updateColors` in `didChangeDependencies`; both methods `notifyListeners()` only when the underlying value actually changed (via `MapEquality` / `==`) so we don't thrash rebuilds. Until colors arrive, tokens render unhighlighted. Palette: `AppPalette.variableResolved` / `variableUnresolved` (never hardcode green/red literals).
+`VariableHighlightController` colors each `{{var}}` token in `buildTextSpan`. `UrlField` initializes variables via `readTabVariables` in `initState` and refreshes them when the environment, collections or tab link changes. `didChangeDependencies` supplies `AppPalette.variableResolved` and `variableUnresolved`. The controller only notifies listeners when variables or colors change.
 
 ### Unresolved-variable warning chip (E3)
 

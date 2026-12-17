@@ -1,10 +1,10 @@
 // Common scrollable surface for request actions on desktop and phones.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class ToolDialog extends StatelessWidget {
@@ -13,28 +13,27 @@ class ToolDialog extends StatelessWidget {
     this.children, {
     super.key,
     this.actions = const [],
+    this.icon,
   });
   final String title;
+  final IconData? icon;
   final List<Widget> children;
   final List<Widget> actions;
   @override
   Widget build(BuildContext context) => ResponsiveDialogScaffold(
-    title: Text(title),
-    content: SizedBox(
-      width: context.appLayout.settingsDialogWidth,
-      height: context.appLayout.settingsDialogHeight,
-      child: ListView(children: children),
-    ),
+    title: icon == null ? Text(title) : DialogHeading(icon!, title),
+    content: DialogList(children),
     actions: [
-      ...actions,
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: Text(context.l10n.close),
       ),
+      ...actions,
     ],
   );
 }
 
-HttpRequestTabEntity? liveTab(BuildContext context, String id) =>
-    context.read<TabsBloc>().state.tabs.byId(id) ??
-    context.read<TabsBloc>().state.panels.expand((p) => p.tabs).byId(id);
+HttpRequestTabEntity? liveTab(BuildContext context, String id) {
+  final state = context.read<TabsBloc>().state;
+  return state.tabs.byId(id) ?? state.findTab(id);
+}

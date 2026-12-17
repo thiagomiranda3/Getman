@@ -32,11 +32,25 @@ Map<String, String> currentVariables(
   collectionNodeId: tab.variableNodeId,
 );
 
-void dispatchPreflight(BuildContext context, SendRequest event) {
-  final tab = liveTab(context, event.tabId);
-  if (tab != null && !tab.isSending) {
-    unawaited(showPreflight(context, tab, event: event));
+/// All interactive sends validate the same snapshot that will be sent.
+void dispatchPreflight(BuildContext context, String tabId) {
+  final tab = liveTab(context, tabId);
+  if (tab == null || tab.isSending || tab.config.kind != RequestKind.http) {
+    return;
   }
+  final settings = context.read<SettingsBloc>().state.settings;
+  final event = SendRequest(
+    tabId: tabId,
+    variables: RequestVariableResolver.snapshotFor(
+      environments: context.read<EnvironmentsBloc>().state.environments,
+      activeEnvironmentId: settings.activeEnvironmentId,
+      collections: context.read<CollectionsBloc>().state.collections,
+      collectionNodeId: tab.variableNodeId,
+    ),
+    responseHistoryLimit: settings.responseHistoryLimit,
+    saveLargeResponsesInHistory: settings.saveLargeResponsesInHistory,
+  );
+  unawaited(showPreflight(context, tab, event: event));
 }
 
 Future<void> showPreflight(
@@ -80,7 +94,7 @@ Future<void> showPreflight(
   await showResponsiveDialog<void>(
     ctx,
     builder: (dialog) => ResponsiveDialogScaffold(
-      title: Text(s.workCheck),
+      title: DialogHeading(Icons.fact_check_outlined, s.workCheck),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

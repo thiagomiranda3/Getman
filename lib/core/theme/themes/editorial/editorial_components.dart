@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -31,10 +32,7 @@ AppComponents editorialComponents() {
     metric: (context, {required label, required value, unit, delta}) =>
         FootnoteMetric(
           label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
+          value: metricText(value, unit, delta),
         ),
     toggle: (context, {required value, required onChanged, label}) =>
         OutlinedSwitch(value: value, onChanged: onChanged, label: label),
@@ -130,8 +128,7 @@ class _SectionHeading extends StatelessWidget {
 }
 
 // --- typographic tag (method + status) -------------------------------------
-// A quiet hairline box with small-caps colored text. No shadow, no fill (or a
-// whisper-low tint), letting the type carry the meaning.
+// A hairline box with small caps. The tint and outline carry the hue.
 
 class TypographicTag extends StatelessWidget {
   const TypographicTag({
@@ -180,7 +177,7 @@ class TypographicTag extends StatelessWidget {
             text,
             style: TextStyle(
               fontFamily: context.appTypography.codeFontFamily,
-              color: color,
+              color: theme.colorScheme.onSurface,
               fontSize: small ? layout.fontSizeSmall : layout.fontSizeNormal,
               fontWeight: context.appTypography.titleWeight,
               letterSpacing: 1.5,
@@ -292,22 +289,7 @@ class OutlinedSwitch extends StatelessWidget {
       ),
     );
 
-    if (label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: label, track: track);
   }
 }
 
@@ -383,14 +365,7 @@ class _DispatchRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
+            child: LogPayload(line.text),
           ),
         ],
       ),

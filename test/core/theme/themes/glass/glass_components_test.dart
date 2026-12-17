@@ -313,6 +313,26 @@ void main() {
     },
   );
 
+  testWidgets('pending indicator stops and restarts on the same element', (
+    tester,
+  ) async {
+    Future<void> draw({required bool animate}) => _pump(
+      tester,
+      dark,
+      (_) => FrostedRipple(label: 'Sending', animate: animate),
+    );
+    await draw(animate: true);
+    final original = tester.element(find.byType(FrostedRipple));
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await draw(animate: false);
+    expect(tester.element(find.byType(FrostedRipple)), same(original));
+    expect(tester.binding.transientCallbackCount, 0);
+    await draw(animate: true);
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   testWidgets('reduceEffects: pending + toggle render static (no ticker)', (
     tester,
   ) async {

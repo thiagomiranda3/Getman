@@ -128,13 +128,16 @@ class _ResponseToolsState extends State<ResponseTools> {
 
         final layout = dialog.appLayout;
         return ResponsiveDialogScaffold(
-          title: Text(s.baselineTitle),
+          title: DialogHeading(Icons.outlined_flag, s.baselineTitle),
           content: SizedBox(
-            width: layout.settingsDialogWidth,
+            width: before == null
+                ? layout.dialogWidth
+                : layout.settingsDialogWidth,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: layout.tabSpacing,
                 children: [
                   if (before != null) ...[
                     Text(
@@ -147,14 +150,12 @@ class _ResponseToolsState extends State<ResponseTools> {
                     ),
                   ],
                   if (report != null) ...[
-                    SizedBox(height: layout.sectionSpacing),
                     Text(
                       report.changed ? s.baselineChanged : s.baselineMatch,
                       style: Theme.of(dialog).textTheme.titleMedium,
                     ),
                     if (report.slower) Text(s.baselineSlower),
                     for (final e in report.paths.entries) ...[
-                      SizedBox(height: layout.tabSpacing),
                       Text(
                         title(e.key),
                         style: Theme.of(dialog).textTheme.labelLarge,
@@ -185,27 +186,31 @@ class _ResponseToolsState extends State<ResponseTools> {
                       child: Text(s.compareResponse),
                     ),
                   ],
-                  if (!canSetBaseline(current))
-                    Text(s.baselineLimit)
-                  else
-                    FilledButton(
-                      onPressed: () => confirm(remove: false),
-                      child: Text(label),
+                  if (before == null)
+                    Text(
+                      '${s.baselineCurrent} · ${current.statusCode} '
+                      '· ${current.durationMs} ms',
                     ),
-                  if (before != null)
-                    TextButton(
-                      onPressed: () => confirm(remove: true),
-                      child: Text(s.removeBaseline),
-                    ),
+                  if (!canSetBaseline(current)) Text(s.baselineLimit),
                 ],
               ),
             ),
           ),
           actions: [
+            if (before != null)
+              TextButton(
+                onPressed: () => confirm(remove: true),
+                child: Text(s.removeBaseline),
+              ),
             TextButton(
               onPressed: () => Navigator.of(dialog).pop(),
               child: Text(s.close),
             ),
+            if (canSetBaseline(current))
+              FilledButton(
+                onPressed: () => confirm(remove: false),
+                child: Text(label),
+              ),
           ],
         );
       },

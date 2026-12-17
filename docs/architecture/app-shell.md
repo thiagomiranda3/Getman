@@ -12,6 +12,10 @@
 
 ## Dependency injection
 
+`initServices` opens storage once and calls feature registration helpers in
+dependency order. Await library, environment, tab and network setup before
+mounting the editor. The helpers share the same container and storage owner.
+
 `get_it` (see `lib/core/di/injection_container.dart`) is the sole DI container. `GetIt` is referenced only from `main.dart` and DI setup — **never from widgets**. Widgets reach services via `BlocProvider`, `RepositoryProvider`, or constructor injection; the `avoid_get_it_in_widgets` custom lint enforces this.
 
 Hand-written adapter registration lives in `core/storage/hive_adapters.dart`, called idempotently by each owning isolate. The generator auto-emits an unused `lib/hive_registrar.g.dart`; we keep the manual registration instead. `StorageConnection` is registered with an asynchronous disposer; `di.reset()` drains/closes the worker before closing UI-owned settings. `ExitFlushGuard` receives its flush callback from `main.dart` and awaits it **after** the pending tab/collection/workspace saves, before acknowledging a cancellable OS exit.
@@ -28,14 +32,20 @@ The global activator→intent map is `appShortcuts` in `main.dart` — a **compu
 
 Bindings: **Ctrl/Cmd+N** new tab, **+W** close tab, **+Shift+T** reopen closed tab, **+S** save, **+Alt+S** save all, **+Enter** send (numpad Enter too — a distinct `LogicalKeyboardKey`, bound separately), **+B** beautify JSON, **+K** command palette, **+L** focus URL, **+E** switch environment, **+/** keyboard-shortcuts cheat sheet, **Ctrl+Tab / Ctrl+Shift+Tab** preview recent tabs forward/backward, **Cmd/Ctrl+1–9** jump to tab, **+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev panel, **+Shift+1–9** jump to panel. The full, always-in-sync list (platform-correct glyphs) is `shortcutCatalog()` — see docs/architecture/settings-history-updates.md.
 
-**Cmd/Ctrl+/** is a two-halves toggle, not a single open action: `MainScreen` maps `ShowShortcutsIntent` to `ShortcutsHelpDialog.show`, and `ShortcutsHelpDialog` itself carries a local `Actions` mapping the *same* intent to `Navigator.pop`. This works with zero shared open/closed state because of the root-`Actions` trap below (the D8 fix) — the root `Shortcuts` map above `MaterialApp` is an ancestor of the dialog's focused subtree, so ⌘/ still resolves to `ShowShortcutsIntent` while the dialog is up and the dialog's own `Actions` pops it; meanwhile `MainScreen`'s `Actions` is an unreachable sibling route for that same moment, so the OPEN half can't double-fire. Esc closes for free via stock dialog dismissal.
+**Cmd/Ctrl+/** is a two-halves toggle, not a single open action: `MainScreenActions` maps `ShowShortcutsIntent` to `ShortcutsHelpDialog.show`, and `ShortcutsHelpDialog` itself carries a local `Actions` mapping the *same* intent to `Navigator.pop`. This works with zero shared open/closed state because of the root-`Actions` trap below (the D8 fix) — the root `Shortcuts` map above `MaterialApp` is an ancestor of the dialog's focused subtree, so ⌘/ still resolves to `ShowShortcutsIntent` while the dialog is up and the dialog's own `Actions` pops it; meanwhile `MainScreen`'s `Actions` is an unreachable sibling route for that same moment, so the OPEN half can't double-fire. Esc closes for free via stock dialog dismissal.
 
 ### Command palette actions
 
 Cmd/Ctrl+K searches open tabs and commands alongside existing destinations.
 A leading `>` restricts the search to actions. Dialog commands return a callback
-that runs after the palette pops. MainScreen passes its focus context below
+that runs after the palette pops. MainScreenActions passes its focus context below
 Actions, keeping Send, Save all and keyboard help on the same shortcut paths.
+
+`_CommandCatalog` builds the command list when the dialog's dependencies
+change. `FuzzyIndex` normalizes search strings once per catalog. Arrow keys
+update row highlights while reusing the tile contents. Enter uses the visible
+results unless the input has changed during the debounce interval, in which
+case it searches the current input and runs the first match.
 
 ### Developer Toolbox
 
@@ -48,12 +58,12 @@ Neither inputs nor results enter tabs, history, settings or backups.
 
 ### The root-`Actions` trap (the D8 fix)
 
-Only the `Shortcuts` **map** lives at the root — `main.dart` has **no** root `Actions` widget at all. **Every** `Action` lives in `MainScreen` (or deeper). This is deliberate: a root `Actions` above `MaterialApp` would be reachable from focused widgets *inside every modal dialog* (dialogs push onto the same root Navigator), which is how Cmd/Ctrl+N used to stack invisible tabs behind the settings dialog / command palette. `MainScreen`'s `Actions` is a *sibling* of dialog routes, so its shortcuts are correctly dead while a dialog is up.
+Only the `Shortcuts` **map** lives at the root — `main.dart` has **no** root `Actions` widget at all. **Every** `Action` lives in `MainScreen` (or deeper). This is deliberate: a root `Actions` above `MaterialApp` would be reachable from focused widgets *inside every modal dialog* (dialogs push onto the same root Navigator), which is how Cmd/Ctrl+N used to stack invisible tabs behind the settings dialog / command palette. `MainScreenActions` wraps the workspace below the navigator, owns its focus node and is a *sibling* of dialog routes, so its shortcuts are correctly dead while a dialog is up.
 
 `Action`s are split by where their dependencies live:
 
-- **`MainScreen`** hosts `NewTabIntent`, `CloseTabIntent`, `ReopenClosedTabIntent` (+Shift+T — checks `TabsBloc.canReopenClosedTab`, showing a "Nothing to reopen" snackbar on an empty stack instead of dispatching), `SaveAllTabsIntent` (+Alt+S — delegates to the `saveAllTabs` coordinator; see docs/architecture/tabs-and-panels.md), `SendRequestIntent`, `NextTabIntent`/`PrevTabIntent`/`JumpToTabIntent`, the panel intents `NewPanelIntent`/`NextPanelIntent`/`PrevPanelIntent`/`JumpToPanelIntent`, `FocusUrlIntent`, **and the dialog-openers `CommandPaletteIntent` (+K) / `SwitchEnvironmentIntent` (+E) / `ShowShortcutsIntent` (+/, OPEN half only — see the toggle note above)**. These need `activeIndex`/`tabs`/`UrlFocusRegistry`/env-resolution, or — for the dialog-openers — a context below `MaterialApp`+`Navigator` so `showDialog` finds `MaterialLocalizations`.
-- **`RequestView`** hosts `SaveRequestIntent` and `BeautifyJsonIntent`. `MainScreen` ALSO hosts a `SaveRequestIntent` fallback (K2): with focus outside the RequestView subtree (HISTORY search box, collections filter field) the chord used to be dead. Actions dispatch picks the nearest enclosing handler, so RequestView's richer action (it can open the save-to-collection dialog) still wins while focus is inside the tab; the shell fallback mirrors `planSaveAllTabs`' single-tab semantics (dirty gate via `TabDirtyChecker`, `UpdateNodeRequest` for a dirty linked tab, an informational snackbar for a dirty unlinked one — the name-prompt dialog is RequestView's flow). `BeautifyJsonIntent` deliberately has no shell entry: it formats RequestView's body-editor controller, which the shell doesn't own.
+- **`MainScreenActions`** hosts `NewTabIntent`, `CloseTabIntent`, `ReopenClosedTabIntent` (+Shift+T — checks `TabsBloc.canReopenClosedTab`, showing a "Nothing to reopen" snackbar on an empty stack instead of dispatching), `SaveAllTabsIntent` (+Alt+S — delegates to the `saveAllTabs` coordinator; see docs/architecture/tabs-and-panels.md), `SendRequestIntent`, `NextTabIntent`/`PrevTabIntent`/`JumpToTabIntent`, the panel intents `NewPanelIntent`/`NextPanelIntent`/`PrevPanelIntent`/`JumpToPanelIntent`, `FocusUrlIntent`, **and the dialog-openers `CommandPaletteIntent` (+K) / `SwitchEnvironmentIntent` (+E) / `ShowShortcutsIntent` (+/, OPEN half only — see the toggle note above)**. These need `activeIndex`/`tabs`/`UrlFocusRegistry`/env-resolution, or — for the dialog-openers — a context below `MaterialApp`+`Navigator` so `showDialog` finds `MaterialLocalizations`.
+- **`RequestView`** hosts `SaveRequestIntent` and `BeautifyJsonIntent`. `MainScreenActions` hosts a `SaveRequestIntent` fallback (K2): with focus outside the RequestView subtree (HISTORY search box, collections filter field) the chord used to be dead. Actions dispatch picks the nearest enclosing handler, so RequestView's richer action (it can open the save-to-collection dialog) still wins while focus is inside the tab; the shell fallback mirrors `planSaveAllTabs`' single-tab semantics (dirty gate via `TabDirtyChecker`, `UpdateNodeRequest` for a dirty linked tab, an informational snackbar for a dirty unlinked one — the name-prompt dialog is RequestView's flow). `BeautifyJsonIntent` deliberately has no shell entry: it formats RequestView's body-editor controller, which the shell doesn't own.
 
 Put intents where `context.read<TabsBloc>()` is reachable — and dialog-opening ones *below* `MaterialApp`. **Index-reading MainScreen actions must live-read `context.read<TabsBloc>().state` inside `onInvoke`** (K4) — the builder snapshot is one frame stale, so e.g. a Ctrl+Tab + Cmd/Ctrl+W chord inside one frame would close the tab the user just left.
 

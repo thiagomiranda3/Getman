@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_path_builder.dart';
@@ -291,7 +292,8 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   @override
   void didUpdateWidget(JsonTreeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.data, widget.data)) {
+    if (!identical(oldWidget.data, widget.data) ||
+        oldWidget.maxDepth != widget.maxDepth) {
       _expanded.clear();
       _filterCollapsedOverrides.clear();
       _flat = null;
@@ -311,11 +313,12 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   /// SELECTION-only changes (clicking back into the field to refine the
   /// query), which must not clear the collapse overrides or re-run the
   /// filter: only an actual text change starts a new filter session.
-  String? _lastFilterText;
+  String _lastFilterText = '';
 
   void _onFilterChanged() {
-    if (_filterQuery.text == _lastFilterText) return;
-    _lastFilterText = _filterQuery.text;
+    final query = _filterQuery.text.trim().toLowerCase();
+    if (query == _lastFilterText) return;
+    _lastFilterText = query;
     setState(() {
       final next = _filterQuery.text.trim().isEmpty
           ? null
@@ -635,18 +638,24 @@ class _TreeRowState extends State<_TreeRow> {
                       }
                     },
                     itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'value',
-                        child: Text(context.l10n.copyValue),
+                      actionMenuItem(
+                        context,
+                        'value',
+                        context.l10n.copyValue,
+                        Icons.copy,
                       ),
-                      PopupMenuItem(
-                        value: 'path',
-                        child: Text(context.l10n.copyPath),
+                      actionMenuItem(
+                        context,
+                        'path',
+                        context.l10n.copyPath,
+                        Icons.account_tree_outlined,
                       ),
                       if (widget.onExtract != null)
-                        PopupMenuItem(
-                          value: 'extract',
-                          child: Text(context.l10n.extractVar),
+                        actionMenuItem(
+                          context,
+                          'extract',
+                          context.l10n.extractVar,
+                          Icons.data_object,
                         ),
                     ],
                   ),

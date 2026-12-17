@@ -51,6 +51,9 @@ class StashListBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     return BlocBuilder<GitSyncBloc, GitSyncState>(
+      buildWhen: (before, after) =>
+          before.branch.stashes != after.branch.stashes ||
+          before.isBusy != after.isBusy,
       builder: (context, state) {
         final stashes = state.branch.stashes;
         final busy = state.isBusy;
@@ -58,43 +61,48 @@ class StashListBody extends StatelessWidget {
           title: const Text('STASHES'),
           content: SizedBox(
             width: layout.dialogWidth,
-            height: layout.settingsDialogHeight,
-            child: stashes.isEmpty
-                ? Center(child: Text(context.l10n.noStashes))
-                : ListView.builder(
-                    itemCount: stashes.length,
-                    itemBuilder: (context, i) {
-                      final s = stashes[i];
-                      return ListTile(
-                        dense: true,
-                        title: Text(
-                          s.message,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton(
-                              key: ValueKey('stash_pop_${s.index}'),
-                              onPressed: busy
-                                  ? null
-                                  : () => context.read<GitSyncBloc>().add(
-                                      PopStash(root, s.index),
-                                    ),
-                              child: Text(context.l10n.popStash),
-                            ),
-                            TextButton(
-                              key: ValueKey('stash_drop_${s.index}'),
-                              onPressed: busy
-                                  ? null
-                                  : () => _confirmDrop(context, s.index),
-                              child: Text(context.l10n.drop),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: layout.settingsDialogHeight,
+              ),
+              child: stashes.isEmpty
+                  ? Text(context.l10n.noStashes)
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: stashes.length,
+                      itemBuilder: (context, i) {
+                        final s = stashes[i];
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            s.message,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                key: ValueKey('stash_pop_${s.index}'),
+                                onPressed: busy
+                                    ? null
+                                    : () => context.read<GitSyncBloc>().add(
+                                        PopStash(root, s.index),
+                                      ),
+                                child: Text(context.l10n.popStash),
+                              ),
+                              TextButton(
+                                key: ValueKey('stash_drop_${s.index}'),
+                                onPressed: busy
+                                    ? null
+                                    : () => _confirmDrop(context, s.index),
+                                child: Text(context.l10n.drop),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ),
           actions: [
             TextButton(

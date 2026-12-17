@@ -12,7 +12,6 @@ dependencies:
   crypto: ^3.0.7
   cryptography: ^2.9.0
   csv: ^8.0.0
-  cupertino_icons: ^1.0.8
   dio: ^5.8.0+1
   equatable: ^2.0.8
   file_picker: ^11.0.2

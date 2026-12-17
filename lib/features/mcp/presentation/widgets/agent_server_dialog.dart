@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
+import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -133,6 +134,7 @@ Future<void> showAgentServer(BuildContext context) async {
           return ToolDialog(
             s.workMcpServer,
             [Text(s.workPairFailed)],
+            icon: Icons.smart_toy_outlined,
             actions: [
               TextButton(onPressed: server.stop, child: Text(s.workUnpair)),
             ],
@@ -163,7 +165,12 @@ Future<void> showAgentServer(BuildContext context) async {
                   value: control,
                   onChanged: (v) => update(() => control = v),
                 ),
-                if (!control) Text(s.workMcpRead),
+                const Divider(),
+                if (!control)
+                  Text(
+                    s.workMcpRead,
+                    style: Theme.of(ctx).textTheme.labelLarge,
+                  ),
 
                 if (tabs.isEmpty) Text(s.workMcpEmpty),
                 for (final t in tabs)
@@ -186,6 +193,7 @@ Future<void> showAgentServer(BuildContext context) async {
               ],
               if (state.failed) Text(s.workMcpFailed),
             ],
+            icon: Icons.smart_toy_outlined,
             actions: [
               FilledButton(
                 onPressed: !full && !tabs.any((t) => selected.contains(t.tabId))
@@ -242,6 +250,9 @@ Future<void> showAgentServer(BuildContext context) async {
               Text('${s.workMcpReview} · ${pending.alias}'),
               Text(server.reviewLabel(pending)),
               Wrap(
+                spacing: ctx.appLayout.tabSpacing,
+                runSpacing: ctx.appLayout.tabSpacing,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilledButton(
                     onPressed: () => ConfirmDialog.show(
@@ -282,6 +293,8 @@ Future<void> showAgentServer(BuildContext context) async {
               ),
             if (server.connectionToken().isNotEmpty) Text(s.workMcpSecret),
             Wrap(
+              spacing: ctx.appLayout.tabSpacing,
+              runSpacing: ctx.appLayout.tabSpacing,
               children: [
                 TextButton(
                   onPressed: () => copy(state.url),
@@ -313,6 +326,7 @@ Future<void> showAgentServer(BuildContext context) async {
             if (state.activity.isNotEmpty) Text(s.workMcpActivity),
             for (final call in state.activity) Text(call),
           ],
+          icon: Icons.smart_toy_outlined,
           actions: [FilledButton(onPressed: server.stop, child: Text(s.stop))],
         );
       },

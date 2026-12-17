@@ -183,11 +183,14 @@ class _BranchChipState extends State<BranchChip> {
     return PopupMenuButton<String>(
       key: const ValueKey('branch_chip'),
       tooltip: context.l10n.branchSync,
+      position: PopupMenuPosition.under,
+      offset: Offset(0, layout.tabSpacing),
       enabled: !state.isBusy,
       onSelected: (value) => _onSelected(context, root, branch, value),
       itemBuilder: (context) => [
         for (final b in branch.branches)
           PopupMenuItem<String>(
+            height: layout.controlHeight,
             value: 'switch:$b',
             child: Row(
               children: [
@@ -196,53 +199,57 @@ class _BranchChipState extends State<BranchChip> {
                   size: layout.smallIconSize,
                 ),
                 SizedBox(width: layout.tabSpacing),
-                Text(b),
+                Flexible(child: Text(b, overflow: TextOverflow.ellipsis)),
               ],
             ),
           ),
-        const PopupMenuDivider(),
+        PopupMenuDivider(height: layout.controlSpacing),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
           value: 'new',
           child: Text(context.l10n.newBranchMenu),
         ),
+        PopupMenuDivider(height: layout.controlSpacing),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
           key: const ValueKey('branch_menu_pull'),
           value: 'pull',
           child: Text(context.l10n.pull),
         ),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
           key: const ValueKey('branch_menu_push'),
           value: 'push',
           child: Text(context.l10n.push),
         ),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
           value: 'stashes',
           child: Text(context.l10n.stashCount(branch.stashCount)),
         ),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
           value: 'prs',
           child: Text(context.l10n.pullRequestsMenu),
         ),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
           key: const ValueKey('branch_menu_fetch'),
           value: 'fetch',
           child: Text(context.l10n.fetch),
         ),
       ],
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+        padding: EdgeInsets.symmetric(
+          horizontal: layout.tabSpacing,
+          vertical: layout.inputPaddingVertical,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.call_split, size: layout.smallIconSize),
             SizedBox(width: layout.tabSpacing),
-            // Cap the name so a pathologically long branch cannot grow the
-            // chip past the panel and squeeze the (Expanded) header search
-            // field to zero — the chip is a non-flex child measured with
-            // unbounded main-axis width, so the ellipsis needs a bound to
-            // engage.
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: layout.sideMenuWidth),
+            Flexible(
               child: Text(
                 branch.current!,
                 overflow: TextOverflow.ellipsis,

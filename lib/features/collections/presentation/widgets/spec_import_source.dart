@@ -63,7 +63,9 @@ class _SourceButton extends StatelessWidget {
       child: Container(
         padding: EdgeInsets.symmetric(vertical: layout.buttonPaddingVertical),
         decoration: BoxDecoration(
-          color: selected ? theme.primaryColor : theme.colorScheme.surface,
+          color: selected
+              ? theme.colorScheme.primary
+              : theme.colorScheme.surface,
           border: Border.all(
             color: theme.dividerColor,
             width: layout.borderThick,

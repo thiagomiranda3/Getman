@@ -170,16 +170,20 @@ Future<void> showVariables(BuildContext context) async {
           );
         }
 
+        final matches = keys.where((n) => n.toLowerCase().contains(filter));
         return ToolDialog(s.workVariables, [
           TextField(
-            decoration: InputDecoration(labelText: s.workSearch),
+            decoration: InputDecoration(
+              labelText: s.workSearch,
+              prefixIcon: const Icon(Icons.search),
+            ),
             onChanged: (v) => update(() => filter = v.toLowerCase()),
           ),
-          if (keys.isEmpty) Text(s.noMatches),
-          for (final name in keys.where(
-            (n) => n.toLowerCase().contains(filter),
-          ))
+          if (matches.isEmpty)
+            Text(s.noMatches, style: Theme.of(ctx).textTheme.bodySmall),
+          for (final name in matches)
             ExpansionTile(
+              tilePadding: EdgeInsets.zero,
               title: Text(name),
               subtitle: Text(
                 '${s.workReferences} · ${usage[name]?.length ?? 0}',
@@ -208,7 +212,7 @@ Future<void> showVariables(BuildContext context) async {
                 ),
               ],
             ),
-        ]);
+        ], icon: Icons.data_object);
       },
     ),
   );

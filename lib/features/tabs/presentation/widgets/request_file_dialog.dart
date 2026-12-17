@@ -38,90 +38,9 @@ Future<void> importRequests(BuildContext context, {required bool har}) async {
     ));
     if (result.items.isEmpty) throw const FormatException();
     if (!context.mounted) return;
-    final selected = Set<int>.of(Iterable.generate(result.items.length));
-    var allow = false;
-    final title = har ? s.workHar : s.workHttp;
-    final confirmed = await showResponsiveDialog<bool>(
-      context,
-      builder: (dialog) => StatefulBuilder(
-        builder: (ctx, update) => ResponsiveDialogScaffold(
-          title: Text(title),
-          content: SizedBox(
-            width: ctx.appLayout.settingsDialogWidth,
-            height: ctx.appLayout.settingsDialogHeight,
-            child: Column(
-              children: [
-                Text(s.workImportHint),
-                if (har)
-                  CheckboxListTile(
-                    title: Text(s.workSensitive),
-                    value: allow,
-                    onChanged: (v) => update(() => allow = v!),
-                  ),
-                Wrap(
-                  children: [
-                    TextButton(
-                      onPressed: () => update(() {
-                        if (selected.length == result.items.length) {
-                          selected.clear();
-                        } else {
-                          selected.addAll(
-                            Iterable.generate(result.items.length),
-                          );
-                        }
-                      }),
-                      child: Text(
-                        selected.length == result.items.length
-                            ? s.deselectAll
-                            : s.selectAll,
-                      ),
-                    ),
-                    Text('${s.workSkipped} · ${result.skipped}'),
-                  ],
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: result.items.length,
-                    itemBuilder: (ctx, i) {
-                      final r = result.items[i];
-                      return CheckboxListTile(
-                        value: selected.contains(i),
-                        title: Text(
-                          r.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(r.config.method),
-                        onChanged: (v) => update(() {
-                          if (v!) {
-                            selected.add(i);
-                          } else {
-                            selected.remove(i);
-                          }
-                        }),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.cancel),
-            ),
-            FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.pop(ctx, true),
-              child: Text('${s.importAction} (${selected.length})'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
+    final selection = await showImportSelection(context, result, har: har);
+    if (selection == null || !context.mounted) return;
+    final (:selected, :allow) = selection;
     final items = allow
         ? (await compute(readRequests, (
             har: har,
@@ -181,5 +100,111 @@ Future<void> exportHttp(BuildContext context, HttpRequestTabEntity tab) async {
         showAppSnackBar(context, s.workUnsupported);
       }
     },
+  );
+}
+
+/// Preview the parsed file before allowing any changes to the workspace.
+Future<({Set<int> selected, bool allow})?> showImportSelection(
+  BuildContext context,
+  ImportedRequests result, {
+  required bool har,
+}) {
+  final s = context.l10n;
+  final selected = Set<int>.of(Iterable.generate(result.items.length));
+  var allow = false;
+  final title = har ? s.workHar : s.workHttp;
+  return showResponsiveDialog<({Set<int> selected, bool allow})>(
+    context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (ctx, update) => ResponsiveDialogScaffold(
+        title: DialogHeading(
+          har ? Icons.archive_outlined : Icons.file_open_outlined,
+          title,
+        ),
+        content: SizedBox(
+          width: ctx.appLayout.settingsDialogWidth,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: ctx.appLayout.settingsDialogHeight,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: ctx.appLayout.tabSpacing,
+              children: [
+                Text(s.workImportHint),
+                if (har)
+                  CheckboxListTile(
+                    title: Text(s.workSensitive),
+                    value: allow,
+                    onChanged: (v) => update(() => allow = v!),
+                  ),
+                Wrap(
+                  spacing: ctx.appLayout.controlSpacing,
+                  runSpacing: ctx.appLayout.tabSpacing,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: () => update(() {
+                        if (selected.length == result.items.length) {
+                          selected.clear();
+                        } else {
+                          selected.addAll(
+                            Iterable.generate(result.items.length),
+                          );
+                        }
+                      }),
+                      child: Text(
+                        selected.length == result.items.length
+                            ? s.deselectAll
+                            : s.selectAll,
+                      ),
+                    ),
+                    Text('${s.workSkipped} · ${result.skipped}'),
+                  ],
+                ),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: result.items.length,
+                    itemBuilder: (ctx, i) {
+                      final r = result.items[i];
+                      return CheckboxListTile(
+                        value: selected.contains(i),
+                        title: Text(
+                          r.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(r.config.method),
+                        onChanged: (v) => update(() {
+                          if (v!) {
+                            selected.add(i);
+                          } else {
+                            selected.remove(i);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: selected.isEmpty
+                ? null
+                : () => Navigator.pop(ctx, (selected: selected, allow: allow)),
+            child: Text('${s.importAction} (${selected.length})'),
+          ),
+        ],
+      ),
+    ),
   );
 }

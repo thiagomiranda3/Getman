@@ -334,10 +334,13 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
   ) => Column(
     children: [
       Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: context.appLayout.inputPadding,
+        padding: EdgeInsets.only(
+          left: context.appLayout.inputPadding,
+          right: context.appLayout.inputPadding,
+          top: context.appLayout.tabSpacing,
         ),
         child: Row(
+          spacing: context.appLayout.tabSpacing,
           children: [
             Expanded(
               child: DropdownButton<ScriptSnippet>(
@@ -400,29 +403,42 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
           ],
         ),
       ),
-      Row(
-        children: [
-          Switch(
-            value: enabled,
-            onChanged: (value) {
-              final scripts = _tab?.config.scripts;
-              if (scripts != null) {
-                _save(
-                  pre
-                      ? scripts.copyWith(preRequestEnabled: value)
-                      : scripts.copyWith(postResponseEnabled: value),
-                  authored: false,
-                );
-              }
-            },
-          ),
-          Text(context.l10n.enabled),
-          const Spacer(),
-          TextButton(
-            onPressed: () => ScriptHelpDialog.show(context),
-            child: Text(context.l10n.help),
-          ),
-        ],
+      Padding(
+        padding: EdgeInsets.only(
+          left: context.appLayout.inputPadding,
+          right: context.appLayout.inputPadding,
+          bottom: context.appLayout.tabSpacing,
+        ),
+        child: Row(
+          children: [
+            Switch(
+              value: enabled,
+              onChanged: (value) {
+                final scripts = _tab?.config.scripts;
+                if (scripts != null) {
+                  _save(
+                    pre
+                        ? scripts.copyWith(preRequestEnabled: value)
+                        : scripts.copyWith(postResponseEnabled: value),
+                    authored: false,
+                  );
+                }
+              },
+            ),
+            SizedBox(width: context.appLayout.tabSpacing),
+            Flexible(
+              child: Text(
+                context.l10n.enabled,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: () => ScriptHelpDialog.show(context),
+              child: Text(context.l10n.help),
+            ),
+          ],
+        ),
       ),
       Expanded(
         child: JsonCodeEditor(

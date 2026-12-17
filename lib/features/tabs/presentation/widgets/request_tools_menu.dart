@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/widgets/agent_server_dialog.dart';
@@ -25,6 +26,7 @@ typedef ToolCommand = ({
   String search,
   IconData icon,
   VoidCallback run,
+  bool startsGroup,
 });
 List<ToolCommand> toolCommands(BuildContext ctx, {bool palette = false}) {
   final cubit = ctx.read<EditorLibraryCubit?>();
@@ -36,8 +38,15 @@ List<ToolCommand> toolCommands(BuildContext ctx, {bool palette = false}) {
     String label,
     String search,
     IconData icon,
-    Future<void> Function() run,
-  ) => (label: label, search: search, icon: icon, run: () => unawaited(run()));
+    Future<void> Function() run, {
+    bool startsGroup = false,
+  }) => (
+    label: label,
+    search: search,
+    icon: icon,
+    run: () => unawaited(run()),
+    startsGroup: startsGroup,
+  );
   return [
     if (tab != null && tab.playground == null)
       item(
@@ -65,6 +74,7 @@ List<ToolCommand> toolCommands(BuildContext ctx, {bool palette = false}) {
         'Request Preflight',
         Icons.fact_check_outlined,
         () => showPreflight(ctx, tab),
+        startsGroup: true,
       ),
       item(
         s.workGraph,
@@ -90,6 +100,7 @@ List<ToolCommand> toolCommands(BuildContext ctx, {bool palette = false}) {
       'HAR Import',
       Icons.archive_outlined,
       () => importRequests(ctx, har: true),
+      startsGroup: true,
     ),
     item(
       s.workHttp,
@@ -116,6 +127,7 @@ List<ToolCommand> toolCommands(BuildContext ctx, {bool palette = false}) {
       search: 'Zen mode',
       icon: Icons.fullscreen,
       run: cubit.toggleZen,
+      startsGroup: true,
     ),
     item(
       s.workUniversal,
@@ -145,23 +157,20 @@ class RequestToolsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PopupMenuButton<ToolCommand>(
     tooltip: context.l10n.workMenu,
-    icon: const Icon(Icons.apps),
+    icon: Icon(Icons.apps, size: context.appLayout.iconSize),
+    position: PopupMenuPosition.under,
+    offset: Offset(0, context.appLayout.tabSpacing),
+    menuPadding: EdgeInsets.symmetric(vertical: context.appLayout.tabSpacing),
     onSelected: (item) {
       if (item.search == 'Zen mode') Scaffold.maybeOf(context)?.closeDrawer();
       item.run();
     },
     itemBuilder: (ctx) => [
-      for (final item in toolCommands(context))
-        PopupMenuItem(
-          value: item,
-          child: Row(
-            children: [
-              Icon(item.icon, size: ctx.appLayout.iconSize),
-              SizedBox(width: ctx.appLayout.tabSpacing),
-              Flexible(child: Text(item.label)),
-            ],
-          ),
-        ),
+      for (final item in toolCommands(context)) ...[
+        if (item.startsGroup)
+          PopupMenuDivider(height: ctx.appLayout.controlSpacing),
+        actionMenuItem(ctx, item, item.label, item.icon),
+      ],
     ],
   );
 }

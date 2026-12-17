@@ -15,9 +15,9 @@ import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
-import 'package:getman/core/utils/curl_utils.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
+import 'package:getman/core/utils/request_conversion.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -36,6 +36,8 @@ import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dar
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
+
+part 'package:getman/features/command_palette/presentation/widgets/command_catalog.dart';
 
 /// Cmd/Ctrl+K palette: fuzzy-jump to a saved request, switch environment, or
 /// change theme. Reads bloc state at open time (passed in by [show]) and
@@ -85,16 +87,20 @@ class _CommandPaletteState extends State<CommandPalette> {
   // changes (results reorder).
   final ValueNotifier<int> _selected = ValueNotifier<int>(0);
   final Debouncer _debouncer = Debouncer();
-  late List<_Command> _all;
+  late FuzzyIndex<_Command> _index;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _all = _buildCommands();
+    _index = FuzzyIndex(
+      _CommandCatalog(widget, context).build(),
+      (c) => c.searchText,
+    );
   }
 
   // Latest results, cached from the list builder so the key handlers can move
   // the selection / run a row without recomputing on every event.
+  String? _renderedQuery;
   List<_Command> _currentResults = const [];
 
   // Keeps the keyboard-highlighted row scrolled into view. Rows may be
@@ -125,17 +131,9 @@ class _CommandPaletteState extends State<CommandPalette> {
     super.dispose();
   }
 
-  static String _matchString(_Command c) => c.matchExtra.isEmpty
-      ? '${c.label} ${c.subtitle}'
-      : '${c.label} ${c.subtitle} ${c.matchExtra}';
-
   List<_Command> _resultsFor(String query) => query.startsWith('>')
-      ? FuzzyMatcher.filter(
-          query.substring(1).trimLeft(),
-          _all.where((c) => c.action).toList(),
-          _matchString,
-        )
-      : FuzzyMatcher.filter(query, _all, _matchString);
+      ? _index.search(query.substring(1).trimLeft(), include: (c) => c.action)
+      : _index.search(query);
 
   void _onQueryChanged(String v) {
     _debouncer.run(() {
@@ -189,273 +187,15 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 
   void _runSelected() {
-    // Recompute against the live text so Enter works before the debounce fires.
-    final results = _resultsFor(_query.text);
+    // The visible snapshot is valid unless Enter beats the debouncer.
+    final visible = _query.text == _renderedQuery;
+    final results = visible ? _currentResults : _resultsFor(_query.text);
     if (results.isEmpty) return;
     // The arrow-key index belongs to the DEBOUNCED result list; against a
     // fresh query it can point at a different row than the visible highlight
     // (the debounce handler resets it to 0 — mirror that here).
-    final index = _query.text == _queryText.value ? _selected.value : 0;
+    final index = visible ? _selected.value : 0;
     _invoke(results[index.clamp(0, results.length - 1)]);
-  }
-
-  List<_Command> _buildCommands() {
-    final cmds = <_Command>[];
-    _collectRequests(widget.collectionsBloc.state.collections, '', cmds);
-
-    cmds.add(
-      _Command(
-        label: context.l10n.noEnvironment,
-        subtitle: context.l10n.environmentLabel,
-        icon: Icons.layers_clear_outlined,
-        run: () =>
-            widget.settingsBloc.add(const UpdateActiveEnvironmentId(null)),
-      ),
-    );
-    for (final env in widget.environmentsBloc.state.environments) {
-      cmds.add(
-        _Command(
-          label: env.name,
-          subtitle: context.l10n.environmentLabel,
-          icon: Icons.layers_outlined,
-          run: () => widget.settingsBloc.add(UpdateActiveEnvironmentId(env.id)),
-        ),
-      );
-    }
-
-    for (final t in appThemes.values) {
-      cmds.add(
-        _Command(
-          label: t.displayName,
-          subtitle: context.l10n.themeLabel,
-          icon: Icons.palette_outlined,
-          run: () => widget.settingsBloc.add(UpdateThemeId(t.id)),
-        ),
-      );
-    }
-
-    // History source: newest-first (the repository already reverses insertion
-    // order). Opens an UNLINKED tab from the stored, templated config —
-    // matching history_list.dart verbatim (no collectionNodeId/Name) so a
-    // re-send never compares against / overwrites a collection node, and the
-    // {{var}} placeholders stay unresolved for re-sending under another env.
-    // Fresh config id per open (copyWith would PIN the stored id): local script
-    // approvals are keyed by config id, so tabs opened from the same history
-    // entry must not inherit another request's approval — same reason
-    // TabsBloc._onDuplicateTab mints withId(uuid). matchExtra folds in the
-    // status code so the palette finds history by '404' etc., matching the
-    // HISTORY tab's own search (URL/method/status code).
-    for (final config in widget.historyBloc.state.history) {
-      cmds.add(
-        _Command(
-          label: config.url.isEmpty ? context.l10n.noUrl : config.url,
-          subtitle: context.l10n.historyLabel,
-          icon: Icons.history,
-          matchExtra: '${config.method} ${config.statusCode ?? ''}',
-          run: () => widget.tabsBloc.add(
-            AddTab(config: config.withId(const Uuid().v4())),
-          ),
-        ),
-      );
-    }
-    cmds.addAll(_actions());
-    return cmds;
-  }
-
-  Iterable<_Command> _actions() sync* {
-    final strings = context.l10n;
-    final tabs = widget.tabsBloc;
-    final shell = widget.shell;
-    _Command action(String label, IconData icon, VoidCallback run) => _Command(
-      label: label,
-      icon: icon,
-      subtitle: strings.actionLabel,
-      run: run,
-      action: true,
-    );
-    yield action(strings.newTab, Icons.add, () => tabs.add(const AddTab()));
-    yield action(
-      strings.newPanel,
-      Icons.dashboard_outlined,
-      () => tabs.add(const AddPanel()),
-    );
-    if (shell == null) return;
-    yield _Command(
-      label: strings.developerToolbox,
-      subtitle: strings.actionLabel,
-      icon: Icons.handyman_outlined,
-      action: true,
-      matchExtra: 'Developer Toolbox',
-      run: () => unawaited(DeveloperToolboxDialog.show(shell)),
-    );
-    for (final tool in DeveloperTool.values) {
-      yield _Command(
-        label: tool.label(strings),
-        subtitle: strings.developerToolbox,
-        icon: tool.icon,
-        action: true,
-        matchExtra: tool.keywords,
-        run: () => unawaited(DeveloperToolboxDialog.show(shell, initial: tool)),
-      );
-    }
-    for (final item in toolCommands(shell, palette: true)) {
-      yield _Command(
-        label: item.label,
-        action: true,
-        subtitle: strings.workMenu,
-        icon: item.icon,
-        matchExtra: item.search,
-        run: item.run,
-      );
-    }
-    final collections = widget.collectionsBloc;
-    final state = tabs.state;
-    final active = state.activePanel?.activeTabId;
-    final tab = active == null ? null : state.tabs.byId(active);
-    void invoke(Intent intent) => Actions.maybeInvoke(shell, intent);
-    if (tabs.canReopenClosedTab) {
-      yield action(
-        strings.reopenTab,
-        Icons.restore,
-        () => tabs.add(const ReopenClosedTab()),
-      );
-    }
-    if (tab != null) {
-      if (tab.playground == null) {
-        yield _Command(
-          label: strings.timeMachine,
-          subtitle: strings.actionLabel,
-          icon: Icons.history,
-          action: true,
-          matchExtra: 'Request Time Machine',
-          run: () => unawaited(RequestTimeMachine.show(shell, tab.tabId)),
-        );
-        yield action(
-          strings.playground,
-          Icons.science_outlined,
-          () => tabs.add(StartPlayground(tab.tabId)),
-        );
-      }
-      yield action(
-        strings.smartPaste,
-        Icons.content_paste,
-        () => unawaited(smartPaste(shell, tab.tabId)),
-      );
-      yield action(
-        tab.isPinned ? strings.unpinTab : strings.pinTab,
-        Icons.push_pin_outlined,
-        () => tabs.add(ToggleTabPin(tab.tabId)),
-      );
-      yield action(
-        strings.duplicate,
-        Icons.copy,
-        () => tabs.add(DuplicateTab(tab.tabId)),
-      );
-      if (state.isSplit || (!shell.isPhone && state.tabs.length > 1)) {
-        yield action(
-          state.isSplit ? strings.closeSplit : strings.splitView,
-          Icons.vertical_split,
-          () => tabs.add(SetSplitView(state.isSplit ? null : tab.tabId)),
-        );
-      }
-      if (!tab.isSending && tab.config.url.isNotEmpty) {
-        yield action(
-          strings.sendRequest,
-          Icons.send_outlined,
-          () => invoke(const SendRequestIntent()),
-        );
-      }
-    }
-    yield action(
-      strings.saveAll,
-      Icons.save_outlined,
-      () => invoke(const SaveAllTabsIntent()),
-    );
-    yield action(
-      strings.newFolder,
-      Icons.create_new_folder_outlined,
-      () => unawaited(
-        NamePromptDialog.show(
-          shell,
-          title: strings.newFolder,
-          hintText: strings.folderName,
-          onConfirm: (name) => collections.add(AddFolder(name)),
-        ),
-      ),
-    );
-    yield action(
-      strings.importCurl,
-      Icons.terminal,
-      () => unawaited(
-        NamePromptDialog.show(
-          shell,
-          title: strings.importCurl,
-          multiline: true,
-          onConfirm: (text) {
-            final config = CurlUtils.parse(text.trim(), id: const Uuid().v4());
-            if (config == null) {
-              if (shell.mounted) showAppSnackBar(shell, strings.invalidCurl);
-              return;
-            }
-            tabs.add(AddTab(config: config));
-          },
-        ),
-      ),
-    );
-    yield action(
-      strings.settings,
-      Icons.settings_outlined,
-      () => unawaited(SettingsDialog.show(shell)),
-    );
-    yield action(
-      strings.keyboardShortcuts,
-      Icons.keyboard,
-      () => invoke(const ShowShortcutsIntent()),
-    );
-    for (final panel in state.panels) {
-      for (final open in panel.tabs) {
-        yield _Command(
-          label: open.titleWithFallback(strings.newRequest),
-          subtitle: panel.name,
-          icon: Icons.tab,
-          matchExtra: open.config.url,
-          run: () => tabs.add(ActivateTab(open.tabId)),
-        );
-      }
-    }
-  }
-
-  void _collectRequests(
-    List<CollectionNodeEntity> nodes,
-    String path,
-    List<_Command> out,
-  ) {
-    for (final node in nodes) {
-      if (node.isFolder) {
-        _collectRequests(
-          node.children,
-          path.isEmpty ? node.name : '$path / ${node.name}',
-          out,
-        );
-      } else {
-        final config = node.config;
-        out.add(
-          _Command(
-            label: node.name,
-            subtitle: path.isEmpty ? context.l10n.requestLabel : path,
-            icon: Icons.http,
-            matchExtra: config == null ? '' : '${config.method} ${config.url}',
-            run: () => widget.tabsBloc.add(
-              AddTab(
-                config: config,
-                collectionNodeId: node.id,
-                collectionName: node.name,
-              ),
-            ),
-          ),
-        );
-      }
-    }
   }
 
   void _invoke(_Command command) {
@@ -508,7 +248,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: Text(context.l10n.palette),
+      title: DialogHeading(Icons.keyboard_command_key, context.l10n.palette),
       content: SizedBox(
         width: context.isDialogFullscreen ? double.maxFinite : 520,
         child: Column(
@@ -535,76 +275,7 @@ class _CommandPaletteState extends State<CommandPalette> {
               constraints: const BoxConstraints(maxHeight: 360),
               child: ValueListenableBuilder<String>(
                 valueListenable: _queryText,
-                builder: (context, query, _) {
-                  final results = _resultsFor(query);
-                  _currentResults = results;
-                  if (results.isEmpty) {
-                    return Padding(
-                      padding: EdgeInsets.all(layout.pagePadding),
-                      child: Text(
-                        context.l10n.noMatches,
-                        style: TextStyle(
-                          fontWeight: context.appTypography.titleWeight,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    );
-                  }
-                  return ValueListenableBuilder<int>(
-                    valueListenable: _selected,
-                    builder: (context, selected, _) {
-                      final highlight = Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: 0.14);
-                      return ListView.builder(
-                        controller: _resultsScrollController,
-                        shrinkWrap: true,
-                        itemExtent: _rowExtent,
-                        itemCount: results.length,
-                        itemBuilder: (context, i) {
-                          final c = results[i];
-                          // Material (not ColoredBox) is the ListTile's
-                          // nearest background/ink ancestor — Flutter 3.44
-                          // asserts against a colored ColoredBox between a
-                          // ListTile and its Material, which would hide the
-                          // row background/splash.
-                          return Material(
-                            key: ValueKey('palette_result_$i'),
-                            color: i == selected
-                                ? highlight
-                                : Colors.transparent,
-                            child: ListTile(
-                              // Only row 0 carries the measuring key — used
-                              // once to read the real rendered row height
-                              // (see `_measureRowExtentIfNeeded`) so arrow-key
-                              // scrolling has an accurate extent without a
-                              // hardcoded pixel literal.
-                              key: i == 0 ? _measuredRowKey : null,
-                              dense: true,
-                              leading: Icon(c.icon, size: layout.iconSize),
-                              title: Text(
-                                c.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: context.appTypography.titleWeight,
-                                ),
-                              ),
-                              subtitle: Text(
-                                c.subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => _invoke(c),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  );
-                },
+                builder: (context, query, _) => _results(context, query),
               ),
             ),
           ],
@@ -612,28 +283,74 @@ class _CommandPaletteState extends State<CommandPalette> {
       ),
     );
   }
-}
 
-class _Command {
-  const _Command({
-    required this.label,
-    required this.subtitle,
-    required this.icon,
-    required this.run,
-    this.action = false,
-    this.matchExtra = '',
-  });
-  final String label;
-  final String subtitle;
-  final IconData icon;
-  final bool action;
-  final VoidCallback run;
+  Widget _results(BuildContext context, String query) {
+    final layout = context.appLayout;
+    final results = _resultsFor(query);
+    _currentResults = results;
+    _renderedQuery = query;
+    if (results.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.all(layout.pagePadding),
+        child: Text(
+          context.l10n.noMatches,
+          style: TextStyle(
+            fontWeight: context.appTypography.titleWeight,
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurface.withValues(alpha: 0.6),
+          ),
+        ),
+      );
+    }
 
-  /// Extra text folded into the fuzzy-match string but NOT displayed — lets a
-  /// saved request match by method + URL (and a history entry by method +
-  /// status code) without changing the visible label/subtitle. Default `''`
-  /// keeps environment/theme commands matching on label + subtitle only.
-  final String matchExtra;
+    return ListView.builder(
+      controller: _resultsScrollController,
+      shrinkWrap: true,
+      itemExtent: _rowExtent,
+      itemCount: results.length,
+      itemBuilder: (context, i) => _result(context, i, results[i]),
+    );
+  }
+
+  Widget _result(BuildContext context, int i, _Command c) {
+    final layout = context.appLayout;
+    return ValueListenableBuilder<int>(
+      valueListenable: _selected,
+      child: ListTile(
+        // Only row 0 carries the measuring key — used
+        // once to read the real rendered row height
+        // (see `_measureRowExtentIfNeeded`) so arrow-key
+        // scrolling has an accurate extent without a
+        // hardcoded pixel literal.
+        key: i == 0 ? _measuredRowKey : null,
+        dense: true,
+        leading: Icon(c.icon, size: layout.iconSize),
+        title: Text(
+          c.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: context.appTypography.titleWeight,
+          ),
+        ),
+        subtitle: Text(
+          c.subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () => _invoke(c),
+      ),
+
+      builder: (context, selected, child) => Material(
+        key: ValueKey('palette_result_$i'),
+        color: i == selected
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
+            : Colors.transparent,
+        child: child,
+      ),
+    );
+  }
 }
 
 class _MoveSelectionIntent extends Intent {

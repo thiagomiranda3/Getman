@@ -33,8 +33,8 @@ class BulkModeToggle extends StatelessWidget {
         onTap: onToggle,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: layout.badgePaddingHorizontal,
-            vertical: layout.badgePaddingVertical,
+            horizontal: layout.controlSpacing,
+            vertical: layout.inputPaddingVertical,
           ),
           child: Tooltip(
             message: label,

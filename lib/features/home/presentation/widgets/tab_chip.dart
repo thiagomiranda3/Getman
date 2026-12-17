@@ -15,11 +15,6 @@ class TabChip extends StatelessWidget {
   const TabChip({required this.onRequestClose, super.key});
   final Future<bool> Function(BuildContext, String) onRequestClose;
 
-  static HttpRequestTabEntity? _activeTab(TabsState state) =>
-      (state.activeIndex >= 0 && state.activeIndex < state.tabs.length)
-      ? state.tabs[state.activeIndex]
-      : null;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -33,13 +28,13 @@ class TabChip extends StatelessWidget {
           prev.tabs.length != next.tabs.length ||
           prev.activePanelId != next.activePanelId ||
           prev.activePanel?.name != next.activePanel?.name ||
-          _activeTab(prev)?.displayTitle != _activeTab(next)?.displayTitle,
+          prev.activeTab?.displayTitle != next.activeTab?.displayTitle,
       builder: (context, state) {
         final tabs = state.tabs;
         final activeIndex = state.activeIndex;
         final panelName = state.activePanel?.name ?? '';
         final title =
-            _activeTab(state)?.titleWithFallback(context.l10n.newRequest) ??
+            state.activeTab?.titleWithFallback(context.l10n.newRequest) ??
             context.l10n.noTabs;
 
         return InkWell(
@@ -60,7 +55,7 @@ class TabChip extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: theme.primaryColor,
+                      color: theme.colorScheme.primary,
                       border: Border.all(
                         color: theme.dividerColor,
                         width: layout.borderThin,

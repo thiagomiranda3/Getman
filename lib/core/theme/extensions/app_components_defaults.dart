@@ -93,91 +93,18 @@ class _DefaultMethodBadge extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// statusBadge  — byte-faithful reproduction of the STATUS chip in
-// ResponseMetadataItem: 600ms color-fade keyed by statusCode, label 'STATUS',
-// border, panelRadius, and the same white-in-dark text logic.
+// Response metadata shares a tinted surface. Keep the ink contrasted with
+// the underlying surface even after the highlight fades.
 // ---------------------------------------------------------------------------
 
 Widget _defaultStatusBadge(
   BuildContext context, {
   required int statusCode,
-}) {
-  return _DefaultStatusBadge(statusCode: statusCode);
-}
-
-class _DefaultStatusBadge extends StatelessWidget {
-  const _DefaultStatusBadge({required this.statusCode});
-  final int statusCode;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final baseColor = context.appPalette.statusAccent(statusCode);
-    final isDark = theme.brightness == Brightness.dark;
-    final lightOn = context.appPalette.onColor(baseColor);
-    // Deliberate contrast on a variable-colored status badge
-    // (docs/architecture/theming.md exception): STATUS text is always white
-    // in dark mode; light mode keeps the higher-contrast on-color.
-    // ignore: avoid_hardcoded_brand_colors
-    final textColor = isDark ? Colors.white : lightOn;
-
-    return TweenAnimationBuilder<Color?>(
-      key: ValueKey(statusCode),
-      duration: const Duration(milliseconds: 600),
-      tween: ColorTween(
-        begin: baseColor.withValues(alpha: 1),
-        end: baseColor.withValues(alpha: 0.2),
-      ),
-      builder: (context, animColor, child) {
-        return Container(
-          margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
-          padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: layout.isCompact ? 4 : 8,
-          ),
-          decoration: BoxDecoration(
-            color: animColor,
-            border: Border.all(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
-            borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          ),
-          child: child,
-        );
-      },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '${context.l10n.status}: ',
-            style: TextStyle(
-              color: textColor,
-              fontSize: layout.fontSizeSmall,
-              fontWeight: context.appTypography.titleWeight,
-            ),
-          ),
-          Text(
-            '$statusCode',
-            style: TextStyle(
-              color: textColor,
-              fontWeight: context.appTypography.displayWeight,
-              fontSize: layout.fontSizeNormal,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// metric  — byte-faithful reproduction of TIME/SIZE chips in
-// ResponseMetadataItem: 600ms color-fade keyed by value, label text, border,
-// panelRadius, and the same white-in-dark text logic. delta is ignored by the
-// default (not rendered in the original ResponseMetadataItem).
-// ---------------------------------------------------------------------------
+}) => _MetadataChip(
+  label: context.l10n.status,
+  value: '$statusCode',
+  baseColor: context.appPalette.statusAccent(statusCode),
+);
 
 Widget _defaultMetric(
   BuildContext context, {
@@ -185,49 +112,39 @@ Widget _defaultMetric(
   required String value,
   String? unit,
   String? delta,
-}) {
-  return _DefaultMetric(label: label, value: value, unit: unit, delta: delta);
-}
+}) => _MetadataChip(
+  label: label,
+  value: unit == null ? value : '$value $unit',
+  baseColor: Theme.of(context).colorScheme.secondary,
+);
 
-class _DefaultMetric extends StatelessWidget {
-  const _DefaultMetric({
+class _MetadataChip extends StatelessWidget {
+  const _MetadataChip({
     required this.label,
     required this.value,
-    this.unit,
-    this.delta,
+    required this.baseColor,
   });
   final String label;
   final String value;
-  final String? unit;
-  final String? delta;
+  final Color baseColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final baseColor = theme.colorScheme.secondary;
-    final isDark = theme.brightness == Brightness.dark;
-    final lightOn = context.appPalette.onColor(baseColor);
-    // Deliberate contrast on a variable-colored metric chip
-    // (docs/architecture/theming.md exception): TIME/SIZE text is always
-    // white in dark mode; light mode keeps the higher-contrast on-color.
-    // ignore: avoid_hardcoded_brand_colors
-    final textColor = isDark ? Colors.white : lightOn;
-    final displayValue = unit != null ? '$value $unit' : value;
-
+    final textColor = theme.colorScheme.onSurface;
     return TweenAnimationBuilder<Color?>(
-      key: ValueKey(displayValue),
+      key: ValueKey((label, value)),
       duration: const Duration(milliseconds: 600),
       tween: ColorTween(
-        begin: baseColor.withValues(alpha: 1),
-        end: baseColor.withValues(alpha: 0.2),
+        begin: baseColor.withValues(alpha: 0.28),
+        end: baseColor.withValues(alpha: 0.12),
       ),
       builder: (context, animColor, child) {
         return Container(
-          margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
           padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: layout.isCompact ? 4 : 8,
+            horizontal: layout.controlSpacing,
+            vertical: layout.tabSpacing,
           ),
           decoration: BoxDecoration(
             color: animColor,
@@ -252,7 +169,7 @@ class _DefaultMetric extends StatelessWidget {
             ),
           ),
           Text(
-            displayValue,
+            value,
             style: TextStyle(
               color: textColor,
               fontWeight: context.appTypography.displayWeight,

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -49,26 +50,18 @@ class ExampleMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        PopupMenuItem(
-          value: 'rename',
-          child: Text(
-            context.l10n.rename,
-            style: TextStyle(
-              fontSize: layout.fontSizeSmall,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+        actionMenuItem(
+          context,
+          'rename',
+          context.l10n.rename,
+          Icons.edit_outlined,
         ),
-        PopupMenuItem(
-          value: 'delete',
-          child: Text(
-            context.l10n.delete,
-            style: TextStyle(
-              fontSize: layout.fontSizeSmall,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.error,
-            ),
-          ),
+        actionMenuItem(
+          context,
+          'delete',
+          context.l10n.delete,
+          Icons.delete_outline,
+          destructive: true,
         ),
       ],
     );

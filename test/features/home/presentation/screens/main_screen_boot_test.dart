@@ -47,16 +47,20 @@ import 'package:getman/features/history/domain/repositories/history_repository.d
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/home/presentation/widgets/request_tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/side_menu.dart';
+import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
 import 'package:getman/features/mcp/domain/agent_server.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/screens/request_view.dart';
 import 'package:getman/main.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -483,6 +487,48 @@ void main() {
       await _awaitWithPumps(tester, server.stop());
     });
 
+    testWidgets('opening a sibling keeps the background editor instance', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final first = find.byType(RequestView).first;
+      final editor = tester.widget<RequestView>(first);
+      tester.element(first).read<TabsBloc>().add(const AddTab());
+      await tester.pump();
+      await tester.pump();
+      final old = find.byKey(editor.key!, skipOffstage: false);
+      expect(tester.widget<RequestView>(old), same(editor));
+      expect(
+        tester.widget<RequestView>(find.byType(RequestView).first).tabId,
+        isNot(editor.tabId),
+      );
+      await tester.pumpAndSettle();
+    });
+    testWidgets(
+      'snippets skip the strip and group edits skip the editor stack',
+      (tester) async {
+        await _bootGetman(tester);
+        final chip = find.byType(RequestTabChip).first;
+        final context = tester.element(chip);
+        final library = context.read<EditorLibraryCubit>();
+        final before = tester.widget<RequestTabChip>(chip);
+        final stack = tester.widget<TabContentStack>(
+          find.byType(TabContentStack),
+        );
+        library.snippet('example', (kind: SnippetKind.body, text: '{}'));
+        await tester.pump();
+        await tester.pump();
+        expect(tester.widget<RequestTabChip>(chip), same(before));
+        library.group(before.tabId, 'Users', 0);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Users · 1'), findsOneWidget);
+        expect(
+          tester.widget<TabContentStack>(find.byType(TabContentStack)),
+          same(stack),
+        );
+      },
+    );
     testWidgets('snippet and variable dialogs edit the same request', (
       tester,
     ) async {

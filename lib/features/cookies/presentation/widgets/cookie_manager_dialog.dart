@@ -100,11 +100,13 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     final isEmpty = grouped.isEmpty;
 
     return ResponsiveDialogScaffold(
-      title: Text(context.l10n.cookies),
+      title: DialogHeading(Icons.cookie_outlined, context.l10n.cookies),
       content: SizedBox(
         width: layout.dialogWidth,
-        height: 420,
-        child: isEmpty ? _buildEmpty(context) : _buildList(context, grouped),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: layout.settingsDialogHeight),
+          child: isEmpty ? _buildEmpty(context) : _buildList(context, grouped),
+        ),
       ),
       actions: [
         if (!isEmpty)
@@ -129,13 +131,14 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
   Widget _buildEmpty(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    return Center(
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: layout.controlSpacing),
       child: Text(
         context.l10n.noStoredCookies,
         style: TextStyle(
           fontSize: layout.fontSizeNormal,
           fontWeight: context.appTypography.displayWeight,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+          color: theme.colorScheme.onSurface,
         ),
       ),
     );
@@ -150,6 +153,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     final entries = grouped.entries.toList();
 
     return ListView.builder(
+      shrinkWrap: true,
       itemCount: entries.length,
       itemBuilder: (context, index) {
         final domain = entries[index].key;

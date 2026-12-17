@@ -25,7 +25,7 @@ class AddTabButton extends StatelessWidget {
     );
     return HoverHighlight(
       decoration: (hovered) => BoxDecoration(
-        color: hovered ? theme.primaryColor : theme.scaffoldBackgroundColor,
+        color: hovered ? theme.hoverColor : theme.scaffoldBackgroundColor,
         border: Border(
           left: BorderSide(
             color: theme.dividerColor,

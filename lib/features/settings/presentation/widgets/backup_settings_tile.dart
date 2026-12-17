@@ -93,22 +93,38 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
     final strings = context.l10n;
     final layout = context.appLayout;
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: layout.sectionSpacing),
+      padding: EdgeInsets.symmetric(
+        horizontal: layout.inputPadding,
+        vertical: layout.tabSpacing,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            strings.backupTitle,
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            spacing: layout.tabSpacing,
+            children: [
+              Icon(Icons.inventory_2_outlined, size: layout.iconSize),
+              Expanded(
+                child: Text(
+                  strings.backupTitle,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeNormal,
+                    fontWeight: context.appTypography.titleWeight,
+                  ),
+                ),
+              ),
+            ],
           ),
           SizedBox(height: layout.tabSpacing),
           Text(
             backups.restorePending ? strings.restoreReady : strings.backupHint,
+            style: TextStyle(fontSize: layout.fontSizeSmall),
           ),
-          SizedBox(height: layout.sectionSpacing),
+          SizedBox(height: layout.controlSpacing),
           if (_busy) const LinearProgressIndicator(),
           Wrap(
-            spacing: layout.sectionSpacing,
+            spacing: layout.controlSpacing,
+            runSpacing: layout.tabSpacing,
             children: [
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => unawaited(_run(_export)),
@@ -157,6 +173,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          spacing: context.appLayout.inputPadding,
           children: [
             TextField(
               autofocus: true,

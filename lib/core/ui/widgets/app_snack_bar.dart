@@ -66,6 +66,10 @@ void _showVia(
 }) {
   final theme = Theme.of(themeContext);
   final layout = themeContext.appLayout;
+  final fill = backgroundColor ?? theme.colorScheme.primary;
+  final ink = backgroundColor == null
+      ? theme.colorScheme.onPrimary
+      : themeContext.appPalette.onColor(fill);
   // FIX I1: ScaffoldMessenger queues by default, so a burst of action
   // snackbars (e.g. rapid deletes) would otherwise stay live serially for
   // their full duration — the spec (and undo-on-delete UX generally) says
@@ -79,7 +83,7 @@ void _showVia(
   }
   messenger.showSnackBar(
     SnackBar(
-      backgroundColor: backgroundColor ?? theme.primaryColor,
+      backgroundColor: fill,
       elevation: 0,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
@@ -89,18 +93,18 @@ void _showVia(
       content: Text(
         message,
         style: TextStyle(
-          color: theme.colorScheme.onPrimary,
+          color: ink,
           fontSize: layout.fontSizeNormal,
           fontWeight: themeContext.appTypography.displayWeight,
         ),
       ),
       // The action slot is typed SnackBarAction. Colors come from the theme
-      // (label color mirrors the content's onPrimary); the label's font
+      // (label color mirrors the content's ink); the label's font
       // rides the theme's button typography, so nothing is hardcoded.
       action: actionLabel != null && onAction != null
           ? SnackBarAction(
               label: actionLabel,
-              textColor: theme.colorScheme.onPrimary,
+              textColor: ink,
               onPressed: onAction,
             )
           : null,

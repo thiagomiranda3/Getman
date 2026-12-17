@@ -274,7 +274,7 @@ class _PanelChip extends StatelessWidget {
         ? theme.colorScheme.onPrimary
         : theme.colorScheme.onSurface;
     final background = isActive
-        ? theme.primaryColor
+        ? theme.colorScheme.primary
         : theme.colorScheme.surface;
 
     return Material(
@@ -392,7 +392,7 @@ class _TabRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: isActive ? theme.primaryColor : theme.colorScheme.surface,
+        color: isActive ? theme.colorScheme.primary : theme.colorScheme.surface,
         shape: RoundedRectangleBorder(
           side: BorderSide(color: theme.dividerColor, width: layout.borderThin),
           borderRadius: BorderRadius.circular(context.appShape.panelRadius),

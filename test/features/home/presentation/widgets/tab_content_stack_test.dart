@@ -163,6 +163,25 @@ Future<_HarnessState> _pumpHarness(
 // ---------------------------------------------------------------------------
 
 void main() {
+  testWidgets('emptying the stack disposes the last scope after detaching', (
+    tester,
+  ) async {
+    final harness = await _pumpHarness(
+      tester,
+      tabs: _tabs(['one']),
+      activeIndex: 0,
+      builder: Text.new,
+    );
+    final scope = FocusScope.of(tester.element(find.text('one')));
+    harness.update(newTabs: []);
+    await tester.pump();
+    expect(() => scope.addListener(() {}), throwsFlutterError);
+    harness.update(newTabs: _tabs(['one']));
+    await tester.pump();
+    expect(FocusScope.of(tester.element(find.text('one'))), isNot(same(scope)));
+    await tester.pump();
+  });
+
   testWidgets('resizing clamps to usable panes and preserves state', (
     tester,
   ) async {

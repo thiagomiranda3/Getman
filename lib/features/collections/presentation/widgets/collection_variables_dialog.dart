@@ -4,6 +4,7 @@
 // secret flags for removed keys are pruned before dispatch.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/equality.dart';
@@ -61,27 +62,35 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
   @override
   Widget build(BuildContext context) {
     return ResponsiveDialogScaffold(
-      title: Text(context.l10n.variablesTitle(widget.node.name)),
+      title: DialogHeading(
+        Icons.data_object,
+        context.l10n.variablesTitle(widget.node.name),
+      ),
       content: SizedBox(
-        width: 480,
-        height: 420,
-        child: KeyValueListEditor<Map<String, String>>(
-          items: _variables,
-          fieldPrefix: 'collection_var',
-          decode: (variables) => [
-            for (final e in variables.entries) (e.key, e.value),
-          ],
-          encode: (rows) => {
-            for (final (key, value) in rows)
-              if (key.trim().isNotEmpty) key.trim(): value,
-          },
-          equals: stringMapEquality.equals,
-          secretKeys: _secretKeys,
-          onSecretKeysChanged: (keys) => setState(() => _secretKeys = keys),
-          onChanged: (variables) => setState(() {
-            _variables = variables;
-            _secretKeys = _secretKeys.intersection(variables.keys.toSet());
-          }),
+        width: context.appLayout.settingsDialogWidth,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: context.appLayout.settingsDialogHeight,
+          ),
+          child: KeyValueListEditor<Map<String, String>>(
+            shrinkWrap: true,
+            items: _variables,
+            fieldPrefix: 'collection_var',
+            decode: (variables) => [
+              for (final e in variables.entries) (e.key, e.value),
+            ],
+            encode: (rows) => {
+              for (final (key, value) in rows)
+                if (key.trim().isNotEmpty) key.trim(): value,
+            },
+            equals: stringMapEquality.equals,
+            secretKeys: _secretKeys,
+            onSecretKeysChanged: (keys) => setState(() => _secretKeys = keys),
+            onChanged: (variables) => setState(() {
+              _variables = variables;
+              _secretKeys = _secretKeys.intersection(variables.keys.toSet());
+            }),
+          ),
         ),
       ),
       actions: [

@@ -4,6 +4,12 @@
 
 Networking is `dio` (cancel tokens wrapped by `NetworkCancelHandle`). The live client is `NetworkService` (`lib/core/network/network_service.dart`).
 
+Each send has a private `_RedirectChain` in `redirect_chain.dart` that owns
+the current URL, method, headers and payload. `_inspect` in `inspect_hop.dart`
+records the outgoing hop with OAuth masking. `_ResponseReader` in
+`response_reader.dart` handles stream limits, decoding, timing and metadata
+for the final response.
+
 ## Timing waterfall
 
 NetworkService records cumulative stopwatch microseconds after each redirect

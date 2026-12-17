@@ -56,7 +56,17 @@ ThemeData aurisTheme(
 
   // AurisTheme attaches AurisScheme automatically — confirmed in C1.
   // _normalizeTextLerp uses copyWith, which preserves base.extensions.
-  final scheme = base.extension<AurisScheme>()!;
+  final original = base.extension<AurisScheme>()!;
+  // AurisBadge paints dangerBright over a tint of the same color.
+  final scheme = brightness == Brightness.dark
+      ? original.copyWith(
+          dangerBright: Color.lerp(
+            original.dangerBright,
+            original.textBright,
+            .15,
+          ),
+        )
+      : original;
 
   final layout = isCompact ? AppLayout.compact : AppLayout.normal;
 
@@ -99,14 +109,11 @@ ThemeData aurisTheme(
   );
 
   return base.copyWith(
-    // CRITICAL: spread base extensions FIRST so AurisScheme is preserved.
-    // Every auris widget calls Theme.of(context).extension<AurisScheme>()!
-    // and will throw if this extension is missing.
-    // Cast needed: base.extensions.values is Iterable<ThemeExtension<dynamic>>
-    // but the list literal infers ThemeExtension<Object?>, which is compatible
-    // after the explicit cast below.
+    // Keep all kit extensions and replace its scheme with the one used above.
     extensions: [
-      ...base.extensions.values,
+      for (final extension in base.extensions.values)
+        if (extension is! AurisScheme) extension,
+      scheme,
       layout,
       palette,
       shape,

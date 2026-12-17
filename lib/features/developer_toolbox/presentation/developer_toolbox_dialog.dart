@@ -203,7 +203,7 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final s = context.l10n;
-    final gap = SizedBox(height: layout.tabSpacing);
+    final gap = SizedBox(height: layout.controlSpacing);
     final code = TextStyle(
       fontFamily: context.appTypography.codeFontFamily,
       fontSize: layout.fontSizeCode,
@@ -243,6 +243,7 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
             if (_tool.operations.length > 1) ...[
               Wrap(
                 spacing: layout.tabSpacing,
+                runSpacing: layout.tabSpacing,
                 children: [
                   for (final mode in _tool.operations)
                     ChoiceChip(
@@ -320,6 +321,7 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
                   ),
                 ],
               ),
+              SizedBox(height: layout.tabSpacing),
               TextField(
                 key: const ValueKey('toolbox_input'),
                 style: code,
@@ -347,6 +349,7 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
         ),
       ),
     );
+    final heading = DialogHeading(Icons.handyman_outlined, s.developerToolbox);
     final anchor = widget.anchor;
     final size = MediaQuery.sizeOf(context);
     if (anchor != null && size.width > layout.settingsDialogWidth) {
@@ -357,28 +360,32 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
         ),
         child: Padding(
           padding: EdgeInsets.all(layout.pagePadding),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.developerToolbox,
-                      style: Theme.of(context).textTheme.titleMedium,
+          child: SizedBox(
+            width: layout.settingsDialogWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: layout.tabSpacing,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DefaultTextStyle.merge(
+                        style: Theme.of(context).textTheme.titleMedium,
+                        child: heading,
+                      ),
                     ),
-                  ),
-                  const CloseButton(),
-                ],
-              ),
-              Flexible(child: content),
-            ],
+                    const CloseButton(),
+                  ],
+                ),
+                Flexible(child: content),
+              ],
+            ),
           ),
         ),
       );
     }
     return ResponsiveDialogScaffold(
-      title: Text(s.developerToolbox),
+      title: heading,
       content: content,
       actions: [
         TextButton(

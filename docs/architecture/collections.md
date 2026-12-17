@@ -34,7 +34,8 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 
 - Expansion is tracked by `CollectionNodeEntity.id` in a `Set<String>` (`_expandedIds`) seeded into each `TreeViewNode(expanded:)` on rebuild. Tapping a node updates the set in `onNodeToggle`. **Don't switch to value-keyed expansion** — it collapses on every mutation (the H2 regression).
 - Rows use `TreeViewIndentationType.none` + manual `depthPaddingMultiplier` padding, a **fixed** `AppLayout.treeRowExtent` (no content-sizing in the 2D viewport — size via the layout field, never a literal), and a viewport-width `SizedBox` (rows have unbounded cross-axis width in the 2D viewport, so this restores the `Expanded` layout + neutralizes horizontal scroll).
-- **Search** (`collections_list.dart`'s `_filterNodes`): matches node name, request URL, **or HTTP method** case-insensitively — typing "post" surfaces every POST request, consistent with the method-color palette. A folder survives the filter if its own name matches OR any descendant survives (recursive), so the parent chain to a match is never hidden.
+- **Search** uses `_CollectionFilter.filter` in `collection_filter.dart` to match tags, names, request URLs and HTTP methods. An `Expando` caches lowercase fields by immutable node identity so removed nodes can be collected. Matching descendants keep their ancestors visible. Entering search snapshots expansion IDs and clearing it restores them.
+- **Tree reuse** applies to unfiltered collection changes. An unchanged node instance can reuse its subtree under the same parent. Expansion changes rebuild from the ID set. Each request row selects its own active state from `TabsBloc`.
 - **Collapse-all** (D2): clears the manual `_expandedIds` set (and the pre-search snapshot, so clearing the query afterward lands on a fully collapsed tree instead of restoring old expansion) — **disabled while a search is active** (tooltip explains why), since searching force-expands matching folders by design and a collapse would fight it.
 
 ## Git-friendly workspace mirror
@@ -60,6 +61,10 @@ no partial collection. Code generation and API-doc export omit scripts and
 surface `Scripts are not included in generated code`; neither evaluates source.
 
 ## Import/export processing
+
+`PostmanCollectionMapper` coordinates the import and export parts in
+`core/utils/postman/`. The request, URL, body and authentication conversions
+live in separate parts of that library.
 
 Large Postman/OpenAPI inputs (over 64 KiB) parse in a `compute` worker on native
 platforms; small inputs avoid isolate startup overhead. OpenAPI results are

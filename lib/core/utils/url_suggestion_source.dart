@@ -26,26 +26,31 @@ const int kUrlSuggestionMaxResults = 8;
 /// Capped at [limit].
 List<String> buildUrlSuggestions({
   required String query,
-  required List<String> historyUrls,
-  required List<String> collectionUrls,
+  required Iterable<String> historyUrls,
+  required Iterable<String> collectionUrls,
   int limit = kUrlSuggestionMaxResults,
 }) {
   final trimmed = query.trim();
   if (trimmed.length < kUrlSuggestionMinChars) return const [];
+  if (limit == 0) return const [];
   final lower = trimmed.toLowerCase();
 
   final seen = <String>{};
   final prefixMatches = <String>[];
   final substringMatches = <String>[];
-  for (final url in [...historyUrls, ...collectionUrls]) {
+  for (final url in historyUrls.followedBy(collectionUrls)) {
     final candidate = url.trim();
     if (candidate.isEmpty) continue;
     final candidateLower = candidate.toLowerCase();
-    if (!seen.add(candidateLower)) continue;
+
     if (candidateLower == lower) continue; // exactly what's typed — noise
     if (candidateLower.startsWith(lower)) {
+      if (!seen.add(candidateLower)) continue;
       prefixMatches.add(candidate);
-    } else if (candidateLower.contains(lower)) {
+      if (prefixMatches.length == limit) return prefixMatches;
+    } else if (substringMatches.length < limit &&
+        candidateLower.contains(lower) &&
+        seen.add(candidateLower)) {
       substringMatches.add(candidate);
     }
   }

@@ -11,7 +11,7 @@ class GlassPalette {
 
   // ── Accent (Apple system blue) ─────────────────────────────────────────────
   static const Color accentLight = Color(0xFF007AFF);
-  static const Color accentDark = Color(0xFF0A84FF);
+  static const Color accentDark = Color(0xFF4DA5FF);
 
   // ── Translucent panel surfaces ─────────────────────────────────────────────
   static const Color panelLight = Color(0x6BFFFFFF); // white @ ~42%

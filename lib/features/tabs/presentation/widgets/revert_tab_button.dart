@@ -80,20 +80,8 @@ class RevertTabButton extends StatelessWidget {
                       size: iconSize,
                     ),
                     tooltip: context.l10n.revertLabel,
-                    onPressed: () {
-                      final tabsBloc = context.read<TabsBloc>();
-                      unawaited(
-                        ConfirmDialog.show(
-                          context,
-                          title: context.l10n.revertQuestion,
-                          message: context.l10n.discardQuestion,
-                          confirmLabel: context.l10n.revert,
-                          onConfirm: () => tabsBloc.add(
-                            RevertTab(tabId: tabId, savedConfig: savedConfig),
-                          ),
-                        ),
-                      );
-                    },
+                    onPressed: () =>
+                        confirmTabRevert(context, tabId, savedConfig),
                   ),
                 ),
                 SizedBox(width: gap),
@@ -104,4 +92,22 @@ class RevertTabButton extends StatelessWidget {
       },
     );
   }
+}
+
+void confirmTabRevert(
+  BuildContext context,
+  String tabId,
+  HttpRequestConfigEntity savedConfig,
+) {
+  final tabs = context.read<TabsBloc>();
+  unawaited(
+    ConfirmDialog.show(
+      context,
+      title: context.l10n.revertQuestion,
+      message: context.l10n.discardQuestion,
+      confirmLabel: context.l10n.revert,
+      onConfirm: () =>
+          tabs.add(RevertTab(tabId: tabId, savedConfig: savedConfig)),
+    ),
+  );
 }

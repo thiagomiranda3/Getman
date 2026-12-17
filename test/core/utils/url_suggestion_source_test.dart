@@ -26,6 +26,37 @@ void main() {
       );
     });
 
+    test(
+      'stops reading both sources as soon as prefix matches fill the menu',
+      () {
+        Iterable<String> history() sync* {
+          yield 'https://api';
+          yield 'api/first';
+          yield 'API/FIRST';
+          yield 'api/second';
+          fail('read beyond the last required prefix');
+        }
+
+        final result = buildUrlSuggestions(
+          query: 'api',
+          historyUrls: history(),
+          collectionUrls: Iterable.generate(1, (_) => fail('read collection')),
+          limit: 2,
+        );
+        expect(result, ['api/first', 'api/second']);
+      },
+    );
+    test('a full substring list still yields to later prefix matches', () {
+      expect(
+        buildUrlSuggestions(
+          query: 'api',
+          historyUrls: const ['a/api', 'b/api', 'c/api'],
+          collectionUrls: const ['api/new', 'api/new'],
+          limit: 2,
+        ),
+        ['api/new', 'a/api'],
+      );
+    });
     test('matches are case-insensitive contains', () {
       final out = buildUrlSuggestions(
         query: 'API.DEV',

@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
@@ -93,93 +94,58 @@ List<PopupMenuEntry<String>> _menuItems(
   BuildContext context,
   CollectionNodeEntity node,
 ) {
-  final theme = Theme.of(context);
   final layout = context.appLayout;
+  final strings = context.l10n;
   return [
     if (node.isFolder && node.config == null)
-      PopupMenuItem(
-        value: 'favorite',
-        child: Text(
-          node.isFavorite ? context.l10n.unfavorite : context.l10n.favorite,
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+      actionMenuItem(
+        context,
+        'favorite',
+        node.isFavorite ? strings.unfavorite : strings.favorite,
+        node.isFavorite ? Icons.star : Icons.star_outline,
       ),
-    PopupMenuItem(
-      value: 'rename',
-      child: Text(
-        context.l10n.rename,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+    actionMenuItem(context, 'rename', strings.rename, Icons.edit_outlined),
+    actionMenuItem(
+      context,
+      'describe',
+      strings.editDescription,
+      Icons.description_outlined,
     ),
-    PopupMenuItem(
-      value: 'describe',
-      child: Text(
-        context.l10n.editDescription,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
+    if (node.isFolder) ...[
+      actionMenuItem(
+        context,
+        'variables',
+        strings.variables,
+        Icons.data_object,
       ),
+      actionMenuItem(
+        context,
+        'add_subfolder',
+        strings.addSubfolder,
+        Icons.create_new_folder_outlined,
+      ),
+    ],
+    actionMenuItem(context, 'tags', strings.workTags, Icons.label_outline),
+    PopupMenuDivider(height: layout.controlSpacing),
+    actionMenuItem(
+      context,
+      'export',
+      strings.exportPostman,
+      Icons.file_download_outlined,
     ),
-    if (node.isFolder)
-      PopupMenuItem(
-        value: 'variables',
-        child: Text(
-          context.l10n.variables,
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-    if (node.isFolder)
-      PopupMenuItem(
-        value: 'add_subfolder',
-        child: Text(
-          context.l10n.addSubfolder,
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-    PopupMenuItem(value: 'tags', child: Text(context.l10n.workTags)),
-    PopupMenuItem(
-      value: 'export',
-      child: Text(
-        context.l10n.exportPostman,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+    actionMenuItem(
+      context,
+      'export_docs',
+      strings.exportDocsMenu,
+      Icons.article_outlined,
     ),
-    PopupMenuItem(
-      value: 'export_docs',
-      child: Text(
-        context.l10n.exportDocsMenu,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    ),
-    PopupMenuItem(
-      value: 'delete',
-      child: Text(
-        context.l10n.delete,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-          color: theme.colorScheme.error,
-        ),
-      ),
+    PopupMenuDivider(height: layout.controlSpacing),
+    actionMenuItem(
+      context,
+      'delete',
+      strings.delete,
+      Icons.delete_outline,
+      destructive: true,
     ),
   ];
 }

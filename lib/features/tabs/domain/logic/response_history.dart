@@ -1,0 +1,49 @@
+// Display the latest response and retain a bounded timeline. Never discard
+// the current body. Older large entries can retain metadata only.
+import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/network/http_response.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
+import 'package:uuid/uuid.dart';
+
+HttpRequestTabEntity recordResponse(
+  HttpRequestTabEntity tab,
+  HttpResponseEntity response,
+  int limit, {
+  required bool saveLarge,
+}) {
+  final history = <ResponseHistoryEntry>[
+    if (limit > 0) ...[
+      ResponseHistoryEntry(
+        id: const Uuid().v4(),
+        response: response,
+        capturedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+      // Trim before touching bodies or allocating placeholder copies.
+      for (final entry in tab.responseHistory.take(limit - 1))
+        saveLarge ? entry : _withoutLargeBody(entry),
+    ],
+  ];
+  return tab.copyWith(
+    isSending: false,
+    scriptExecutionPhase: ScriptExecutionPhase.idle,
+    response: response,
+    responseHistory: history,
+    viewedHistoryEntryId: null,
+  );
+}
+
+ResponseHistoryEntry _withoutLargeBody(ResponseHistoryEntry entry) {
+  final response = entry.response;
+  if (response.body.length <= kLargeResponseViewerChars &&
+      response.bodyBytes == null) {
+    return entry;
+  }
+  return entry.copyWith(
+    response: response.copyWithBody(
+      kHistoryBodyNotKeptPlaceholder,
+      keepBytes: false,
+    ),
+  );
+}

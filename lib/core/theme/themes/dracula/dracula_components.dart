@@ -6,12 +6,11 @@
 // Rules: no data/GetIt/BLoC imports; DraculaPalette constants are allowed
 // (file is under lib/core/theme/, exempt from avoid_hardcoded_brand_colors).
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_palette.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -30,10 +29,7 @@ AppComponents draculaComponents({bool reduceEffects = false}) {
     metric: (context, {required label, required value, unit, delta}) =>
         TerminalMetric(
           label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
+          value: metricText(value, unit, delta),
         ),
     toggle: (context, {required value, required onChanged, label}) =>
         ConsoleToggle(
@@ -160,7 +156,8 @@ class NeonCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    final on = context.appPalette.onColor(color);
+    // The fill is translucent. Keep the glow outside the text area.
+    final on = Theme.of(context).colorScheme.onSurface;
     return Container(
       margin: EdgeInsets.only(right: layout.isCompact ? 6 : 10),
       padding: EdgeInsets.symmetric(
@@ -168,12 +165,13 @@ class NeonCapsule extends StatelessWidget {
         vertical: layout.badgePaddingVertical,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.20),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: color, width: layout.borderThin),
         boxShadow: [
           BoxShadow(
             color: color.withValues(alpha: 0.30),
+            blurStyle: BlurStyle.outer,
             blurRadius: 6,
           ),
         ],
@@ -318,22 +316,7 @@ class ConsoleToggle extends StatelessWidget {
       ),
     );
 
-    if (label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: label, track: track);
   }
 }
 
@@ -418,14 +401,7 @@ class _ConsoleRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
+            child: LogPayload(line.text),
           ),
         ],
       ),
@@ -519,30 +495,11 @@ class BlinkingCursor extends StatefulWidget {
   State<BlinkingCursor> createState() => _BlinkingCursorState();
 }
 
-class _BlinkingCursorState extends State<BlinkingCursor>
-    with SingleTickerProviderStateMixin {
-  // Null when animate is false — the _c == null path renders a steady cursor.
-  AnimationController? _c;
-
+class _BlinkingCursorState extends PendingIndicatorState<BlinkingCursor> {
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) {
-      // 700ms period ≈ 1.43 Hz  ≤ 1.5 Hz hard cap.
-      _c = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 700),
-      );
-      unawaited(_c!.repeat());
-    }
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
+  Duration get period => const Duration(milliseconds: 700);
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -569,14 +526,14 @@ class _BlinkingCursorState extends State<BlinkingCursor>
         color: accent,
       ),
     );
-    final cursorBlock = _c == null
+    final cursorBlock = animation == null
         ? cursorText
         : AnimatedBuilder(
-            animation: _c!,
+            animation: animation!,
             child: cursorText,
             builder: (context, child) {
               // Toggle opacity 1↔0 once per period.
-              final opacity = _c!.value < 0.5 ? 1.0 : 0.0;
+              final opacity = animation!.value < 0.5 ? 1.0 : 0.0;
               return Opacity(opacity: opacity, child: child);
             },
           );

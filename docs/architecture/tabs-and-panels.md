@@ -6,8 +6,14 @@ The tabs feature is the most complex in the app. Its BLoC is panel-aware; its sc
 
 ## TabsBloc
 
-- `TabsBloc` owns a private `_RequestManager` (`request_manager.dart`) mapping `tabId → NetworkCancelHandle`.
-- **Debounced save**: any mutating event calls `_scheduleSave()` with a 10-second timer; `close()` cancels the timer, cancels in-flight requests, flushes a final `_persist()`.
+One bloc owns the state and event registrations. Private extensions in
+`panel_events.dart`, `tab_lifecycle.dart`, `tab_closing.dart`, `tab_moves.dart`
+and `tab_playground.dart` group related handlers. An insertion-ordered set
+tracks recent tab IDs in memory. Revisiting moves the ID to the end and
+closing removes it.
+
+- `TabsBloc` owns a `RequestManager` mapping each tab ID to its active cancel handle. `TabRequestRun` checks the handle before applying progress and results to the live tab.
+- `TabWrites.schedule` debounces edits for 10 seconds. Structural writes run immediately. After an await, use `putLivePanel` to preserve concurrent edits. Closing the bloc cancels requests and flushes outstanding writes.
 - On `LoadTabs`, the BLoC sanitizes persisted tabs by resetting `isSending=false` — no real network call is alive after a restart.
 - `_onRemoveTab` cancels the tab's handle before dropping the tab.
 - `SendRequestUseCase` couples the network call with history persistence. History writes are best-effort: failures are caught and logged via `debugPrint` (never fail the request), but they are **not silent** — a regression in persistence shows up in console logs.
@@ -27,11 +33,11 @@ reset for each execution so a later identical value still produces a write.
 
 ### Cancellation flow
 
-UI dispatches `CancelRequest(tabId)` → `_RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. Any non-`NetworkFailure` error in the send path also resets `isSending` (catch-all) — a tab must never be stuck on SENDING.
+UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. Any non-`NetworkFailure` error in the send path also resets `isSending` (catch-all) — a tab must never be stuck on SENDING.
 
 ## Closing, saving, and reverting tabs
 
-- **Closed-tab reopen stack**: `TabsBloc` keeps an in-memory LIFO `_closedTabs` (max 10, never persisted — lost on quit by design; session restore already covers app-restart continuity, this covers the in-session "oops"). `RemoveTab` / `CloseOtherTabs` / `CloseTabsToTheRight` / `CloseTabsToTheLeft` / `CloseSavedTabs` all push onto it with the tab's owning panel + strip index. `ReopenClosedTab` (Cmd/Ctrl+Shift+T) pops the stack, re-inserts at the clamped index, and activates both the tab and its owning panel — a reopen the user can't see isn't a reopen. If the closed tab was collection-linked and a tab for that node already exists somewhere, reopen activates the existing tab instead of duplicating it (mirrors `_onAddTab`'s dedup). `TabsBloc.canReopenClosedTab` (a plain getter, not a mutation) gates the tab-chip menu entry and drives `MainScreen`'s "Nothing to reopen" snackbar when the stack is empty.
+- **Closed-tab reopen stack**: `relatedTabIds` in `tab_close_plan.dart` defines the targets of close-left, close-right and close-others for both the menu confirmation and the bloc. `TabsBloc` keeps an in-memory LIFO `_closedTabs` (max 10, never persisted — lost on quit by design; session restore already covers app-restart continuity, this covers the in-session "oops"). `RemoveTab` / `CloseOtherTabs` / `CloseTabsToTheRight` / `CloseTabsToTheLeft` / `CloseSavedTabs` all push onto it with the tab's owning panel + strip index. `ReopenClosedTab` (Cmd/Ctrl+Shift+T) pops the stack, re-inserts at the clamped index, and activates both the tab and its owning panel — a reopen the user can't see isn't a reopen. If the closed tab was collection-linked and a tab for that node already exists somewhere, reopen activates the existing tab instead of duplicating it (mirrors `_onAddTab`'s dedup). `TabsBloc.canReopenClosedTab` (a plain getter, not a mutation) gates the tab-chip menu entry and drives `MainScreen`'s "Nothing to reopen" snackbar when the stack is empty.
 - **CLOSE SAVED TABS** (tab-chip context menu): `CloseSavedTabs(panelId, savedConfigs)` bulk-closes every non-dirty tab of one panel in a single pass — dirty tabs are left untouched — pushing each closed tab onto the same reopen stack. `savedConfigs` is `CollectionsBloc.state.configById`, read at the widget layer (the bloc never reaches across features).
 - **Save all** (Cmd/Ctrl+Alt+S): `save_all_coordinator.dart`'s `saveAllTabs` is a widget-layer coordinator, not a `TabsBloc` event — saving writes to `CollectionsBloc`, which `TabsBloc` must not reach (same boundary as `panel_close_coordinator.dart`). The pure `planSaveAllTabs` walks every panel's tabs via `TabDirtyChecker`: dirty + linked to a still-existing node → save; dirty + unlinked (or linked to a since-deleted node) → skipped (a bulk action must never open a name prompt); clean → ignored. One `UpdateNodeRequest` per save, then a single snackbar ("Saved N requests · M unlinked tabs skipped").
 - **Revert changes** (`revert_tab_button.dart`, beside the URL bar's save button): visible only when the tab is dirty AND linked to a node whose saved config still exists — that saved config is the revert baseline, the same predicate `TabDirtyChecker` uses. Confirms via `ConfirmDialog`, then `RevertTab(tabId, savedConfig)` swaps `tab.config` back to the saved baseline while leaving the response and time-travel timeline untouched.
@@ -53,6 +59,11 @@ The right editor has its own RequestSectionIndex so each side can show
 a different section. The sidebar moves into a drawer if necessary.
 Only the active editor is shown at phone widths.
 
+`TabContentStack` reuses each live `RequestView` while its tab ID and
+independent-section role remain unchanged. Custom builders bypass this
+cache. Hidden editors have muted tickers. Evicted focus scopes are released
+after the frame, including when the last tab closes.
+
 The tab divider uses `Splitter` and an in-memory drag override in
 `TabContentStack`. Both panes share the space left after the handle. Clamp
 the effective widths on layout so each occupies at least half of the phone
@@ -62,16 +73,26 @@ intact. Only drag end, accessibility adjustments or double-click reset emit
 
 ## Response time-travel
 
-Each successful/error send is prepended (newest-first) to `HttpRequestTabEntity.responseHistory` (`List<ResponseHistoryEntry>`), trimmed to `settings.responseHistoryLimit` in the bloc's `_recordResponse`. `response` stays the *displayed* response (defaults to the newest); `ViewResponseHistoryEntry(tabId, entryId)` swaps it to an older entry **without** mutating the history (all response views read `tab.response` unchanged).
+Each successful/error send is prepended (newest-first) to `HttpRequestTabEntity.responseHistory` (`List<ResponseHistoryEntry>`), trimmed to `settings.responseHistoryLimit` by `recordResponse` in `response_history.dart`. `response` stays the *displayed* response (defaults to the newest); `ViewResponseHistoryEntry(tabId, entryId)` swaps it to an older entry **without** mutating the history (all response views read `tab.response` unchanged).
 
 Two independent size treatments apply — do not conflate them:
 
-- **The `saveLargeResponsesInHistory: false` downgrade happens in `TabsBloc._recordResponse`.** It downgrades *superseded* entries that are large — body over `kLargeResponseViewerChars` OR carrying `bodyBytes` (media buffers up to 50 MiB) — to `kHistoryBodyNotKeptPlaceholder` with bytes dropped, at the next record. The **newest entry always keeps its full body** — it is what "Latest" restores after time-travelling. In-session entries otherwise keep full bodies.
+- **The `saveLargeResponsesInHistory: false` downgrade happens in `recordResponse`.** It downgrades *superseded* entries that are large — body over `kLargeResponseViewerChars` OR carrying `bodyBytes` (media buffers up to 50 MiB) — to `kHistoryBodyNotKeptPlaceholder` with bytes dropped, at the next record. The **newest entry always keeps its full body** — it is what "Latest" restores after time-travelling. In-session entries otherwise keep full bodies.
 - **The unconditional 1 MiB cap happens separately in `HiveTabsPersistence._toPersistableModel`.** It caps the current response body *and* every `responseHistory` entry over `kMaxPersistedResponseBodyChars` (1 MiB) at persist time, inside the native storage worker. `TabsRepositoryImpl` delegates persistence through `TabsPersistence`; HTTP remains separate from storage ownership.
 
 The metadata-row timeline is `ResponseHistoryTimeline` (hidden under 2 entries); earlier responses also appear in the Compare picker (`CompareTargetSource.timeline`).
 
 ## URL bar, Smart Paste, request editor tabs
+
+- `RequestRows<T>` shares row editing, bulk mode, variable context and recent
+  values. The host editors own header ordering, repeated query keys and
+  the parked values of disabled parameters.
+- `core/utils/request_conversion.dart` uses `compute` for cURL imports and
+  snippet generation at 65,536 UTF-16 code units. Snippet sizing sums the
+  URL, body, GraphQL variables and form field names and values. Smaller
+  snippets render synchronously. Native workers receive the configuration
+  without cached response body or headers. Web runs on the current event loop.
+  The six generators share request preparation in `CodeGenService`.
 
 - URL keyboard and toolbar paste share `smartPaste` with the command palette.
   The URL field inserts ordinary text at the selection. Structured input is
@@ -85,12 +106,12 @@ The metadata-row timeline is `ResponseHistoryTimeline` (hidden under 2 entries);
   and Send both use `AcquireOAuth2Token` and the shared session repository.
   Generated snippets show a placeholder. See network-and-cookies.md.
 
-- The cURL paste shortcut: `_handleUrlChanged` in `url_bar.dart` treats URL input starting with `curl ` as a full request spec, runs it through `CurlUtils.parse`, and pushes a single `UpdateTab` with the parsed method/url/headers/body. Body is then prettified off the UI thread via `JsonUtils.prettify` (runs in `compute`).
+- The cURL paste shortcut: `_handleUrlChanged` in `url_field.dart` treats URL input starting with `curl ` as a full request spec, runs it through `CurlUtils.parse`, and pushes a single `UpdateTab` with the parsed method/url/headers/body. Body is then prettified off the UI thread via `JsonUtils.prettify` (runs in `compute`).
 - The PARAMS/HEADERS/BODY tab bodies live in `params_tab_view.dart` / `headers_tab_view.dart` / `body_tab_view.dart` (with `bulk_mode_toggle.dart` for the bulk key/value paste mode) and are composed by both the split-pane `RequestConfigSection` and the phone `UnifiedRequestPanel` — edit them once, both layouts follow.
 - **Content-Type is an editable HEADERS row that follows the body type.** The entity default seeds `Content-Type: application/json`; the BODY selector dispatches `HttpRequestConfigEntity.withBodyType(type)` (never a bare `copyWith(bodyType:)`), which runs `BodyTypeUtils.syncContentType`: an absent or auto-default value (json / x-www-form-urlencoded / multipart/form-data / octet-stream) is rewritten to the new type's default (NONE removes it), a user-chosen value is left alone, a disabled row keeps its flag. Importers (Postman `options.raw.language`, curl `-d`/`-F`, OpenAPI form bodies) materialize the row via `BodyTypeUtils.withDefaultContentType`, since those sources leave it implicit. The wire rule (`BodyTypeUtils.applyContentType`, shared by `RequestSerializer` and `CodeGenService`) makes Dio's implied `application/json` for a header-less raw body explicit so a generated curl never ships without it (curl would otherwise default `-d` to form-urlencoded and Bruno/Postman would import the body as text); code-gen emits `multipart/form-data` for curl/axios (curl appends the boundary; axios spreads `form.getHeaders()` after) and drops it for fetch/requests/net-http, whose form encoders own the boundary.
 - **Auto-generated headers (Postman-style):** `AutoGeneratedHeadersSection` (under the HEADERS editor) renders `autoGeneratedHeaders()` (`lib/core/network/auto_generated_headers.dart`, pure) — the implied Content-Type when no enabled row covers it, `Content-Length`/`Host` placeholders, dart:io's `User-Agent` (`default_user_agent.dart`, io/stub gate) and `Accept-Encoding: gzip`, and the AUTH tab's header (value masked). ADD on an overridable row copies it into the editable map (re-enabling a disabled same-name row). Empty for WS/SSE/MCP kinds. Cookie-jar cookies are deliberately not listed (the Cookies manager owns them).
 - **The section strips follow the shared `RequestSectionIndex` by RECREATING their `TabController`, never by setting `.index`** — external changes arrive while the instance is offstage in `TabContentStack` with muted tickers, and a muted `TabBarView` warp stalls mid-flight (non-adjacent jumps with the children swapped), showing the wrong section under the right label. Same rule for the phone panel's auto-jump to RESPONSE when a send completes offstage. See docs/architecture/testing.md Rule 3 before touching any controller inside `RequestView`'s subtree.
-- `_setControllerPreservingEnd` (in `url_bar.dart`) is the only safe way to push text into a `TextEditingController` without jumping the cursor during an echo-write.
+- `_setControllerPreservingEnd` (in `url_field.dart`) is the only safe way to push text into a `TextEditingController` without jumping the cursor during an echo-write.
 
 ## JSON code editor
 
@@ -186,6 +207,10 @@ variable substitution will produce valid JSON; see
 
 ## Response pane
 
+`json_tree_filter.dart` counts matches even after the reveal budget runs
+out. It stops building paths for further matches. The expand-all planner
+can stop as soon as it knows the node limit is exceeded.
+
 The response pane is a shell (`response_section.dart` → `ResponseSection`) over per-tab views under `tabs/presentation/widgets/response/` (`ResponseBodyView` + private `_BodyModeToggle`, `ResponseHeadersView`, `ResponseCookiesView`, `ResponseTestsView`, `ResponseMetadataItem`, `ResponseHistoryTimeline`). `ResponseBodyView` carries Copy + Save-to-file (`saveJsonFileWithFeedback`, json/txt) over `_copyableText()` (the full displayed body: raw before prettify, formatted afterward, including the large-body cache).
 
 ### Response body modes
@@ -244,7 +269,7 @@ and FutureBuilder ignores late results after replacement/disposal.
 
 ## Panels (virtual-desktop workspaces for tabs)
 
-`TabsBloc` is panel-aware. `TabsState` holds `List<PanelEntity> panels` + `String activePanelId` and exposes `tabs`/`activeIndex` as the **active panel's** view (recomputed via the private `_derive` helper on every emit) so all tab widgets keep reading `state.tabs`/`state.activeIndex` unchanged. `PanelEntity {id, name, List<HttpRequestTabEntity> tabs, activeTabId}`.
+`TabsBloc` is panel-aware. `TabsState` holds `List<PanelEntity> panels` + `String activePanelId` and exposes `tabs`/`activeIndex` as the **active panel's** view (`TabTransitions.withPanels` recomputes it for structural edits, while `withTab` preserves selection and split membership on content edits) so all tab widgets keep reading `state.tabs`/`state.activeIndex` unchanged. `PanelEntity {id, name, List<HttpRequestTabEntity> tabs, activeTabId}`.
 
 Invariant enforced in the bloc: always ≥1 panel (`RemovePanel` on the last is rejected). A panel **may be empty** (zero tabs) — closing/moving out its last tab, or `AddPanel` itself, leaves it empty with `activeTabId == ''`; the UI then shows the `EmptyTabsPlaceholder` ("NO OPEN TABS"), exactly like the pre-panels zero-tabs state. There is **no** auto-seed (the old `_ensureNonEmpty` floor was removed — don't reintroduce it).
 
@@ -252,7 +277,7 @@ Events: `AddPanel` / `RemovePanel` / `RenamePanel` / `SetActivePanel` / `Reorder
 
 Persistence: per-panel tab order = `PanelModel.orderedTabIds`; panels store only **ids** (tab entities stay in the `tabs` box, typeId 2). Panel order + active panel live in the `tabs_meta` box under keys `panelOrder` / `activePanelId`. `LoadTabs` wraps pre-panels installs into a single seeded `"Panel 1"` (legacy migration) and persists it.
 
-UI: `PanelSelector` dropdown in the tab strip (desktop/tablet/phone) + folded into `TabSwitcherSheet` on compactPhone; moving tabs via the `MOVE TO PANEL ▸` tab context-submenu + long-press-drag onto the selector; the close-panel save flow is `closePanelWithSavePrompt` (widget-layer coordinator: discard-all vs review-and-save one-by-one) — call it with a context **below** `MaterialApp` (the root navigator's), since dismissing the selector overlay unmounts the row context. The tab strip is rendered by `MainScreen` (`_buildTabBar`) + `request_tab_chip.dart` (`RequestTabChip`).
+UI: `PanelSelector` dropdown in the tab strip (desktop/tablet/phone) + folded into `TabSwitcherSheet` on compactPhone; moving tabs via the `MOVE TO PANEL ▸` tab context-submenu + long-press-drag onto the selector; the close-panel save flow is `closePanelWithSavePrompt` (widget-layer coordinator: discard-all vs review-and-save one-by-one) — call it with a context **below** `MaterialApp` (the root navigator's), since dismissing the selector overlay unmounts the row context. The tab strip is rendered by `TabStrip` (`tab_strip.dart`) + `request_tab_chip.dart` (`RequestTabChip`).
 
 Shortcuts: **Cmd/Ctrl+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev panel, **+Shift+1–9** jump to panel N.
 

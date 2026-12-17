@@ -16,6 +16,7 @@ class EditorialPalette {
   static const Color inkSoftLight = Color(0xFF5B4A3E);
   static const Color inkSoftDark = Color(0xFFA89684);
 
+  static const Color accentDark = Color(0xFFE78668);
   static const Color accent = Color(0xFF9C3A23);
 
   static const Color codeBackgroundLight = Color(0xFFEAE0C9);

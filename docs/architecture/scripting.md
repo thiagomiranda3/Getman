@@ -117,6 +117,12 @@ Worker and WASM relative to the test wrapper URL; no guest engine is mocked.
 
 ## Request workflow and public API
 
+`ExecuteRequestUseCase` creates an `_Execution` per call. It owns that run's
+variable overlay, secret values, request patch and response. The execution
+checks trust before running enabled hooks and verifies that the run is
+current before committing changes. Its `finally` block releases the registry
+entry on completion, failure or cancellation.
+
 HTTP requests own a `RequestScripts` bundle (API version 1). `SCRIPTS` occupies
 request section 4, with `PRE-REQUEST` and `POST-RESPONSE`, `ENABLED`, executable
 snippets and API help. Opening, saving, importing, diffing or exporting source

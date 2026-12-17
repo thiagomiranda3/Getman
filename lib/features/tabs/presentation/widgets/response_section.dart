@@ -119,10 +119,11 @@ class ResponseSection extends StatelessWidget {
               }),
             if (showMetadata && response != null)
               Padding(
-                padding: EdgeInsets.only(bottom: layout.isCompact ? 8.0 : 12.0),
+                padding: EdgeInsets.only(bottom: layout.controlSpacing),
                 child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: layout.controlSpacing,
+                  runSpacing: layout.tabSpacing,
                   children: [
                     context.appComponents.statusBadge(
                       context,

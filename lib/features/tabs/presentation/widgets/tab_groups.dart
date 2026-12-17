@@ -50,46 +50,54 @@ Future<void> showTabGroups(BuildContext context, String id) async {
           Navigator.pop(ctx);
         }
 
-        return ToolDialog(s.workGroups, [
-          Text(s.workGroupHint),
-          if (current != null)
-            ListTile(
-              leading: const Icon(Icons.link_off),
-              title: Text(s.workUngroup),
-              onTap: () => assign(null),
-            ),
-          for (final group in data.colors.keys)
-            ListTile(
-              leading: Icon(Icons.circle, color: tabColor(ctx, data, group)),
-              title: Text(group),
-              selected: group == current,
-              onTap: () => assign(group),
-            ),
-          const Divider(),
-          Wrap(
-            children: [
-              for (var i = 0; i < colors.length; i++)
-                IconButton(
-                  onPressed: () => update(() => color = i),
-                  icon: Icon(
-                    color == i ? Icons.check_circle : Icons.circle_outlined,
-                    color: colors[i],
+        return ToolDialog(
+          s.workGroups,
+          [
+            Text(s.workGroupHint),
+            if (current != null)
+              ListTile(
+                leading: const Icon(Icons.link_off),
+                title: Text(s.workUngroup),
+                onTap: () => assign(null),
+              ),
+            for (final group in data.colors.keys)
+              ListTile(
+                leading: Icon(Icons.circle, color: tabColor(ctx, data, group)),
+                title: Text(group),
+                selected: group == current,
+                onTap: () => assign(group),
+              ),
+            if (current != null || data.colors.isNotEmpty) const Divider(),
+            Wrap(
+              spacing: ctx.appLayout.tabSpacing,
+              runSpacing: ctx.appLayout.tabSpacing,
+              children: [
+                for (var i = 0; i < colors.length; i++)
+                  IconButton(
+                    onPressed: () => update(() => color = i),
+                    icon: Icon(
+                      color == i ? Icons.check_circle : Icons.circle_outlined,
+                      color: colors[i],
+                    ),
                   ),
+              ],
+            ),
+          ],
+          icon: Icons.folder_copy_outlined,
+          actions: [
+            FilledButton.icon(
+              icon: const Icon(Icons.add),
+              label: Text(s.workNewGroup),
+              onPressed: () => unawaited(
+                NamePromptDialog.show(
+                  ctx,
+                  title: s.workNewGroup,
+                  onConfirm: (name) => assign(name.trim(), fresh: true),
                 ),
-            ],
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.add),
-            label: Text(s.workNewGroup),
-            onPressed: () => unawaited(
-              NamePromptDialog.show(
-                ctx,
-                title: s.workNewGroup,
-                onConfirm: (name) => assign(name.trim(), fresh: true),
               ),
             ),
-          ),
-        ]);
+          ],
+        );
       },
     ),
   );
@@ -101,17 +109,18 @@ class GroupRow extends StatelessWidget {
   final List<HttpRequestTabEntity> tabs;
   @override
   Widget build(BuildContext context) {
-    int count(String name) =>
-        tabs.where((t) => library.groups[t.tabId] == name).length;
-    final names = {
-      for (final t in tabs) ?library.groups[t.tabId],
-    };
-    if (names.isEmpty) return const SizedBox.shrink();
+    final counts = <String, int>{};
+    for (final tab in tabs) {
+      final name = library.groups[tab.tabId];
+      if (name != null) counts[name] = (counts[name] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(vertical: context.appLayout.tabSpacing),
       child: Row(
         children: [
-          for (final name in names)
+          for (final name in counts.keys)
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: context.appLayout.tabSpacing,
@@ -125,7 +134,7 @@ class GroupRow extends StatelessWidget {
                 ),
                 label: Text(
                   '$name · '
-                  '${count(name)}',
+                  '${counts[name]}',
                 ),
                 onPressed: () =>
                     context.read<EditorLibraryCubit>().collapse(name),
@@ -260,6 +269,6 @@ Future<void> showRecentTabs(BuildContext context) async {
             Navigator.pop(ctx);
           },
         ),
-    ]),
+    ], icon: Icons.tab),
   );
 }

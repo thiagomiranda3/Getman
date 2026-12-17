@@ -104,7 +104,10 @@ Widget glassDialogSurface(
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.cardColor, // glass panel fill; the blur frosts it
+            // Modal barriers darken the backdrop. Use a denser frost here
+            // than on editor panels so body text stays distinct.
+            color: (theme.dialogTheme.backgroundColor ?? theme.cardColor)
+                .withValues(alpha: 0.84),
             borderRadius: borderRadius,
             border: Border.all(
               color: theme.dividerColor,
@@ -121,8 +124,8 @@ Widget glassDialogSurface(
 /// The selected-tab "glass lozenge": a vertical specular gradient (a bright
 /// near-white highlight at the top fading into the accent), a hairline
 /// highlight border, and a soft accent glow. This is what makes a selected tab
-/// read as a raised piece of glass rather than a flat accent billboard. White
-/// labels stay legible because the gradient body is the near-opaque accent.
+/// read as a raised piece of glass rather than a flat accent billboard. The
+/// label uses onPrimary against the near-opaque accent.
 BoxDecoration glassSelectedTabBox(
   BuildContext context, {
   required BorderRadius borderRadius,

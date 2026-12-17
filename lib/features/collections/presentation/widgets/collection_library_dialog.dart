@@ -225,6 +225,8 @@ class _BrowserState extends State<_Browser> {
                 _select(LibraryView.smart, name: e.key, query: e.value),
           ),
       ],
+      if (view == LibraryView.smart)
+        SizedBox(height: context.appLayout.controlSpacing),
       TextField(
         key: const ValueKey('workspace_search'),
         controller: text,
@@ -239,7 +241,15 @@ class _BrowserState extends State<_Browser> {
           ),
         ),
       ),
-      const Text('tag:api  ·  method:POST  ·  favorite:true  ·  status:2xx'),
+      Padding(
+        padding: EdgeInsets.symmetric(
+          vertical: context.appLayout.controlSpacing,
+        ),
+        child: Text(
+          'tag:api  ·  method:POST  ·  favorite:true  ·  status:2xx',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
       if (busy)
         const LinearProgressIndicator()
       else if (text.text.trim().isNotEmpty && results.isEmpty)
@@ -381,32 +391,47 @@ class _BrowserState extends State<_Browser> {
         ),
       ],
       child: ResponsiveDialogScaffold(
-        title: Text(labels[view]!),
+        title: DialogHeading(switch (view) {
+          LibraryView.search => Icons.manage_search,
+          LibraryView.smart => Icons.folder_special_outlined,
+          LibraryView.trash => Icons.delete_outline,
+        }, labels[view]!),
         content: SizedBox(
           width: context.appLayout.settingsDialogWidth,
-          height: context.appLayout.settingsDialogHeight,
-          child: Column(
-            children: [
-              Wrap(
-                spacing: context.appLayout.tabSpacing,
-                children: [
-                  for (final e in labels.entries)
-                    ChoiceChip(
-                      label: Text(e.value),
-                      selected: view == e.key,
-                      onSelected: (_) => _select(e.key),
-                    ),
-                ],
-              ),
-              Expanded(
-                child: ListView(
-                  key: ValueKey(view),
-                  children: view == LibraryView.trash
-                      ? _trash(library)
-                      : _search(library),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: context.appLayout.settingsDialogHeight,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: context.appLayout.tabSpacing,
+                  runSpacing: context.appLayout.tabSpacing,
+                  children: [
+                    for (final e in labels.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: view == e.key,
+                        onSelected: (_) => _select(e.key),
+                      ),
+                  ],
                 ),
-              ),
-            ],
+                Flexible(
+                  child: ListView(
+                    padding: EdgeInsets.symmetric(
+                      vertical: context.appLayout.inputPadding,
+                    ),
+                    shrinkWrap: true,
+                    key: ValueKey(view),
+                    children: view == LibraryView.trash
+                        ? _trash(library)
+                        : _search(library),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [

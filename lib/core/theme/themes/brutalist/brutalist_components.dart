@@ -5,12 +5,11 @@
 // Rules: no data/GetIt/BLoC imports; theme palette constants allowed
 // (file is under lib/core/theme/, exempt from avoid_hardcoded_brand_colors).
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -29,10 +28,7 @@ AppComponents brutalistComponents({bool reduceEffects = false}) {
     metric: (context, {required label, required value, unit, delta}) =>
         BrutalTickerChip(
           label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
+          value: metricText(value, unit, delta),
         ),
     toggle: (context, {required value, required onChanged, label}) =>
         BrutalSwitch(
@@ -287,22 +283,7 @@ class BrutalSwitch extends StatelessWidget {
         ),
       ),
     );
-    if (label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: label, track: track);
   }
 }
 
@@ -375,14 +356,7 @@ class _FanfoldRow extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
-                child: SelectableText(
-                  line.text,
-                  style: TextStyle(
-                    fontFamily: context.appTypography.codeFontFamily,
-                    fontSize: layout.fontSizeCode,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
+                child: LogPayload(line.text),
               ),
             ),
           ],
@@ -474,27 +448,12 @@ class BrutalPressIndicator extends StatefulWidget {
   State<BrutalPressIndicator> createState() => _BrutalPressIndicatorState();
 }
 
-class _BrutalPressIndicatorState extends State<BrutalPressIndicator>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _c;
+class _BrutalPressIndicatorState
+    extends PendingIndicatorState<BrutalPressIndicator> {
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) {
-      _c = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 900),
-      );
-      unawaited(_c!.repeat());
-    }
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
+  Duration get period => const Duration(milliseconds: 900);
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -537,14 +496,14 @@ class _BrutalPressIndicatorState extends State<BrutalPressIndicator>
         ],
       ),
     );
-    final inner = _c == null
+    final inner = animation == null
         ? SingleChildScrollView(child: blocks)
         : SingleChildScrollView(
             child: AnimatedBuilder(
-              animation: _c!,
+              animation: animation!,
               child: blocks,
               builder: (context, child) => Opacity(
-                opacity: 0.6 + 0.4 * (1 - (_c!.value - 0.5).abs() * 2),
+                opacity: 0.6 + 0.4 * (1 - (animation!.value - 0.5).abs() * 2),
                 child: child,
               ),
             ),

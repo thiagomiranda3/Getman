@@ -78,10 +78,13 @@ class RealtimeButton extends StatelessWidget {
               backgroundColor: connected ? theme.colorScheme.error : null,
               foregroundColor: connected ? theme.colorScheme.onError : null,
               padding: EdgeInsets.symmetric(
-                horizontal: isNarrow ? 12 : layout.buttonPaddingHorizontal,
-                vertical: isNarrow ? 10 : layout.buttonPaddingVertical,
+                horizontal: isNarrow
+                    ? layout.controlSpacing
+                    : layout.buttonPaddingHorizontal,
+                vertical: layout.inputPaddingVertical,
               ),
-              minimumSize: Size.zero,
+              visualDensity: VisualDensity.standard,
+              minimumSize: Size(0, layout.controlHeight),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: Text(

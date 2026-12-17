@@ -253,10 +253,10 @@ class _SelectorButton extends StatelessWidget {
           child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: compact ? layout.tabSpacing : layout.inputPadding,
-              vertical: layout.inputPaddingVertical,
+              vertical: layout.inputPaddingVertical / 2,
             ),
             decoration: BoxDecoration(
-              color: hovering ? theme.primaryColor : null,
+              color: hovering ? theme.colorScheme.primary : null,
               border: Border.all(
                 color: theme.dividerColor,
                 width: layout.borderThin,
@@ -395,7 +395,13 @@ class _PanelMenuCard extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: Container(
-        decoration: context.appDecoration.panelBox(context),
+        // This overlay sits above other controls, without a backdrop blur.
+        decoration: context.appDecoration.panelBox(
+          context,
+          color: theme.cardColor.a < 1
+              ? theme.dialogTheme.backgroundColor
+              : null,
+        ),
         constraints: BoxConstraints(maxHeight: layout.quickListMaxHeight),
         child: Column(
           mainAxisSize: MainAxisSize.min,

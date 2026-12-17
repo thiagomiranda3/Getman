@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
@@ -207,16 +208,12 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
             style: TextStyle(fontSize: layout.fontSizeSmall),
           ),
         ),
-      const PopupMenuDivider(),
-      PopupMenuItem<String>(
-        value: _openEnvEditorValue,
-        child: Row(
-          children: [
-            Icon(Icons.tune, size: layout.smallIconSize),
-            const SizedBox(width: 6),
-            Text(context.l10n.openEnvEditor),
-          ],
-        ),
+      PopupMenuDivider(height: layout.controlSpacing),
+      actionMenuItem(
+        context,
+        _openEnvEditorValue,
+        context.l10n.openEnvEditor,
+        Icons.tune,
       ),
     ];
   }

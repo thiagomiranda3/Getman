@@ -2,7 +2,7 @@
 // shell/ANSI-C/double quoting and `\`-newline line continuations), reads its
 // flags (-X/-H/-d/--data-raw/--data-urlencode/--json/-F/-u/-b/-G/-T/...), and
 // resolves the method + body type into an HttpRequestConfigEntity. Powers
-// the URL bar's curl-paste shortcut (see url_bar.dart's `_handleUrlChanged`).
+// the URL bar's curl-paste shortcut (see url_field.dart's `_handleUrlChanged`).
 //
 // Gotchas: method/body-type are INFERRED when -X/--request isn't given
 // (HEAD if -I, GET if -G, PUT if -T/--upload-file, POST if any -d/-F/--json
@@ -11,7 +11,7 @@
 // semantics). `--next` STOPS the parse — only the first request of a chained
 // command is imported. Short-flag bundles whose letters are ALL known
 // (`-Is`, `-fsSL`, `-sXPOST`) are pre-expanded into individual flags before
-// dispatch (`_expandShortBundle`), so modeled letters like -I/-G keep their
+// dispatch (`CurlFlags.expandShortBundle`), so modeled letters like -I/-G keep their
 // meaning anywhere in the bundle; a bundle containing any unknown letter
 // stays whole and counts as one unknown flag. Once an UNKNOWN dash-flag is
 // seen, a bare domain-ish token is no longer trusted as the URL (it might be
@@ -31,367 +31,10 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_methods.dart';
 import 'package:getman/core/utils/body_type_utils.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
+import 'package:getman/core/utils/curl_flags.dart';
+import 'package:getman/core/utils/curl_tokenizer.dart';
 
 class CurlUtils {
-  /// Value-taking flags we don't model. Their argument is consumed and
-  /// discarded so it isn't mistaken for the URL — _looksLikeUrl accepts bare
-  /// domain-ish tokens, so an unconsumed value steals the URL slot and the
-  /// real URL (arriving second) is dropped (`curl -c cookies.txt https://…`
-  /// imported with url == 'cookies.txt'; `--oauth2-bearer eyJhbG.ciOiJI.x`
-  /// imported the JWT as the URL). Sorted by long-flag name, each short
-  /// alias directly before its long form. Flags UNLISTED here still can't
-  /// steal the slot outright: seeing any unknown dash-flag flips the parse
-  /// loop into requiring an explicit scheme on the URL token.
-  static const _skipValueFlags = {
-    '--abstract-unix-socket',
-    '--alt-svc',
-    '--aws-sigv4',
-    '--cacert',
-    '--capath',
-    '-E',
-    '--cert',
-    '--cert-type',
-    '--ciphers',
-    '-K',
-    '--config',
-    '--connect-timeout',
-    '--connect-to',
-    '-C',
-    '--continue-at',
-    '-c',
-    '--cookie-jar',
-    '--crlfile',
-    '--curves',
-    '--dns-interface',
-    '--dns-ipv4-addr',
-    '--dns-ipv6-addr',
-    '--dns-servers',
-    '--doh-url',
-    '-D',
-    '--dump-header',
-    '--etag-compare',
-    '--etag-save',
-    '--expect100-timeout',
-    '--happy-eyeballs-timeout-ms',
-    '--hostpubmd5',
-    '--hostpubsha256',
-    '--interface',
-    '--keepalive-time',
-    '--key',
-    '--key-type',
-    '--limit-rate',
-    '--local-port',
-    '--login-options',
-    '--mail-auth',
-    '--mail-from',
-    '--mail-rcpt',
-    '--max-filesize',
-    '--max-redirs',
-    '-m',
-    '--max-time',
-    '--netrc-file',
-    '--noproxy',
-    // The bearer token is itself domain-ish (`a.b.c` JWT shape), so before
-    // this entry it won the URL slot over the real URL.
-    '--oauth2-bearer',
-    '-o',
-    '--output',
-    '--output-dir',
-    '--pass',
-    '--pinnedpubkey',
-    '--proto',
-    '--proto-default',
-    '--proto-redir',
-    '-x',
-    '--proxy',
-    '--proxy-cacert',
-    '--proxy-capath',
-    '--proxy-cert',
-    '--proxy-cert-type',
-    '--proxy-ciphers',
-    '--proxy-crlfile',
-    '--proxy-header',
-    '--proxy-key',
-    '--proxy-key-type',
-    '--proxy-pass',
-    '--proxy-pinnedpubkey',
-    '--proxy-service-name',
-    '--proxy-tls13-ciphers',
-    '--proxy-tlsauthtype',
-    '--proxy-tlspassword',
-    '--proxy-tlsuser',
-    '-U',
-    '--proxy-user',
-    '--proxy1.0',
-    '-r',
-    '--range',
-    '--request-target',
-    '--resolve',
-    '--retry',
-    '--retry-delay',
-    '--retry-max-time',
-    '--socks4',
-    '--socks4a',
-    '--socks5',
-    '--socks5-hostname',
-    '-Y',
-    '--speed-limit',
-    '-y',
-    '--speed-time',
-    '--stderr',
-    '-t',
-    '--telnet-option',
-    '--tftp-blksize',
-    '-z',
-    '--time-cond',
-    '--tls-max',
-    '--tls13-ciphers',
-    '--tlsauthtype',
-    '--tlspassword',
-    '--tlsuser',
-    '--trace',
-    '--trace-ascii',
-    '--unix-socket',
-    // -T/--upload-file are shadowed by their modeled branch in the parse
-    // loop; kept here so a future reorder can't regress URL detection.
-    '-T',
-    '--upload-file',
-    '--url-query',
-    '--variable',
-    '-w',
-    '--write-out',
-  };
-
-  /// No-value flags we recognize and deliberately ignore. Being listed here
-  /// keeps them from tripping the unknown-flag URL guard in the parse loop
-  /// (an unknown flag might be value-taking, so after one appears a bare
-  /// domain token can no longer be trusted as the URL). curl's `--no-<opt>`
-  /// negation forms are matched by prefix at the call site, not listed.
-  static const _ignoredBooleanFlags = {
-    '-#',
-    '--progress-bar',
-    '-0',
-    '--http1.0',
-    '--http1.1',
-    '--http2',
-    '--http2-prior-knowledge',
-    '--http3',
-    '--http3-only',
-    '-1',
-    '--tlsv1',
-    '--tlsv1.0',
-    '--tlsv1.1',
-    '--tlsv1.2',
-    '--tlsv1.3',
-    '-2',
-    '--sslv2',
-    '-3',
-    '--sslv3',
-    '-4',
-    '--ipv4',
-    '-6',
-    '--ipv6',
-    '--anyauth',
-    '--basic',
-    '--digest',
-    '--negotiate',
-    '--ntlm',
-    '--ntlm-wb',
-    '--compressed',
-    '--tr-encoding',
-    '--create-dirs',
-    '--crlf',
-    '-q',
-    '--disable',
-    '--disallow-username-in-url',
-    '--doh-cert-status',
-    '--doh-insecure',
-    '-f',
-    '--fail',
-    '--fail-early',
-    '--fail-with-body',
-    '--false-start',
-    '-g',
-    '--globoff',
-    '--haproxy-protocol',
-    '-i',
-    '--include',
-    '-k',
-    '--insecure',
-    '-j',
-    '--junk-session-cookies',
-    '-L',
-    '--location',
-    '--location-trusted',
-    '-n',
-    '--netrc',
-    '--netrc-optional',
-    '-N',
-    '--no-buffer',
-    '-Z',
-    '--parallel',
-    '--parallel-immediate',
-    '--path-as-is',
-    '--post301',
-    '--post302',
-    '--post303',
-    '-J',
-    '--remote-header-name',
-    '-O',
-    '--remote-name',
-    '--remote-name-all',
-    '-R',
-    '--remote-time',
-    '--retry-all-errors',
-    '--retry-connrefused',
-    '-s',
-    '--silent',
-    '-S',
-    '--show-error',
-    '--ssl',
-    '--ssl-no-revoke',
-    '--ssl-reqd',
-    '--ssl-revoke-best-effort',
-    '--styled-output',
-    '--tcp-fastopen',
-    '--tcp-nodelay',
-    '--trace-time',
-    '-v',
-    '--verbose',
-    '--xattr',
-  };
-
-  /// Splits an argument into (flag, inlineValue): a long flag's `=value`
-  /// (`--header=X: y`) or a short flag's glued value (`-XPOST` ->
-  /// (`-X`, `POST`)). Fully-known short bundles never arrive here —
-  /// [_expandShortBundle] breaks them apart before dispatch — so a
-  /// multi-letter short token whose first letter is NOT value-taking is a
-  /// bundle with an unknown letter and passes through whole, landing in the
-  /// parse loop's unknown-flag arm. Plain tokens pass through with a null
-  /// inline value.
-  static (String, String?) _splitFlag(String raw) {
-    if (raw.startsWith('--') && raw.contains('=')) {
-      final eq = raw.indexOf('=');
-      return (raw.substring(0, eq), raw.substring(eq + 1));
-    }
-    if (raw.length > 2 &&
-        raw.startsWith('-') &&
-        !raw.startsWith('--') &&
-        _gluedShortFlags.contains(raw[1])) {
-      return ('-${raw[1]}', raw.substring(2));
-    }
-    return (raw, null);
-  }
-
-  /// Pre-expands a fully-known short-flag bundle into individual flags
-  /// processed in order. Every letter must be a known single-letter flag:
-  /// ignored booleans ([_bundleBooleanLetters]), modeled booleans
-  /// ([_modeledBooleanLetters]) and at most one TRAILING value-taking letter
-  /// from [_gluedShortFlags], which keeps its glued remainder (`-sXPOST` ->
-  /// `-s` + `-XPOST`) or, bare (`-sX POST`, `-sH 'K: v'`), takes the next
-  /// token via the caller — exactly like an unbundled short flag. So `-Is`
-  /// -> `-I -s` (HEAD), `-Gd` -> `-G -d` (query fold), `-fsSL` -> four
-  /// ignored booleans. Anything else — long flags, plain tokens, and
-  /// notably a bundle containing an UNKNOWN letter — comes back as a single
-  /// element, unchanged: the whole token then reads as one unknown flag in
-  /// the parse loop (engaging the URL scheme guard) rather than silently
-  /// applying a partial prefix.
-  static List<String> _expandShortBundle(String raw) {
-    if (raw.length <= 2 || !raw.startsWith('-') || raw.startsWith('--')) {
-      return [raw];
-    }
-    final flags = <String>[];
-    for (var i = 1; i < raw.length; i++) {
-      final letter = raw[i];
-      if (_bundleBooleanLetters.contains(letter) ||
-          _modeledBooleanLetters.contains(letter)) {
-        flags.add('-$letter');
-        continue;
-      }
-      if (_gluedShortFlags.contains(letter)) {
-        // Value-taking letter: ends the bundle, keeping any glued remainder.
-        flags.add('-${raw.substring(i)}');
-        return flags;
-      }
-      return [raw]; // unknown letter: surface the whole token untouched
-    }
-    return flags;
-  }
-
-  /// Single-letter value-taking flags that curl accepts with a glued argument
-  /// (`-XPOST`). Letters of modeled flags plus the short skip-flag letters
-  /// (`o`/`x`/`m`/... ) so `-omyfile` doesn't leak its value into URL
-  /// detection.
-  static const _gluedShortFlags = {
-    'X',
-    'H',
-    'd',
-    'A',
-    'e',
-    'b',
-    'u',
-    'F',
-    'T',
-    'o',
-    'x',
-    'm',
-    'w',
-    'c',
-    'C',
-    'D',
-    'E',
-    'K',
-    'r',
-    't',
-    'U',
-    'y',
-    'Y',
-    'z',
-  };
-
-  /// Boolean short-flag letters that may appear in a short bundle
-  /// (`-sX POST`, `-fsSL`): the single-letter spellings of
-  /// [_ignoredBooleanFlags]. [_expandShortBundle] expands each into its own
-  /// `-x` token, which the parse loop then ignores. Modeled boolean letters
-  /// (`I`/`G`) live in [_modeledBooleanLetters] instead so their semantics
-  /// are applied, never ignored.
-  static const _bundleBooleanLetters = {
-    '#',
-    '0',
-    '1',
-    '2',
-    '3',
-    '4',
-    '6',
-    'f',
-    'g',
-    'i',
-    'j',
-    'J',
-    'k',
-    'L',
-    'n',
-    'N',
-    'O',
-    'q',
-    'R',
-    's',
-    'S',
-    'v',
-    'Z',
-  };
-
-  /// Modeled boolean short-flag letters — `-I` (--head -> HEAD inference)
-  /// and `-G` (--get -> query fold). Kept apart from
-  /// [_bundleBooleanLetters] because these letters carry semantics: they may
-  /// sit ANYWHERE in a bundle (`-Is`, `-IL`, `-Gd`) and [_expandShortBundle]
-  /// surfaces each as its own token so the modeled branch in
-  /// `_CurlParseState.applyMethodOrUrlFlag` still fires. (The old
-  /// trailing-letter-only bundle scan turned `-Is example.com` into one
-  /// unknown flag, tripping the URL scheme guard and killing the import.)
-  /// Add any future modeled boolean short flag here too.
-  static const _modeledBooleanLetters = {'G', 'I'};
-
   static final RegExp _domainish = RegExp(r'^[\w.-]+\.[\w.-]+');
   static final RegExp _hostPort = RegExp(r'^[\w.-]+:\d+');
 
@@ -402,34 +45,27 @@ class CurlUtils {
     // Tokenize first; the first token tells us whether this really is a curl
     // invocation. The tokenizer handles leading whitespace, shell quoting, and
     // `\`-newline line continuations.
-    final args = _tokenize(curl);
-    if (args.isEmpty || args[0].toLowerCase() != 'curl') {
+    final args = tokenizeCurl(curl).iterator;
+    if (!args.moveNext() || args.current.toLowerCase() != 'curl') {
       return null;
     }
 
     final state = _CurlParseState();
 
     outer:
-    for (var i = 1; i < args.length; i++) {
+    while (args.moveNext()) {
       // Fully-known short bundles (`-Is`, `-Gd`, `-fsSL`, `-sXPOST`) expand
       // into individual flags processed in order, so modeled letters (I/G)
       // keep their meaning anywhere in the bundle; any other token comes
       // back as a single element, unchanged.
-      for (final raw in _expandShortBundle(args[i])) {
+      for (final raw in CurlFlags.expandShortBundle(args.current)) {
         // Split a long flag's inline value (`--header=X: y` ->
         // (`--header`, `X: y`)) or a short flag's glued value (`-XPOST`).
-        final (flag, inlineValue) = _splitFlag(raw);
+        final (flag, inlineValue) = CurlFlags.splitFlag(raw);
 
-        // Reads the value for a value-taking flag: the inline/glued value if
-        // present, else the next token. Returns null if neither exists.
-        // Bundle expansion guarantees only the LAST flag of a bundle can be
-        // value-taking, so consuming args[i + 1] here never skips an
-        // expanded flag.
-        String? takeValue() {
-          if (inlineValue != null) return inlineValue;
-          if (i + 1 < args.length) return args[++i];
-          return null;
-        }
+        // Only the last flag in a bundle can consume another token.
+        String? takeValue() =>
+            inlineValue ?? (args.moveNext() ? args.current : null);
 
         if (flag == '--next' || flag == '-:') {
           // `--next` starts a SECOND independent request on the same command
@@ -437,19 +73,14 @@ class CurlUtils {
           // first request only.
           break outer;
         }
-        // The three modeled flag families are disjoint sets, so dispatch
-        // order between them cannot change behavior — each token matches at
-        // most one. They MUST run before the _skipValueFlags check:
-        // -T/--upload-file are listed there too and would otherwise lose
-        // their modeled semantics.
         if (state.applyMethodOrUrlFlag(flag, takeValue) ||
             state.applyDataFlag(flag, takeValue) ||
             state.applyHeaderOrAuthFlag(flag, takeValue)) {
           continue;
         }
-        if (_skipValueFlags.contains(flag)) {
+        if (CurlFlags.skippedValues.contains(flag)) {
           takeValue(); // consume + discard the unmodeled value
-        } else if (_ignoredBooleanFlags.contains(flag) ||
+        } else if (CurlFlags.ignoredBooleans.contains(flag) ||
             flag.startsWith('--no-')) {
           // Recognized no-value flag (or curl's `--no-<option>` negation
           // form): ignore it WITHOUT engaging the unknown-flag URL guard
@@ -468,24 +99,11 @@ class CurlUtils {
       }
     }
 
-    // ---- Method inference (when -X/--request was not given) ----
-    var method = state.method;
-    if (!state.explicitMethod) {
-      if (state.headRequest) {
-        method = 'HEAD';
-      } else if (state.forceGet) {
-        method = 'GET';
-      } else if (state.uploadFile) {
-        method = 'PUT';
-      } else if (state.hasData || state.hasForm) {
-        method = 'POST';
-      } else {
-        method = 'GET';
-      }
-    }
-    method ??= 'GET';
-    method = _clampMethod(method);
+    return _assemble(state, id);
+  }
 
+  static HttpRequestConfigEntity? _assemble(_CurlParseState state, String id) {
+    final method = _clampMethod(state.inferredMethod);
     // ---- Body assembly ----
     // curl concatenates plain -d/--data values with '&'.
     var body = state.dataParts.join('&');
@@ -496,8 +114,6 @@ class CurlUtils {
       final sep = url.contains('?') ? '&' : '?';
       url = '$url$sep$body';
       body = '';
-      state.dataParts.clear();
-      state.hasData = false;
     }
 
     if (url.isEmpty) return null;
@@ -700,18 +316,13 @@ class CurlUtils {
     for (var i = 0; i < s.length; i++) {
       if (s.codeUnitAt(i) != 0x25) continue; // '%'
       if (i + 2 >= s.length) return false;
-      if (!_isHexDigit(s.codeUnitAt(i + 1)) ||
-          !_isHexDigit(s.codeUnitAt(i + 2))) {
+      if (!isHexDigit(s.codeUnitAt(i + 1)) ||
+          !isHexDigit(s.codeUnitAt(i + 2))) {
         return false;
       }
     }
     return true;
   }
-
-  static bool _isHexDigit(int c) =>
-      (c >= 0x30 && c <= 0x39) || // 0-9
-      (c >= 0x41 && c <= 0x46) || // A-F
-      (c >= 0x61 && c <= 0x66); // a-f
 
   /// `name=value` -> `name=<encoded value>`; bare token -> fully encoded;
   /// a leading `=` (`=value`) -> encoded value only, the `=` is dropped (curl
@@ -751,181 +362,6 @@ class CurlUtils {
     return _domainish.hasMatch(s) || _hostPort.hasMatch(s);
   }
 
-  /// Shell-style tokenizer. Handles:
-  /// - single quotes `'...'`: literal, may span newlines, no escapes inside;
-  /// - ANSI-C quotes `$'...'`: `\`-escapes honored (`\'`, `\\`, `\"`, `\n`,
-  ///   `\t`, `\r`, `\xHH`, `\uXXXX`); unknown escapes keep the backslash.
-  ///   Emitted by Chrome/Firefox's "Copy as cURL" whenever the body contains
-  ///   an apostrophe (e.g. `--data-raw $'{"name":"O\'Brien"}'`);
-  /// - double quotes `"..."`: may span newlines, with `\` escapes (`\"`, `\\`,
-  ///   `\$`, `` \` ``); other escapes keep the backslash;
-  /// - unquoted `\<char>` escapes that char;
-  /// - a `\` immediately before a newline is a line continuation (both dropped);
-  /// - whitespace (incl. newlines) separates tokens outside quotes.
-  static List<String> _tokenize(String input) {
-    final tokens = <String>[];
-    final buffer = StringBuffer();
-    var hasToken = false; // distinguishes `''` (empty token) from no token
-    final chars = input.runes.toList();
-
-    void flush() {
-      if (hasToken) {
-        tokens.add(buffer.toString());
-        buffer.clear();
-        hasToken = false;
-      }
-    }
-
-    var i = 0;
-    while (i < chars.length) {
-      final c = chars[i];
-
-      if (c == 0x24 && i + 1 < chars.length && chars[i + 1] == 0x27) {
-        // ANSI-C quoting: $'...'.
-        hasToken = true;
-        i += 2; // skip `$'`
-        while (i < chars.length && chars[i] != 0x27) {
-          if (chars[i] == 0x5C && i + 1 < chars.length) {
-            final next = chars[i + 1];
-            if (next == 0x27 || next == 0x5C || next == 0x22) {
-              // \' \\ \"  -> literal escaped char
-              buffer.writeCharCode(next);
-              i += 2;
-            } else if (next == 0x6E) {
-              buffer.writeCharCode(0x0A); // \n
-              i += 2;
-            } else if (next == 0x74) {
-              buffer.writeCharCode(0x09); // \t
-              i += 2;
-            } else if (next == 0x72) {
-              buffer.writeCharCode(0x0D); // \r
-              i += 2;
-            } else if (next == 0x78 &&
-                i + 3 < chars.length &&
-                _isHexDigit(chars[i + 2]) &&
-                _isHexDigit(chars[i + 3])) {
-              // \xHH
-              final code = int.parse(
-                String.fromCharCodes([chars[i + 2], chars[i + 3]]),
-                radix: 16,
-              );
-              buffer.writeCharCode(code);
-              i += 4;
-            } else if (next == 0x75 &&
-                i + 5 < chars.length &&
-                _isHexDigit(chars[i + 2]) &&
-                _isHexDigit(chars[i + 3]) &&
-                _isHexDigit(chars[i + 4]) &&
-                _isHexDigit(chars[i + 5])) {
-              // \uXXXX
-              final code = int.parse(
-                String.fromCharCodes([
-                  chars[i + 2],
-                  chars[i + 3],
-                  chars[i + 4],
-                  chars[i + 5],
-                ]),
-                radix: 16,
-              );
-              buffer.writeCharCode(code);
-              i += 6;
-            } else {
-              // Unknown escape: keep the backslash verbatim (shell behavior).
-              buffer.writeCharCode(0x5C);
-              i++;
-            }
-            continue;
-          }
-          buffer.writeCharCode(chars[i]);
-          i++;
-        }
-        i++; // skip closing quote (tolerate EOF)
-      } else if (c == 0x27) {
-        // Single quote: copy verbatim until the closing quote.
-        hasToken = true;
-        i++;
-        while (i < chars.length && chars[i] != 0x27) {
-          buffer.writeCharCode(chars[i]);
-          i++;
-        }
-        i++; // skip closing quote (tolerate EOF)
-      } else if (c == 0x22) {
-        // Double quote: honor backslash escapes.
-        hasToken = true;
-        i++;
-        while (i < chars.length && chars[i] != 0x22) {
-          if (chars[i] == 0x5C && i + 1 < chars.length) {
-            final next = chars[i + 1];
-            if (next == 0x22 || next == 0x5C || next == 0x24 || next == 0x60) {
-              // \" \\ \$ \`  -> literal escaped char
-              buffer.writeCharCode(next);
-              i += 2;
-              continue;
-            }
-            if (next == 0x0A) {
-              // backslash-newline inside double quotes: line continuation
-              i += 2;
-              continue;
-            }
-            // Unknown escape: keep the backslash (shell behavior).
-            buffer.writeCharCode(0x5C);
-            i++;
-            continue;
-          }
-          buffer.writeCharCode(chars[i]);
-          i++;
-        }
-        i++; // skip closing quote (tolerate EOF)
-      } else if (c == 0x5C) {
-        // Backslash outside quotes.
-        if (i + 1 < chars.length) {
-          final next = chars[i + 1];
-          if (next == 0x0A) {
-            // Line continuation: drop `\` + newline.
-            i += 2;
-            continue;
-          }
-          if (next == 0x0D && i + 2 < chars.length && chars[i + 2] == 0x0A) {
-            // CRLF line continuation.
-            i += 3;
-            continue;
-          }
-          if (!hasToken && (next == 0x20 || next == 0x09)) {
-            // A backslash at a token boundary followed by horizontal whitespace
-            // is a line continuation whose newline was collapsed to a space by
-            // a single-line text field on paste — web/Windows do this, macOS
-            // keeps the newline. Drop it like a real `\`+newline so the trailing
-            // flags aren't swallowed. A mid-token `\ ` (hasToken) is left as a
-            // genuine escaped space below.
-            i += 2;
-            continue;
-          }
-          // Escape the next char (e.g. `\ ` -> space inside a token).
-          hasToken = true;
-          buffer.writeCharCode(next);
-          i += 2;
-          continue;
-        }
-        i++; // trailing backslash at EOF: drop it
-      } else if (_isWhitespace(c)) {
-        flush();
-        i++;
-      } else {
-        hasToken = true;
-        buffer.writeCharCode(c);
-        i++;
-      }
-    }
-    flush();
-    return tokens;
-  }
-
-  static bool _isWhitespace(int c) =>
-      c == 0x20 || // space
-      c == 0x09 || // tab
-      c == 0x0A || // newline
-      c == 0x0D; // carriage return
-
   /// Generates a curl command from an [HttpRequestConfigEntity]. Delegates to
   /// [CodeGenService] so auth and body-type are reflected (single source of
   /// truth for code generation).
@@ -941,8 +377,15 @@ class CurlUtils {
 /// the inline chain: the families are disjoint flag sets, so per-token
 /// dispatch order between them cannot matter.
 class _CurlParseState {
-  bool explicitMethod = false;
   String? method;
+  String get inferredMethod {
+    if (method != null) return method!;
+    if (headRequest) return 'HEAD';
+    if (forceGet) return 'GET';
+    if (uploadFile) return 'PUT';
+    return hasData || hasForm ? 'POST' : 'GET';
+  }
+
   String url = '';
   final Map<String, String> headers = {};
   final List<String> dataParts = [];
@@ -986,22 +429,12 @@ class _CurlParseState {
   bool applyMethodOrUrlFlag(String flag, String? Function() takeValue) {
     if (flag == '-X' || flag == '--request') {
       final v = takeValue();
-      if (v != null) {
-        method = v.toUpperCase();
-        explicitMethod = true;
-      }
+      if (v != null) method = v.toUpperCase();
     } else if (flag == '-G' || flag == '--get') {
       forceGet = true;
     } else if (flag == '-I' || flag == '--head') {
       headRequest = true;
-    } else if (flag == '-T') {
-      // -T <file>: upload (PUT). Best effort: capture as a binary body.
-      final v = takeValue();
-      if (v != null) {
-        uploadFile = true;
-        bodyFilePath = v;
-      }
-    } else if (flag == '--upload-file') {
+    } else if (flag == '-T' || flag == '--upload-file') {
       final v = takeValue();
       if (v != null) {
         uploadFile = true;

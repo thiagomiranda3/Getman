@@ -142,6 +142,18 @@ void main() {
     verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
   });
 
+  testWidgets('moving the highlight preserves the result tiles', (
+    tester,
+  ) async {
+    await pump(tester);
+    final row = find.byType(ListTile).first;
+    final before = tester.widget<ListTile>(row);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(tester.widget<ListTile>(row), same(before));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('arrow keys move the highlight; Enter runs the highlighted row', (
     tester,
   ) async {

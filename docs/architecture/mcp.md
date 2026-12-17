@@ -94,6 +94,11 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   outlive the tool call. Use getman_diagnose and getman_get_response to
   check completion. HTTP sends still check preflight and script trust.
   Full access grants send approval at session start.
+  The `agent_*_commands.dart` parts group private extensions on `_Editor` by
+  workspace, tabs, collections, connections, library, preferences and search.
+  Library commands use `compute` for HAR and HTTP imports and Postman export.
+  After asynchronous conversions, `guard()` rechecks the session before
+  opening a tab or returning the result.
 - `agent_window.dart` renders the Flutter RepaintBoundary to a PNG MCP
   image and routes pointer, focus and text events inside the app. It
   excludes the session management dialog and does not synthesize OS events.

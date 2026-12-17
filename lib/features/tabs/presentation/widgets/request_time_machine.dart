@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
-import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -154,7 +153,6 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.appLayout;
     final s = context.l10n;
     final items = _items;
     final events =
@@ -165,139 +163,127 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
               in _tab?.responseHistory ?? const <ResponseHistoryEntry>[])
             (at: send.capturedAt, revision: null, sent: send),
         ]..sort((a, b) => b.at.compareTo(a.at));
-    return ResponsiveDialogScaffold(
-      title: Text(s.timeMachine),
-      content: SizedBox(
-        width: layout.settingsDialogWidth,
-        height: layout.settingsDialogHeight,
-        child: ListView(
-          children: [
-            Text(s.versionsHint),
-            SizedBox(height: layout.tabSpacing),
-            FilledButton.icon(
-              icon: const Icon(Icons.bookmark_add_outlined),
-              label: Text(s.newCheckpoint),
-              onPressed: () => unawaited(
-                NamePromptDialog.show(
-                  context,
-                  title: s.newCheckpoint,
-                  onConfirm: (name) => unawaited(_refresh(name: name)),
+    return ToolDialog(
+      s.timeMachine,
+      [
+        Text(s.versionsHint),
+        if (_failed)
+          Text(s.journalError)
+        else if (items == null)
+          const LinearProgressIndicator()
+        else if (events.isEmpty)
+          Text(s.emptyVersions)
+        else ...[
+          for (final event in events)
+            if (event.sent case final sent?)
+              ListTile(
+                leading: const Icon(Icons.send_outlined),
+                title: Text(
+                  '${s.workSent} · ${sent.response.statusCode} '
+                  '· ${sent.response.durationMs} ms',
                 ),
-              ),
-            ),
-            SizedBox(height: layout.sectionSpacing),
-            if (_failed)
-              Text(s.journalError)
-            else if (items == null)
-              const LinearProgressIndicator()
-            else if (events.isEmpty)
-              Text(s.emptyVersions)
-            else ...[
-              for (final event in events)
-                if (event.sent case final sent?)
-                  ListTile(
-                    leading: const Icon(Icons.send_outlined),
-                    title: Text(
-                      '${s.workSent} · ${sent.response.statusCode} '
-                      '· ${sent.response.durationMs} ms',
+                subtitle: Text(
+                  DateTime.fromMillisecondsSinceEpoch(
+                    event.at,
+                  ).toString().split('.').first,
+                ),
+                onTap: () {
+                  widget.bloc.add(
+                    ViewResponseHistoryEntry(
+                      tabId: widget.tabId,
+                      entryId: sent.id,
                     ),
-                    subtitle: Text(
-                      DateTime.fromMillisecondsSinceEpoch(
-                        event.at,
-                      ).toString().split('.').first,
-                    ),
-                    onTap: () {
-                      widget.bloc.add(
-                        ViewResponseHistoryEntry(
-                          tabId: widget.tabId,
-                          entryId: sent.id,
-                        ),
-                      );
-                      Navigator.pop(context);
-                    },
-                  )
-                else if (event.revision case final item?)
-                  ListTile(
-                    leading: Icon(
-                      item.name == null
-                          ? Icons.edit_outlined
-                          : Icons.bookmark_outline,
-                    ),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      item.name ?? s.autoSnapshot,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${_date(item)}\n${item.config.method} '
-                      '${item.config.url.split('?').first}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => unawaited(_compare(item)),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: s.workParts,
-                          icon: const Icon(Icons.tune),
-                          onPressed: () async {
-                            final live = _tab;
-                            if (live == null) return;
-                            final selected = await _chooseParts(
-                              context,
+                  );
+                  Navigator.pop(context);
+                },
+              )
+            else if (event.revision case final item?)
+              ListTile(
+                leading: Icon(
+                  item.name == null
+                      ? Icons.edit_outlined
+                      : Icons.bookmark_outline,
+                ),
+                title: Text(
+                  item.name ?? s.autoSnapshot,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${_date(item)}\n${item.config.method} '
+                  '${item.config.url.split('?').first}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => unawaited(_compare(item)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: s.workParts,
+                      icon: const Icon(Icons.tune),
+                      onPressed: () async {
+                        final live = _tab;
+                        if (live == null) return;
+                        final selected = await _chooseParts(
+                          context,
+                          live.config,
+                          item.config,
+                          playground: false,
+                        );
+                        if (selected == null ||
+                            !context.mounted ||
+                            _tab?.config != live.config) {
+                          return;
+                        }
+                        widget.bloc.add(
+                          RestoreRevision(
+                            live.tabId,
+                            mergeRequest(
                               live.config,
                               item.config,
-                              playground: false,
-                            );
-                            if (selected == null ||
-                                !context.mounted ||
-                                _tab?.config != live.config) {
-                              return;
-                            }
-                            widget.bloc.add(
-                              RestoreRevision(
-                                live.tabId,
-                                mergeRequest(
-                                  live.config,
-                                  item.config,
-                                  selected,
-                                ),
-                              ),
-                            );
-                            Navigator.pop(context);
-                          },
-                        ),
-                        IconButton(
-                          tooltip: s.restoreVersion,
-                          icon: const Icon(Icons.restore),
-                          onPressed: () => unawaited(_restore(item)),
-                        ),
-                      ],
+                              selected,
+                            ),
+                          ),
+                        );
+                        Navigator.pop(context);
+                      },
                     ),
-                  ),
-              if (items.isNotEmpty)
-                TextButton(
-                  onPressed: () => unawaited(
-                    ConfirmDialog.show(
-                      context,
-                      title: s.timeMachine,
-                      message: s.clearVersions,
-                      confirmLabel: s.delete,
-                      onConfirm: () => unawaited(_refresh(clear: true)),
+                    IconButton(
+                      tooltip: s.restoreVersion,
+                      icon: const Icon(Icons.restore),
+                      onPressed: () => unawaited(_restore(item)),
                     ),
-                  ),
-                  child: Text(s.clear),
+                  ],
                 ),
-            ],
-          ],
-        ),
-      ),
+              ),
+          if (items.isNotEmpty)
+            TextButton(
+              onPressed: () => unawaited(
+                ConfirmDialog.show(
+                  context,
+                  title: s.timeMachine,
+                  message: s.clearVersions,
+                  confirmLabel: s.delete,
+                  onConfirm: () => unawaited(_refresh(clear: true)),
+                ),
+              ),
+              child: Text(s.clear),
+            ),
+        ],
+      ],
+      icon: Icons.history,
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(s.close),
+        FilledButton.icon(
+          icon: const Icon(Icons.bookmark_add_outlined),
+          label: Text(s.newCheckpoint),
+          onPressed: () => unawaited(
+            NamePromptDialog.show(
+              context,
+              title: s.newCheckpoint,
+              onConfirm: (name) => unawaited(_refresh(name: name)),
+            ),
+          ),
         ),
       ],
     );
@@ -386,6 +372,7 @@ Future<Set<RequestPart>?> _chooseParts(
                   },
           ),
         ],
+        icon: playground ? Icons.merge : Icons.tune,
         actions: [
           FilledButton(
             onPressed: parts.isEmpty ? null : () => Navigator.pop(ctx, parts),

@@ -275,7 +275,7 @@ ThemeData draculaTheme(
         borderRadius: BorderRadius.circular(shape.inputRadius),
       ),
       labelStyle: TextStyle(color: textSoft, fontWeight: FontWeight.w600),
-      hintStyle: TextStyle(color: textSoft.withValues(alpha: 0.7)),
+      hintStyle: TextStyle(color: textSoft),
       contentPadding: EdgeInsets.symmetric(
         horizontal: layout.inputPadding,
         vertical: layout.inputPadding,

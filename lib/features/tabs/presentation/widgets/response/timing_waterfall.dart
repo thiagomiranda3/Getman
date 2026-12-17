@@ -54,22 +54,25 @@ class TimingWaterfall extends StatelessWidget {
                       SizedBox(height: layout.tabSpacing),
                       SizedBox(
                         height: layout.smallIconSize,
-                        child: Row(
-                          children: [
-                            if (start > 0) Spacer(flex: start),
-                            if (elapsed > 0)
-                              Expanded(
-                                flex: elapsed,
-                                child: ColoredBox(
-                                  color: i.isEven
-                                      ? colors.primary
-                                      : colors.secondary,
-                                  child: const SizedBox.expand(),
+                        child: ColoredBox(
+                          color: colors.surfaceContainerHighest,
+                          child: Row(
+                            children: [
+                              if (start > 0) Spacer(flex: start),
+                              if (elapsed > 0)
+                                Expanded(
+                                  flex: elapsed,
+                                  child: ColoredBox(
+                                    color: i.isEven
+                                        ? colors.primary
+                                        : colors.secondary,
+                                    child: const SizedBox.expand(),
+                                  ),
                                 ),
-                              ),
-                            if (times[i] < times.last)
-                              Spacer(flex: times.last - times[i]),
-                          ],
+                              if (times[i] < times.last)
+                                Spacer(flex: times.last - times[i]),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -78,7 +81,10 @@ class TimingWaterfall extends StatelessWidget {
               }
 
               return ResponsiveDialogScaffold(
-                title: Text(strings.timingTitle),
+                title: DialogHeading(
+                  Icons.waterfall_chart,
+                  strings.timingTitle,
+                ),
                 content: SizedBox(
                   width: layout.dialogWidth,
                   child: SingleChildScrollView(
@@ -109,6 +115,7 @@ class TimingWaterfall extends StatelessWidget {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: context.appLayout.tabSpacing,
           children: [
             child,
             Icon(Icons.waterfall_chart, size: context.appLayout.smallIconSize),

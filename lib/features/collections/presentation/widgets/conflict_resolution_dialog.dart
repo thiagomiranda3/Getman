@@ -241,8 +241,12 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
           title: Text(context.l10n.resolving(state.batch + 1)),
           content: SizedBox(
             width: layout.dialogWidth,
-            height: layout.settingsDialogHeight,
-            child: _content(context, state),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: layout.settingsDialogHeight,
+              ),
+              child: _content(context, state),
+            ),
           ),
           actions: [
             TextButton(
@@ -275,6 +279,7 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
       case ConflictStatus.error:
         final layout = context.appLayout;
         return ListView.separated(
+          shrinkWrap: true,
           itemCount: state.conflicts.length,
           separatorBuilder: (_, _) => SizedBox(height: layout.tabSpacing),
           itemBuilder: (context, i) => _fileTile(context, state.conflicts[i]),

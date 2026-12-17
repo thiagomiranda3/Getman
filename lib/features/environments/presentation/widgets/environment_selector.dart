@@ -78,13 +78,14 @@ class _SelectorButton extends StatelessWidget {
         envSwitcherHint,
       ),
       position: PopupMenuPosition.under,
+      offset: Offset(0, layout.tabSpacing),
       color: theme.colorScheme.surface,
       onSelected: (value) => _onSelected(context, value),
       itemBuilder: _menuItems,
       child: Container(
         padding: EdgeInsets.symmetric(
-          horizontal: iconOnly ? 8 : layout.inputPadding,
-          vertical: layout.inputPaddingVertical,
+          horizontal: iconOnly ? layout.tabSpacing : layout.inputPadding,
+          vertical: layout.inputPaddingVertical / 2,
         ),
         decoration: BoxDecoration(
           border: Border.all(
@@ -102,7 +103,7 @@ class _SelectorButton extends StatelessWidget {
               color: theme.colorScheme.onSurface,
             ),
             if (!iconOnly) ...[
-              const SizedBox(width: 6),
+              SizedBox(width: layout.tabSpacing),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 120),
                 child: Text(
@@ -143,7 +144,7 @@ class _SelectorButton extends StatelessWidget {
               )
             else
               SizedBox(width: layout.smallIconSize),
-            const SizedBox(width: 6),
+            SizedBox(width: layout.tabSpacing),
             Text(context.l10n.noEnvironment),
           ],
         ),
@@ -162,7 +163,7 @@ class _SelectorButton extends StatelessWidget {
                 )
               else
                 SizedBox(width: layout.smallIconSize),
-              const SizedBox(width: 6),
+              SizedBox(width: layout.tabSpacing),
               Flexible(child: Text(env.name, overflow: TextOverflow.ellipsis)),
             ],
           ),
@@ -173,8 +174,8 @@ class _SelectorButton extends StatelessWidget {
         child: Row(
           children: [
             Icon(Icons.tune, size: layout.smallIconSize),
-            const SizedBox(width: 6),
-            Text(context.l10n.manageEnvs),
+            SizedBox(width: layout.tabSpacing),
+            Flexible(child: Text(context.l10n.manageEnvs)),
           ],
         ),
       ),

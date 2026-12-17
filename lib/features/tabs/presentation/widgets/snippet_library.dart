@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -73,46 +74,66 @@ Future<void> showSnippets(BuildContext context, String? id) async {
           );
         }
 
-        return ToolDialog(s.workSnippets, [
-          Text(s.workSnippetWarn),
-          if (state.error) Text(s.journalError),
-          FilledButton.icon(
-            onPressed: () => unawaited(_edit(ctx, id, cubit)),
-            icon: const Icon(Icons.add),
-            label: Text(s.workNewSnippet),
-          ),
-          for (final e in state.data.snippets.entries)
-            ExpansionTile(
-              title: Text(e.key),
-              subtitle: Text(_label(s, e.value.kind)),
-              children: [
-                SelectableText(e.value.text),
-                Wrap(
-                  children: [
-                    if (id != null) ...[
-                      TextButton(
-                        onPressed: () => apply(e.value, replace: false),
-                        child: Text(s.workAppend),
+        return ToolDialog(
+          s.workSnippets,
+          [
+            Text(s.workSnippetWarn),
+            if (state.error) Text(s.journalError),
+            for (final e in state.data.snippets.entries)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.all(ctx.appLayout.controlSpacing),
+                expandedAlignment: AlignmentDirectional.centerStart,
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                title: Text(e.key),
+                subtitle: Text(_label(s, e.value.kind)),
+                children: [
+                  SelectableText(
+                    e.value.text,
+                    style: TextStyle(
+                      fontFamily: ctx.appTypography.codeFontFamily,
+                      fontSize: ctx.appLayout.fontSizeCode,
+                    ),
+                  ),
+                  SizedBox(height: ctx.appLayout.controlSpacing),
+                  Wrap(
+                    spacing: ctx.appLayout.tabSpacing,
+                    runSpacing: ctx.appLayout.tabSpacing,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (id != null) ...[
+                        TextButton(
+                          onPressed: () => apply(e.value, replace: false),
+                          child: Text(s.workAppend),
+                        ),
+                        TextButton(
+                          onPressed: () => apply(e.value, replace: true),
+                          child: Text(s.workReplace),
+                        ),
+                      ],
+                      IconButton(
+                        onPressed: () => _edit(ctx, id, cubit, name: e.key),
+                        icon: const Icon(Icons.edit),
                       ),
-                      TextButton(
-                        onPressed: () => apply(e.value, replace: true),
-                        child: Text(s.workReplace),
+                      IconButton(
+                        tooltip: s.delete,
+                        onPressed: () => remove(e.key, e.value),
+                        icon: const Icon(Icons.delete_outline),
                       ),
                     ],
-                    IconButton(
-                      onPressed: () => _edit(ctx, id, cubit, name: e.key),
-                      icon: const Icon(Icons.edit),
-                    ),
-                    IconButton(
-                      tooltip: s.delete,
-                      onPressed: () => remove(e.key, e.value),
-                      icon: const Icon(Icons.delete_outline),
-                    ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
+          ],
+          icon: Icons.code,
+          actions: [
+            FilledButton.icon(
+              onPressed: () => unawaited(_edit(ctx, id, cubit)),
+              icon: const Icon(Icons.add),
+              label: Text(s.workNewSnippet),
             ),
-        ]);
+          ],
+        );
       },
     ),
   );
@@ -182,6 +203,7 @@ Future<void> _edit(
           ),
           if (invalid) Text(s.workInvalid),
         ],
+        icon: Icons.code,
         actions: [
           FilledButton(
             onPressed: () {

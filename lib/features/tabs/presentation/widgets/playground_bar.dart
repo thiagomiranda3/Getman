@@ -32,59 +32,65 @@ class PlaygroundBar extends StatelessWidget {
     if (!active) return const SizedBox.shrink();
     final s = context.l10n;
     final bloc = context.read<TabsBloc>();
-    return Row(
-      children: [
-        Expanded(
-          child: Tooltip(
-            message: s.scratchHint,
-            child: Text(
-              s.playground,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: context.appTypography.titleWeight),
+    final layout = context.appLayout;
+    return Padding(
+      padding: EdgeInsets.only(bottom: layout.tabSpacing),
+      child: Row(
+        children: [
+          Icon(Icons.science_outlined, size: layout.smallIconSize),
+          SizedBox(width: layout.tabSpacing),
+          Expanded(
+            child: Tooltip(
+              message: s.scratchHint,
+              child: Text(
+                s.playground,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: context.appTypography.titleWeight),
+              ),
             ),
           ),
-        ),
-        IconButton(
-          tooltip: s.applyOriginal,
-          icon: const Icon(Icons.publish_outlined),
-          onPressed: !canApply
-              ? null
-              : () => unawaited(
-                  ConfirmDialog.show(
-                    context,
-                    title: s.applyOriginal,
-                    message: s.applyOriginalConfirm,
-                    confirmLabel: s.applyOriginal,
-                    onConfirm: () => bloc.add(ApplyPlayground(tabId)),
+          IconButton(
+            tooltip: s.applyOriginal,
+            icon: const Icon(Icons.publish_outlined),
+            onPressed: !canApply
+                ? null
+                : () => unawaited(
+                    ConfirmDialog.show(
+                      context,
+                      title: s.applyOriginal,
+                      message: s.applyOriginalConfirm,
+                      confirmLabel: s.applyOriginal,
+                      onConfirm: () => bloc.add(ApplyPlayground(tabId)),
+                    ),
                   ),
-                ),
-        ),
-        IconButton(
-          tooltip: s.workMerge,
-          icon: const Icon(Icons.merge),
-          onPressed: !canApply
-              ? null
-              : () => unawaited(mergePlayground(context, tabId)),
-        ),
-        IconButton(
-          tooltip: s.saveNewRequest,
-          icon: const Icon(Icons.save_as_outlined),
-          onPressed: onSave,
-        ),
-        IconButton(
-          tooltip: s.discard,
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () => unawaited(
-            ConfirmDialog.show(
-              context,
-              title: s.playground,
-              message: s.discardScratch,
-              confirmLabel: s.discard,
-              onConfirm: () => bloc.add(RemoveTab(tabId)),
+          ),
+          IconButton(
+            tooltip: s.workMerge,
+            icon: const Icon(Icons.merge),
+            onPressed: !canApply
+                ? null
+                : () => unawaited(mergePlayground(context, tabId)),
+          ),
+          IconButton(
+            tooltip: s.saveNewRequest,
+            icon: const Icon(Icons.save_as_outlined),
+            onPressed: onSave,
+          ),
+          IconButton(
+            tooltip: s.discard,
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => unawaited(
+              ConfirmDialog.show(
+                context,
+                title: s.playground,
+                message: s.discardScratch,
+                confirmLabel: s.discard,
+                onConfirm: () => bloc.add(RemoveTab(tabId)),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
