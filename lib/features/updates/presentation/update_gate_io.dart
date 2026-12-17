@@ -71,6 +71,8 @@ class UpdateGate extends StatefulWidget {
 
 class _UpdateGateState extends State<UpdateGate> {
   String? _currentVersion;
+  Timer? _startupRetry;
+  bool _checking = false;
 
   /// The installer download target, remembered by [_downloadLocationFor] so
   /// the finish/error paths can launch it or name it in messages.
@@ -131,6 +133,7 @@ class _UpdateGateState extends State<UpdateGate> {
 
   @override
   void dispose() {
+    _startupRetry?.cancel();
     _downloadWatchdog?.cancel();
     super.dispose();
   }
@@ -179,7 +182,10 @@ class _UpdateGateState extends State<UpdateGate> {
             // `..` to the closure's return value.
             _updatStartUpdate = startUpdate;
             controller
-              ..triggerCheck = checkForUpdate
+              ..triggerCheck = () {
+                // A manual check can share the pending automatic result.
+                if (!_checking) checkForUpdate();
+              }
               ..dismiss = dismissUpdate
               ..startUpdate = () {
                 return _installsInApp
@@ -225,12 +231,25 @@ class _UpdateGateState extends State<UpdateGate> {
     if (!controller.manualInFlight && !settings.checkForUpdatesOnStartup) {
       return null;
     }
-    final strings = context.l10n;
-    final release = await controller.fetchLatestRelease(_platform);
-    if (release == null) {
-      throw StateError(strings.fetchReleaseFailed);
+    _startupRetry?.cancel();
+    _checking = true;
+    try {
+      final release = await controller.fetchLatestRelease(_platform);
+      if (!mounted) return null;
+      if (release == null) {
+        if (!controller.manualInFlight) {
+          // Keep the spent timer as a one-retry limit for this session.
+          // The normal check path re-reads preferences before any request.
+          _startupRetry ??= Timer(const Duration(minutes: 5), () {
+            if (mounted) controller.triggerCheck?.call();
+          });
+        }
+        throw StateError(context.l10n.fetchReleaseFailed);
+      }
+      return release.version;
+    } finally {
+      _checking = false;
     }
-    return release.version;
   }
 
   /// Opens the release download in the user's default browser instead of

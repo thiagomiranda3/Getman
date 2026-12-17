@@ -16,6 +16,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/updates/domain/entities/release_info.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
@@ -30,8 +31,16 @@ import 'package:provider/provider.dart';
 /// null) — this is the case `_getLatestVersion` must turn into a thrown
 /// error rather than a silent null.
 class _FailingRepo implements UpdateRepository {
+  int calls = 0;
+  ReleaseInfo? result;
+  Completer<ReleaseInfo?>? pending;
+
   @override
-  Future<ReleaseInfo?> fetchLatestRelease(UpdatePlatform p) async => null;
+  Future<ReleaseInfo?> fetchLatestRelease(UpdatePlatform p) async {
+    calls++;
+    if (pending case final request?) return await request.future;
+    return result;
+  }
 }
 
 class _ReleaseRepo implements UpdateRepository {
@@ -84,6 +93,103 @@ void main() {
       ),
     );
   }
+
+  group('silent startup retry', () {
+    late _FailingRepo repo;
+    late SettingsBloc settings;
+    late UpdateController controller;
+    const delay = Duration(minutes: 5);
+
+    setUp(() {
+      repo = _FailingRepo();
+      settings = buildSettingsBloc();
+      controller = UpdateController(repo);
+    });
+
+    tearDown(() async {
+      controller.dispose();
+      await settings.close();
+    });
+
+    Future<void> start(WidgetTester tester) async {
+      await tester.pumpWidget(harness(controller: controller, bloc: settings));
+      await tester.pumpAndSettle();
+      expect(repo.calls, 1);
+      expect(find.byType(SnackBar), findsNothing);
+    }
+
+    testWidgets('recovers once and shows the usual dialog', (tester) async {
+      await start(tester);
+      repo.result = const ReleaseInfo(
+        version: '1.13.1',
+        changelog: 'Notes',
+        assetUrl: null,
+      );
+      await tester.pump(const Duration(minutes: 4));
+      expect(repo.calls, 1);
+      await tester.pump(const Duration(minutes: 1));
+      expect(repo.calls, 2);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('update_now_button')), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('persistent failure stays silent and bounded', (tester) async {
+      await start(tester);
+      await tester.pump(delay);
+      await tester.pumpAndSettle();
+      await tester.pump(delay);
+      expect(repo.calls, 2);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('honors disabling startup checks during the wait', (
+      tester,
+    ) async {
+      await start(tester);
+      settings.add(const UpdateCheckForUpdatesOnStartup(enabled: false));
+      await tester.pump();
+      await tester.pump(delay);
+      expect(repo.calls, 1);
+    });
+
+    testWidgets('manual check replaces a pending retry', (tester) async {
+      await start(tester);
+      repo.result = const ReleaseInfo(
+        version: '1.0.0',
+        changelog: null,
+        assetUrl: null,
+      );
+      controller.checkNow();
+      await tester.pumpAndSettle();
+      expect(find.text("You're on the latest version."), findsOneWidget);
+      await tester.pump(delay);
+      expect(repo.calls, 2);
+    });
+
+    testWidgets('manual check shares an ongoing startup check', (tester) async {
+      final pending = repo.pending = Completer<ReleaseInfo?>();
+      await start(tester);
+      controller
+        ..checkNow()
+        ..checkNow();
+      expect(repo.calls, 1);
+      pending.complete(
+        const ReleaseInfo(version: '1.13.1', changelog: null, assetUrl: null),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('update_now_button')), findsOneWidget);
+      expect(controller.manualInFlight, isFalse);
+    });
+
+    testWidgets('disposing the gate cancels the timer', (tester) async {
+      await start(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(delay);
+      expect(repo.calls, 1);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets(
     'C1: a failed manual check surfaces the error snackbar and resets '
