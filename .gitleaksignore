@@ -5,6 +5,7 @@
 # SHA-256 of the checked-in QuickJS builtin-iterator-zip-keyed.h source bytes,
 # independently recomputed and matched to the runtime integrity manifest.
 9bc6da4a3ccef104caa546ee9a058bbec92cf6c0:tool/scripting/runtime-manifest.json:generic-api-key:14
+764c57cbd987d67f569b1cca832af4c0583eb43f:tool/scripting/runtime-manifest.json:generic-api-key:14
 
 # SHA-256 source-file digests in the performance reports, not credentials.
 # All 44 values were independently recomputed from the referenced Git blobs
