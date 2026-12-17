@@ -25,14 +25,14 @@
 // produces them (`inherit: true`) — flipping them instead mismatched the other
 // themes (the regression the previous app-wide normalization caused).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class _Swapper extends StatefulWidget {
-  const _Swapper({required this.from, required this.to});
+  const new({required this.from, required this.to});
   final ThemeData from;
   final ThemeData to;
   @override

@@ -2,7 +2,6 @@
 // appShape, appTypography, appDecoration, appCopy, appMotion, appComponents).
 // Widgets read sizing/colors/shapes/weights/decorations/components through
 // these instead of hardcoding — see docs/architecture/theming.md.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_copy.dart';
 import 'package:getman/core/theme/extensions/app_decoration.dart';
@@ -11,6 +10,7 @@ import 'package:getman/core/theme/extensions/app_motion.dart';
 import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/extensions/app_shape.dart';
 import 'package:getman/core/theme/extensions/app_typography.dart';
+import 'package:getman/core/ui/material.dart';
 
 extension AppThemeAccess on BuildContext {
   AppLayout get appLayout => Theme.of(this).extension<AppLayout>()!;

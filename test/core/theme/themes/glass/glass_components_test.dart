@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -9,6 +8,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/themes/glass/glass_components.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -37,23 +37,23 @@ import 'package:re_editor/re_editor.dart';
 // Mocks / fakes for the render tests.
 // ---------------------------------------------------------------------------
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _MockTabsBloc extends Mock implements TabsBloc {}
+class _MockTabsBloc extends Mock implements TabsBloc;
 
-class _MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class _MockRealtimeBloc extends Mock implements RealtimeBloc;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -61,7 +61,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 SettingsBloc _settingsBloc() {
@@ -313,6 +313,26 @@ void main() {
     },
   );
 
+  testWidgets('pending indicator stops and restarts on the same element', (
+    tester,
+  ) async {
+    Future<void> draw({required bool animate}) => _pump(
+      tester,
+      dark,
+      (_) => FrostedRipple(label: 'Sending', animate: animate),
+    );
+    await draw(animate: true);
+    final original = tester.element(find.byType(FrostedRipple));
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await draw(animate: false);
+    expect(tester.element(find.byType(FrostedRipple)), same(original));
+    expect(tester.binding.transientCallbackCount, 0);
+    await draw(animate: true);
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   testWidgets('reduceEffects: pending + toggle render static (no ticker)', (
     tester,
   ) async {
@@ -338,67 +358,62 @@ void main() {
   // Real-widget render tests (overflow guards).
   // -------------------------------------------------------------------------
 
-  testWidgets(
-    'ResponseSection metadata row + body render under glassTheme '
-    'without overflow',
-    (tester) async {
-      const tabId = 'glass_resp';
-      final repository = _MockTabsRepository();
-      final sendUseCase = _MockSendRequestUseCase();
-      when(() => repository.saveTabs(any())).thenAnswer((_) async {});
-      when(() => repository.putTab(any())).thenAnswer((_) async {});
-      when(() => repository.putPanel(any())).thenAnswer((_) async {});
-      when(
-        () => repository.savePanelMeta(any(), any()),
-      ).thenAnswer((_) async {});
-      final bloc = await _loadedBloc(
-        repository,
-        sendUseCase,
-        _respondedTab(tabId),
-      );
-      addTearDown(bloc.close);
-      final controller = CodeLineEditingController();
-      addTearDown(controller.dispose);
+  testWidgets('ResponseSection metadata row + body render under glassTheme '
+      'without overflow', (tester) async {
+    const tabId = 'glass_resp';
+    final repository = _MockTabsRepository();
+    final sendUseCase = _MockSendRequestUseCase();
+    when(() => repository.saveTabs(any())).thenAnswer((_) async {});
+    when(() => repository.putTab(any())).thenAnswer((_) async {});
+    when(() => repository.putPanel(any())).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
+    final bloc = await _loadedBloc(
+      repository,
+      sendUseCase,
+      _respondedTab(tabId),
+    );
+    addTearDown(bloc.close);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: dark,
-          home: Scaffold(
-            body: MultiBlocProvider(
-              providers: [
-                BlocProvider.value(value: bloc),
-                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
-                BlocProvider<CollectionsBloc>(
-                  create: (_) => _FakeCollectionsBloc(),
-                ),
-                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
-              ],
-              child: ResponseSection(
-                tabId: tabId,
-                responseController: controller,
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: dark,
+        home: Scaffold(
+          body: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: bloc),
+              BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+              BlocProvider<CollectionsBloc>(
+                create: (_) => _FakeCollectionsBloc(),
               ),
+              BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+            ],
+            child: ResponseSection(
+              tabId: tabId,
+              responseController: controller,
             ),
           ),
         ),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 700));
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 700));
 
-      // No overflow / build exception; the status code is visible.
-      expect(tester.takeException(), isNull);
-      expect(find.textContaining('200'), findsWidgets);
+    // No overflow / build exception; the status code is visible.
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('200'), findsWidgets);
 
-      // Exactly ONE backdrop blur for the panel: the section-owned frost.
-      // A second one inside FrostedTile was the double-frost regression.
-      expect(
-        find.descendant(
-          of: find.byType(ResponseSection),
-          matching: find.byType(BackdropFilter),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
+    // Exactly ONE backdrop blur for the panel: the section-owned frost.
+    // A second one inside FrostedTile was the double-frost regression.
+    expect(
+      find.descendant(
+        of: find.byType(ResponseSection),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('RealtimePanel renders under glassTheme without overflow', (
     tester,
@@ -432,12 +447,10 @@ void main() {
         },
       ),
     );
-    when(
-      () => realtimeBloc.stream,
-    ).thenAnswer((_) => const Stream<RealtimeState>.empty());
-    when(
-      () => tabsBloc.stream,
-    ).thenAnswer((_) => const Stream<TabsState>.empty());
+    when(() => realtimeBloc.stream)
+        .thenAnswer((_) => const Stream<RealtimeState>.empty());
+    when(() => tabsBloc.stream)
+        .thenAnswer((_) => const Stream<TabsState>.empty());
 
     await tester.pumpWidget(
       MaterialApp(

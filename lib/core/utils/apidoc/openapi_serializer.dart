@@ -14,7 +14,7 @@ import 'package:getman/core/utils/apidoc/yaml_emitter.dart';
 /// Reads only auth *shape* from [ApiOperation.security] — never token/password/
 /// key values.
 class OpenApiSerializer {
-  OpenApiSerializer._();
+  new _();
 
   static String toJson(ApiDoc doc) =>
       const JsonEncoder.withIndent('  ').convert(toMap(doc));
@@ -117,6 +117,7 @@ class OpenApiSerializer {
       case AuthType.none:
       case AuthType.inherit:
         return null;
+      case AuthType.oauth2:
       case AuthType.bearer:
         usedSchemes['bearerAuth'] = {'type': 'http', 'scheme': 'bearer'};
         return [

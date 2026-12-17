@@ -4,10 +4,10 @@
 // KeyValueListEditor.
 import 'package:collection/collection.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart'
     show KeyValueListEditor;
@@ -16,10 +16,12 @@ import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/path_utils.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Editor for `urlencoded` / `multipart` form bodies. Backs the list of
 /// [MultipartFieldEntity] on `config.formFields`. When [allowFiles] is true
@@ -30,11 +32,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 /// (mirrors [KeyValueListEditor]) so typing never loses focus across the bloc
 /// round-trip.
 class FormDataEditor extends StatefulWidget {
-  const FormDataEditor({
-    required this.tabId,
-    required this.allowFiles,
-    super.key,
-  });
+  const new({required this.tabId, required this.allowFiles, super.key});
   final String tabId;
   final bool allowFiles;
 
@@ -96,17 +94,13 @@ class _FormDataEditorState extends State<FormDataEditor> {
   }
 
   Future<void> _pickFile(_RowState row) async {
-    final result = await FilePicker.pickFiles();
+    final picked = await FilePicker.pickFile();
     // Guard BOTH paths — the widget can be disposed while the native picker
     // is open (setState/context.read after dispose throws).
     if (!mounted) return;
-    if (result == null || result.files.isEmpty) return;
-    final picked = result.files.single;
+    if (picked == null) return;
     if (picked.path == null) {
-      showAppSnackBar(
-        context,
-        'File uploads need the desktop or mobile app.',
-      );
+      showAppSnackBar(context, context.l10n.uploadNative);
       return;
     }
     setState(() {
@@ -166,13 +160,14 @@ class _FormDataEditorState extends State<FormDataEditor> {
     final fieldPadding = EdgeInsets.all(layout.isCompact ? 8 : 12);
 
     final nameField = TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: ValueKey('name_${row.id}'),
       controller: row.nameController,
       style: textStyle,
       autocorrect: false,
       enableSuggestions: false,
       decoration: InputDecoration(
-        hintText: 'KEY',
+        hintText: context.l10n.fieldKey,
         isDense: true,
         contentPadding: fieldPadding,
       ),
@@ -186,7 +181,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
 
     final valueWidget = row.isFile
         ? _FilePickButton(
-            label: row.fileLabel,
+            label: row.fileName ?? context.l10n.chooseFile,
             onTap: () => _pickFile(row),
           )
         : VariableTextField(
@@ -197,7 +192,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
             onChanged: (_) => _emit(),
             style: textStyle,
             decoration: InputDecoration(
-              hintText: 'VALUE',
+              hintText: context.l10n.value,
               isDense: true,
               contentPadding: fieldPadding,
             ),
@@ -218,7 +213,9 @@ class _FormDataEditorState extends State<FormDataEditor> {
               size: layout.isCompact ? 20 : 24,
               color: theme.colorScheme.onSurface,
             ),
-            tooltip: row.isFile ? 'Use a text value' : 'Attach a file',
+            tooltip: row.isFile
+                ? context.l10n.useText
+                : context.l10n.attachFile,
             onPressed: () {
               setState(() => row.isFile = !row.isFile);
               _emit();
@@ -261,7 +258,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
 }
 
 class _FilePickButton extends StatelessWidget {
-  const _FilePickButton({required this.label, required this.onTap});
+  const new({required this.label, required this.onTap});
   final String label;
   final VoidCallback onTap;
 
@@ -313,7 +310,7 @@ class _FilePickButton extends StatelessWidget {
 /// Per-row mutable UI state. [id] keys the row's widgets stably across
 /// rebuilds.
 class _RowState {
-  _RowState({
+  new({
     required this.nameController,
     required this.valueController,
     required this.valueFocus,
@@ -323,7 +320,7 @@ class _RowState {
     this.contentType,
   }) : id = _counter++;
 
-  factory _RowState.from(MultipartFieldEntity f) => _RowState(
+  factory from(MultipartFieldEntity f) => _RowState(
     nameController: TextEditingController(text: f.name),
     valueController: VariableHighlightController(text: f.value),
     valueFocus: FocusNode(),
@@ -333,7 +330,7 @@ class _RowState {
     contentType: f.contentType,
   );
 
-  factory _RowState.empty() => _RowState(
+  factory empty() => _RowState(
     nameController: TextEditingController(),
     valueController: VariableHighlightController(),
     valueFocus: FocusNode(),
@@ -349,8 +346,6 @@ class _RowState {
   // No UI input yet; preserved here so a content type set via import / the
   // workspace mirror survives an edit instead of being dropped on re-emit.
   String? contentType;
-
-  String get fileLabel => fileName ?? 'CHOOSE FILE';
 
   MultipartFieldEntity toEntity() => MultipartFieldEntity(
     name: nameController.text,

@@ -8,10 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/utils/workspace/workspace_picker.dart';
 
+import '../../../support/test_file_picker.dart';
+
 const _bookmarkChannel = MethodChannel('getman/workspace_bookmark');
 const _pickerChannel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
 
 void main() {
+  installTestFilePicker();
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(() {

@@ -4,7 +4,7 @@
 // main.dart's appShortcuts; the catalog is
 // lib/core/navigation/shortcut_catalog.dart.
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_pane.dart';
 
@@ -12,7 +12,7 @@ import 'package:getman/features/settings/presentation/widgets/settings_pane.dart
 /// delegated to [ShortcutReferenceTable] so this tab and the E1 cheat-sheet
 /// dialog can never drift apart.
 class SettingsShortcutsTab extends StatelessWidget {
-  const SettingsShortcutsTab({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {

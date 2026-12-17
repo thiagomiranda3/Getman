@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/logic/semantic_diff.dart';
 import 'package:getman/features/collections/presentation/widgets/semantic_diff_view.dart';
 

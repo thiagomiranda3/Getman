@@ -6,7 +6,7 @@ import 'package:getman/core/network/realtime_frame.dart';
 
 /// The realtime session for one tab: connection status + message/event log.
 class RealtimeSession extends Equatable {
-  const RealtimeSession({this.connected = false, this.frames = const []});
+  const new({this.connected = false, this.frames = const []});
   final bool connected;
   final List<RealtimeFrame> frames;
 
@@ -21,7 +21,7 @@ class RealtimeSession extends Equatable {
 }
 
 class RealtimeState extends Equatable {
-  const RealtimeState({this.sessions = const {}});
+  const new({this.sessions = const {}});
 
   /// Sessions keyed by tabId.
   final Map<String, RealtimeSession> sessions;

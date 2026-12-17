@@ -3,12 +3,12 @@
 // panel + tab, Esc closes, dirty tabs show the star.
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -21,12 +21,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/open_tabs_dropdown.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 class MockCollectionsBloc extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 HttpRequestTabEntity _tab(
   String id, {

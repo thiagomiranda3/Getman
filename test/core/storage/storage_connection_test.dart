@@ -247,18 +247,15 @@ void main() {
     },
   );
 
-  test(
-    'worker refuses feature boxes already owned by the caller',
-    () async {
-      final tabs = await Hive.openBox<HttpRequestTabModel>(HiveBoxes.tabs);
-      await tabs.put('tab', HttpRequestTabModel.fromEntity(tab));
-      await expectLater(open(), throwsStateError);
-      expect(tabs.isOpen, isTrue);
-      await tabs.close();
-      final worker = await open();
-      expect(await BackgroundTabsPersistence(worker).getTabs(), [tab]);
-    },
-  );
+  test('worker refuses feature boxes already owned by the caller', () async {
+    final tabs = await Hive.openBox<HttpRequestTabModel>(HiveBoxes.tabs);
+    await tabs.put('tab', HttpRequestTabModel.fromEntity(tab));
+    await expectLater(open(), throwsStateError);
+    expect(tabs.isOpen, isTrue);
+    await tabs.close();
+    final worker = await open();
+    expect(await BackgroundTabsPersistence(worker).getTabs(), [tab]);
+  });
 
   test(
     'startup failure releases ownership and reports instead of hanging',

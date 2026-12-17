@@ -3,7 +3,7 @@
 import 'package:equatable/equatable.dart';
 
 class BodyFieldEntry extends Equatable {
-  const BodyFieldEntry({required this.name, required this.usageCount});
+  const new({required this.name, required this.usageCount});
 
   final String name;
   final int usageCount;

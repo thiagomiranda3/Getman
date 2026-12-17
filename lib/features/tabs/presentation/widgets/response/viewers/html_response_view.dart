@@ -6,23 +6,24 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/html_open_external.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Shows an HTML response as selectable source plus an "OPEN IN BROWSER"
 /// action that writes the bytes to a temp file and launches the real browser.
 /// No embedded webview — source stays fully inspectable.
 class HtmlResponseView extends StatelessWidget {
-  const HtmlResponseView({required this.bytes, super.key});
+  const new({required this.bytes, super.key});
   final Uint8List bytes;
 
   Future<void> _openInBrowser(BuildContext context) async {
     try {
       await openHtmlInBrowser(bytes);
     } on Object catch (e) {
-      if (context.mounted) showAppSnackBar(context, 'Could not open: $e');
+      if (context.mounted) showAppSnackBar(context, context.l10n.openFailed(e));
     }
   }
 
@@ -41,7 +42,7 @@ class HtmlResponseView extends StatelessWidget {
               child: ElevatedButton.icon(
                 key: const ValueKey('html_open_in_browser'),
                 icon: const Icon(Icons.open_in_browser),
-                label: const Text('OPEN IN BROWSER'),
+                label: Text(context.l10n.openBrowser),
                 onPressed: () => _openInBrowser(context),
               ),
             ),

@@ -9,7 +9,7 @@ import 'package:getman/core/network/http_response.dart';
 /// in `HttpRequestTabEntity.responseHistory`. The in-session entry keeps the
 /// full body; only the on-disk copy is capped (see persistence_limits.dart).
 class ResponseHistoryEntry extends Equatable {
-  const ResponseHistoryEntry({
+  const new({
     required this.id,
     required this.response,
     required this.capturedAt,

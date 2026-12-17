@@ -28,6 +28,7 @@ import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/features/collections/data/datasources/workspace_data_source_factory.dart';
+import 'package:getman/features/collections/data/repositories/collection_library_impl.dart';
 import 'package:getman/features/collections/data/services/gh_pull_request_service.dart';
 import 'package:getman/features/collections/data/services/git_branch_service.dart';
 import 'package:getman/features/collections/data/services/git_conflict_service.dart';
@@ -35,6 +36,7 @@ import 'package:getman/features/collections/data/services/workspace_review_servi
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/branch_service.dart';
 import 'package:getman/features/collections/domain/conflict_service.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/pull_request_service.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/review_service.dart';
@@ -44,6 +46,8 @@ import 'package:getman/features/collections/presentation/bloc/conflict_bloc.dart
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/pull_requests_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
+import 'package:getman/features/developer_toolbox/data/local_toolbox_repository.dart';
+import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
@@ -51,6 +55,10 @@ import 'package:getman/features/history/domain/repositories/history_repository.d
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
+import 'package:getman/features/mcp/data/agent_server_stub.dart'
+    if (dart.library.io) 'package:getman/features/mcp/data/agent_server_io.dart';
+import 'package:getman/features/mcp/domain/agent_server.dart';
+import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/data/repositories/script_runtime_repository_impl.dart';
@@ -58,19 +66,28 @@ import 'package:getman/features/scripting/domain/repositories/script_runtime_rep
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/data/datasources/settings_local_data_source.dart';
 import 'package:getman/features/settings/data/models/settings_model.dart';
+import 'package:getman/features/settings/data/repositories/backup_repository_impl.dart';
 import 'package:getman/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/repositories/settings_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/tabs/data/repositories/editor_library_impl.dart';
+import 'package:getman/features/tabs/data/repositories/oauth2_repository_impl.dart';
+import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:getman/features/tabs/data/repositories/tabs_repository_impl.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/logic/script_execution_registry.dart';
 import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_repository.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
+import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/updates/data/datasources/github_release_data_source.dart';
@@ -108,6 +125,7 @@ Future<SettingsEntity> initSettings({String? storageDirectoryOverride}) async {
   registerHiveAdapters();
 
   final box = await Hive.openBox<SettingsModel>(HiveBoxes.settings);
+  await BackupRepositoryImpl.applyPending(box);
   return box.get('current')?.toEntity() ?? const SettingsEntity();
 }
 
@@ -117,19 +135,35 @@ Future<void> initServices(SettingsEntity initialSettings) async {
   final storage = await openStorageConnection(
     Hive.box<SettingsModel>(HiveBoxes.settings).path,
   );
-  sl.registerSingleton<StorageConnection>(
-    storage,
-    dispose: (connection) => connection.close(),
-  );
-  final environments = BackgroundEnvironmentsRepository(storage);
-  final initialEnvironments = await environments.getEnvironments();
-  final cookies = await storage.invoke<List<NetworkCookie>>(
-    StorageOperation.cookiesGet,
-  );
-  final dictionary = await storage.invoke<List<BodyFieldEntry>>(
-    StorageOperation.dictionaryGet,
-  );
+  sl
+    ..registerSingleton<StorageConnection>(
+      storage,
+      dispose: (connection) => connection.close(),
+    )
+    ..registerSingleton<BackupRepository>(BackupRepositoryImpl(storage));
+  await _registerEditorLibrary(storage);
+  _registerSettings(initialSettings);
+  _registerHistory(storage);
+  _registerCollections(storage);
+  await _registerEnvironments(storage);
+  _registerScripting(storage);
+  await _registerTabs(storage);
+  _registerShell();
+  await _registerNetwork(storage, initialSettings);
+}
 
+Future<void> _registerEditorLibrary(StorageConnection storage) async {
+  const emptyLibrary = EditorLibrary();
+  final library = BackgroundEditorLibrary(storage);
+  final initialLibrary = await library.load().catchError(
+    (Object _) => emptyLibrary,
+  );
+  sl
+    ..registerSingleton<EditorLibraryRepository>(library)
+    ..registerFactory(() => EditorLibraryCubit(sl(), initialLibrary));
+}
+
+void _registerSettings(SettingsEntity initialSettings) {
   sl
     // Features - Settings
     ..registerLazySingleton(
@@ -145,7 +179,11 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     )
     ..registerLazySingleton<SettingsLocalDataSource>(
       SettingsLocalDataSourceImpl.new,
-    )
+    );
+}
+
+void _registerHistory(StorageConnection storage) {
+  sl
     // Features - History
     ..registerLazySingleton(
       () => HistoryBloc(
@@ -162,11 +200,19 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerLazySingleton(() => RestoreHistoryEntriesUseCase(sl()))
     ..registerLazySingleton<HistoryRepository>(
       () => BackgroundHistoryRepository(storage),
-    )
+    );
+}
+
+void _registerCollections(StorageConnection storage) {
+  sl
     // Features - Collections
+    ..registerSingleton<CollectionLibraryRepository>(
+      BackgroundCollectionLibrary(storage),
+    )
     ..registerLazySingleton(
       () => CollectionsBloc(
         getCollectionsUseCase: sl(),
+        library: sl(),
         saveCollectionsUseCase: sl(),
       ),
     )
@@ -193,7 +239,13 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerFactory(() => ReviewBloc(service: sl()))
     ..registerFactory(() => GitSyncBloc(service: sl()))
     ..registerFactory(() => PullRequestsBloc(service: sl()))
-    ..registerFactory(() => ConflictBloc(service: sl()))
+    ..registerFactory(() => ConflictBloc(service: sl()));
+}
+
+Future<void> _registerEnvironments(StorageConnection storage) async {
+  final environments = BackgroundEnvironmentsRepository(storage);
+  final initialEnvironments = await environments.getEnvironments();
+  sl
     // Features - Environments
     ..registerLazySingleton(
       () => EnvironmentsBloc(
@@ -210,9 +262,11 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerLazySingleton(() => SaveEnvironmentsUseCase(sl()))
     ..registerLazySingleton(() => PutEnvironmentUseCase(sl()))
     ..registerLazySingleton(() => DeleteEnvironmentUseCase(sl()))
-    ..registerLazySingleton<EnvironmentsRepository>(
-      () => environments,
-    )
+    ..registerLazySingleton<EnvironmentsRepository>(() => environments);
+}
+
+void _registerScripting(StorageConnection storage) {
+  sl
     ..registerLazySingleton<ScriptRuntimeRepository>(
       ScriptRuntimeRepositoryImpl.new,
       dispose: (runtime) => runtime.close(),
@@ -229,8 +283,18 @@ Future<void> initServices(SettingsEntity initialSettings) async {
         trust: sl(),
         registry: sl(),
       ),
-    )
+    );
+}
+
+Future<void> _registerTabs(StorageConnection storage) async {
+  final dictionary = await storage.invoke<List<BodyFieldEntry>>(
+    StorageOperation.dictionaryGet,
+  );
+  sl
     // Features - Tabs
+    ..registerLazySingleton<RequestJournal>(
+      () => BackgroundRequestJournal(storage),
+    )
     ..registerLazySingleton<BodyFieldDictionaryRepository>(
       () =>
           BackgroundBodyFieldDictionary(storage, List.unmodifiable(dictionary)),
@@ -238,6 +302,7 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerFactory(() => BodyFieldDictionaryCubit(sl()))
     ..registerLazySingleton(
       () => TabsBloc(
+        journal: sl(),
         repository: sl(),
         sendRequestUseCase: sl(),
         executeRequestUseCase: sl(),
@@ -250,12 +315,20 @@ Future<void> initServices(SettingsEntity initialSettings) async {
         getSettingsUseCase: sl(),
       ),
     )
+    ..registerLazySingleton<ToolboxRepository>(LocalToolboxRepository.new)
+    ..registerLazySingleton<RunDeveloperTool>(() => RunDeveloperTool(sl()))
+    ..registerLazySingleton<OAuth2Repository>(OAuth2RepositoryImpl.new)
     ..registerLazySingleton<TabsRepository>(
       () => TabsRepositoryImpl(
+        oauth: sl(),
         persistence: BackgroundTabsPersistence(storage),
         networkService: sl(),
       ),
-    )
+    );
+}
+
+void _registerShell() {
+  sl
     // Features - Realtime (WebSocket / SSE). RealtimeService itself is
     // registered below, alongside NetworkService, once the cookie store and
     // initial NetworkConfig it needs (H2) are available.
@@ -263,6 +336,12 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     // Features - MCP (Model Context Protocol client over Streamable HTTP).
     // McpService itself is registered below, alongside NetworkService, once
     // the cookie store and initial NetworkConfig it needs are available.
+    ..registerFactory<AgentServerRepository>(
+      () => createAgentServer(
+        profilePath: Hive.box<SettingsModel>(HiveBoxes.settings).path,
+      ),
+    )
+    ..registerFactory(() => AgentServerCubit(sl()))
     ..registerLazySingleton(() => McpBloc(service: sl()))
     // Features - Home
     ..registerLazySingleton(() => const TabDirtyChecker())
@@ -280,7 +359,15 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     ..registerLazySingleton<WorkspacePulseController>(
       WorkspacePulseController.new,
     );
+}
 
+Future<void> _registerNetwork(
+  StorageConnection storage,
+  SettingsEntity initialSettings,
+) async {
+  final cookies = await storage.invoke<List<NetworkCookie>>(
+    StorageOperation.cookiesGet,
+  );
   // Core. The cookie snapshot came from the worker; hydrate the jar
   // before the network service can be used so the first send sees stored
   // cookies.

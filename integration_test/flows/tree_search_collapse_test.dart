@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart' show IconButton, Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart' show IconButton, Icons;
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';

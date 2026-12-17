@@ -14,9 +14,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
@@ -29,12 +29,13 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Settings control for the git-friendly workspace folder. Lives in the
 /// collections feature (it coordinates CollectionsBloc + the sync service); the
 /// settings dialog just embeds it. Desktop/mobile only.
 class WorkspaceSettingsTile extends StatelessWidget {
-  const WorkspaceSettingsTile({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +68,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
                   Icon(Icons.folder_outlined, size: layout.iconSize),
                   SizedBox(width: layout.tabSpacing),
                   Text(
-                    'WORKSPACE',
+                    context.l10n.workspace,
                     style: TextStyle(
                       fontSize: layout.fontSizeNormal,
                       fontWeight: context.appTypography.titleWeight,
@@ -78,7 +79,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
               SizedBox(height: layout.tabSpacing),
               if (kIsWeb)
                 Text(
-                  'Available in the desktop/mobile app.',
+                  context.l10n.nativeOnly,
                   style: TextStyle(
                     fontSize: layout.fontSizeSmall,
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
@@ -86,7 +87,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
                 )
               else ...[
                 Text(
-                  path ?? 'Not set — collections live only in-app.',
+                  path ?? context.l10n.noWorkspace,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -97,8 +98,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
                 if (needsReconnect) ...[
                   SizedBox(height: layout.tabSpacing),
                   Text(
-                    'Reconnect this folder to restore write access after '
-                    'restart.',
+                    context.l10n.reconnect,
                     style: TextStyle(
                       fontSize: layout.fontSizeSmall,
                       fontWeight: context.appTypography.titleWeight,
@@ -112,19 +112,19 @@ class WorkspaceSettingsTile extends StatelessWidget {
                   children: [
                     TextButton(
                       onPressed: () => _choose(context),
-                      child: const Text('CHOOSE FOLDER'),
+                      child: Text(context.l10n.chooseFolder),
                     ),
                     if (path != null)
                       TextButton(
                         onPressed: () => _reload(context, path),
-                        child: const Text('RELOAD FROM DISK'),
+                        child: Text(context.l10n.reloadDisk),
                       ),
                     if (path != null)
                       TextButton(
                         onPressed: () => context.read<SettingsBloc>().add(
                           const UpdateWorkspacePath(null),
                         ),
-                        child: const Text('DISCONNECT'),
+                        child: Text(context.l10n.disconnect),
                       ),
                   ],
                 ),
@@ -144,6 +144,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final collections = context.read<CollectionsBloc>();
     final settings = context.read<SettingsBloc>();
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
 
     // Land any pending mirror write first: re-picking the CURRENTLY
     // connected folder (e.g. to restore a macOS bookmark) while a
@@ -157,11 +158,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final flushed = await sync.flushPending();
     final currentPath = settings.state.settings.workspacePath;
     if (!flushed && picked.path == currentPath) {
-      showAppSnackBarVia(
-        messenger,
-        'Could not write the workspace to disk — workspace not connected. '
-        'Check the workspace folder is writable.',
-      );
+      showAppSnackBarVia(messenger, strings.workspaceWriteFailed);
       return;
     }
 
@@ -176,28 +173,23 @@ class WorkspaceSettingsTile extends StatelessWidget {
       // A failed read must never masquerade as an empty workspace — the
       // empty-folder branch would overwrite the folder's existing content
       // with the current collections.
-      showAppSnackBarVia(
-        messenger,
-        'Could not read that folder — workspace not connected.',
-      );
+      showAppSnackBarVia(messenger, strings.folderFailed);
       return;
     }
     if (!context.mounted) return;
 
     void connect() {
       settings.add(UpdateWorkspacePath(picked.path, bookmark: picked.bookmark));
-      showAppSnackBarVia(messenger, 'Workspace connected');
+      showAppSnackBarVia(messenger, strings.connectedWorkspace);
     }
 
     if (onDisk.isNotEmpty) {
       unawaited(
         ConfirmDialog.show(
           context,
-          title: 'IMPORT WORKSPACE',
-          message:
-              'This folder has ${onDisk.length} item(s). Import them and '
-              'REPLACE your current collections?',
-          confirmLabel: 'IMPORT',
+          title: strings.importWorkspace,
+          message: strings.replaceCollections(onDisk.length),
+          confirmLabel: strings.importAction,
           onConfirm: () {
             // The import dispatch runs with mirroring suspended, like
             // BranchSyncListener's post-git reload: CollectionsBloc's state
@@ -238,16 +230,13 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final sync = context.read<WorkspaceSyncService>();
     final collections = context.read<CollectionsBloc>();
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     // Land any pending mirror write first, or abort: reading while a
     // debounced/in-flight write is still rewriting the tree would import a
     // mixed old/new forest — which the next mirror would then write back
     // over the user's newest edit.
     if (!await sync.flushPending()) {
-      showAppSnackBarVia(
-        messenger,
-        'Could not write the workspace to disk — nothing was reloaded. '
-        'Check the workspace folder is writable.',
-      );
+      showAppSnackBarVia(messenger, strings.reloadWriteFailed);
       return;
     }
     // The disk read + ReplaceCollections dispatch run with mirroring gated
@@ -266,11 +255,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
         // as an empty workspace: ReplaceCollections(const []) would wipe the
         // in-app tree, and the next mirror would delete the files on disk
         // too.
-        showAppSnackBarVia(
-          messenger,
-          'Could not read the workspace — nothing was reloaded. '
-          'Fix or remove the malformed file and try again.',
-        );
+        showAppSnackBarVia(messenger, strings.reloadReadFailed);
         return null;
       }
       if (!context.mounted) return null;
@@ -297,6 +282,6 @@ class WorkspaceSettingsTile extends StatelessWidget {
       return onDisk.length;
     });
     if (reloaded == null) return;
-    showAppSnackBarVia(messenger, 'Reloaded $reloaded item(s) from disk');
+    showAppSnackBarVia(messenger, strings.reloaded(reloaded));
   }
 }

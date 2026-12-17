@@ -1,7 +1,6 @@
 // Builds the Dracula ThemeData (see the function doc below); attaches
 // Getman's eight theme extensions via ThemeData.copyWith.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_switch_theme.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_components.dart';
@@ -9,6 +8,7 @@ import 'package:getman/core/theme/themes/dracula/dracula_decorations.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_palette.dart';
 import 'package:getman/core/theme/themes/shared/calm_motion.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Dracula theme — the popular VS Code palette. Dark uses "Dracula Classic";
@@ -275,7 +275,7 @@ ThemeData draculaTheme(
         borderRadius: BorderRadius.circular(shape.inputRadius),
       ),
       labelStyle: TextStyle(color: textSoft, fontWeight: FontWeight.w600),
-      hintStyle: TextStyle(color: textSoft.withValues(alpha: 0.7)),
+      hintStyle: TextStyle(color: textSoft),
       contentPadding: EdgeInsets.symmetric(
         horizontal: layout.inputPadding,
         vertical: layout.inputPadding,
@@ -318,7 +318,7 @@ ThemeData draculaTheme(
       typography,
       decoration,
       calmMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'SEND A REQUEST TO SEE THE RESPONSE'),
+      AppCopy(emptyResponse: (strings) => strings.sendForResponse),
       draculaComponents(reduceEffects: reduceEffects),
     ],
   );

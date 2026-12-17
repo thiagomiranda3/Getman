@@ -12,7 +12,7 @@
 /// no-op bloc event. Typing each drag distinctly makes foreign targets
 /// reject it at the type level instead.
 class TabDragData {
-  const TabDragData(this.tabId);
+  const new(this.tabId);
 
   final String tabId;
 }

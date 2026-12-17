@@ -25,21 +25,6 @@
 
 ## 🔐 Auth & Security
 
-### H3 — OAuth 2.0 auth flow (with token refresh)
-- **Files**: `lib/core/domain/entities/auth_config.dart`,
-  `lib/features/tabs/presentation/widgets/auth_tab_view.dart`,
-  `lib/features/tabs/data/request_serializer.dart`,
-  `lib/core/utils/code_gen_service.dart`.
-- **Problem**: `AuthType` is only none/inherit/bearer/basic/apikey. No OAuth2
-  anywhere (grep: zero `oauth|grant_type|pkce|refresh_token`).
-- **Fix**: Add an `oauth2` `AuthType` + value object (grant type, token/refresh/
-  auth URLs, client id/secret, scope, cached token+expiry; persist in the
-  existing raw `auth` map → no Hive migration). Add a token-fetch/refresh step in
-  the send pipeline (off the UI isolate) before applying the header; AUTH-tab
-  fields; code-gen handling. Start with PKCE + client-credentials.
-- **Effort**: L. **Verify**: unit-test the token value object + a mocked token
-  fetch; widget-test the AUTH fields.
-
 ### H5 — Folder-level auth (make INHERIT FROM PARENT real)
 - **Files**: `lib/features/collections/domain/entities/collection_node_entity.dart`
   (no auth field today), `lib/core/domain/auth_application.dart`,
@@ -68,21 +53,6 @@
 QuickJS pre/post scripts, variables, JWT, named tests and console replace the
 unused Rules mechanism. See `docs/architecture/scripting.md` and the scripting
 verification record for platform coverage. No Rules migration is provided.
-
----
-
-## 🗂️ Collections & Runner
-
-### H4 — Collection runner (batch-run a folder)
-- **Files**: new `lib/features/collections/domain/usecases/run_folder_use_case.dart`;
-  `tabs_bloc.dart` send path; `node_action_sheet.dart` (add a Run action).
-- **Problem**: No batch orchestration; scripts run one request at a time. Per-request results are available through
-  `ExecuteRequestUseCase` and `ExecuteRequestResult`.
-- **Fix**: `RunFolderUseCase` walks a `CollectionNodeEntity` subtree, sends each
-  leaf sequentially through the existing script + HTTP pipeline (reuse active-env
-  resolution), aggregates pass/fail, emits a run-summary state. Surface a "Run"
-  folder action + a results panel.
-- **Effort**: L. **Verify**: use-case test over a small tree with a mocked send.
 
 ---
 
@@ -138,14 +108,6 @@ verification record for platform coverage. No Rules migration is provided.
 - **Effort**: L. **Verify**: secrets round-trip encrypted; wrong passphrase
   fails closed; export still masks.
 
-### LW2 — One-file workspace backup / restore
-- **Idea**: export everything (collections + environments + history + settings)
-  to a single portable file and re-import on another machine — "your data is
-  yours," no cloud. Simpler than the git mirror for casual backup.
-- **Seam**: extend `core/utils/json_file_io.dart` +
-  `collections/data/services/workspace_sync_service.dart`.
-- **Effort**: M.
-
 ### LW3 — Git-native sync as a headline feature (your repo, not our cloud)
 - **Idea**: promote the existing workspace mirror into a first-class "sync
   across machines via your own git remote," with a setup wizard + basic conflict
@@ -176,29 +138,6 @@ verification record for platform coverage. No Rules migration is provided.
 > Make Getman the client people *enjoy* using daily, and good at the things
 > Postman does poorly.
 
-### DL2 — Inline JWT / base64 decoder
-- **Status**: script helpers `gm.jwt.decode`, `gm.base64` and `gm.base64url` are implemented. The inline decoded preview remains a separate UI enhancement.
-- **Idea**: detect a JWT or base64 blob in a body/header/auth value and offer a
-  decoded view (JWT header/payload/exp; base64 → text).
-- **Seam**: response views + a small pure-Dart util in `core/utils`.
-- **Effort**: S.
-
-### DL3 — Timing waterfall + response insights
-- **Idea**: show as much of the request timeline as `dio` exposes (TTFB via an
-  interceptor, total via the existing `durationMs`) plus friendly hints ("no
-  cache headers", "slow TTFB"). Postman buries this.
-- **Seam**: `core/network/NetworkService` + the response metadata view
-  (`ResponseMetadataItem`).
-- **Effort**: M.
-
-### DL4 — Command palette → command *system*
-- **Idea**: Cmd/Ctrl+K jumps to saved requests/envs/themes today; extend it to
-  run *any* app action (new tab, send, switch env, export, …) — keyboard-first
-  everything (also a dev-native win).
-- **Seam**: `features/command_palette` (reads bloc state, dispatches existing
-  events); register an action registry instead of jump-only entries.
-- **Effort**: M.
-
 ### DL7 — Pinned quick-access request bar
 - **Idea**: favorites exist in the tree; add a pinned launch strip for daily-
   driver requests, one tap to open as a tab.
@@ -213,13 +152,6 @@ verification record for platform coverage. No Rules migration is provided.
 > "It fits how I already work." Dev-native interchange + variable ergonomics,
 > kept lean. (A headless CI runner was considered and **declined** — see
 > **🚫 Deferred / Non-goals**.)
-
-### DW1 — `.http` file import / export (VS Code / JetBrains REST Client)
-- **Idea**: import/export the `.http` REST-client format devs already keep in
-  their repos — a dev-native interchange standard alongside Postman + OpenAPI.
-- **Seam**: a new parser in `core/utils` + the picker/snackbar plumbing in
-  `json_file_io.dart`.
-- **Effort**: M.
 
 ### DW2 — `.env` import + OS-environment vars at send time
 - **Idea**: import a `.env` file into an environment; optionally resolve a new
@@ -254,7 +186,7 @@ verification record for platform coverage. No Rules migration is provided.
   so the deferral is stale and the checks are actionable.
 - **Fix**: Add `dcm check-unused-code lib` and `dcm check-unused-files lib` as a
   CI step in `ci.yml` (same green/red reporting pattern as the existing
-  analyze/custom_lint/bloc_lint steps) and a guarded step in
+  analyze/architecture_lint/bloc_lint steps) and a guarded step in
   `.githooks/pre-commit` (skip with a clear message if `dcm` isn't installed
   locally, so the hook doesn't hard-fail on machines without it). Then run one
   cleanup pass over whatever the two checks surface — at minimum, either wire
@@ -265,6 +197,26 @@ verification record for platform coverage. No Rules migration is provided.
   pre-commit hook both green.
 
 ---
+
+## Additional workflow ideas
+
+| ID | Feature | First useful increment |
+|---|---|---|
+| UX5 | JSONPath filter | Filter the displayed response without modifying its raw body. |
+| UX6 | Private notes | Keep local Markdown notes separate from shared request descriptions. |
+| UX8 | Contract validation | Check a response against the matching OpenAPI operation and identify mismatching paths. |
+| UX9 | OpenAPI sync | Extend DW4 with selective updates that preserve local edits. |
+
+## Excluded from future suggestions
+
+The project owner explicitly declined these on 2026-12-16. Do not propose
+them again, including under new names.
+
+- Visual Assertions (UX3)
+- Compare Environments (UX1)
+- Collection Runner (H4)
+- Environment Safety (UX2)
+- Response to Model (UX11)
 
 ## 🚫 Deferred / Non-goals (for now)
 
@@ -278,8 +230,7 @@ verification record for platform coverage. No Rules migration is provided.
   surface for a client whose identity is "lightweight + local." Deferred.
 - **Headless `getman` CLI / CI runner** — considered as a Newman replacement
   (the domain layer is already Flutter-decoupled), but declined for now to avoid
-  a second entrypoint/binary and the maintenance surface. The in-app collection
-  runner (**H4**) covers the interactive case.
+  a second entrypoint/binary and the maintenance surface.
 
 ---
 
@@ -287,7 +238,7 @@ verification record for platform coverage. No Rules migration is provided.
 1. **One concern per commit**, message `type(scope): summary`, end with
    `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
 2. **TDD for bugs**: write a failing test first, then fix.
-3. **Green between commits**: `fvm flutter analyze` + `fvm dart run custom_lint` +
+3. **Green between commits**: `fvm flutter analyze` + `fvm dart analyze --fatal-infos lib test integration_test` +
    `fvm dart run bloc_tools:bloc lint lib` all clean AND `fvm flutter test` 100%.
 4. **⚠️ `analyze` can give false passes** on generic-variance issues (it once
    accepted `Stream<Uint8List>.transform(Utf8Decoder)` that the CFE rejected).
@@ -295,5 +246,4 @@ verification record for platform coverage. No Rules migration is provided.
    `fvm flutter test` (CFE) or `fvm flutter build macos --debug` — not just analyze.
 5. Theme/atom mandates per `CLAUDE.md` §4.8/§6 (no hardcoded sizes/colors/radii;
    `showAppSnackBar`/`showAppSnackBarVia`, `ConfirmDialog`, `context.app*`).
-6. After any `@HiveType`/`@HiveField` change: `dart run build_runner build
-   --delete-conflicting-outputs`, then re-run analyze + tests.
+6. After any `@HiveType`/`@HiveField` change: `fvm dart run build_runner build`, then re-run analyze + tests.

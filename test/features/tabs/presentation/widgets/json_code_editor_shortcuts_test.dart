@@ -1,10 +1,10 @@
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/main.dart';
 import 'package:re_editor/re_editor.dart';
@@ -49,9 +49,7 @@ void main() {
         });
         expect(
           macActivators,
-          contains(
-            const SingleActivator(LogicalKeyboardKey.slash, meta: true),
-          ),
+          contains(const SingleActivator(LogicalKeyboardKey.slash, meta: true)),
         );
 
         final winActivators = await Isolate.run(() {
@@ -139,9 +137,7 @@ void main() {
       // Shift+Enter (a distinct newline chord) is untouched.
       expect(
         activators,
-        contains(
-          const SingleActivator(LogicalKeyboardKey.enter, shift: true),
-        ),
+        contains(const SingleActivator(LogicalKeyboardKey.enter, shift: true)),
       );
     });
 
@@ -180,10 +176,7 @@ void main() {
           activators,
           isNot(
             contains(
-              const SingleActivator(
-                LogicalKeyboardKey.numpadEnter,
-                meta: true,
-              ),
+              const SingleActivator(LogicalKeyboardKey.numpadEnter, meta: true),
             ),
           ),
         );
@@ -230,47 +223,44 @@ void main() {
   });
 
   group('collision guard against the app-level shortcut map', () {
-    test(
-      'no chord the editor keeps collides with buildAppShortcuts '
-      '(catches re_editor upgrades re-introducing swallows)',
-      () async {
-        // App chords for BOTH platform conventions (⌘ and Ctrl). All current
-        // entries are SingleActivators; any other shape is skipped for the
-        // same reason as in _liveEditorChordSignatures.
-        final appSignatures = <String>{
-          for (final map in [
-            buildAppShortcuts(useMeta: true),
-            buildAppShortcuts(useMeta: false),
-          ])
-            for (final activator in map.keys)
-              if (activator is SingleActivator) _signatureOf(activator),
-        };
+    test('no chord the editor keeps collides with buildAppShortcuts '
+        '(catches re_editor upgrades re-introducing swallows)', () async {
+      // App chords for BOTH platform conventions (⌘ and Ctrl). All current
+      // entries are SingleActivators; any other shape is skipped for the
+      // same reason as in _liveEditorChordSignatures.
+      final appSignatures = <String>{
+        for (final map in [
+          buildAppShortcuts(useMeta: true),
+          buildAppShortcuts(useMeta: false),
+        ])
+          for (final activator in map.keys)
+            if (activator is SingleActivator) _signatureOf(activator),
+      };
 
-        // kIsMacOS memoizes per isolate (see the CANARY above), so each
-        // platform's editor map must be collected in its own fresh isolate.
-        final macChords = await Isolate.run(() {
-          debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-          return _liveEditorChordSignatures();
-        });
-        final winChords = await Isolate.run(() {
-          debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-          return _liveEditorChordSignatures();
-        });
+      // kIsMacOS memoizes per isolate (see the CANARY above), so each
+      // platform's editor map must be collected in its own fresh isolate.
+      final macChords = await Isolate.run(() {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        return _liveEditorChordSignatures();
+      });
+      final winChords = await Isolate.run(() {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        return _liveEditorChordSignatures();
+      });
 
-        final collisions = {
-          ...macChords,
-          ...winChords,
-        }.intersection(appSignatures);
-        expect(
-          collisions,
-          isEmpty,
-          reason:
-              'AppCodeShortcutsActivatorsBuilder must strip these chords so '
-              'the app-level shortcut fires while a code editor has focus '
-              '(a re_editor upgrade likely re-introduced them): $collisions',
-        );
-      },
-    );
+      final collisions = {
+        ...macChords,
+        ...winChords,
+      }.intersection(appSignatures);
+      expect(
+        collisions,
+        isEmpty,
+        reason:
+            'AppCodeShortcutsActivatorsBuilder must strip these chords so '
+            'the app-level shortcut fires while a code editor has focus '
+            '(a re_editor upgrade likely re-introduced them): $collisions',
+      );
+    });
   });
 
   // End-to-end: with the editor focused, Cmd+Enter must reach the app's global
@@ -381,7 +371,7 @@ void main() {
 int _sendCount = 0;
 
 class _SendIntent extends Intent {
-  const _SendIntent();
+  const new();
 }
 
 /// Signature on (trigger key + full modifier set) — [SingleActivator] has no

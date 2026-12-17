@@ -16,14 +16,13 @@
 // scales UP (brutalistHalftoneGridFor) so the grid always spans the window —
 // a hard pixel cap left a drifting seam on windows over 1040×728px.
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/motion/ambient_signals.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_palette.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:provider/provider.dart';
 
 /// @visibleForTesting C2 sentinel — last idle value read by the painter's
@@ -54,7 +53,7 @@ Widget brutalistStaticScaffoldBackground(
 /// When [animate] is false it renders one static frame (no controller, no
 /// pointer, no signals).
 class _BrutalistAmbient extends StatefulWidget {
-  const _BrutalistAmbient({required this.child, required this.animate});
+  const new({required this.child, required this.animate});
   final Widget child;
   final bool animate;
 
@@ -94,7 +93,7 @@ class _BrutalistAmbientState extends State<_BrutalistAmbient>
     );
     if (widget.animate) {
       WidgetsBinding.instance.addObserver(this);
-      unawaited(_controller.repeat());
+      _controller.repeat();
     }
   }
 
@@ -123,7 +122,7 @@ class _BrutalistAmbientState extends State<_BrutalistAmbient>
     if (old.animate == widget.animate) return;
     if (widget.animate) {
       WidgetsBinding.instance.addObserver(this);
-      unawaited(_controller.repeat());
+      _controller.repeat();
     } else {
       WidgetsBinding.instance.removeObserver(this);
       _controller.stop();
@@ -134,7 +133,7 @@ class _BrutalistAmbientState extends State<_BrutalistAmbient>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!widget.animate) return;
     if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) unawaited(_controller.repeat());
+      if (!_controller.isAnimating) _controller.repeat();
     } else {
       _controller.stop();
     }
@@ -226,7 +225,7 @@ class _BrutalistAmbientState extends State<_BrutalistAmbient>
 /// for dots, no `Paint()`/`Path()`/`Random()` allocation inside `paint()`, and
 /// the dot loop is bounded by [_kMaxCols] × [_kMaxRows].
 class _HalftonePainter extends CustomPainter {
-  _HalftonePainter({
+  new({
     required this.t,
     required this.isDark,
     required this.hasPulse,
@@ -263,11 +262,7 @@ class _HalftonePainter extends CustomPainter {
     bool hasPulse,
   ) {
     if (signals == null) return t;
-    return Listenable.merge([
-      t,
-      signals.pointer,
-      if (hasPulse) signals.pulse,
-    ]);
+    return Listenable.merge([t, signals.pointer, if (hasPulse) signals.pulse]);
   }
 
   @override
@@ -425,14 +420,8 @@ class _HalftonePainter extends CustomPainter {
   );
   return (
     cell: cell,
-    cols: math.min(
-      _HalftonePainter._kMaxCols,
-      (size.width / cell).ceil() + 2,
-    ),
-    rows: math.min(
-      _HalftonePainter._kMaxRows,
-      (size.height / cell).ceil() + 2,
-    ),
+    cols: math.min(_HalftonePainter._kMaxCols, (size.width / cell).ceil() + 2),
+    rows: math.min(_HalftonePainter._kMaxRows, (size.height / cell).ceil() + 2),
   );
 }
 

@@ -13,8 +13,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/response_media.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/binary_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_temp_file.dart';
@@ -26,7 +26,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 /// init failure (test VM, missing native libs), degrades to the binary save
 /// card.
 class MediaResponseView extends StatefulWidget {
-  const MediaResponseView({
+  const new({
     required this.bytes,
     required this.isVideo,
     required this.contentType,
@@ -150,13 +150,16 @@ class _MediaResponseViewState extends State<MediaResponseView> {
 
 /// Minimal play/pause + seek bar for audio.
 class _AudioTransport extends StatelessWidget {
-  const _AudioTransport({required this.player});
+  const new({required this.player});
 
   final Player player;
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
+    // open() can publish the duration before this widget subscribes.
+    // Seed each stream from the already-open player's current state.
+    final state = player.state;
     return Padding(
       padding: EdgeInsets.all(layout.pagePadding),
       child: Column(
@@ -164,7 +167,7 @@ class _AudioTransport extends StatelessWidget {
         children: [
           StreamBuilder<bool>(
             stream: player.stream.playing,
-            initialData: false,
+            initialData: state.playing,
             builder: (context, snap) {
               final playing = snap.data ?? false;
               return IconButton(
@@ -177,11 +180,11 @@ class _AudioTransport extends StatelessWidget {
           ),
           StreamBuilder<Duration>(
             stream: player.stream.position,
-            initialData: Duration.zero,
+            initialData: state.position,
             builder: (context, posSnap) {
               return StreamBuilder<Duration>(
                 stream: player.stream.duration,
-                initialData: Duration.zero,
+                initialData: state.duration,
                 builder: (context, durSnap) {
                   final dur = durSnap.data ?? Duration.zero;
                   final pos = posSnap.data ?? Duration.zero;
@@ -193,9 +196,8 @@ class _AudioTransport extends StatelessWidget {
                         .clamp(0, maxMs.toInt())
                         .toDouble(),
                     max: maxMs,
-                    onChanged: (v) => player.seek(
-                      Duration(milliseconds: v.toInt()),
-                    ),
+                    onChanged: (v) =>
+                        player.seek(Duration(milliseconds: v.toInt())),
                   );
                 },
               );

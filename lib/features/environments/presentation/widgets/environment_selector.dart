@@ -4,11 +4,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
@@ -16,12 +16,13 @@ import 'package:getman/features/environments/presentation/widgets/environments_d
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 const String _manageEnvironmentsValue = '__manage__';
 const String _noEnvironmentValue = '__none__';
 
 class EnvironmentSelector extends StatelessWidget {
-  const EnvironmentSelector({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -44,16 +45,16 @@ class EnvironmentSelector extends StatelessWidget {
 }
 
 class _SelectorButton extends StatelessWidget {
-  const _SelectorButton({required this.environments, required this.activeId});
+  const new({required this.environments, required this.activeId});
   final List<EnvironmentEntity> environments;
   final String? activeId;
 
-  String _activeLabel() {
-    if (activeId == null) return 'No Environment';
+  String _activeLabel(BuildContext context) {
+    if (activeId == null) return context.l10n.noEnvironment;
     for (final env in environments) {
       if (env.id == activeId) return env.name;
     }
-    return 'No Environment';
+    return context.l10n.noEnvironment;
   }
 
   @override
@@ -72,15 +73,19 @@ class _SelectorButton extends StatelessWidget {
     );
     return PopupMenuButton<String>(
       key: const ValueKey('environment_selector'),
-      tooltip: 'Environment · ${_activeLabel()} — $envSwitcherHint',
+      tooltip: context.l10n.environmentHint(
+        _activeLabel(context),
+        envSwitcherHint,
+      ),
       position: PopupMenuPosition.under,
+      offset: Offset(0, layout.tabSpacing),
       color: theme.colorScheme.surface,
       onSelected: (value) => _onSelected(context, value),
       itemBuilder: _menuItems,
       child: Container(
         padding: EdgeInsets.symmetric(
-          horizontal: iconOnly ? 8 : layout.inputPadding,
-          vertical: layout.inputPaddingVertical,
+          horizontal: iconOnly ? layout.tabSpacing : layout.inputPadding,
+          vertical: layout.inputPaddingVertical / 2,
         ),
         decoration: BoxDecoration(
           border: Border.all(
@@ -98,11 +103,11 @@ class _SelectorButton extends StatelessWidget {
               color: theme.colorScheme.onSurface,
             ),
             if (!iconOnly) ...[
-              const SizedBox(width: 6),
+              SizedBox(width: layout.tabSpacing),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 120),
                 child: Text(
-                  _activeLabel(),
+                  _activeLabel(context),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: layout.fontSizeSmall,
@@ -139,8 +144,8 @@ class _SelectorButton extends StatelessWidget {
               )
             else
               SizedBox(width: layout.smallIconSize),
-            const SizedBox(width: 6),
-            const Text('No Environment'),
+            SizedBox(width: layout.tabSpacing),
+            Text(context.l10n.noEnvironment),
           ],
         ),
       ),
@@ -158,7 +163,7 @@ class _SelectorButton extends StatelessWidget {
                 )
               else
                 SizedBox(width: layout.smallIconSize),
-              const SizedBox(width: 6),
+              SizedBox(width: layout.tabSpacing),
               Flexible(child: Text(env.name, overflow: TextOverflow.ellipsis)),
             ],
           ),
@@ -169,8 +174,8 @@ class _SelectorButton extends StatelessWidget {
         child: Row(
           children: [
             Icon(Icons.tune, size: layout.smallIconSize),
-            const SizedBox(width: 6),
-            const Text('Manage environments…'),
+            SizedBox(width: layout.tabSpacing),
+            Flexible(child: Text(context.l10n.manageEnvs)),
           ],
         ),
       ),

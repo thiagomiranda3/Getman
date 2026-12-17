@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/navigation/intents.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/main.dart';
 
 void main() {
@@ -331,9 +331,7 @@ void main() {
                       builder: (_) => const AlertDialog(
                         content: Focus(
                           autofocus: true,
-                          child: TextField(
-                            key: ValueKey('dialog_field'),
-                          ),
+                          child: TextField(key: ValueKey('dialog_field')),
                         ),
                       ),
                     ),
@@ -352,62 +350,55 @@ void main() {
             const NewTabIntent(),
           );
 
-          expect(
-            invoked,
-            1,
-            reason: 'a root Actions leaks into every dialog',
-          );
+          expect(invoked, 1, reason: 'a root Actions leaks into every dialog');
         },
       );
 
-      testWidgets(
-        'an Actions on the routed page (below the Navigator, like '
-        'MainScreen) is NOT reachable from a dialog pushed on it',
-        (tester) async {
-          var invoked = 0;
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Actions(
-                actions: <Type, Action<Intent>>{
-                  NewTabIntent: CallbackAction<NewTabIntent>(
-                    onInvoke: (_) {
-                      invoked++;
-                      return null;
-                    },
-                  ),
-                },
-                child: Builder(
-                  builder: (context) => ElevatedButton(
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => const AlertDialog(
-                        content: Focus(
-                          autofocus: true,
-                          child: TextField(
-                            key: ValueKey('dialog_field'),
-                          ),
-                        ),
+      testWidgets('an Actions on the routed page (below the Navigator, like '
+          'MainScreen) is NOT reachable from a dialog pushed on it', (
+        tester,
+      ) async {
+        var invoked = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Actions(
+              actions: <Type, Action<Intent>>{
+                NewTabIntent: CallbackAction<NewTabIntent>(
+                  onInvoke: (_) {
+                    invoked++;
+                    return null;
+                  },
+                ),
+              },
+              child: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const AlertDialog(
+                      content: Focus(
+                        autofocus: true,
+                        child: TextField(key: ValueKey('dialog_field')),
                       ),
                     ),
-                    child: const Text('open'),
                   ),
+                  child: const Text('open'),
                 ),
               ),
             ),
-          );
+          ),
+        );
 
-          await tester.tap(find.text('open'));
-          await tester.pumpAndSettle();
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
 
-          final result = Actions.maybeInvoke(
-            tester.element(find.byKey(const ValueKey('dialog_field'))),
-            const NewTabIntent(),
-          );
+        final result = Actions.maybeInvoke(
+          tester.element(find.byKey(const ValueKey('dialog_field'))),
+          const NewTabIntent(),
+        );
 
-          expect(invoked, 0);
-          expect(result, isNull);
-        },
-      );
+        expect(invoked, 0);
+        expect(result, isNull);
+      });
     },
   );
 }

@@ -1,16 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockNetworkService extends Mock implements NetworkService {}
+class _MockNetworkService extends Mock implements NetworkService;
 
 const _spec = '''
 {
@@ -128,10 +128,7 @@ void main() {
 
     // Uncheck the "Pets" folder checkbox.
     final petsCheckbox = find.descendant(
-      of: find.ancestor(
-        of: find.text('Pets'),
-        matching: find.byType(Row),
-      ),
+      of: find.ancestor(of: find.text('Pets'), matching: find.byType(Row)),
       matching: find.byType(Checkbox),
     );
     await tester.tap(petsCheckbox.first);
@@ -293,9 +290,7 @@ void main() {
       expect(find.text('Users'), findsOneWidget);
     });
 
-    testWidgets('a failed fetch surfaces a Fetch failed error', (
-      tester,
-    ) async {
+    testWidgets('a failed fetch surfaces a Fetch failed error', (tester) async {
       final service = _MockNetworkService();
       when(
         () => service.request(

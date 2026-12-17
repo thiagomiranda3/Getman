@@ -1,5 +1,4 @@
 import 'package:auris/auris.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_layout.dart';
@@ -7,6 +6,7 @@ import 'package:getman/core/theme/extensions/app_motion.dart';
 import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 void main() {

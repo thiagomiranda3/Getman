@@ -10,7 +10,7 @@
 /// no-op bloc event. Typing each drag distinctly makes foreign targets
 /// reject it at the type level instead.
 class NodeDragData {
-  const NodeDragData(this.nodeId);
+  const new(this.nodeId);
 
   final String nodeId;
 }

@@ -20,18 +20,24 @@ or set up a fresh machine.
 
 ### Flutter (via FVM)
 
-Getman pins **Flutter `3.44.4`** in [`.fvmrc`](../.fvmrc). Use
+Getman pins **Flutter `3.50.3`** in [`.fvmrc`](../.fvmrc). Use
 [FVM](https://fvm.app) so your local toolchain matches CI exactly — a
 different Flutter version can produce different output or fail codegen.
 
 ```sh
 dart pub global activate fvm   # or: brew install fvm  (macOS)
-fvm install                    # installs the pinned 3.44.4 into this repo
+fvm install                    # installs the pinned 3.50.3 into this repo
 ```
 
 Every `flutter` / `dart` command below is prefixed with `fvm` so it runs
 against the pinned SDK. (Plain `flutter ...` uses whatever is on your `PATH`
 and is **not** supported here.)
+
+Flutter 3.50 uses Dart 3.14. Getman's architecture checks and the three
+Solid metrics run as native analyzer plugins. The legacy custom_lint runner
+requires Analyzer 8, which cannot resolve alongside the Hive generator.
+Run the fixture check from the repository root to verify each diagnostic
+on the line immediately following its `// expect_lint:` marker.
 
 ### Platform toolchains
 
@@ -41,7 +47,7 @@ target you actually build:
 
 | Target  | What you need |
 |---------|---------------|
-| **macOS**   | Xcode (full install, not just CLT) + an accepted license, then `xcodebuild -runFirstLaunch`. CocoaPods (`sudo gem install cocoapods` or `brew install cocoapods`). |
+| **macOS**   | Full Xcode with Swift Package Manager and an accepted license. Run `xcodebuild -runFirstLaunch` after installing Xcode. |
 | **Windows** | Visual Studio 2022 with the **"Desktop development with C++"** workload (MSVC toolchain, Windows 10/11 SDK, CMake). |
 | **Linux**   | `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev` — on Debian/Ubuntu: `sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev`. |
 | **Web**     | A Chromium-based browser for `-d chrome`. Nothing extra to build the bundle. |
@@ -68,7 +74,7 @@ changing an `@HiveType` / `@HiveField` (see the typeId table in
 [`CLAUDE.md`](../CLAUDE.md#3-domain-model-hive-typeids-are-load-bearing)):
 
 ```sh
-dart run build_runner build --delete-conflicting-outputs
+fvm dart run build_runner build
 ```
 
 ---
@@ -93,19 +99,46 @@ on**. Output locations match what the release workflow packages.
 
 #### macOS
 
+Getman requires **macOS 12 (Monterey) or later**. All native plugins use
+Swift Package Manager. Flutter generates the plugin package under
+`macos/Flutter/ephemeral`. Keep the Runner configurations at macOS 12 or
+later to match MediaKit. The first build needs access to GitHub Releases
+for the libmpv frameworks. SwiftPM checks each archive against its manifest.
+
+Until both plugins ship SwiftPM support on pub.dev, keep `media_kit_video`
+and the `media_kit_libs_macos_video` override pinned to the same upstream
+commit. When updating them, test a real macOS window with
+`bash integration_test/run_macos.sh response_media`. This checks PDF page
+rendering, audio playback progress and video frame delivery.
+
+For the Intel slice with the macOS 27 SDK, the SwiftPM partial link of
+`media_kit_video.o` loses the `FlutterTexture` protocol reference. The final
+link emitted an ambiguous-target warning in `__objc_protorefs` and resolved
+`ResizableTextureProtocol` to `FlutterAppLifecycleDelegate`. The Runner target
+uses `macos/Flutter/link_media_kit_intel.py` to pass Xcode's original Swift
+objects to Clang for this slice. The adapter leaves the package cache and
+Xcode input lists untouched. When changing Xcode or MediaKit, verify both
+architectures and the protocol target before retiring the adapter.
+
+The Flutter embed phase declares the frameworks it writes as Xcode outputs.
+Keep that list in sync with Dart native assets so incremental builds renew
+the outer app signature when a nested framework changes.
+
 ```sh
 fvm flutter build macos --release
 ```
 
 - **Output:** `build/macos/Build/Products/Release/getman.app`
-- **Distribute:** zip the `.app` preserving symlinks (this is exactly what CI
-  does):
+- The release workflow packages the app in a DMG. For a local ZIP archive
+  that preserves symlinks, run
   ```sh
   ditto -c -k --sequesterRsrc --keepParent \
     build/macos/Build/Products/Release/getman.app getman-macos.zip
   ```
-- Builds for the host architecture — `macos-latest`/Apple Silicon produces an
-  **arm64** app. The binary is **unsigned**; see [§6](#6-signing--notarization).
+- On Xcode 27, universal builds use `macos/Flutter/getman_macos_assemble.sh`
+  to verify each architecture separately with `lipo` during Flutter's prepare
+  and assemble steps. Both checks must pass. No manual override is needed.
+- For signing and distribution, see [§6](#6-signing--notarization).
 
 #### Windows
 
@@ -168,6 +201,9 @@ Before opening a PR or cutting a release, the bar is:
 
 ```sh
 fvm flutter analyze        # must report: No issues found!
+fvm dart analyze --fatal-infos lib test integration_test
+fvm dart run tool/check_lint_fixtures.dart
+fvm dart run bloc_tools:bloc lint lib
 fvm flutter test           # must be 100% green
 ```
 
@@ -198,8 +234,8 @@ itself.
 | Symptom | Fix |
 |---|---|
 | `flutter` uses the wrong version | Prefix every command with `fvm`. Re-run `fvm install`; check `fvm list`. |
-| `build_runner` "conflicting outputs" | `dart run build_runner build --delete-conflicting-outputs`. |
-| macOS: CocoaPods / pod errors | `cd macos && pod repo update && pod install`, then rebuild. |
+| `build_runner` "conflicting outputs" | `fvm dart run build_runner build`. |
+| macOS package resolution fails | Check access to GitHub release assets and run `fvm flutter pub get`. If SwiftPM was disabled locally, run `fvm flutter config --enable-swift-package-manager` and rebuild. |
 | macOS: "CommandLineTools" / no Xcode | Install full Xcode, `sudo xcode-select -s /Applications/Xcode.app`, `sudo xcodebuild -runFirstLaunch`. |
 | Linux: `CMake … could not find` GTK/etc. | Install the apt deps in [§1](#platform-toolchains); re-run `fvm flutter doctor`. |
 | Windows: "Unable to find suitable Visual Studio" | Install VS 2022 **Desktop development with C++** workload. |

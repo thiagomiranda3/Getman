@@ -13,6 +13,7 @@
 // sent.
 
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 class JsonUtils {
@@ -22,7 +23,7 @@ class JsonUtils {
     // top-level JSON objects/arrays, so skip isolate spawn entirely.
     final trimmed = body.trimLeft();
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return body;
-    return compute(_prettifyJson, body);
+    return await compute(_prettifyJson, body);
   }
 
   /// Four-space indentation — what `JsonEncoder.withIndent('    ')` produced
@@ -57,6 +58,15 @@ class JsonUtils {
       // out of the compute() isolate — fall back to the verbatim body.
       return body;
     }
+  }
+
+  /// Toolbox conversion preserves the exact string escapes and number tokens.
+  /// Invalid JSON must be distinguishable from already formatted JSON.
+  static String formatChecked(String source, {bool minify = false}) {
+    json.decode(source);
+    return minify
+        ? _tokenize(source).map((token) => token.text).join()
+        : _reindent(source);
   }
 
   static String _reindent(String source) {
@@ -202,7 +212,7 @@ enum _TokenType {
 
 @immutable
 class _Token {
-  const _Token(this.type, this.text);
+  const new(this.type, this.text);
   final _TokenType type;
   final String text;
 }

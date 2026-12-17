@@ -4,20 +4,21 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Lists every stored cookie grouped by domain and lets the user inspect and
 /// delete individual cookies (or clear the whole jar). Reads the live
 /// [CookieStore] snapshot; re-reads on each mutation.
 class CookieManagerDialog extends StatefulWidget {
-  const CookieManagerDialog({super.key});
+  const new({super.key});
 
   static Future<void> show(BuildContext context) {
     final store = context.read<CookieStore>();
@@ -48,9 +49,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
         return byName != 0 ? byName : a.path.compareTo(b.path);
       });
     }
-    return {
-      for (final key in groups.keys.toList()..sort()) key: groups[key]!,
-    };
+    return {for (final key in groups.keys.toList()..sort()) key: groups[key]!};
   }
 
   Future<void> _delete(NetworkCookie cookie) async {
@@ -58,7 +57,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     final store = context.read<CookieStore>();
     await store.remove(cookie);
     if (!mounted) return;
-    showAppSnackBarVia(messenger, 'Deleted ${cookie.name}');
+    showAppSnackBarVia(messenger, context.l10n.cookieDeleted(cookie.name));
     setState(() {});
   }
 
@@ -66,10 +65,8 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'Delete cookie?',
-        message:
-            'Removes ${cookie.name} for ${cookie.domain}. '
-            'This cannot be undone.',
+        title: context.l10n.deleteCookieQuestion,
+        message: context.l10n.cookieWarning(cookie.domain, cookie.name),
         onConfirm: () => _delete(cookie),
       ),
     );
@@ -80,15 +77,14 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'Clear cookies?',
-        message:
-            'Removes every stored cookie from the jar. This cannot be undone.',
-        confirmLabel: 'CLEAR',
+        title: context.l10n.clearCookies,
+        message: context.l10n.clearCookieWarning,
+        confirmLabel: context.l10n.clear,
         onConfirm: () async {
           final messenger = ScaffoldMessenger.of(context);
           await store.clear();
           if (!mounted) return;
-          showAppSnackBarVia(messenger, 'Cookie jar cleared');
+          showAppSnackBarVia(messenger, context.l10n.cookiesCleared);
           setState(() {});
         },
       ),
@@ -102,18 +98,20 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     final isEmpty = grouped.isEmpty;
 
     return ResponsiveDialogScaffold(
-      title: const Text('COOKIES'),
+      title: DialogHeading(Icons.cookie_outlined, context.l10n.cookies),
       content: SizedBox(
         width: layout.dialogWidth,
-        height: 420,
-        child: isEmpty ? _buildEmpty(context) : _buildList(context, grouped),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: layout.settingsDialogHeight),
+          child: isEmpty ? _buildEmpty(context) : _buildList(context, grouped),
+        ),
       ),
       actions: [
         if (!isEmpty)
           TextButton(
             onPressed: _confirmClear,
             child: Text(
-              'CLEAR ALL',
+              context.l10n.clearAll,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.error,
                 fontWeight: context.appTypography.titleWeight,
@@ -122,7 +120,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
           ),
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('DONE'),
+          child: Text(context.l10n.done),
         ),
       ],
     );
@@ -131,13 +129,14 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
   Widget _buildEmpty(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    return Center(
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: layout.controlSpacing),
       child: Text(
-        'NO COOKIES STORED',
+        context.l10n.noStoredCookies,
         style: TextStyle(
           fontSize: layout.fontSizeNormal,
           fontWeight: context.appTypography.displayWeight,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+          color: theme.colorScheme.onSurface,
         ),
       ),
     );
@@ -152,6 +151,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     final entries = grouped.entries.toList();
 
     return ListView.builder(
+      shrinkWrap: true,
       itemCount: entries.length,
       itemBuilder: (context, index) {
         final domain = entries[index].key;
@@ -187,7 +187,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
       'path=${cookie.path}',
       if (cookie.secure) 'Secure',
       if (cookie.httpOnly) 'HttpOnly',
-      if (cookie.expiresEpochMs == null) 'session',
+      if (cookie.expiresEpochMs == null) context.l10n.session,
     ].join(' · ');
 
     // A transparency Material gives the tile its own ink surface. The dialog
@@ -223,7 +223,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
             size: layout.iconSize,
             color: theme.colorScheme.error,
           ),
-          tooltip: 'Delete cookie',
+          tooltip: context.l10n.deleteCookie,
           onPressed: () => _confirmDelete(cookie),
         ),
       ),

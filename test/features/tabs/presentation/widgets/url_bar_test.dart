@@ -9,7 +9,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -19,6 +18,7 @@ import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -50,37 +50,37 @@ import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
 import 'package:mocktail/mocktail.dart';
 
 // Real bloc mocks.
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
 // Stub blocs — we only need state + stream (no dispatch needed from test code).
-class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc {}
+class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
-class MockCollectionsBloc extends Mock implements CollectionsBloc {}
+class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
-class MockHistoryBloc extends Mock implements HistoryBloc {}
+class MockHistoryBloc extends Mock implements HistoryBloc;
 
-class MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class MockRealtimeBloc extends Mock implements RealtimeBloc;
 
-class MockMcpBloc extends Mock implements McpBloc {}
+class MockMcpBloc extends Mock implements McpBloc;
 
 // Fake fallback values.
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
-class _FakeEnvironmentsEvent extends Fake implements EnvironmentsEvent {}
+class _FakeEnvironmentsEvent extends Fake implements EnvironmentsEvent;
 
-class _FakeSettingsEvent extends Fake implements SettingsEvent {}
+class _FakeSettingsEvent extends Fake implements SettingsEvent;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
-class _FakeRealtimeEvent extends Fake implements RealtimeEvent {}
+class _FakeRealtimeEvent extends Fake implements RealtimeEvent;
 
-class _FakeMcpEvent extends Fake implements McpEvent {}
+class _FakeMcpEvent extends Fake implements McpEvent;
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -115,9 +115,8 @@ MockEnvironmentsBloc _defaultEnvBloc() {
 
 MockSettingsBloc _defaultSettingsBloc() {
   final b = MockSettingsBloc();
-  when(
-    () => b.state,
-  ).thenReturn(const SettingsState(settings: SettingsEntity()));
+  when(() => b.state)
+      .thenReturn(const SettingsState(settings: SettingsEntity()));
   when(() => b.stream).thenAnswer((_) => const Stream.empty());
   when(() => b.add(any())).thenReturn(null);
   return b;
@@ -193,9 +192,7 @@ Future<void> _pump(
               BlocProvider<HistoryBloc>.value(
                 value: historyBloc ?? _defaultHistoryBloc(),
               ),
-              BlocProvider<McpBloc>.value(
-                value: mcpBloc ?? _defaultMcpBloc(),
-              ),
+              BlocProvider<McpBloc>.value(value: mcpBloc ?? _defaultMcpBloc()),
             ],
             // width < 560 exercises the isNarrow overflow-menu layout.
             child: width == null
@@ -269,9 +266,7 @@ void main() {
 
   testWidgets(
     'entering curl string dispatches UpdateTab with parsed method and url',
-    (
-      tester,
-    ) async {
+    (tester) async {
       const tab = HttpRequestTabEntity(
         tabId: 'u2',
         config: HttpRequestConfigEntity(id: 'u2'),
@@ -316,9 +311,7 @@ void main() {
       // The body editor updates the config (UrlBar does not rebuild).
       final live = bloc.state.tabs.byId('u8')!;
       bloc.add(
-        UpdateTab(
-          live.copyWith(config: live.config.copyWith(body: '{"x":1}')),
-        ),
+        UpdateTab(live.copyWith(config: live.config.copyWith(body: '{"x":1}'))),
       );
       await tester.pump();
 
@@ -340,42 +333,66 @@ void main() {
     },
   );
 
+  testWidgets('changing the method must not revert a URL typed since the last '
+      'URL-bar rebuild', (tester) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'u9',
+      config: HttpRequestConfigEntity(id: 'u9'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+
+    await _pump(tester, bloc, 'u9');
+
+    await tester.enterText(
+      find.byKey(const ValueKey('url_field')),
+      'https://typed.dev',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('method_selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('POST').last);
+    await tester.pumpAndSettle();
+
+    final updated = bloc.state.tabs.byId('u9')!.config;
+    expect(updated.method, 'POST');
+    expect(
+      updated.url,
+      'https://typed.dev',
+      reason: 'a method change must not clobber the newer URL edit',
+    );
+
+    await tester.pump(const Duration(seconds: 11));
+  });
+
   testWidgets(
-    'changing the method must not revert a URL typed since the last '
-    'URL-bar rebuild',
+    'in-flight changes leave the URL editor and method selector intact',
     (tester) async {
       const tab = HttpRequestTabEntity(
-        tabId: 'u9',
-        config: HttpRequestConfigEntity(id: 'u9'),
+        tabId: 'stable',
+        config: HttpRequestConfigEntity(
+          id: 'stable',
+          url: 'https://example.com',
+        ),
       );
       final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
       addTearDown(bloc.close);
-
-      await _pump(tester, bloc, 'u9');
-
-      await tester.enterText(
-        find.byKey(const ValueKey('url_field')),
-        'https://typed.dev',
-      );
+      await _pump(tester, bloc, tab.tabId);
+      final url = find.byKey(const ValueKey('url_field'));
+      final kind = find.byKey(const ValueKey('request_kind_selector'));
+      final field = tester.widget<TextField>(url);
+      final dropdown = tester.widget<Widget>(kind);
+      bloc.add(UpdateTab(tab.copyWith(isSending: true)));
       await tester.pump();
-
-      await tester.tap(find.byKey(const ValueKey('method_selector')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('POST').last);
-      await tester.pumpAndSettle();
-
-      final updated = bloc.state.tabs.byId('u9')!.config;
-      expect(updated.method, 'POST');
-      expect(
-        updated.url,
-        'https://typed.dev',
-        reason: 'a method change must not clobber the newer URL edit',
-      );
-
+      await tester.pump();
+      expect(find.byKey(const ValueKey('cancel')), findsOneWidget);
+      expect(tester.widget<TextField>(url), same(field));
+      expect(tester.widget<Widget>(kind), same(dropdown));
+      await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 11));
     },
   );
-
   testWidgets('tapping SEND button marks tab isSending=true', (tester) async {
     const tab = HttpRequestTabEntity(
       tabId: 'u3',
@@ -404,10 +421,7 @@ void main() {
     expect(bloc.state.tabs.byId('u3')!.isSending, isTrue);
 
     // Complete with an error so the bloc clears isSending cleanly.
-    completer.completeError(
-      Exception('test-cancel'),
-      StackTrace.current,
-    );
+    completer.completeError(Exception('test-cancel'), StackTrace.current);
     await tester.pumpAndSettle();
     // Unmount before the debounced save timer fires so the bloc closes cleanly.
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
@@ -621,12 +635,10 @@ void main() {
         ],
       );
       final collectionsBloc = MockCollectionsBloc();
-      when(
-        () => collectionsBloc.state,
-      ).thenReturn(CollectionsState(collections: const [folder]));
-      when(
-        () => collectionsBloc.stream,
-      ).thenAnswer((_) => const Stream.empty());
+      when(() => collectionsBloc.state)
+          .thenReturn(CollectionsState(collections: const [folder]));
+      when(() => collectionsBloc.stream)
+          .thenAnswer((_) => const Stream.empty());
 
       await _pump(tester, bloc, 'u10', collectionsBloc: collectionsBloc);
 
@@ -662,6 +674,36 @@ void main() {
     },
   );
 
+  testWidgets('phone URL has its own line and survives a desktop resize', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'phone',
+      config: HttpRequestConfigEntity(id: 'phone'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    await _pump(tester, bloc, tab.tabId);
+    final url = find.byKey(const ValueKey('url_field')).hitTestable();
+    final send = find.byKey(const ValueKey('send')).hitTestable();
+    expect(tester.getSize(url).width, greaterThan(300));
+    expect(
+      tester.getTopLeft(url).dy,
+      greaterThan(tester.getBottomLeft(send).dy),
+    );
+    const address = 'https://example.com/path';
+    await tester.enterText(url, address);
+    await tester.pump();
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pump();
+    expect(tester.widget<TextField>(url).controller!.text, address);
+    expect(tester.getTopLeft(send).dx, greaterThan(tester.getTopRight(url).dx));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('no overflow', (tester) async {
     const tab = HttpRequestTabEntity(
       tabId: 'u5',
@@ -678,46 +720,43 @@ void main() {
   });
 
   group('URL autocomplete from history + collections (B4)', () {
-    testWidgets(
-      'typing 3+ chars suggests matching history URLs; tapping one '
-      'replaces the whole field and updates the tab',
-      (tester) async {
-        const tab = HttpRequestTabEntity(
-          tabId: 'b4a',
-          config: HttpRequestConfigEntity(id: 'b4a'),
-        );
-        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-        addTearDown(bloc.close);
+    testWidgets('typing 3+ chars suggests matching history URLs; tapping one '
+        'replaces the whole field and updates the tab', (tester) async {
+      const tab = HttpRequestTabEntity(
+        tabId: 'b4a',
+        config: HttpRequestConfigEntity(id: 'b4a'),
+      );
+      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      addTearDown(bloc.close);
 
-        final historyBloc = _defaultHistoryBloc(const [
-          HttpRequestConfigEntity(id: 'h1', url: 'https://api.dev/users'),
-          HttpRequestConfigEntity(id: 'h2', url: 'https://api.dev/orders'),
-        ]);
+      final historyBloc = _defaultHistoryBloc(const [
+        HttpRequestConfigEntity(id: 'h1', url: 'https://api.dev/users'),
+        HttpRequestConfigEntity(id: 'h2', url: 'https://api.dev/orders'),
+      ]);
 
-        await _pump(tester, bloc, 'b4a', historyBloc: historyBloc);
+      await _pump(tester, bloc, 'b4a', historyBloc: historyBloc);
 
-        await tester.enterText(find.byKey(const ValueKey('url_field')), 'api');
-        await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('url_field')), 'api');
+      await tester.pumpAndSettle();
 
-        expect(find.text('https://api.dev/users'), findsOneWidget);
-        expect(find.text('https://api.dev/orders'), findsOneWidget);
+      expect(find.text('https://api.dev/users'), findsOneWidget);
+      expect(find.text('https://api.dev/orders'), findsOneWidget);
 
-        await tester.tap(find.text('https://api.dev/users'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('https://api.dev/users'));
+      await tester.pumpAndSettle();
 
-        final field = tester.widget<TextField>(
-          find.byKey(const ValueKey('url_field')),
-        );
-        expect(field.controller!.text, 'https://api.dev/users');
-        expect(
-          bloc.state.tabs.byId('b4a')!.config.url,
-          'https://api.dev/users',
-          reason: 'accepting must dispatch UpdateTab with the full URL',
-        );
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('url_field')),
+      );
+      expect(field.controller!.text, 'https://api.dev/users');
+      expect(
+        bloc.state.tabs.byId('b4a')!.config.url,
+        'https://api.dev/users',
+        reason: 'accepting must dispatch UpdateTab with the full URL',
+      );
 
-        await tester.pump(const Duration(seconds: 11));
-      },
-    );
+      await tester.pump(const Duration(seconds: 11));
+    });
 
     testWidgets('saved collection request URLs are suggested too', (
       tester,
@@ -745,12 +784,10 @@ void main() {
         ],
       );
       final collectionsBloc = MockCollectionsBloc();
-      when(
-        () => collectionsBloc.state,
-      ).thenReturn(CollectionsState(collections: const [folder]));
-      when(
-        () => collectionsBloc.stream,
-      ).thenAnswer((_) => const Stream.empty());
+      when(() => collectionsBloc.state)
+          .thenReturn(CollectionsState(collections: const [folder]));
+      when(() => collectionsBloc.stream)
+          .thenAnswer((_) => const Stream.empty());
 
       await _pump(tester, bloc, 'b4b', collectionsBloc: collectionsBloc);
 
@@ -762,9 +799,7 @@ void main() {
       await tester.pump(const Duration(seconds: 11));
     });
 
-    testWidgets('a {{ token keeps variable mode — no URL rows', (
-      tester,
-    ) async {
+    testWidgets('a {{ token keeps variable mode — no URL rows', (tester) async {
       const tab = HttpRequestTabEntity(
         tabId: 'b4c',
         config: HttpRequestConfigEntity(id: 'b4c'),
@@ -816,41 +851,40 @@ void main() {
     });
   });
 
-  testWidgets(
-    'SEND and save tooltips carry platform shortcut hints (macOS)',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+  testWidgets('SEND and save tooltips carry platform shortcut hints (macOS)', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
 
-      const tab = HttpRequestTabEntity(
-        tabId: 'tt1',
-        collectionNodeId: 'node-1', // linked → "Update Request" face
-        config: HttpRequestConfigEntity(id: 'tt1', url: 'https://x.dev'),
-      );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
+    const tab = HttpRequestTabEntity(
+      tabId: 'tt1',
+      collectionNodeId: 'node-1', // linked → "Update Request" face
+      config: HttpRequestConfigEntity(id: 'tt1', url: 'https://x.dev'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
 
-      await _pump(tester, bloc, 'tt1');
-      // Reset within the body: the testWidgets invariant check runs before
-      // addTearDown, and it forbids a leaked foundation debug override.
-      debugDefaultTargetPlatformOverride = null;
+    await _pump(tester, bloc, 'tt1');
+    // Reset within the body: the testWidgets invariant check runs before
+    // addTearDown, and it forbids a leaked foundation debug override.
+    debugDefaultTargetPlatformOverride = null;
 
-      expect(
-        find.byTooltip(
-          'Send — ${shortcutHint(AppShortcutAction.send, useMeta: true)}',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.byTooltip(
-          'Update Request — '
-          '${shortcutHint(AppShortcutAction.save, useMeta: true)}',
-        ),
-        findsOneWidget,
-      );
+    expect(
+      find.byTooltip(
+        'Send — ${shortcutHint(AppShortcutAction.send, useMeta: true)}',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byTooltip(
+        'Update Request — '
+        '${shortcutHint(AppShortcutAction.save, useMeta: true)}',
+      ),
+      findsOneWidget,
+    );
 
-      await tester.pump(const Duration(seconds: 11));
-    },
-  );
+    await tester.pump(const Duration(seconds: 11));
+  });
 
   testWidgets(
     'save tooltip spells Ctrl on non-macOS and unlinked face persists',
@@ -941,15 +975,27 @@ void main() {
 
     await _pump(tester, bloc, 'c1');
 
+    final anchor = find.byType(ElevatedButton);
+    final url = find.byKey(const ValueKey('url_field'));
+    final before = tester.getRect(anchor);
+    final field = tester.getRect(url);
+    expect(
+      before.left,
+      greaterThan(
+        tester.getRect(find.byKey(const ValueKey('save_request_button'))).right,
+      ),
+    );
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump();
     expect(bloc.state.tabs.byId('c1')!.isSending, isTrue);
+    expect(tester.getRect(anchor), before);
+    expect(tester.getRect(url), field);
     expect(capturedHandle, isNotNull);
     expect(capturedHandle!.isCancelled, isFalse);
 
     // Mid-send the button shows the CANCEL face — pressing it must cancel
     // the handle that was passed into the use case.
-    await tester.tap(find.byKey(const ValueKey('cancel')));
+    await tester.tap(find.byKey(const ValueKey('cancel')).hitTestable());
     await tester.pump();
 
     expect(
@@ -1095,13 +1141,7 @@ void main() {
         addTearDown(bloc.close);
 
         final settingsBloc = _defaultSettingsBloc(); // isVerticalLayout: false
-        await _pump(
-          tester,
-          bloc,
-          'n2',
-          width: 520,
-          settingsBloc: settingsBloc,
-        );
+        await _pump(tester, bloc, 'n2', width: 520, settingsBloc: settingsBloc);
 
         await tester.tap(find.byTooltip('More actions'));
         await tester.pumpAndSettle();
@@ -1133,60 +1173,51 @@ void main() {
     );
   });
 
-  testWidgets(
-    'hovering a {{var}} token shows the layered resolution popover '
-    '(collection var wins over nothing, env label shown)',
-    (tester) async {
-      const tab = HttpRequestTabEntity(
-        tabId: 'hp1',
-        collectionNodeId: 'req1',
-        config: HttpRequestConfigEntity(
-          id: 'hp1',
-          url: 'https://{{base}}/path',
-        ),
-      );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
+  testWidgets('hovering a {{var}} token shows the layered resolution popover '
+      '(collection var wins over nothing, env label shown)', (tester) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'hp1',
+      collectionNodeId: 'req1',
+      config: HttpRequestConfigEntity(id: 'hp1', url: 'https://{{base}}/path'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
 
-      const folder = CollectionNodeEntity(
-        id: 'folder1',
-        name: 'Folder',
-        variables: {'base': 'collection.example.com'},
-        children: [
-          CollectionNodeEntity(id: 'req1', name: 'Req', isFolder: false),
-        ],
-      );
-      final collectionsBloc = MockCollectionsBloc();
-      when(
-        () => collectionsBloc.state,
-      ).thenReturn(CollectionsState(collections: const [folder]));
-      when(
-        () => collectionsBloc.stream,
-      ).thenAnswer((_) => const Stream.empty());
+    const folder = CollectionNodeEntity(
+      id: 'folder1',
+      name: 'Folder',
+      variables: {'base': 'collection.example.com'},
+      children: [
+        CollectionNodeEntity(id: 'req1', name: 'Req', isFolder: false),
+      ],
+    );
+    final collectionsBloc = MockCollectionsBloc();
+    when(() => collectionsBloc.state)
+        .thenReturn(CollectionsState(collections: const [folder]));
+    when(() => collectionsBloc.stream).thenAnswer((_) => const Stream.empty());
 
-      await _pump(tester, bloc, 'hp1', collectionsBloc: collectionsBloc);
+    await _pump(tester, bloc, 'hp1', collectionsBloc: collectionsBloc);
 
-      // Drive the highlight controller's hover callback directly (the same
-      // sink the field's token hit-testing feeds) — pointer-positioning over
-      // a specific painted token is not reproducible across font rasters.
-      final field = tester.widget<TextField>(
-        find.byKey(const ValueKey('url_field')),
-      );
-      final controller = field.controller! as VariableHighlightController;
-      controller.onVariableEnter!('base', const Offset(200, 40));
-      await tester.pump();
+    // Drive the highlight controller's hover callback directly (the same
+    // sink the field's token hit-testing feeds) — pointer-positioning over
+    // a specific painted token is not reproducible across font rasters.
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('url_field')),
+    );
+    final controller = field.controller! as VariableHighlightController;
+    controller.onVariableEnter!('base', const Offset(200, 40));
+    await tester.pump();
 
-      expect(find.text('{{base}}'), findsOneWidget);
-      expect(find.text('collection.example.com'), findsOneWidget);
+    expect(find.text('{{base}}'), findsOneWidget);
+    expect(find.text('collection.example.com'), findsOneWidget);
 
-      // Leaving the token schedules the delayed hide.
-      controller.onVariableExit!();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('{{base}}'), findsNothing);
+    // Leaving the token schedules the delayed hide.
+    controller.onVariableExit!();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('{{base}}'), findsNothing);
 
-      await tester.pump(const Duration(seconds: 11));
-    },
-  );
+    await tester.pump(const Duration(seconds: 11));
+  });
 
   testWidgets('curl paste with a JSON body prettifies the body off-thread', (
     tester,
@@ -1253,18 +1284,15 @@ void main() {
       when(() => envBloc.stream).thenAnswer((_) => envController.stream);
 
       final settingsBloc = MockSettingsBloc();
-      when(
-        () => settingsBloc.state,
-      ).thenReturn(const SettingsState(settings: SettingsEntity()));
-      when(
-        () => settingsBloc.stream,
-      ).thenAnswer((_) => settingsController.stream);
+      when(() => settingsBloc.state)
+          .thenReturn(const SettingsState(settings: SettingsEntity()));
+      when(() => settingsBloc.stream)
+          .thenAnswer((_) => settingsController.stream);
 
       final collectionsBloc = MockCollectionsBloc();
       when(() => collectionsBloc.state).thenReturn(CollectionsState());
-      when(
-        () => collectionsBloc.stream,
-      ).thenAnswer((_) => collectionsController.stream);
+      when(() => collectionsBloc.stream)
+          .thenAnswer((_) => collectionsController.stream);
 
       await _pump(
         tester,

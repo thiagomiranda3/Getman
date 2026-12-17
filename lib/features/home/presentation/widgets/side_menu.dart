@@ -1,58 +1,186 @@
-// Desktop/drawer side menu: header (logo + new-folder/settings buttons) over
-// a COLLECTIONS/HISTORY BrandedTabBar + TabBarView.
-
+// Workspace navigation. Global tools stay reachable from either sidebar tab.
+// Collection commands belong to the tree and follow its search field.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/navigation/intents.dart';
+import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
+import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class SideMenu extends StatelessWidget {
-  const SideMenu({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-
     return DefaultTabController(
       length: 2,
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-        ),
+      child: Material(
+        color: theme.colorScheme.surface,
         child: Column(
           children: [
             const _SideMenuHeader(),
-            Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: theme.dividerColor,
-                    width: layout.borderThick,
-                  ),
-                ),
+            BrandedTabBar(
+              labels: [context.l10n.collections, context.l10n.history],
+              padding: EdgeInsets.zero,
+              labelPadding: EdgeInsets.symmetric(
+                horizontal: layout.tabSpacing / 2,
               ),
-              child: const BrandedTabBar(
-                labels: ['COLLECTIONS', 'HISTORY'],
-                padding: EdgeInsets.zero,
-                labelPadding: EdgeInsets.symmetric(horizontal: 4),
-                tabKeyPrefix: 'menutab',
-              ),
+              tabKeyPrefix: 'menutab',
+              tabIds: const ['COLLECTIONS', 'HISTORY'],
+            ),
+            Divider(
+              height: layout.borderThin,
+              thickness: layout.borderThin,
+              color: theme.dividerColor,
             ),
             const Expanded(
-              child: TabBarView(
+              child: TabBarView(children: [CollectionsList(), HistoryList()]),
+            ),
+            const _WorkspaceFooter(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SideMenuHeader extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      constraints: BoxConstraints(minHeight: layout.tabBarHeight),
+      padding: EdgeInsetsDirectional.only(
+        start: layout.inputPadding,
+        end: layout.tabSpacing,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  CollectionsList(),
-                  HistoryList(),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      borderRadius: BorderRadius.circular(
+                        context.appShape.buttonRadius,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(layout.brandInset),
+                      child: CustomPaint(
+                        size: Size.square(layout.iconSize),
+                        painter: _GetmanMark(colors.onPrimary),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: layout.tabSpacing),
+                  Text(
+                    'GETMAN',
+                    style: TextStyle(
+                      fontWeight: context.appTypography.displayWeight,
+                      fontSize: layout.headerFontSize,
+                      color: colors.onSurface,
+                    ),
+                  ),
                 ],
+              ),
+            ),
+          ),
+          if (context.read<EditorLibraryCubit?>() != null)
+            const RequestToolsMenu(),
+          context.appDecoration.wrapInteractive(
+            child: IconButton(
+              key: const ValueKey('developer_toolbox_button'),
+              icon: Icon(Icons.handyman_outlined, size: layout.iconSize),
+              tooltip: context.l10n.developerToolbox,
+              onPressed: () => unawaited(DeveloperToolboxDialog.show(context)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Original G from assets/brand/icon_small.svg, in its 1024-unit viewBox.
+// The theme provides the same foreground contrast as the primary action.
+class _GetmanMark extends CustomPainter {
+  const new(this.ink);
+  final Color ink;
+
+  static final _glyph = Path()
+    ..moveTo(928, 96)
+    ..lineTo(96, 96)
+    ..lineTo(96, 928)
+    ..lineTo(928, 928)
+    ..lineTo(928, 480)
+    ..lineTo(512, 480)
+    ..lineTo(512, 640)
+    ..lineTo(768, 640)
+    ..lineTo(768, 768)
+    ..lineTo(256, 768)
+    ..lineTo(256, 256)
+    ..lineTo(928, 256)
+    ..close();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..save()
+      ..scale(size.width / 1024)
+      ..drawPath(_glyph, Paint()..color = ink)
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_GetmanMark oldDelegate) => oldDelegate.ink != ink;
+}
+
+class _WorkspaceFooter extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: theme.dividerColor, width: layout.borderThin),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(layout.tabSpacing),
+        child: Row(
+          children: [
+            const Expanded(child: _PaletteButton()),
+            SizedBox(width: layout.tabSpacing),
+            context.appDecoration.wrapInteractive(
+              child: IconButton(
+                key: const ValueKey('settings_button'),
+                icon: Icon(Icons.settings_outlined, size: layout.iconSize),
+                tooltip: context.l10n.settings,
+                onPressed: () => unawaited(SettingsDialog.show(context)),
               ),
             ),
           ],
@@ -62,86 +190,73 @@ class SideMenu extends StatelessWidget {
   }
 }
 
-class _SideMenuHeader extends StatelessWidget {
-  const _SideMenuHeader();
+class _PaletteButton extends StatelessWidget {
+  const new();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final layout = context.appLayout;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.inputPadding,
-        vertical: layout.headerPaddingVertical,
+    final strings = context.l10n;
+    final theme = Theme.of(context);
+    final hint = shortcutHint(
+      AppShortcutAction.commandPalette,
+      useMeta: useMetaShortcuts,
+    );
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: layout.fontSizeNormal,
+    );
+    final hintStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: layout.fontSizeSmall,
+      color: theme.colorScheme.onSurface.withValues(alpha: .75),
+    );
+    // Prefer the full translated title to a shortcut that would truncate it.
+    final textWidth = TextPainter.computeWidth(
+      text: TextSpan(
+        text: strings.paletteTitle,
+        style: labelStyle,
+        children: [TextSpan(text: hint, style: hintStyle)],
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'GETMAN',
-                style: TextStyle(
-                  fontWeight: context.appTypography.displayWeight,
-                  fontSize: layout.headerFontSize,
-                  color: theme.colorScheme.onSurface,
-                  letterSpacing: -1,
-                ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    final fullWidth = textWidth + layout.smallIconSize + 4 * layout.tabSpacing;
+    return LayoutBuilder(
+      builder: (context, constraints) => Tooltip(
+        message: strings.paletteTitle,
+        child: TextButton(
+          key: const ValueKey('sidebar_palette'),
+          style: TextButton.styleFrom(
+            textStyle: labelStyle,
+            foregroundColor: theme.colorScheme.onSurface,
+            backgroundColor: theme.colorScheme.onSurface.withValues(alpha: .05),
+            padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(
+                context.appShape.buttonRadius,
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          onPressed: () {
+            Scaffold.maybeOf(context)?.closeDrawer();
+            Actions.invoke(context, const CommandPaletteIntent());
+          },
+          child: Row(
+            spacing: layout.tabSpacing,
             children: [
-              context.appDecoration.wrapInteractive(
-                child: IconButton(
-                  key: const ValueKey('new_folder_button'),
-                  icon: Icon(
-                    Icons.create_new_folder,
-                    color: theme.colorScheme.onSurface,
-                    size: layout.iconSize,
-                  ),
-                  tooltip: 'NEW FOLDER',
-                  onPressed: () => _showNewFolderDialog(context),
+              Icon(Icons.search, size: layout.smallIconSize),
+              Expanded(
+                child: Text(
+                  strings.paletteTitle,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
               ),
-              context.appDecoration.wrapInteractive(
-                child: IconButton(
-                  key: const ValueKey('settings_button'),
-                  icon: Icon(
-                    Icons.settings,
-                    color: theme.colorScheme.onSurface,
-                    size: layout.iconSize,
-                  ),
-                  tooltip: 'SETTINGS',
-                  onPressed: () => _showSettingsDialog(context),
-                ),
-              ),
+              if (!context.isPhone && constraints.maxWidth >= fullWidth)
+                Text(hint, style: hintStyle),
             ],
           ),
-        ],
+        ),
       ),
     );
-  }
-
-  void _showNewFolderDialog(BuildContext context) {
-    final bloc = context.read<CollectionsBloc>();
-    unawaited(
-      NamePromptDialog.show(
-        context,
-        title: 'NEW FOLDER',
-        hintText: 'FOLDER NAME',
-        confirmLabel: 'CREATE',
-        onConfirm: (name) => bloc.add(AddFolder(name)),
-      ),
-    );
-  }
-
-  void _showSettingsDialog(BuildContext context) {
-    unawaited(SettingsDialog.show(context));
   }
 }

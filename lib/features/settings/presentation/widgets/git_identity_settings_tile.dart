@@ -3,11 +3,12 @@
 // config.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Settings control for the Getman-owned git commit identity: name + email
 /// used to author commits Getman makes (Review Changes / pull-rebase /
@@ -16,7 +17,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 /// WORKSPACE settings tile since it only matters once a workspace folder is
 /// git-managed. Desktop/mobile only (there is no git on web).
 class GitIdentitySettingsTile extends StatefulWidget {
-  const GitIdentitySettingsTile({super.key});
+  const new({super.key});
 
   @override
   State<GitIdentitySettingsTile> createState() =>
@@ -83,7 +84,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
               Icon(Icons.badge_outlined, size: layout.iconSize),
               SizedBox(width: layout.tabSpacing),
               Text(
-                'COMMIT IDENTITY',
+                context.l10n.commitIdentity,
                 style: TextStyle(
                   fontSize: layout.fontSizeNormal,
                   fontWeight: context.appTypography.titleWeight,
@@ -94,7 +95,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
           SizedBox(height: layout.tabSpacing),
           if (kIsWeb)
             Text(
-              'Available in the desktop/mobile app.',
+              context.l10n.nativeOnly,
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
@@ -102,8 +103,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
             )
           else ...[
             Text(
-              'Used to author commits Getman makes. Stored in Getman, never '
-              'written to your git config.',
+              context.l10n.commitIdentityHint,
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
@@ -114,7 +114,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
               key: const ValueKey('git_identity_name_field'),
               controller: _nameController,
               decoration: InputDecoration(
-                labelText: 'YOUR NAME',
+                labelText: context.l10n.nameTitle,
                 isDense: true,
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: layout.inputPadding,
@@ -133,7 +133,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: 'YOUR EMAIL',
+                labelText: context.l10n.emailTitle,
                 isDense: true,
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: layout.inputPadding,

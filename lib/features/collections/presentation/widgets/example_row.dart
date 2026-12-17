@@ -6,10 +6,10 @@
 // the saved request's id — local script approvals are
 // keyed by config id, so reusing the original id would silently alias an
 // "Extract to {{var}}" or a re-send onto the original saved request (D3).
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/presentation/widgets/example_menu.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
@@ -21,7 +21,7 @@ import 'package:uuid/uuid.dart';
 /// snapshot as a fresh (unlinked) tab with its captured response shown; the
 /// trailing menu renames or deletes the example.
 class ExampleRow extends StatefulWidget {
-  const ExampleRow({
+  const new({
     required this.nodeId,
     required this.nodeName,
     required this.example,

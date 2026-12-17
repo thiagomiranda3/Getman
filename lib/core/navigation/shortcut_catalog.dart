@@ -8,6 +8,7 @@
 // platform-aware surface reads.
 
 import 'package:flutter/foundation.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Whether shortcuts use ⌘ (meta) as the primary modifier — true only on
 /// macOS (web on a Mac reports TargetPlatform.macOS too). THE single
@@ -47,7 +48,7 @@ enum AppShortcutAction {
 /// (['⌘', '⇧', 'T']) for the settings tab / cheat-sheet rendering; [section]
 /// is the display group heading ('REQUEST' / 'TABS' / 'PANELS' / 'HELP').
 class ShortcutCatalogEntry {
-  const ShortcutCatalogEntry({
+  const new({
     required this.action,
     required this.title,
     required this.description,
@@ -69,7 +70,11 @@ class ShortcutCatalogEntry {
 /// buildAppShortcuts(useMeta:). Next/Previous tab are Control-based on every
 /// platform (⌘+Tab is the macOS app switcher), so they always render with
 /// the Control modifier.
-List<ShortcutCatalogEntry> shortcutCatalog({required bool useMeta}) {
+List<ShortcutCatalogEntry> shortcutCatalog({
+  required bool useMeta,
+  AppLocalizations? localizations,
+}) {
+  final strings = localizations ?? english;
   final mod = useMeta ? '⌘' : 'Ctrl';
   final shift = useMeta ? '⇧' : 'Shift';
   final alt = useMeta ? '⌥' : 'Alt';
@@ -80,158 +85,158 @@ List<ShortcutCatalogEntry> shortcutCatalog({required bool useMeta}) {
     // REQUEST
     ShortcutCatalogEntry(
       action: AppShortcutAction.send,
-      title: 'Send request',
-      description: "Send the active tab's request",
+      title: strings.sendRequest,
+      description: strings.sendHint,
       keys: hint([mod, if (useMeta) '↩' else 'Enter']),
       keyCaps: [mod, 'Enter'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.save,
-      title: 'Save request',
-      description: 'Save the request to its node',
+      title: strings.saveRequest,
+      description: strings.saveHint,
       keys: hint([mod, 'S']),
       keyCaps: [mod, 'S'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.saveAll,
-      title: 'Save all',
-      description: 'Save every dirty collection-linked tab',
+      title: strings.saveAll,
+      description: strings.saveAllHint,
       keys: hint([mod, alt, 'S']),
       keyCaps: [mod, alt, 'S'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.beautifyJson,
-      title: 'Beautify JSON',
-      description: 'Format & indent the JSON body',
+      title: strings.beautifyJson,
+      description: strings.beautifyHint,
       keys: hint([mod, 'B']),
       keyCaps: [mod, 'B'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.completeBody,
-      title: 'Complete body',
-      description: 'Suggest JSON fields or variables at the body cursor',
+      title: strings.completeBody,
+      description: strings.completeHint,
       keys: hint([if (useMeta) alt else ctrl, 'Space']),
       keyCaps: [if (useMeta) alt else ctrl, 'Space'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.focusUrl,
-      title: 'Focus URL',
-      description: "Jump to the active tab's URL field",
+      title: strings.focusUrl,
+      description: strings.focusHint,
       keys: hint([mod, 'L']),
       keyCaps: [mod, 'L'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.commandPalette,
-      title: 'Command palette',
-      description: 'Fuzzy-jump to a request, environment, or theme',
+      title: strings.paletteTitle,
+      description: strings.paletteHint,
       keys: hint([mod, 'K']),
       keyCaps: [mod, 'K'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.envSwitcher,
-      title: 'Switch environment',
-      description: 'Open the quick environment switcher',
+      title: strings.switchEnv,
+      description: strings.switchEnvHint,
       keys: hint([mod, 'E']),
       keyCaps: [mod, 'E'],
-      section: 'REQUEST',
+      section: strings.request,
     ),
     // TABS
     ShortcutCatalogEntry(
       action: AppShortcutAction.newTab,
-      title: 'New tab',
-      description: 'Open a new request tab',
+      title: strings.newTab,
+      description: strings.newTabHint,
       keys: hint([mod, 'N']),
       keyCaps: [mod, 'N'],
-      section: 'TABS',
+      section: strings.tabs,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.closeTab,
-      title: 'Close tab',
-      description: 'Close the active tab',
+      title: strings.closeTab,
+      description: strings.closeTabHint,
       keys: hint([mod, 'W']),
       keyCaps: [mod, 'W'],
-      section: 'TABS',
+      section: strings.tabs,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.reopenClosedTab,
-      title: 'Reopen closed tab',
-      description: 'Restore the most recently closed tab',
+      title: strings.reopenTab,
+      description: strings.reopenHint,
       keys: hint([mod, shift, 'T']),
       keyCaps: [mod, shift, 'T'],
-      section: 'TABS',
+      section: strings.tabs,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.nextTab,
-      title: 'Next tab',
-      description: 'Cycle to the next tab',
+      title: strings.nextTab,
+      description: strings.nextTabHint,
       keys: hint([ctrl, 'Tab']),
       keyCaps: [ctrl, 'Tab'],
-      section: 'TABS',
+      section: strings.tabs,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.prevTab,
-      title: 'Previous tab',
-      description: 'Cycle to the previous tab',
+      title: strings.previousTab,
+      description: strings.previousTabHint,
       keys: hint([ctrl, shift, 'Tab']),
       keyCaps: [ctrl, shift, 'Tab'],
-      section: 'TABS',
+      section: strings.tabs,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.jumpToTab,
-      title: 'Jump to tab 1–9',
-      description: 'Activate the Nth tab',
+      title: strings.jumpTab,
+      description: strings.jumpTabHint,
       keys: hint([mod, '1–9']),
       keyCaps: [mod, '1–9'],
-      section: 'TABS',
+      section: strings.tabs,
     ),
     // PANELS
     ShortcutCatalogEntry(
       action: AppShortcutAction.newPanel,
-      title: 'New panel',
-      description: 'Create a new panel (workspace)',
+      title: strings.newPanel,
+      description: strings.newPanelHint,
       keys: hint([mod, shift, 'N']),
       keyCaps: [mod, shift, 'N'],
-      section: 'PANELS',
+      section: strings.panels,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.nextPanel,
-      title: 'Next panel',
-      description: 'Cycle to the next panel',
+      title: strings.nextPanel,
+      description: strings.nextPanelHint,
       keys: hint([mod, shift, ']']),
       keyCaps: [mod, shift, ']'],
-      section: 'PANELS',
+      section: strings.panels,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.prevPanel,
-      title: 'Previous panel',
-      description: 'Cycle to the previous panel',
+      title: strings.previousPanel,
+      description: strings.previousPanelHint,
       keys: hint([mod, shift, '[']),
       keyCaps: [mod, shift, '['],
-      section: 'PANELS',
+      section: strings.panels,
     ),
     ShortcutCatalogEntry(
       action: AppShortcutAction.jumpToPanel,
-      title: 'Jump to panel 1–9',
-      description: 'Activate the Nth panel',
+      title: strings.jumpPanel,
+      description: strings.jumpPanelHint,
       keys: hint([mod, shift, '1–9']),
       keyCaps: [mod, shift, '1–9'],
-      section: 'PANELS',
+      section: strings.panels,
     ),
     // HELP
     ShortcutCatalogEntry(
       action: AppShortcutAction.shortcutsHelp,
-      title: 'Keyboard shortcuts',
-      description: 'Show the shortcuts cheat-sheet',
+      title: strings.keyboardShortcuts,
+      description: strings.shortcutsHint,
       keys: hint([mod, '/']),
       keyCaps: [mod, '/'],
-      section: 'HELP',
+      section: strings.help,
     ),
   ];
 }
@@ -239,6 +244,6 @@ List<ShortcutCatalogEntry> shortcutCatalog({required bool useMeta}) {
 /// Compact per-platform hint for [action] — '⌘⇧T' when [useMeta], else
 /// 'Ctrl+Shift+T'. For tooltip suffixes ("Send — ⌘↩") and menu labels.
 String shortcutHint(AppShortcutAction action, {required bool useMeta}) =>
-    shortcutCatalog(
-      useMeta: useMeta,
-    ).firstWhere((e) => e.action == action).keys;
+    shortcutCatalog(useMeta: useMeta)
+        .firstWhere((e) => e.action == action)
+        .keys;

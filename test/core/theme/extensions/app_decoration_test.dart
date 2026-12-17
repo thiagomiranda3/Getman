@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/extensions/app_decoration.dart';
+import 'package:getman/core/ui/material.dart';
 
 AppDecoration _base() => AppDecoration(
   panelBox: (context, {color, borderWidth, offset, borderRadius}) =>

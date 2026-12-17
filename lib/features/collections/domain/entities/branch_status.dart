@@ -5,7 +5,7 @@ import 'package:equatable/equatable.dart';
 /// One stashed change set. Domain-owned (the domain layer never depends on
 /// infrastructure types).
 class StashInfo extends Equatable {
-  const StashInfo({required this.index, required this.message});
+  const new({required this.index, required this.message});
   final int index;
   final String message;
 
@@ -15,7 +15,7 @@ class StashInfo extends Equatable {
 
 /// The git state of the workspace, as the branch chip needs it.
 class BranchStatus extends Equatable {
-  const BranchStatus({
+  const new({
     this.isRepo = false,
     this.current,
     this.branches = const [],

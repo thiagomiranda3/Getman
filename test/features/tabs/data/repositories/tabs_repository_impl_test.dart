@@ -17,9 +17,9 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsLocalDataSource extends Mock implements TabsLocalDataSource {}
+class MockTabsLocalDataSource extends Mock implements TabsLocalDataSource;
 
-class MockNetworkService extends Mock implements NetworkService {}
+class MockNetworkService extends Mock implements NetworkService;
 
 void main() {
   late MockTabsLocalDataSource dataSource;
@@ -248,45 +248,42 @@ void main() {
       expect(query['api_key'], ['v']);
     });
 
-    test(
-      'api-key in query skips when the URL already carries a same-name '
-      'param (hand-written wins)',
-      () async {
-        stubRequest();
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          url: 'https://api.dev/x?api_key=OVERRIDE',
-          auth: {
-            'type': 'apikey',
-            'key': 'api_key',
-            'value': 'authValue',
-            'addTo': 'query',
-          },
-        );
+    test('api-key in query skips when the URL already carries a same-name '
+        'param (hand-written wins)', () async {
+      stubRequest();
+      const config = HttpRequestConfigEntity(
+        id: 'c',
+        url: 'https://api.dev/x?api_key=OVERRIDE',
+        auth: {
+          'type': 'apikey',
+          'key': 'api_key',
+          'value': 'authValue',
+          'addTo': 'query',
+        },
+      );
 
-        await repository.sendRequest(config);
+      await repository.sendRequest(config);
 
-        final query =
-            verify(
-                  () => networkService.request(
-                    url: any(named: 'url'),
-                    method: any(named: 'method'),
-                    queryParameters: captureAny(named: 'queryParameters'),
-                    data: any<dynamic>(named: 'data'),
-                    headers: any(named: 'headers'),
-                    cancelHandle: any(named: 'cancelHandle'),
-                  ),
-                ).captured.single
-                as Map<String, List<String>>;
-        expect(
-          query['api_key'],
-          ['OVERRIDE'],
-          reason:
-              'appending would ship two conflicting credentials '
-              '(?api_key=OVERRIDE&api_key=authValue)',
-        );
-      },
-    );
+      final query =
+          verify(
+                () => networkService.request(
+                  url: any(named: 'url'),
+                  method: any(named: 'method'),
+                  queryParameters: captureAny(named: 'queryParameters'),
+                  data: any<dynamic>(named: 'data'),
+                  headers: any(named: 'headers'),
+                  cancelHandle: any(named: 'cancelHandle'),
+                ),
+              ).captured.single
+              as Map<String, List<String>>;
+      expect(
+        query['api_key'],
+        ['OVERRIDE'],
+        reason:
+            'appending would ship two conflicting credentials '
+            '(?api_key=OVERRIDE&api_key=authValue)',
+      );
+    });
   });
 
   group('sendRequest disabled headers (B1)', () {
@@ -366,42 +363,39 @@ void main() {
   });
 
   group('sendRequest body assembly failures', () {
-    test(
-      'a multipart body with a missing file fails as NetworkFailure, '
-      'not FileSystemException',
-      () async {
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          method: 'POST',
-          url: 'https://api.dev/upload',
-          bodyType: BodyType.multipart,
-          formFields: [
-            MultipartFieldEntity(
-              name: 'file',
-              isFile: true,
-              filePath: '/no/such/getman_missing_file_xyz.bin',
-            ),
-          ],
-        );
+    test('a multipart body with a missing file fails as NetworkFailure, '
+        'not FileSystemException', () async {
+      const config = HttpRequestConfigEntity(
+        id: 'c',
+        method: 'POST',
+        url: 'https://api.dev/upload',
+        bodyType: BodyType.multipart,
+        formFields: [
+          MultipartFieldEntity(
+            name: 'file',
+            isFile: true,
+            filePath: '/no/such/getman_missing_file_xyz.bin',
+          ),
+        ],
+      );
 
-        await expectLater(
-          () => repository.sendRequest(config),
-          throwsA(
-            isA<NetworkFailure>().having((f) => f.statusCode, 'statusCode', 0),
-          ),
-        );
-        verifyNever(
-          () => networkService.request(
-            url: any(named: 'url'),
-            method: any(named: 'method'),
-            queryParameters: any(named: 'queryParameters'),
-            data: any<dynamic>(named: 'data'),
-            headers: any(named: 'headers'),
-            cancelHandle: any(named: 'cancelHandle'),
-          ),
-        );
-      },
-    );
+      await expectLater(
+        () => repository.sendRequest(config),
+        throwsA(
+          isA<NetworkFailure>().having((f) => f.statusCode, 'statusCode', 0),
+        ),
+      );
+      verifyNever(
+        () => networkService.request(
+          url: any(named: 'url'),
+          method: any(named: 'method'),
+          queryParameters: any(named: 'queryParameters'),
+          data: any<dynamic>(named: 'data'),
+          headers: any(named: 'headers'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      );
+    });
   });
 
   group('forwarding and failure translation', () {
@@ -417,15 +411,12 @@ void main() {
     });
 
     test('translates PersistenceException into PersistenceFailure', () async {
-      when(
-        () => dataSource.putTab(any()),
-      ).thenThrow(PersistenceException('boom'));
-      when(
-        () => dataSource.deleteTabs(any()),
-      ).thenThrow(PersistenceException('boom'));
-      when(
-        () => dataSource.saveOrder(any()),
-      ).thenThrow(PersistenceException('boom'));
+      when(() => dataSource.putTab(any()))
+          .thenThrow(PersistenceException('boom'));
+      when(() => dataSource.deleteTabs(any()))
+          .thenThrow(PersistenceException('boom'));
+      when(() => dataSource.saveOrder(any()))
+          .thenThrow(PersistenceException('boom'));
 
       expect(
         () => repository.putTab(tabWithBody('x')),
@@ -505,9 +496,8 @@ void main() {
 
     test('deletePanels and savePanelMeta forward verbatim', () async {
       when(() => dataSource.deletePanels(any())).thenAnswer((_) async {});
-      when(
-        () => dataSource.savePanelMeta(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => dataSource.savePanelMeta(any(), any()))
+          .thenAnswer((_) async {});
 
       await repository.deletePanels(['p1', 'p2']);
       await repository.savePanelMeta(['p2', 'p1'], 'p2');
@@ -518,12 +508,10 @@ void main() {
 
     test('panel operations translate PersistenceException into '
         'PersistenceFailure', () async {
-      when(
-        () => dataSource.getActivePanelId(),
-      ).thenThrow(PersistenceException('boom'));
-      when(
-        () => dataSource.deletePanels(any()),
-      ).thenThrow(PersistenceException('boom'));
+      when(() => dataSource.getActivePanelId())
+          .thenThrow(PersistenceException('boom'));
+      when(() => dataSource.deletePanels(any()))
+          .thenThrow(PersistenceException('boom'));
 
       expect(
         () => repository.getActivePanelId(),
@@ -537,37 +525,34 @@ void main() {
   });
 
   group('sendRequest GraphQL variables', () {
-    test(
-      'invalid variables JSON fails as a status-0 NetworkFailure '
-      'and never reaches the network',
-      () async {
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          method: 'POST',
-          url: 'https://api.dev/graphql',
-          bodyType: BodyType.graphql,
-          body: 'query { me { id } }',
-          graphqlVariables: '{not valid json',
-        );
+    test('invalid variables JSON fails as a status-0 NetworkFailure '
+        'and never reaches the network', () async {
+      const config = HttpRequestConfigEntity(
+        id: 'c',
+        method: 'POST',
+        url: 'https://api.dev/graphql',
+        bodyType: BodyType.graphql,
+        body: 'query { me { id } }',
+        graphqlVariables: '{not valid json',
+      );
 
-        await expectLater(
-          () => repository.sendRequest(config),
-          throwsA(
-            isA<NetworkFailure>().having((f) => f.statusCode, 'statusCode', 0),
-          ),
-        );
-        verifyNever(
-          () => networkService.request(
-            url: any(named: 'url'),
-            method: any(named: 'method'),
-            queryParameters: any(named: 'queryParameters'),
-            data: any<dynamic>(named: 'data'),
-            headers: any(named: 'headers'),
-            cancelHandle: any(named: 'cancelHandle'),
-          ),
-        );
-      },
-    );
+      await expectLater(
+        () => repository.sendRequest(config),
+        throwsA(
+          isA<NetworkFailure>().having((f) => f.statusCode, 'statusCode', 0),
+        ),
+      );
+      verifyNever(
+        () => networkService.request(
+          url: any(named: 'url'),
+          method: any(named: 'method'),
+          queryParameters: any(named: 'queryParameters'),
+          data: any<dynamic>(named: 'data'),
+          headers: any(named: 'headers'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      );
+    });
   });
 
   group('sendRequest query assembly', () {
@@ -649,31 +634,25 @@ void main() {
       });
     });
 
-    test(
-      'trims stray whitespace off the URL at the wire level only',
-      () async {
-        stubRequest();
-        // A pasted trailing space used to ship as %20 (silent 404); a LEADING
-        // space made Uri.parse throw an opaque FormatException.
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          url: ' https://x/api ',
-        );
+    test('trims stray whitespace off the URL at the wire level only', () async {
+      stubRequest();
+      // A pasted trailing space used to ship as %20 (silent 404); a LEADING
+      // space made Uri.parse throw an opaque FormatException.
+      const config = HttpRequestConfigEntity(id: 'c', url: ' https://x/api ');
 
-        await repository.sendRequest(config);
+      await repository.sendRequest(config);
 
-        final url = verify(
-          () => networkService.request(
-            url: captureAny(named: 'url'),
-            method: any(named: 'method'),
-            queryParameters: any(named: 'queryParameters'),
-            data: any<dynamic>(named: 'data'),
-            headers: any(named: 'headers'),
-            cancelHandle: any(named: 'cancelHandle'),
-          ),
-        ).captured.single;
-        expect(url, 'https://x/api');
-      },
-    );
+      final url = verify(
+        () => networkService.request(
+          url: captureAny(named: 'url'),
+          method: any(named: 'method'),
+          queryParameters: any(named: 'queryParameters'),
+          data: any<dynamic>(named: 'data'),
+          headers: any(named: 'headers'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).captured.single;
+      expect(url, 'https://x/api');
+    });
   });
 }

@@ -14,7 +14,7 @@ import 'package:getman/core/network/realtime_service.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-class _MockDio extends Mock implements Dio {}
+class _MockDio extends Mock implements Dio;
 
 class _CloseSpyAdapter implements HttpClientAdapter {
   bool closed = false;
@@ -30,9 +30,9 @@ class _CloseSpyAdapter implements HttpClientAdapter {
   void close({bool force = false}) => closed = true;
 }
 
-class _MockWsChannel extends Mock implements WebSocketChannel {}
+class _MockWsChannel extends Mock implements WebSocketChannel;
 
-class _MockWsSink extends Mock implements WebSocketSink {}
+class _MockWsSink extends Mock implements WebSocketSink;
 
 class _FakeCookieStore implements CookieStore {
   String? header;
@@ -76,9 +76,8 @@ void main() {
 
         // The bloc subscribes right AFTER connectSse returns — the open frame
         // must not be lost to the unbuffered broadcast controller.
-        final conn = RealtimeService(
-          dio: dio,
-        ).connectSse('https://api.dev/events');
+        final conn = RealtimeService(dio: dio)
+            .connectSse('https://api.dev/events');
         final frames = <RealtimeFrame>[];
         conn.frames.listen(frames.add);
         await Future<void>.delayed(Duration.zero);
@@ -108,9 +107,8 @@ void main() {
           ),
         );
 
-        final conn = RealtimeService(
-          dio: dio,
-        ).connectSse('https://api.dev/events');
+        final conn = RealtimeService(dio: dio)
+            .connectSse('https://api.dev/events');
         final frames = <RealtimeFrame>[];
         conn.frames.listen(frames.add);
 
@@ -130,54 +128,50 @@ void main() {
       },
     );
 
-    test(
-      'a non-2xx response emits an error + close frame instead of parsing '
-      'the stream',
-      () async {
-        final body = StreamController<Uint8List>();
-        final dio = _MockDio();
-        when(
-          () => dio.get<ResponseBody>(
-            any(),
-            options: any(named: 'options'),
-            cancelToken: any(named: 'cancelToken'),
-          ),
-        ).thenAnswer(
-          (_) async => Response<ResponseBody>(
-            data: ResponseBody(body.stream, 404),
-            statusCode: 404,
-            statusMessage: 'Not Found',
-            requestOptions: RequestOptions(path: '/'),
-          ),
-        );
+    test('a non-2xx response emits an error + close frame instead of parsing '
+        'the stream', () async {
+      final body = StreamController<Uint8List>();
+      final dio = _MockDio();
+      when(
+        () => dio.get<ResponseBody>(
+          any(),
+          options: any(named: 'options'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) async => Response<ResponseBody>(
+          data: ResponseBody(body.stream, 404),
+          statusCode: 404,
+          statusMessage: 'Not Found',
+          requestOptions: RequestOptions(path: '/'),
+        ),
+      );
 
-        final conn = RealtimeService(
-          dio: dio,
-        ).connectSse('https://api.dev/events');
-        final frames = <RealtimeFrame>[];
-        conn.frames.listen(frames.add);
-        await Future<void>.delayed(Duration.zero);
+      final conn = RealtimeService(dio: dio)
+          .connectSse('https://api.dev/events');
+      final frames = <RealtimeFrame>[];
+      conn.frames.listen(frames.add);
+      await Future<void>.delayed(Duration.zero);
 
-        expect(
-          frames
-              .where((f) => f.direction == RealtimeDirection.error)
-              .map((f) => f.text),
-          contains('HTTP 404 Not Found'),
-        );
-        expect(frames.last.direction, RealtimeDirection.close);
+      expect(
+        frames
+            .where((f) => f.direction == RealtimeDirection.error)
+            .map((f) => f.text),
+        contains('HTTP 404 Not Found'),
+      );
+      expect(frames.last.direction, RealtimeDirection.close);
 
-        // The stream must never have been parsed for events.
-        body.add(Uint8List.fromList(utf8.encode('data: nope\n\n')));
-        await Future<void>.delayed(Duration.zero);
-        expect(frames.any((f) => f.text.contains('nope')), isFalse);
+      // The stream must never have been parsed for events.
+      body.add(Uint8List.fromList(utf8.encode('data: nope\n\n')));
+      await Future<void>.delayed(Duration.zero);
+      expect(frames.any((f) => f.text.contains('nope')), isFalse);
 
-        // Deliberately not awaited: it was never listened to (the fix
-        // returns before subscribing), and a single-subscription
-        // StreamController's `close()` future only resolves once a listener
-        // has drained it — awaiting it here would hang the test.
-        unawaited(body.close());
-      },
-    );
+      // Deliberately not awaited: it was never listened to (the fix
+      // returns before subscribing), and a single-subscription
+      // StreamController's `close()` future only resolves once a listener
+      // has drained it — awaiting it here would hang the test.
+      unawaited(body.close());
+    });
 
     test(
       'an oversized SSE event dispatched in a single chunk is truncated '
@@ -198,9 +192,8 @@ void main() {
           ),
         );
 
-        final conn = RealtimeService(
-          dio: dio,
-        ).connectSse('https://api.dev/events');
+        final conn = RealtimeService(dio: dio)
+            .connectSse('https://api.dev/events');
         final frames = <RealtimeFrame>[];
         conn.frames.listen(frames.add);
         await Future<void>.delayed(Duration.zero);
@@ -237,9 +230,8 @@ void main() {
         );
       });
 
-      final conn = RealtimeService(
-        dio: dio,
-      ).connectSse('https://api.dev/events');
+      final conn = RealtimeService(dio: dio)
+          .connectSse('https://api.dev/events');
       await conn.close();
 
       expect(captured, isNotNull);
@@ -256,40 +248,34 @@ void main() {
       expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
     });
 
-    test(
-      'buildSseDio honors the configured connect timeout and leaves the '
-      'receive timeout unlimited for the long-lived stream',
-      () {
-        final dio = RealtimeService.buildSseDio(
-          const NetworkConfig(connectTimeoutMs: 5000, receiveTimeoutMs: 9000),
-        );
+    test('buildSseDio honors the configured connect timeout and leaves the '
+        'receive timeout unlimited for the long-lived stream', () {
+      final dio = RealtimeService.buildSseDio(
+        const NetworkConfig(connectTimeoutMs: 5000, receiveTimeoutMs: 9000),
+      );
 
-        expect(dio.options.connectTimeout, const Duration(seconds: 5));
-        // SSE is a long-lived stream — a receive timeout would kill it.
-        expect(dio.options.receiveTimeout, isNull);
-      },
-    );
+      expect(dio.options.connectTimeout, const Duration(seconds: 5));
+      // SSE is a long-lived stream — a receive timeout would kill it.
+      expect(dio.options.receiveTimeout, isNull);
+    });
 
-    test(
-      'applyConfig updates the connect timeout in place on a timeout-only '
-      'change (no adapter swap)',
-      () {
-        final dio = RealtimeService.buildSseDio(NetworkConfig.defaults);
-        final service = RealtimeService(dio: dio)
-          ..applyConfig(NetworkConfig.defaults);
-        final adapter = dio.httpClientAdapter;
+    test('applyConfig updates the connect timeout in place on a timeout-only '
+        'change (no adapter swap)', () {
+      final dio = RealtimeService.buildSseDio(NetworkConfig.defaults);
+      final service = RealtimeService(dio: dio)
+        ..applyConfig(NetworkConfig.defaults);
+      final adapter = dio.httpClientAdapter;
 
-        service.applyConfig(
-          const NetworkConfig(connectTimeoutMs: 1234, receiveTimeoutMs: 9000),
-        );
+      service.applyConfig(
+        const NetworkConfig(connectTimeoutMs: 1234, receiveTimeoutMs: 9000),
+      );
 
-        expect(dio.options.connectTimeout, const Duration(milliseconds: 1234));
-        // Receive stays unlimited — SSE is a long-lived stream.
-        expect(dio.options.receiveTimeout, isNull);
-        // A timeout-only change must not drop the adapter's socket pool.
-        expect(dio.httpClientAdapter, same(adapter));
-      },
-    );
+      expect(dio.options.connectTimeout, const Duration(milliseconds: 1234));
+      // Receive stays unlimited — SSE is a long-lived stream.
+      expect(dio.options.receiveTimeout, isNull);
+      // A timeout-only change must not drop the adapter's socket pool.
+      expect(dio.httpClientAdapter, same(adapter));
+    });
 
     test('buildSseDio adds the given cookie interceptor', () {
       final store = _FakeCookieStore()..header = 'sid=abc';
@@ -311,27 +297,24 @@ void main() {
       expect(options.headers['Cookie'], 'sid=abc');
     });
 
-    test(
-      'applyConfig reconfigures the adapter and preserves interceptors',
-      () {
-        final store = _FakeCookieStore();
-        final interceptor = CookieInterceptor(store);
-        final dio = RealtimeService.buildSseDio(
-          NetworkConfig.defaults,
-          interceptor,
-        );
-        final service = RealtimeService(dio: dio);
-        final firstAdapter = dio.httpClientAdapter;
+    test('applyConfig reconfigures the adapter and preserves interceptors', () {
+      final store = _FakeCookieStore();
+      final interceptor = CookieInterceptor(store);
+      final dio = RealtimeService.buildSseDio(
+        NetworkConfig.defaults,
+        interceptor,
+      );
+      final service = RealtimeService(dio: dio);
+      final firstAdapter = dio.httpClientAdapter;
 
-        service.applyConfig(
-          const NetworkConfig(verifySsl: false, proxyUrl: 'localhost:8080'),
-        );
+      service.applyConfig(
+        const NetworkConfig(verifySsl: false, proxyUrl: 'localhost:8080'),
+      );
 
-        expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
-        expect(dio.httpClientAdapter, isNot(same(firstAdapter)));
-        expect(dio.interceptors, contains(interceptor));
-      },
-    );
+      expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
+      expect(dio.httpClientAdapter, isNot(same(firstAdapter)));
+      expect(dio.interceptors, contains(interceptor));
+    });
 
     test('applyConfig with unchanged adapter fields keeps the adapter', () {
       final dio = RealtimeService.buildSseDio(NetworkConfig.defaults);
@@ -367,9 +350,8 @@ void main() {
       when(() => channel.sink).thenReturn(sink);
       when(sink.close).thenAnswer((_) async {});
 
-      final conn = RealtimeService(
-        webSocketFactory: (_, _, _) => channel,
-      ).connectWebSocket('wss://api.dev/socket');
+      final conn = RealtimeService(webSocketFactory: (_, _, _) => channel)
+          .connectWebSocket('wss://api.dev/socket');
       final frames = <RealtimeFrame>[];
       conn.frames.listen(frames.add);
 
@@ -398,9 +380,8 @@ void main() {
         when(() => channel.sink).thenReturn(sink);
         when(sink.close).thenAnswer((_) async {});
 
-        final conn = RealtimeService(
-          webSocketFactory: (_, _, _) => channel,
-        ).connectWebSocket('wss://api.dev/socket');
+        final conn = RealtimeService(webSocketFactory: (_, _, _) => channel)
+            .connectWebSocket('wss://api.dev/socket');
         final frames = <RealtimeFrame>[];
         conn.frames.listen(frames.add);
         await Future<void>.delayed(Duration.zero);
@@ -423,9 +404,8 @@ void main() {
         when(() => channel.sink).thenReturn(sink);
         when(sink.close).thenAnswer((_) async {});
 
-        final conn = RealtimeService(
-          webSocketFactory: (_, _, _) => channel,
-        ).connectWebSocket('wss://api.dev/socket');
+        final conn = RealtimeService(webSocketFactory: (_, _, _) => channel)
+            .connectWebSocket('wss://api.dev/socket');
         final frames = <RealtimeFrame>[];
         conn.frames.listen(frames.add);
 
@@ -453,9 +433,8 @@ void main() {
         when(() => channel.sink).thenReturn(sink);
         when(sink.close).thenAnswer((_) async {});
 
-        final conn = RealtimeService(
-          webSocketFactory: (_, _, _) => channel,
-        ).connectWebSocket('wss://api.dev/socket');
+        final conn = RealtimeService(webSocketFactory: (_, _, _) => channel)
+            .connectWebSocket('wss://api.dev/socket');
         final frames = <RealtimeFrame>[];
         conn.frames.listen(frames.add);
 
@@ -483,9 +462,8 @@ void main() {
       when(() => channel.sink).thenReturn(sink);
       when(sink.close).thenAnswer((_) async {});
 
-      final conn = RealtimeService(
-        webSocketFactory: (_, _, _) => channel,
-      ).connectWebSocket('wss://api.dev/socket');
+      final conn = RealtimeService(webSocketFactory: (_, _, _) => channel)
+          .connectWebSocket('wss://api.dev/socket');
       final frames = <RealtimeFrame>[];
       conn.frames.listen(frames.add);
 
@@ -510,9 +488,8 @@ void main() {
     _MockWsChannel closingChannel({int? closeCode, String? closeReason}) {
       final sink = _MockWsSink();
       final channel = _MockWsChannel();
-      when(
-        () => channel.stream,
-      ).thenAnswer((_) => const Stream<dynamic>.empty());
+      when(() => channel.stream)
+          .thenAnswer((_) => const Stream<dynamic>.empty());
       when(() => channel.sink).thenReturn(sink);
       when(sink.close).thenAnswer((_) async {});
       when(() => channel.closeCode).thenReturn(closeCode);
@@ -521,9 +498,8 @@ void main() {
     }
 
     Future<List<RealtimeFrame>> framesAfterDone(WebSocketChannel ch) async {
-      final conn = RealtimeService(
-        webSocketFactory: (_, _, _) => ch,
-      ).connectWebSocket('wss://api.dev/socket');
+      final conn = RealtimeService(webSocketFactory: (_, _, _) => ch)
+          .connectWebSocket('wss://api.dev/socket');
       final frames = <RealtimeFrame>[];
       conn.frames.listen(frames.add);
       await Future<void>.delayed(Duration.zero);
@@ -531,19 +507,16 @@ void main() {
       return frames;
     }
 
-    test(
-      'an abnormal close surfaces code + reason on an ERROR frame so a '
-      '1008 auth drop does not render like a clean disconnect',
-      () async {
-        final frames = await framesAfterDone(
-          closingChannel(closeCode: 1008, closeReason: 'auth token expired'),
-        );
+    test('an abnormal close surfaces code + reason on an ERROR frame so a '
+        '1008 auth drop does not render like a clean disconnect', () async {
+      final frames = await framesAfterDone(
+        closingChannel(closeCode: 1008, closeReason: 'auth token expired'),
+      );
 
-        final last = frames.last;
-        expect(last.direction, RealtimeDirection.error);
-        expect(last.text, 'Disconnected (1008): auth token expired');
-      },
-    );
+      final last = frames.last;
+      expect(last.direction, RealtimeDirection.error);
+      expect(last.text, 'Disconnected (1008): auth token expired');
+    });
 
     test(
       'a normal 1000 close keeps the close direction with the code',
@@ -569,17 +542,14 @@ void main() {
       },
     );
 
-    test(
-      'a null close code (handshake never completed) keeps the bare '
-      'Disconnected close frame',
-      () async {
-        final frames = await framesAfterDone(closingChannel());
+    test('a null close code (handshake never completed) keeps the bare '
+        'Disconnected close frame', () async {
+      final frames = await framesAfterDone(closingChannel());
 
-        final last = frames.last;
-        expect(last.direction, RealtimeDirection.close);
-        expect(last.text, 'Disconnected');
-      },
-    );
+      final last = frames.last;
+      expect(last.direction, RealtimeDirection.close);
+      expect(last.text, 'Disconnected');
+    });
 
     test(
       'an abnormal close with an empty reason still carries the code',
@@ -599,89 +569,79 @@ void main() {
     _MockWsChannel stubbedChannel() {
       final sink = _MockWsSink();
       final channel = _MockWsChannel();
-      when(
-        () => channel.stream,
-      ).thenAnswer((_) => const Stream<dynamic>.empty());
+      when(() => channel.stream)
+          .thenAnswer((_) => const Stream<dynamic>.empty());
       when(() => channel.sink).thenReturn(sink);
       when(sink.close).thenAnswer((_) async {});
       return channel;
     }
 
-    test(
-      'connectWebSocket passes the last-applied NetworkConfig to the '
-      'factory so wss:// honors SSL/proxy/mTLS like https://',
-      () async {
-        NetworkConfig? seen;
-        final channel = stubbedChannel();
-        final service = RealtimeService(
-          dio: RealtimeService.buildSseDio(NetworkConfig.defaults),
-          webSocketFactory: (uri, headers, config) {
-            seen = config;
-            return channel;
-          },
-        );
-        const custom = NetworkConfig(
-          verifySsl: false,
-          proxyUrl: 'localhost:8080',
-          clientCertPath: '/certs/client.pem',
-          clientKeyPath: '/certs/client.key',
-        );
+    test('connectWebSocket passes the last-applied NetworkConfig to the '
+        'factory so wss:// honors SSL/proxy/mTLS like https://', () async {
+      NetworkConfig? seen;
+      final channel = stubbedChannel();
+      final service = RealtimeService(
+        dio: RealtimeService.buildSseDio(NetworkConfig.defaults),
+        webSocketFactory: (uri, headers, config) {
+          seen = config;
+          return channel;
+        },
+      );
+      const custom = NetworkConfig(
+        verifySsl: false,
+        proxyUrl: 'localhost:8080',
+        clientCertPath: '/certs/client.pem',
+        clientKeyPath: '/certs/client.key',
+      );
 
-        service.applyConfig(custom);
-        final conn = service.connectWebSocket('wss://api.dev/socket');
+      service.applyConfig(custom);
+      final conn = service.connectWebSocket('wss://api.dev/socket');
 
-        expect(seen, same(custom));
-        await conn.close();
-      },
-    );
+      expect(seen, same(custom));
+      await conn.close();
+    });
 
-    test(
-      'a timeout-only applyConfig (adapter early-return path) still reaches '
-      'the next WebSocket connect',
-      () async {
-        NetworkConfig? seen;
-        final channel = stubbedChannel();
-        final service =
-            RealtimeService(
-                dio: RealtimeService.buildSseDio(NetworkConfig.defaults),
-                webSocketFactory: (uri, headers, config) {
-                  seen = config;
-                  return channel;
-                },
-              )
-              // Second call changes only the timeout: same adapter fields, so
-              // applyConfig early-returns before the swap — but the WS connect
-              // config must still pick up the new timeout.
-              ..applyConfig(NetworkConfig.defaults)
-              ..applyConfig(const NetworkConfig(connectTimeoutMs: 1234));
-        final conn = service.connectWebSocket('wss://api.dev/socket');
+    test('a timeout-only applyConfig (adapter early-return path) still reaches '
+        'the next WebSocket connect', () async {
+      NetworkConfig? seen;
+      final channel = stubbedChannel();
+      final service =
+          RealtimeService(
+              dio: RealtimeService.buildSseDio(NetworkConfig.defaults),
+              webSocketFactory: (uri, headers, config) {
+                seen = config;
+                return channel;
+              },
+            )
+            // Second call changes only the timeout: same adapter fields, so
+            // applyConfig early-returns before the swap — but the WS connect
+            // config must still pick up the new timeout.
+            ..applyConfig(NetworkConfig.defaults)
+            ..applyConfig(const NetworkConfig(connectTimeoutMs: 1234));
+      final conn = service.connectWebSocket('wss://api.dev/socket');
 
-        expect(seen?.connectTimeoutMs, 1234);
-        await conn.close();
-      },
-    );
+      expect(seen?.connectTimeoutMs, 1234);
+      await conn.close();
+    });
 
-    test(
-      'before any applyConfig, connects use the config the injected SSE Dio '
-      'was built with (DI boot path — the settings listener only fires on '
-      'changes)',
-      () async {
-        NetworkConfig? seen;
-        final channel = stubbedChannel();
-        const bootConfig = NetworkConfig(verifySsl: false);
-        final service = RealtimeService(
-          dio: RealtimeService.buildSseDio(bootConfig),
-          webSocketFactory: (uri, headers, config) {
-            seen = config;
-            return channel;
-          },
-        );
+    test('before any applyConfig, connects use the config the injected SSE Dio '
+        'was built with (DI boot path — the settings listener only fires on '
+        'changes)', () async {
+      NetworkConfig? seen;
+      final channel = stubbedChannel();
+      const bootConfig = NetworkConfig(verifySsl: false);
+      final service = RealtimeService(
+        dio: RealtimeService.buildSseDio(bootConfig),
+        webSocketFactory: (uri, headers, config) {
+          seen = config;
+          return channel;
+        },
+      );
 
-        final conn = service.connectWebSocket('wss://api.dev/socket');
+      final conn = service.connectWebSocket('wss://api.dev/socket');
 
-        expect(seen, same(bootConfig));
-        await conn.close();
-      },
-    );
+      expect(seen, same(bootConfig));
+      await conn.close();
+    });
   });
 }

@@ -5,15 +5,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/features/tabs/domain/logic/json_body_validation.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Wraps a bounded editor with a clickable JSON syntax advisory.
 class BodyJsonValidation extends StatefulWidget {
-  const BodyJsonValidation({
+  const new({
     required this.controller,
     required this.child,
     this.enabled = true,
@@ -146,8 +147,11 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
                   SizedBox(width: layout.tabSpacing),
                   Expanded(
                     child: Text(
-                      'JSON syntax: ${error.message} '
-                      '(line ${error.line}, column ${error.column})',
+                      context.l10n.syntax(
+                        error.column,
+                        error.line,
+                        error.message,
+                      ),
                       style: TextStyle(
                         color: color,
                         fontSize: layout.fontSizeSmall,

@@ -78,10 +78,7 @@ void main() {
     // omitted when http) but was previously never diffed, so a kind-only
     // change reviewed as an empty diff.
     test('kind change is reported over the serialized enum names', () {
-      final d = RequestConfigDiff.diff(
-        cfg(),
-        cfg(kind: RequestKind.webSocket),
-      );
+      final d = RequestConfigDiff.diff(cfg(), cfg(kind: RequestKind.webSocket));
       final kind = d.changes.singleWhere((c) => c.field == 'kind');
       expect(kind.kind, ChangeKind.changed);
       expect(kind.before, 'http');
@@ -115,9 +112,8 @@ void main() {
 
     test('config changes are carried alongside the node-level fields', () {
       final before = leaf();
-      final after = leaf(
-        description: 'notes',
-      ).copyWith(config: cfg(method: 'POST'));
+      final after = leaf(description: 'notes')
+          .copyWith(config: cfg(method: 'POST'));
       final d = RequestNodeDiff.diff(before, after);
       expect(
         d.changes.map((c) => c.field),

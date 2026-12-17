@@ -204,26 +204,21 @@ void main() {
 
   group('UrlQueryUtils.replaceQuery', () {
     test('replaces existing query with new params, preserves fragment', () {
-      final url = UrlQueryUtils.replaceQuery(
-        'https://x/a?old=1#frag',
-        const [QueryParamEntity(key: 'new', value: '2')],
-      );
+      final url = UrlQueryUtils.replaceQuery('https://x/a?old=1#frag', const [
+        QueryParamEntity(key: 'new', value: '2'),
+      ]);
       expect(url, 'https://x/a?new=2#frag');
     });
 
     test('clears query when params is empty', () {
-      final url = UrlQueryUtils.replaceQuery(
-        'https://x/a?old=1',
-        const [],
-      );
+      final url = UrlQueryUtils.replaceQuery('https://x/a?old=1', const []);
       expect(url, 'https://x/a');
     });
 
     test('adds query to a URL that had none', () {
-      final url = UrlQueryUtils.replaceQuery(
-        'https://x/a',
-        const [QueryParamEntity(key: 'a', value: '1')],
-      );
+      final url = UrlQueryUtils.replaceQuery('https://x/a', const [
+        QueryParamEntity(key: 'a', value: '1'),
+      ]);
       expect(url, 'https://x/a?a=1');
     });
   });

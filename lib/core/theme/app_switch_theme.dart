@@ -3,7 +3,7 @@
 // brutalist/classic/dracula/rpg/editorial; glass ships its own richer
 // SwitchThemeData instead, and AURIS composes the external kit's ThemeData
 // without calling this factory.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Reproduces the switch styling the settings/rule UIs used to hardcode inline
 /// (`activeThumbColor: secondary`, `activeTrackColor: primary` — i.e. a

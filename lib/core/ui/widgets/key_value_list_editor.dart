@@ -62,11 +62,9 @@
 // (decode(encode(prefix)).length — first-occurrence + canonicalization for
 // free); `auto` infers map hosts from the runtime type of items, so list
 // hosts (params) keep the original every-non-empty-key-counts rule.
-import 'package:flutter/material.dart';
-import 'package:getman/core/theme/app_theme.dart';
-import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/key_value_editor_row.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
-import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 
 /// How [KeyValueListEditor] translates its own row indices into the host's
@@ -120,13 +118,16 @@ enum KeyValueHostIndexing {
 /// rebuilt — that keeps focus and half-typed state alive. Only a genuinely
 /// external change resets the rows. See CLAUDE.md's "Global gotchas" section.
 class KeyValueListEditor<T extends Object> extends StatefulWidget {
-  const KeyValueListEditor({
+  const new({
     required this.items,
     required this.onChanged,
     required this.decode,
     required this.encode,
     required this.equals,
     super.key,
+    this.shrinkWrap = false,
+    this.recentValues,
+    this.supportsRecentValues,
     this.secretKeys,
     this.onSecretKeysChanged,
     this.variableContext,
@@ -138,6 +139,11 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.onDuplicate,
     this.hostIndexing = KeyValueHostIndexing.auto,
   });
+
+  /// Size the editor to the visible rows in a bounded dialog.
+  final bool shrinkWrap;
+  final bool Function(String key)? supportsRecentValues;
+  final List<String> Function(String key)? recentValues;
   final T items;
   final ValueChanged<T> onChanged;
   final List<(String, String)> Function(T items) decode;
@@ -179,7 +185,6 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// (URL park/unpark, disabled-header-key set) and echoes it back via
   /// [items]. Positional `enabled` matches the natural (index, key, value,
   /// enabled) call-site shape this contract is built around (see task brief).
-  // ignore: avoid_positional_boolean_parameters
   final void Function(int index, String key, String value, bool enabled)?
   onToggleEnabled;
 
@@ -530,10 +535,10 @@ class _KeyValueListEditorState<T extends Object>
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.appLayout;
     final onDuplicate = widget.onDuplicate;
 
     return ReorderableListView.builder(
+      shrinkWrap: widget.shrinkWrap,
       buildDefaultDragHandles: false,
       // onReorder is deprecated in this Flutter version (superseded by
       // onReorderItem, which reports newIndex already adjusted for the
@@ -551,8 +556,10 @@ class _KeyValueListEditorState<T extends Object>
         final showToggles =
             widget.rowEnabled != null && widget.onToggleEnabled != null;
 
-        return _KeyValueRow(
+        return KeyValueEditorRow(
           key: ValueKey(_keyControllers[index]),
+          recentValues: widget.recentValues,
+          supportsRecentValues: widget.supportsRecentValues,
           rowIndex: index,
           showToggleColumn: showToggles,
           // The trailing auto-blank row never shows a checkbox.
@@ -563,7 +570,7 @@ class _KeyValueListEditorState<T extends Object>
           fieldPrefix: widget.fieldPrefix,
           keyController: _keyControllers[index],
           valController: _valControllers[index],
-          layout: layout,
+
           showSecretToggle: secrets != null,
           isSecret:
               secrets != null &&
@@ -574,6 +581,8 @@ class _KeyValueListEditorState<T extends Object>
           // Gate on the TRACKED flags (not widget.rowEnabled, whose indices
           // are decoded-space and drift from editor rows after an interior
           // key is cleared — flags follow rows through every local edit).
+          reserveDragHandle: widget.onReorder != null,
+          reserveDuplicate: onDuplicate != null,
           showDragHandle:
               widget.onReorder != null &&
               !isTrailingBlankRow &&
@@ -616,300 +625,6 @@ class _KeyValueListEditorState<T extends Object>
           },
         );
       },
-    );
-  }
-}
-
-class _KeyValueRow extends StatefulWidget {
-  const _KeyValueRow({
-    required this.keyController,
-    required this.valController,
-    required this.layout,
-    required this.onKeyChanged,
-    required this.onValChanged,
-    required this.onDelete,
-    super.key,
-    this.rowIndex = 0,
-    this.fieldPrefix,
-    this.showSecretToggle = false,
-    this.isSecret = false,
-    this.onToggleSecret,
-    this.variableContext,
-    this.showToggleColumn = false,
-    this.showCheckbox = false,
-    this.isRowEnabled = true,
-    this.onToggleEnabled,
-    this.readOnlyWhenDisabled = false,
-    this.showDragHandle = false,
-    this.onDuplicate,
-  });
-  final bool showToggleColumn;
-  final bool showCheckbox;
-  final bool isRowEnabled;
-  final VoidCallback? onToggleEnabled;
-  final bool readOnlyWhenDisabled;
-  final bool showDragHandle;
-  final VoidCallback? onDuplicate;
-  final int rowIndex;
-  final String? fieldPrefix;
-  final TextEditingController keyController;
-  final TextEditingController valController;
-  final AppLayout layout;
-  final ValueChanged<String> onKeyChanged;
-  final ValueChanged<String> onValChanged;
-  final VoidCallback onDelete;
-  final bool showSecretToggle;
-  final bool isSecret;
-  final VoidCallback? onToggleSecret;
-  final LayeredVariableContext? variableContext;
-
-  @override
-  State<_KeyValueRow> createState() => _KeyValueRowState();
-}
-
-class _KeyValueRowState extends State<_KeyValueRow> {
-  bool _isHovered = false;
-  bool _revealed = false;
-  final FocusNode _valueFocusNode = FocusNode();
-
-  @override
-  void dispose() {
-    _valueFocusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didUpdateWidget(_KeyValueRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Reset reveal whenever secret status flips so a row re-marked secret
-    // always starts obscured instead of inheriting a stale "revealed".
-    if (oldWidget.isSecret != widget.isSecret) _revealed = false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isPhone = context.isPhone;
-    final fieldPadding = EdgeInsets.all(widget.layout.isCompact ? 8 : 12);
-    final textStyle = TextStyle(
-      fontSize: widget.layout.fontSizeNormal,
-      fontWeight: context.appTypography.titleWeight,
-    );
-
-    final keyField = TextField(
-      key: widget.fieldPrefix == null
-          ? null
-          : ValueKey('${widget.fieldPrefix}_key_${widget.rowIndex}'),
-      style: textStyle,
-      decoration: InputDecoration(
-        hintText: 'KEY',
-        isDense: true,
-        contentPadding: fieldPadding,
-      ),
-      controller: widget.keyController,
-      autocorrect: false,
-      enableSuggestions: false,
-      onChanged: widget.onKeyChanged,
-    );
-
-    // Build the value field decoration once so both the plain path and the
-    // VariableTextField path share the exact same decoration.
-    final valueDecoration = InputDecoration(
-      hintText: 'VALUE',
-      isDense: true,
-      contentPadding: fieldPadding,
-      // Reveal toggle lives in the field so the row layout is unchanged.
-      suffixIcon: widget.isSecret
-          ? IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                _revealed ? Icons.visibility_off : Icons.visibility,
-                size: widget.layout.isCompact ? 18 : 20,
-              ),
-              tooltip: _revealed ? 'Hide value' : 'Reveal value',
-              onPressed: () => setState(() => _revealed = !_revealed),
-            )
-          : null,
-    );
-
-    final ctx = widget.variableContext;
-    final valController = widget.valController;
-
-    // Use VariableTextField when the context is non-null and the controller
-    // is a VariableHighlightController. Secret rows pass a null context (the
-    // env editor), so the two paths never combine.
-    final Widget valueFieldWithAutocomplete =
-        (ctx == null || valController is! VariableHighlightController)
-        ? TextField(
-            key: widget.fieldPrefix == null
-                ? null
-                : ValueKey('${widget.fieldPrefix}_val_${widget.rowIndex}'),
-            style: textStyle,
-            focusNode: _valueFocusNode,
-            obscureText: widget.isSecret && !_revealed,
-            decoration: valueDecoration,
-            controller: valController,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: widget.onValChanged,
-          )
-        : VariableTextField(
-            fieldKey: widget.fieldPrefix == null
-                ? null
-                : ValueKey('${widget.fieldPrefix}_val_${widget.rowIndex}'),
-            variables: ctx,
-            controller: valController,
-            focusNode: _valueFocusNode,
-            onChanged: widget.onValChanged,
-            decoration: valueDecoration,
-            style: textStyle,
-          );
-
-    final enabledToggle = widget.showToggleColumn
-        ? SizedBox(
-            width: widget.layout.kvToggleSlotWidth,
-            child: widget.showCheckbox
-                ? Checkbox(
-                    key: widget.fieldPrefix == null
-                        ? null
-                        : ValueKey(
-                            '${widget.fieldPrefix}_enabled_${widget.rowIndex}',
-                          ),
-                    value: widget.isRowEnabled,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: (_) => widget.onToggleEnabled?.call(),
-                  )
-                : null,
-          )
-        : null;
-
-    // Disabled rows dim; with readOnlyWhenDisabled they also stop accepting
-    // pointer/focus input (checkbox + delete stay live — they sit outside).
-    Widget dim(Widget child) => widget.isRowEnabled
-        ? child
-        : Opacity(opacity: widget.layout.kvDisabledRowOpacity, child: child);
-    Widget lockIfReadOnly(Widget child) =>
-        widget.isRowEnabled || !widget.readOnlyWhenDisabled
-        ? child
-        : ExcludeFocus(child: IgnorePointer(child: child));
-    final keyCell = dim(lockIfReadOnly(keyField));
-    final valueCell = dim(lockIfReadOnly(valueFieldWithAutocomplete));
-
-    final secretButton = widget.showSecretToggle
-        ? context.appDecoration.wrapInteractive(
-            child: IconButton(
-              icon: Icon(
-                widget.isSecret ? Icons.lock_outline : Icons.lock_open_outlined,
-                size: widget.layout.isCompact ? 20 : 24,
-                color: widget.isSecret
-                    ? theme.colorScheme.secondary
-                    : theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-              tooltip: widget.isSecret ? 'Unmark secret' : 'Mark secret',
-              onPressed: widget.onToggleSecret,
-            ),
-          )
-        : null;
-    final dragHandle = widget.showDragHandle
-        ? ReorderableDragStartListener(
-            index: widget.rowIndex,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.grab,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: widget.layout.isCompact ? 2.0 : 4.0,
-                ),
-                child: Icon(
-                  Icons.drag_indicator,
-                  size: widget.layout.isCompact ? 18 : 20,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
-                ),
-              ),
-            ),
-          )
-        : null;
-    final duplicateButton = widget.onDuplicate == null
-        ? null
-        : context.appDecoration.wrapInteractive(
-            child: IconButton(
-              icon: Icon(
-                Icons.content_copy,
-                size: widget.layout.isCompact ? 20 : 24,
-                color: theme.colorScheme.secondary,
-              ),
-              tooltip: 'Duplicate row',
-              onPressed: widget.onDuplicate,
-            ),
-          );
-    final deleteButton = context.appDecoration.wrapInteractive(
-      child: IconButton(
-        icon: Icon(
-          Icons.delete_outline,
-          size: widget.layout.isCompact ? 20 : 24,
-          color: theme.colorScheme.error,
-        ),
-        onPressed: widget.onDelete,
-      ),
-    );
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        margin: EdgeInsets.only(bottom: widget.layout.isCompact ? 8.0 : 12.0),
-        padding: EdgeInsets.symmetric(
-          horizontal: isPhone ? 8 : 4,
-          vertical: isPhone ? 8 : 2,
-        ),
-        decoration: BoxDecoration(
-          color: _isHovered
-              ? theme.hoverColor
-              : (isPhone ? theme.colorScheme.surface : Colors.transparent),
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          border: Border.all(
-            color: isPhone
-                ? theme.dividerColor.withValues(alpha: 0.6)
-                : (_isHovered
-                      ? theme.dividerColor.withValues(alpha: 0.5)
-                      : Colors.transparent),
-            width: widget.layout.borderThin,
-          ),
-        ),
-        child: isPhone
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ?dragHandle,
-                      ?enabledToggle,
-                      Expanded(child: keyCell),
-                      ?secretButton,
-                      ?duplicateButton,
-                      deleteButton,
-                    ],
-                  ),
-                  SizedBox(height: widget.layout.tabSpacing),
-                  valueCell,
-                ],
-              )
-            : Row(
-                children: [
-                  ?dragHandle,
-                  ?enabledToggle,
-                  Expanded(child: keyCell),
-                  SizedBox(width: widget.layout.isCompact ? 8 : 12),
-                  Expanded(child: valueCell),
-                  SizedBox(width: widget.layout.isCompact ? 4 : 8),
-                  ?secretButton,
-                  ?duplicateButton,
-                  deleteButton,
-                ],
-              ),
-      ),
     );
   }
 }

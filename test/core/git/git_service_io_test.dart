@@ -10,7 +10,7 @@ void main() {
   late GitService git;
   late Directory tmp;
 
-  Future<bool> gitPresent() async => git.isAvailable();
+  Future<bool> gitPresent() async => await git.isAvailable();
 
   setUp(() async {
     git = createGitService();
@@ -57,9 +57,8 @@ void main() {
     // -uall is passed — which would hide every request in a new collection.
     Directory('${tmp.path}/graphql_test').createSync();
     File('${tmp.path}/graphql_test/.folder.json').writeAsStringSync('{}');
-    File(
-      '${tmp.path}/graphql_test/graphql_test.req.json',
-    ).writeAsStringSync('{}');
+    File('${tmp.path}/graphql_test/graphql_test.req.json')
+        .writeAsStringSync('{}');
 
     final paths = (await git.status(tmp.path)).map((e) => e.path).toSet();
 
@@ -135,11 +134,7 @@ void main() {
     await seedCommit();
     expect(await git.hasRemote(tmp.path), isFalse);
 
-    await git.addRemote(
-      tmp.path,
-      'origin',
-      'https://example.invalid/x/y.git',
-    );
+    await git.addRemote(tmp.path, 'origin', 'https://example.invalid/x/y.git');
 
     expect(await git.hasRemote(tmp.path), isTrue);
   });
@@ -206,25 +201,22 @@ void main() {
     expect(await git.isRepo(root), isTrue);
   });
 
-  test(
-    'commit with nothing to commit throws the fallback message '
-    '(git prints the reason on stdout, not stderr)',
-    () async {
-      if (!await gitPresent()) return;
-      await seedCommit();
+  test('commit with nothing to commit throws the fallback message '
+      '(git prints the reason on stdout, not stderr)', () async {
+    if (!await gitPresent()) return;
+    await seedCommit();
 
-      await expectLater(
-        git.commit(tmp.path, 'empty'),
-        throwsA(
-          isA<GitException>().having(
-            (e) => e.message,
-            'message',
-            'git commit failed',
-          ),
+    await expectLater(
+      git.commit(tmp.path, 'empty'),
+      throwsA(
+        isA<GitException>().having(
+          (e) => e.message,
+          'message',
+          'git commit failed',
         ),
-      );
-    },
-  );
+      ),
+    );
+  });
 
   test(
     'unstage falls back to rm --cached when reset cannot resolve HEAD',
@@ -243,9 +235,8 @@ void main() {
       await git.unstage(tmp.path, ['b.req.json']);
 
       headFile.writeAsStringSync(originalHead);
-      final entry = (await git.status(
-        tmp.path,
-      )).firstWhere((e) => e.path == 'b.req.json');
+      final entry = (await git.status(tmp.path))
+          .firstWhere((e) => e.path == 'b.req.json');
       expect(entry.isStaged, isFalse);
       expect(entry.isUntracked, isTrue);
     },
@@ -295,9 +286,8 @@ void main() {
     await git.removeFile(tmp.path, 'a.req.json');
 
     expect(File('${tmp.path}/a.req.json').existsSync(), isFalse);
-    final entry = (await git.status(
-      tmp.path,
-    )).firstWhere((e) => e.path == 'a.req.json');
+    final entry = (await git.status(tmp.path))
+        .firstWhere((e) => e.path == 'a.req.json');
     expect(entry.indexStatus, 'D');
   });
 

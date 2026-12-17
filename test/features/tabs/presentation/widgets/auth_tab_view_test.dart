@@ -3,11 +3,11 @@
 // a mocked repository + use case alongside SettingsBloc, EnvironmentsBloc, and
 // CollectionsBloc (required by TabVariableContextBuilder).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -26,31 +26,29 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+class MockGetEnvironmentsUseCase extends Mock implements GetEnvironmentsUseCase;
 
 class MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase {}
+class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase {}
+class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase;
 
-class MockSaveCollectionsUseCase extends Mock
-    implements SaveCollectionsUseCase {}
+class MockSaveCollectionsUseCase extends Mock implements SaveCollectionsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 SettingsBloc _settingsBloc(SettingsEntity settings) {
   final save = MockSaveSettingsUseCase();
@@ -163,9 +161,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   HttpRequestTabEntity tabWithAuth(String tabId, Map<String, String> auth) =>
@@ -173,6 +169,47 @@ void main() {
         tabId: tabId,
         config: HttpRequestConfigEntity(id: tabId, auth: auth),
       );
+
+  testWidgets('OAuth credentials and PKCE settings round trip', (tester) async {
+    final bloc = await _loadedBloc(
+      repository,
+      sendRequestUseCase,
+      tabWithAuth('t', const {}),
+    );
+    addTearDown(bloc.close);
+    await _pump(tester, bloc, 't');
+    await tester.tap(find.text('NO AUTH'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OAuth 2.0').last);
+    await tester.pumpAndSettle();
+    final id = find.byKey(const ValueKey('auth_field_clientId'));
+    await tester.enterText(id, '{{client}}');
+    await tester.pump();
+    expect(
+      bloc.state.tabs.byId('t')!.config.authConfig.oauth2.clientId,
+      '{{client}}',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('auth_field_clientSecret')),
+          )
+          .obscureText,
+      isTrue,
+    );
+    await tester.tap(find.text('Client credentials').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Authorization code (PKCE)').last);
+    await tester.pumpAndSettle();
+    final config = bloc.state.tabs.byId('t')!.config.authConfig.oauth2;
+    expect(config.pkce, isTrue);
+    expect(config.clientId, '{{client}}');
+    expect(
+      find.byKey(const ValueKey('auth_field_redirect_uri')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 11));
+  });
 
   testWidgets('defaults to NO AUTH with no credential fields', (tester) async {
     final bloc = await _loadedBloc(
@@ -212,10 +249,10 @@ void main() {
     await tester.enterText(find.byType(TextField), 'sk-123');
     await tester.pump();
 
-    expect(
-      bloc.state.tabs.byId('t')!.config.auth,
-      {'type': 'bearer', 'token': 'sk-123'},
-    );
+    expect(bloc.state.tabs.byId('t')!.config.auth, {
+      'type': 'bearer',
+      'token': 'sk-123',
+    });
 
     // Let the bloc's 10s debounced-save timer fire so no timer is pending
     // when the widget tree is torn down.
@@ -264,10 +301,12 @@ void main() {
     await tester.tap(find.text('QUERY PARAM').last);
     await tester.pumpAndSettle();
 
-    expect(
-      bloc.state.tabs.byId('t')!.config.auth,
-      {'type': 'apikey', 'key': 'api_key', 'value': 'v', 'addTo': 'query'},
-    );
+    expect(bloc.state.tabs.byId('t')!.config.auth, {
+      'type': 'apikey',
+      'key': 'api_key',
+      'value': 'v',
+      'addTo': 'query',
+    });
 
     await tester.pump(const Duration(seconds: 11));
   });
@@ -379,10 +418,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The token in the bloc state should be fully completed.
-      expect(
-        bloc.state.tabs.byId('t')!.config.auth['token'],
-        '{{host}}',
-      );
+      expect(bloc.state.tabs.byId('t')!.config.auth['token'], '{{host}}');
 
       // Flush the debounced-save timer.
       await tester.pump(const Duration(seconds: 11));
@@ -433,10 +469,11 @@ void main() {
         final bloc = await _loadedBloc(
           repository,
           sendRequestUseCase,
-          tabWithAuth(
-            't',
-            const {'type': 'basic', 'username': 'u', 'password': 'p'},
-          ),
+          tabWithAuth('t', const {
+            'type': 'basic',
+            'username': 'u',
+            'password': 'p',
+          }),
         );
         addTearDown(bloc.close);
 

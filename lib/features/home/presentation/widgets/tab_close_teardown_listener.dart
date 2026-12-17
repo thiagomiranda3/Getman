@@ -25,7 +25,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 /// Stateful: the closed set is derived against the ids seen at the previous
 /// emission (a BlocListener's callback only receives the NEW state).
 class TabCloseTeardownListener extends StatefulWidget {
-  const TabCloseTeardownListener({required this.child, super.key});
+  const new({required this.child, super.key});
   final Widget child;
 
   @override

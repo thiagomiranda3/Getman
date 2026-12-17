@@ -16,13 +16,14 @@
 // frame (the double-frost regression). The tile only paints the translucent
 // panelBox fill; the consumer-owned frost supplies the blur.
 
-import 'dart:async';
-
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents glassComponents({bool reduceEffects = false}) {
   return defaultAppComponents().copyWith(
@@ -34,15 +35,12 @@ AppComponents glassComponents({bool reduceEffects = false}) {
     statusBadge: (context, {required statusCode}) => GlassLozenge(
       text: '$statusCode',
       color: context.appPalette.statusColor(statusCode),
-      label: 'STATUS',
+      label: context.l10n.status,
     ),
     metric: (context, {required label, required value, unit, delta}) =>
         FrostedLozengeMetric(
           label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
+          value: metricText(value, unit, delta),
         ),
     toggle: (context, {required value, required onChanged, label}) =>
         LiquidSwitch(
@@ -56,7 +54,7 @@ AppComponents glassComponents({bool reduceEffects = false}) {
     dataRow: (context, {required label, required value, highlight = false}) =>
         GlassDataRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) => FrostedRipple(
-      label: label ?? 'SENDING…',
+      label: label ?? context.l10n.sendingDots,
       animate: !reduceEffects,
     ),
     statusBanner: (context, {required state, required message}) =>
@@ -81,7 +79,7 @@ Widget _surface(
 // glass panel, doubling the per-frame blur cost.
 
 class FrostedTile extends StatelessWidget {
-  const FrostedTile({required this.child, this.title, super.key});
+  const new({required this.child, this.title, super.key});
   final Widget child;
   final String? title;
 
@@ -92,10 +90,7 @@ class FrostedTile extends StatelessWidget {
     // the child receives the full slot via the outer Expanded in the titled
     // path, or directly here for the no-title path).
     final panel = DecoratedBox(
-      decoration: context.appDecoration.panelBox(
-        context,
-        borderRadius: radius,
-      ),
+      decoration: context.appDecoration.panelBox(context, borderRadius: radius),
       child: child,
     );
 
@@ -113,7 +108,7 @@ class FrostedTile extends StatelessWidget {
 }
 
 class _FloatingTitleChip extends StatelessWidget {
-  const _FloatingTitleChip({required this.title});
+  const new({required this.title});
   final String title;
 
   @override
@@ -146,12 +141,7 @@ class _FloatingTitleChip extends StatelessWidget {
 // white→transparent top-highlight gradient that reads as a curved glass face.
 
 class GlassLozenge extends StatelessWidget {
-  const GlassLozenge({
-    required this.text,
-    required this.color,
-    this.label,
-    super.key,
-  });
+  const new({required this.text, required this.color, this.label, super.key});
   final String text;
   final Color color;
   final String? label;
@@ -161,9 +151,8 @@ class GlassLozenge extends StatelessWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final isDark = theme.brightness == Brightness.dark;
-    // Legible label color against the low-alpha tint: the full-strength method
-    // / status color on the glass, which keeps its semantic hue.
-    final textColor = color;
+    // Hue is carried by the border and fill. Keep the text distinct.
+    final textColor = theme.colorScheme.onSurface;
     return Container(
       margin: label != null
           ? EdgeInsets.only(right: layout.isCompact ? 8 : 12)
@@ -229,11 +218,7 @@ class GlassLozenge extends StatelessWidget {
 // --- metric: frosted lozenge chip (inline-safe, sits in a Wrap) ------------
 
 class FrostedLozengeMetric extends StatelessWidget {
-  const FrostedLozengeMetric({
-    required this.label,
-    required this.value,
-    super.key,
-  });
+  const new({required this.label, required this.value, super.key});
   final String label;
   final String value;
 
@@ -280,7 +265,7 @@ class FrostedLozengeMetric extends StatelessWidget {
 // on its way across. reduceEffects → plain glossy thumb, instant slide.
 
 class LiquidSwitch extends StatefulWidget {
-  const LiquidSwitch({
+  const new({
     required this.value,
     required this.onChanged,
     this.label,
@@ -329,10 +314,7 @@ class _LiquidSwitchState extends State<LiquidSwitch> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Colors.white,
-              Colors.white.withValues(alpha: 0.85),
-            ],
+            colors: [Colors.white, Colors.white.withValues(alpha: 0.85)],
           ),
           boxShadow: [
             BoxShadow(
@@ -373,22 +355,7 @@ class _LiquidSwitchState extends State<LiquidSwitch> {
       ),
     );
 
-    if (widget.label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          widget.label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: widget.label, track: track);
   }
 }
 
@@ -397,7 +364,7 @@ class _LiquidSwitchState extends State<LiquidSwitch> {
 // payload. Fills its bounded Expanded.
 
 class BlurredTerminalLog extends StatelessWidget {
-  const BlurredTerminalLog({required this.lines, this.controller, super.key});
+  const new({required this.lines, this.controller, super.key});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -414,7 +381,7 @@ class BlurredTerminalLog extends StatelessWidget {
 }
 
 class _TerminalRow extends StatelessWidget {
-  const _TerminalRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -426,9 +393,12 @@ class _TerminalRow extends StatelessWidget {
     final (label, color) = switch (line.kind) {
       AppLogLineKind.outgoing => ('OUT', theme.colorScheme.secondary),
       AppLogLineKind.incoming => ('IN', theme.colorScheme.onSurface),
-      AppLogLineKind.open => ('OPEN', palette.statusSuccess),
-      AppLogLineKind.close => ('CLOSE', theme.colorScheme.onSurface),
-      AppLogLineKind.error => ('ERROR', palette.statusError),
+      AppLogLineKind.open => (context.l10n.logOpen, palette.statusSuccess),
+      AppLogLineKind.close => (
+        context.l10n.logClose,
+        theme.colorScheme.onSurface,
+      ),
+      AppLogLineKind.error => (context.l10n.logError, palette.statusError),
     };
 
     return Padding(
@@ -456,16 +426,7 @@ class _TerminalRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
-          ),
+          Expanded(child: LogPayload(line.text)),
         ],
       ),
     );
@@ -475,7 +436,7 @@ class _TerminalRow extends StatelessWidget {
 // --- dataRow: translucent glass row (wrapped in HoverCopyRow for C3 copy) --
 
 class GlassDataRow extends StatelessWidget {
-  const GlassDataRow({
+  const new({
     required this.label,
     required this.value,
     this.highlight = false,
@@ -516,6 +477,7 @@ class GlassDataRow extends StatelessWidget {
             Expanded(
               child: SelectableText(
                 value,
+                contextMenuBuilder: toolboxTextMenu,
                 style: TextStyle(
                   fontFamily: context.appTypography.codeFontFamily,
                   fontSize: layout.fontSizeNormal,
@@ -541,11 +503,7 @@ class GlassDataRow extends StatelessWidget {
 // effects render a static frosted placeholder with no controller at all.
 
 class FrostedRipple extends StatefulWidget {
-  const FrostedRipple({
-    required this.label,
-    this.animate = true,
-    super.key,
-  });
+  const new({required this.label, this.animate = true, super.key});
   final String label;
   final bool animate;
 
@@ -553,44 +511,17 @@ class FrostedRipple extends StatefulWidget {
   State<FrostedRipple> createState() => _FrostedRippleState();
 }
 
-class _FrostedRippleState extends State<FrostedRipple>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _c;
-
+class _FrostedRippleState extends PendingIndicatorState<FrostedRipple> {
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) {
-      _c = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1800),
-      );
-      unawaited(_c!.repeat());
-    }
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
-  // Painter built once per build (not per frame). When animating it reads
-  // progress from the controller inside paint() and uses _c as its repaint
-  // notifier; static mode passes a null animation (no controller, no repaint).
-  late _RipplePainter _painter;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _painter = _RipplePainter(
-      animation: _c,
-      color: Theme.of(context).primaryColor,
-    );
-  }
-
+  Duration get period => const Duration(milliseconds: 1800);
   @override
   Widget build(BuildContext context) {
+    final painter = _RipplePainter(
+      animation: animation,
+      color: Theme.of(context).primaryColor,
+    );
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
@@ -617,7 +548,7 @@ class _FrostedRippleState extends State<FrostedRipple>
                 child: SizedBox(
                   width: 96,
                   height: 96,
-                  child: CustomPaint(painter: _painter),
+                  child: CustomPaint(painter: painter),
                 ),
               ),
             ],
@@ -637,7 +568,7 @@ class _FrostedRippleState extends State<FrostedRipple>
 /// - When [animation] is null (static / reduceEffects mode) it paints a single
 ///   static frosted ring.
 class _RipplePainter extends CustomPainter {
-  _RipplePainter({required this.color, this.animation})
+  new({required this.color, this.animation})
     : _paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
@@ -684,11 +615,7 @@ class _RipplePainter extends CustomPainter {
 // --- statusBanner: frosted capsule banner ----------------------------------
 
 class FrostedCapsuleBanner extends StatelessWidget {
-  const FrostedCapsuleBanner({
-    required this.state,
-    required this.message,
-    super.key,
-  });
+  const new({required this.state, required this.message, super.key});
   final AppBannerState state;
   final String message;
 
@@ -726,10 +653,7 @@ class FrostedCapsuleBanner extends StatelessWidget {
           width: layout.borderThin,
         ),
         boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.25),
-            blurRadius: 12,
-          ),
+          BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 12),
         ],
       ),
       child: Row(

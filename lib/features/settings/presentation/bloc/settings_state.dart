@@ -4,10 +4,9 @@ import 'package:equatable/equatable.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 
 class SettingsState extends Equatable {
-  const SettingsState({required this.settings});
+  const new({required this.settings});
 
-  factory SettingsState.initial() =>
-      const SettingsState(settings: SettingsEntity());
+  factory initial() => const SettingsState(settings: SettingsEntity());
   final SettingsEntity settings;
 
   @override

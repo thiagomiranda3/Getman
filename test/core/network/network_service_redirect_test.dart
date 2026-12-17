@@ -9,10 +9,11 @@ import 'package:getman/core/network/in_memory_cookie_store.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/network/network_service.dart';
+import 'package:getman/core/network/request_inspection.dart';
 
 /// One scripted response hop.
 class _Hop {
-  _Hop(this.status, {this.location, this.setCookie, this.body = ''});
+  new(this.status, {this.location, this.setCookie, this.body = ''});
   final int status;
   final String? location;
   final String? setCookie;
@@ -23,7 +24,7 @@ class _Hop {
 /// records the [RequestOptions] each hop received so redirect behavior can be
 /// asserted per hop.
 class _ScriptedAdapter implements HttpClientAdapter {
-  _ScriptedAdapter(this.hops);
+  new(this.hops);
   final List<_Hop> hops;
   final List<RequestOptions> requests = [];
   int _i = 0;
@@ -85,6 +86,47 @@ String? _headerValue(RequestOptions options, String name) {
 }
 
 void main() {
+  test(
+    'inspector tracks POST rewrite and cookies after interceptors',
+    () async {
+      final h = _harness([
+        _Hop(303, location: '/two', setCookie: 'sid=abc; Path=/'),
+        _Hop(200, body: 'ok'),
+      ]);
+      final trace = RequestInspection(oauth: true);
+      await h.svc.request(
+        url: 'https://api.dev/one',
+        method: 'POST',
+        headers: {'Authorization': 'Bearer private'},
+        cancelHandle: NetworkCancelHandle()..inspection = trace,
+      );
+      expect(trace.hops.map((h) => h.method), ['POST', 'GET']);
+      expect(trace.hops.first.status, 303);
+      expect(trace.hops.first.headers.values, contains('Bearer ***'));
+      expect(trace.hops.last.url, 'https://api.dev/two');
+      expect(trace.hops.last.headers.values, contains('sid=abc'));
+      expect(
+        trace.display(1, {}, reveal: false).headers.values,
+        isNot(contains('sid=abc')),
+      );
+    },
+  );
+
+  test('waterfall records each redirect, headers and body in order', () async {
+    final h = _harness([
+      _Hop(302, location: '/two'),
+      _Hop(301, location: '/three'),
+      _Hop(200, body: 'ok'),
+    ]);
+    final response = await h.svc.request(
+      url: 'https://api.dev/one',
+      method: 'GET',
+    );
+    expect(response.timingUs, hasLength(4));
+    expect(response.timingUs, orderedEquals([...response.timingUs]..sort()));
+    expect(response.timingUs.last ~/ 1000, response.durationMs);
+  });
+
   const credentialHeaders = {
     'aUtHoRiZaTiOn': 'Bearer secret',
     'WWW-Authenticate': 'secret challenge',
@@ -262,14 +304,11 @@ void main() {
   });
 
   test('exceeding maxRedirects surfaces a NetworkFailure', () async {
-    final h = _harness(
-      [
-        _Hop(302, location: 'https://api.dev/1'),
-        _Hop(302, location: 'https://api.dev/2'),
-        _Hop(302, location: 'https://api.dev/3'),
-      ],
-      config: const NetworkConfig(maxRedirects: 1),
-    );
+    final h = _harness([
+      _Hop(302, location: 'https://api.dev/1'),
+      _Hop(302, location: 'https://api.dev/2'),
+      _Hop(302, location: 'https://api.dev/3'),
+    ], config: const NetworkConfig(maxRedirects: 1));
 
     await expectLater(
       () => h.svc.request(url: 'https://api.dev/start', method: 'GET'),
@@ -344,10 +383,7 @@ void main() {
   });
 
   test('a relative Location is resolved against the current URI', () async {
-    final h = _harness([
-      _Hop(302, location: '/home'),
-      _Hop(200, body: 'ok'),
-    ]);
+    final h = _harness([_Hop(302, location: '/home'), _Hop(200, body: 'ok')]);
 
     await h.svc.request(url: 'https://api.dev/deep/login', method: 'GET');
 
@@ -355,12 +391,9 @@ void main() {
   });
 
   test('followRedirects=false returns the 3xx response unfollowed', () async {
-    final h = _harness(
-      [
-        _Hop(302, location: 'https://api.dev/home', body: 'redirecting'),
-      ],
-      config: const NetworkConfig(followRedirects: false),
-    );
+    final h = _harness([
+      _Hop(302, location: 'https://api.dev/home', body: 'redirecting'),
+    ], config: const NetworkConfig(followRedirects: false));
 
     final r = await h.svc.request(url: 'https://api.dev/login', method: 'GET');
 

@@ -2,10 +2,10 @@
 // codeBackground and the methodColor(...)/statusColor(int)/statusAccent(int)
 // lookups widgets use instead of hardcoding Colors.*. onColor(background)
 // picks black or white for the higher-WCAG-contrast text on a colored chip.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class AppPalette extends ThemeExtension<AppPalette> {
-  const AppPalette({
+  const new({
     required this.methodColors,
     required this.methodFallback,
     required this.statusSuccess,
@@ -39,8 +39,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// Background for the active segment of a selector/toggle (body-type chips,
   /// response Pretty/Raw toggle). Each theme maps it to its signature accent.
-  /// Pair with [Color]-derived contrast text via
-  /// `ThemeData.estimateBrightnessForColor`.
+  /// Pair with [onColor] for contrast text.
   final Color selectorActive;
 
   /// Background tint behind a find/filter match in the windowed plain-text
@@ -83,6 +82,14 @@ class AppPalette extends ThemeExtension<AppPalette> {
     if (code >= 200 && code < 300) return statusAccentSuccess;
     if (code >= 400) return statusAccentError;
     return statusAccentWarning;
+  }
+
+  /// Non-text focus indicators need contrast against the actual panel.
+  /// Light accents (e.g. yellow on white) fall back to the surface ink.
+  static Color focusInk(ColorScheme colors) {
+    final a = colors.primary.computeLuminance() + 0.05;
+    final b = colors.surface.computeLuminance() + 0.05;
+    return a >= 3 * b || b >= 3 * a ? colors.primary : colors.onSurface;
   }
 
   /// Black or white — whichever yields the higher WCAG contrast on

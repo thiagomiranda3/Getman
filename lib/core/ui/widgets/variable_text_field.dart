@@ -3,13 +3,14 @@
 // (VariableAutocomplete), and a hover-resolution popover
 // (VariableHoverPopover) behind one widget — the controller is caller-owned
 // so its echo-suppression survives the BLoC round-trip.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_autocomplete.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_hover_popover.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 
 /// A [TextField] that highlights `{{var}}` tokens, offers a `{{`-triggered
 /// autocomplete overlay, and shows a hover popover resolving each token —
@@ -17,7 +18,7 @@ import 'package:getman/core/utils/variable_suggestions.dart';
 /// (kept by the owner so its echo-suppression survives the bloc round-trip).
 /// When [variables] is empty it degrades to a plain styled field.
 class VariableTextField extends StatefulWidget {
-  const VariableTextField({
+  const new({
     required this.variables,
     required this.controller,
     required this.focusNode,
@@ -72,6 +73,7 @@ class _VariableTextFieldState extends State<VariableTextField> {
       ..onVariableExit = _hover.scheduleHide;
 
     final field = TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: widget.fieldKey,
       controller: widget.controller,
       focusNode: widget.focusNode,

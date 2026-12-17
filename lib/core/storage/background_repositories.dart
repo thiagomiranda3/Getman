@@ -22,7 +22,7 @@ import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_r
 import 'package:getman/features/tabs/domain/repositories/tabs_persistence.dart';
 
 class BackgroundTabsPersistence implements TabsPersistence {
-  BackgroundTabsPersistence(this.connection);
+  new(this.connection);
   final StorageConnection connection;
 
   @override
@@ -74,7 +74,7 @@ class BackgroundTabsPersistence implements TabsPersistence {
 }
 
 class BackgroundCollectionsRepository implements CollectionsRepository {
-  BackgroundCollectionsRepository(this.connection);
+  new(this.connection);
   final StorageConnection connection;
 
   @override
@@ -87,7 +87,7 @@ class BackgroundCollectionsRepository implements CollectionsRepository {
 }
 
 class BackgroundHistoryRepository implements HistoryRepository {
-  BackgroundHistoryRepository(this.connection);
+  new(this.connection);
   final StorageConnection connection;
 
   @override
@@ -112,7 +112,7 @@ class BackgroundHistoryRepository implements HistoryRepository {
 }
 
 class BackgroundEnvironmentsRepository implements EnvironmentsRepository {
-  BackgroundEnvironmentsRepository(this.connection);
+  new(this.connection);
   final StorageConnection connection;
 
   @override
@@ -157,7 +157,7 @@ class BackgroundEnvironmentsRepository implements EnvironmentsRepository {
 }
 
 class BackgroundScriptTrustRepository implements ScriptTrustRepository {
-  BackgroundScriptTrustRepository(this.connection);
+  new(this.connection);
   final StorageConnection connection;
 
   @override
@@ -170,7 +170,7 @@ class BackgroundScriptTrustRepository implements ScriptTrustRepository {
 }
 
 class BackgroundBodyFieldDictionary implements BodyFieldDictionaryRepository {
-  BackgroundBodyFieldDictionary(this.connection, this._entries);
+  new(this.connection, this._entries);
   final StorageConnection connection;
   List<BodyFieldEntry> _entries;
 
@@ -188,7 +188,7 @@ class BackgroundBodyFieldDictionary implements BodyFieldDictionaryRepository {
 }
 
 class BackgroundCookiePersistence implements CookiePersistence {
-  BackgroundCookiePersistence(this.connection, this.initialCookies);
+  new(this.connection, this.initialCookies);
   final StorageConnection connection;
   final List<NetworkCookie> initialCookies;
 
@@ -222,6 +222,7 @@ HttpRequestTabEntity _storageTab(HttpRequestTabEntity tab) =>
       tabId: tab.tabId,
       response: _storageResponse(tab.response),
       isSending: tab.isSending,
+      isPinned: tab.isPinned,
       collectionNodeId: tab.collectionNodeId,
       collectionName: tab.collectionName,
       responseHistory: tab.responseHistory

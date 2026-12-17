@@ -4,8 +4,8 @@
 // a sentAt timestamp (records persisted before the field existed) collect
 // into a trailing 'EARLIER' group. Pure Dart on purpose: unit-tested around
 // midnight/month boundaries without widget or wall-clock plumbing (the
-// caller supplies `now`). No intl dependency — labels use fixed all-caps
-// English abbreviations matching the app's label style.
+// caller supplies `now`). UI callers supply labels and a date formatter.
+// Standalone callers retain the original English defaults.
 
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -23,7 +23,7 @@ const String kEarlierGroupLabel = 'EARLIER';
 
 /// One rendered section of the HISTORY list: a day label plus its entries.
 class HistoryDayGroup extends Equatable {
-  const HistoryDayGroup({required this.label, required this.entries});
+  const new({required this.label, required this.entries});
   final String label;
   final List<HttpRequestConfigEntity> entries;
 
@@ -39,9 +39,21 @@ class HistoryDayGroup extends Equatable {
 /// group. Entry order within a group is preserved.
 List<HistoryDayGroup> groupHistoryByDay(
   List<HttpRequestConfigEntity> entries,
-  DateTime now,
-) {
+  DateTime now, {
+  String todayLabel = 'TODAY',
+  String yesterdayLabel = 'YESTERDAY',
+  String earlierLabel = kEarlierGroupLabel,
+  String Function(DateTime)? formatDate,
+}) {
   final today = DateTime(now.year, now.month, now.day);
+  // Calendar arithmetic stays correct across daylight saving changes.
+  final yesterday = DateTime(now.year, now.month, now.day - 1);
+  String labelFor(DateTime day) {
+    if (day == today) return todayLabel;
+    if (day == yesterday) return yesterdayLabel;
+    return (formatDate ?? _englishDate)(day);
+  }
+
   final dated = <DateTime, List<HttpRequestConfigEntity>>{};
   final undated = <HttpRequestConfigEntity>[];
   for (final entry in entries) {
@@ -57,18 +69,12 @@ List<HistoryDayGroup> groupHistoryByDay(
   final days = dated.keys.toList()..sort((a, b) => b.compareTo(a));
   return [
     for (final day in days)
-      HistoryDayGroup(label: _labelFor(day, today), entries: dated[day]!),
+      HistoryDayGroup(label: labelFor(day), entries: dated[day]!),
     if (undated.isNotEmpty)
-      HistoryDayGroup(label: kEarlierGroupLabel, entries: undated),
+      HistoryDayGroup(label: earlierLabel, entries: undated),
   ];
 }
 
-String _labelFor(DateTime day, DateTime today) {
-  if (day == today) return 'TODAY';
-  // Constructed (not .subtract(Duration(days: 1))): Duration arithmetic can
-  // land on the wrong calendar day across a DST transition; DateTime
-  // normalizes day 0 correctly.
-  final yesterday = DateTime(today.year, today.month, today.day - 1);
-  if (day == yesterday) return 'YESTERDAY';
+String _englishDate(DateTime day) {
   return '${_weekdays[day.weekday - 1]}, ${_months[day.month - 1]} ${day.day}';
 }

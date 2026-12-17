@@ -1,17 +1,18 @@
 // One row in the environments list: name + active-environment check mark +
 // export/delete actions, highlighted when selected.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A single row in the environments list: name + active marker + export/delete
 /// actions. Highlights when selected, and marks the active environment.
 class EnvironmentListTile extends StatelessWidget {
-  const EnvironmentListTile({
+  const new({
     required this.environment,
     required this.isSelected,
     required this.onTap,
@@ -77,7 +78,7 @@ class EnvironmentListTile extends StatelessWidget {
                     Icons.file_download,
                     color: theme.colorScheme.onSurface,
                   ),
-                  tooltip: 'Export environment',
+                  tooltip: context.l10n.exportEnv,
                   onPressed: onExport,
                 ),
                 SizedBox(width: layout.tabSpacing),
@@ -89,7 +90,7 @@ class EnvironmentListTile extends StatelessWidget {
                     Icons.delete_outline,
                     color: theme.colorScheme.error,
                   ),
-                  tooltip: 'Delete environment',
+                  tooltip: context.l10n.deleteEnv,
                   onPressed: onDelete,
                 ),
               ],

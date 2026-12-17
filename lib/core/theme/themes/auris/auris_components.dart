@@ -11,14 +11,13 @@
 // Rules honored: no `data/`/GetIt/BLoC imports; no hardcoded brand colors
 // (auris widgets source every color from `AurisScheme`).
 
-import 'dart:async';
-
 import 'package:auris/auris_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// True when an [AurisScheme] is present on the active theme. Every `Auris*`
 /// widget force-unwraps `Theme.of(context).extension<AurisScheme>()!`, so the
@@ -192,10 +191,7 @@ Widget _aurisMethodBadge(
 // than those chips (8/3 padding, 11px) which read as undersized beside them, so
 // we render a status-tinted chip with the SAME geometry as the metric chip
 // (12/6 padding, 11px label + 13px mono value) — only the color is semantic.
-Widget _aurisStatusBadge(
-  BuildContext context, {
-  required int statusCode,
-}) {
+Widget _aurisStatusBadge(BuildContext context, {required int statusCode}) {
   final scheme = Theme.of(context).extension<AurisScheme>()!;
   final color = context.appPalette.statusColor(statusCode);
   return AurisContainer(
@@ -206,7 +202,7 @@ Widget _aurisStatusBadge(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Text(
-          'STATUS ',
+          '${context.l10n.status} ',
           style: TextStyle(
             fontFamily: AurisTokens.fontBody,
             fontFamilyFallback: AurisTokens.fontBodyFallback,
@@ -221,7 +217,7 @@ Widget _aurisStatusBadge(
             fontFamily: AurisTokens.fontMono,
             fontFamilyFallback: AurisTokens.fontMonoFallback,
             fontSize: 13,
-            color: color,
+            color: scheme.textBright,
           ),
         ),
       ],
@@ -397,7 +393,7 @@ Widget _aurisSelect(BuildContext context, AppSelectSpec spec) {
     ],
     value: spec.selectedIndex >= 0 ? spec.selectedIndex : null,
     onChanged: spec.onSelected,
-    placeholder: spec.placeholder ?? 'SELECT',
+    placeholder: spec.placeholder ?? context.l10n.select,
   );
 }
 
@@ -435,15 +431,12 @@ Widget _aurisStatusBanner(
 // scan. Centered + padded so it sits in the empty response pane.
 // ---------------------------------------------------------------------------
 
-Widget _aurisPendingIndicator(
-  BuildContext context, {
-  String? label,
-}) {
-  return _AurisPendingScan(label: label ?? 'AWAITING SIGNAL');
+Widget _aurisPendingIndicator(BuildContext context, {String? label}) {
+  return _AurisPendingScan(label: label ?? context.l10n.awaitSignal);
 }
 
 class _AurisPendingScan extends StatefulWidget {
-  const _AurisPendingScan({required this.label});
+  const new({required this.label});
   final String label;
 
   @override
@@ -461,7 +454,7 @@ class _AurisPendingScanState extends State<_AurisPendingScan>
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
-    unawaited(_controller.repeat());
+    _controller.repeat();
   }
 
   @override

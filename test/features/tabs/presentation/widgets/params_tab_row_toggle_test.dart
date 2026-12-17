@@ -3,12 +3,12 @@
 // in place); re-checking re-inserts into the URL at the clamped remembered
 // position. One UpdateTab per toggle (URL + parked list change atomically).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -27,31 +27,29 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+class MockGetEnvironmentsUseCase extends Mock implements GetEnvironmentsUseCase;
 
 class MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase {}
+class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase {}
+class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase;
 
-class MockSaveCollectionsUseCase extends Mock
-    implements SaveCollectionsUseCase {}
+class MockSaveCollectionsUseCase extends Mock implements SaveCollectionsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 SettingsBloc _settingsBloc(SettingsEntity settings) {
   final saveUseCase = MockSaveSettingsUseCase();
@@ -129,9 +127,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   Future<TabsBloc> pumpParamsTab(
@@ -187,10 +183,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(configOf(bloc).url, 'https://x.test/?a=1&c=3');
-    expect(
-      configOf(bloc).disabledParams,
-      [const ParkedParamEntity(key: 'b', value: '2', rowIndex: 1)],
-    );
+    expect(configOf(bloc).disabledParams, [
+      const ParkedParamEntity(key: 'b', value: '2', rowIndex: 1),
+    ]);
     // The parked row still renders in place, unchecked and read-only.
     expect(find.text('b'), findsOneWidget);
     final checkbox = tester.widget<Checkbox>(

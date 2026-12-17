@@ -2,7 +2,7 @@
 import 'package:equatable/equatable.dart';
 
 class ScriptResponse extends Equatable {
-  ScriptResponse({
+  new({
     required this.status,
     this.durationMs = 0,
     this.text = '',

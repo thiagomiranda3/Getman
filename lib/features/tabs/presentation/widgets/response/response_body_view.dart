@@ -24,10 +24,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_utils.dart';
@@ -44,6 +45,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/large_respons
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_large_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/response_media_panel.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// How the response body is displayed in the sub-threshold path.
@@ -52,11 +54,7 @@ enum _BodyMode { pretty, raw, tree }
 /// BODY tab: thin dispatcher. Routes non-textual responses to
 /// [ResponseMediaPanel] and textual responses to [_TextualResponseBody].
 class ResponseBodyView extends StatelessWidget {
-  const ResponseBodyView({
-    required this.tabId,
-    required this.responseController,
-    super.key,
-  });
+  const new({required this.tabId, required this.responseController, super.key});
   final String tabId;
   final CodeLineEditingController responseController;
 
@@ -101,10 +99,7 @@ class ResponseBodyView extends StatelessWidget {
 /// viewer (unless the user opts into highlighting). TREE is only offered for
 /// JSON object/array bodies under the large threshold.
 class _TextualResponseBody extends StatefulWidget {
-  const _TextualResponseBody({
-    required this.tabId,
-    required this.responseController,
-  });
+  const new({required this.tabId, required this.responseController});
   final String tabId;
   final CodeLineEditingController responseController;
 
@@ -165,8 +160,23 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   void initState() {
     super.initState();
     _editorFindController = CodeFindController(widget.responseController);
+  }
+
+  AppLocalizations? _strings;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final strings = context.l10n;
+    if (identical(_strings, strings)) return;
+    final firstBuild = _strings == null;
+    _strings = strings;
     final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
-    unawaited(_syncBody(tab?.response?.body));
+    final body = tab?.response?.body;
+    // Locale changes only affect the two persisted metadata markers.
+    if (firstBuild || isResponseBodyPlaceholder(body)) {
+      unawaited(_syncBody(body));
+    }
   }
 
   @override
@@ -219,9 +229,12 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     // into the editor. The over-1-MB sentinel is known non-JSON, so render it
     // as plain text rather than spawning an isolate to fail-parse it.
     final isPlaceholder = isResponseBodyPlaceholder(rawBody);
-    final text = (_mode == _BodyMode.raw || isPlaceholder)
-        ? (rawBody ?? '')
-        : await JsonUtils.prettify(rawBody);
+    final text = switch (rawBody) {
+      kResponseBodyTooLargePlaceholder => _strings!.bodyNotSaved,
+      kHistoryBodyNotKeptPlaceholder => _strings!.bodyNotInHistory,
+      _ when _mode == _BodyMode.raw => rawBody ?? '',
+      _ => await JsonUtils.prettify(rawBody),
+    };
     // Only apply if no newer sync was started and we're still mounted.
     if (!mounted || syncId != _pendingSyncId) return;
     // Formatting can expand a compact response beyond the editor's budget.
@@ -306,7 +319,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         if (_mode == _BodyMode.tree) _mode = _BodyMode.pretty;
       }
     });
-    if (!treeOk) showAppSnackBar(context, 'Not a JSON object/array');
+    if (!treeOk) showAppSnackBar(context, context.l10n.invalidTree);
   }
 
   /// Resets tree state (large mode has no tree). Call inside a setState.
@@ -528,7 +541,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 }
 
 class _BodyModeToggle extends StatelessWidget {
-  const _BodyModeToggle({
+  const new({
     required this.mode,
     required this.treeEnabled,
     required this.onChanged,
@@ -542,76 +555,62 @@ class _BodyModeToggle extends StatelessWidget {
     final layout = context.appLayout;
     return Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: layout.pagePadding,
-        vertical: layout.isCompact ? 4 : 6,
+        horizontal: layout.controlSpacing,
+        vertical: layout.inputPaddingVertical,
       ),
-      // Wrap (not Row) so the segments reflow onto a second line in an
-      // extremely narrow pane instead of overflowing their fixed-width
-      // segments.
-      child: Wrap(
-        spacing: layout.tabSpacing,
-        runSpacing: layout.tabSpacing,
-        children: [
-          _seg(context, 'PRETTY', mode == _BodyMode.pretty, true, () {
-            onChanged(_BodyMode.pretty);
-          }),
-          _seg(context, 'RAW', mode == _BodyMode.raw, true, () {
-            onChanged(_BodyMode.raw);
-          }),
-          _seg(context, 'TREE', mode == _BodyMode.tree, treeEnabled, () {
-            onChanged(_BodyMode.tree);
-          }),
-        ],
+      child: Material(
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .06),
+        borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
+        child: Padding(
+          padding: EdgeInsets.all(layout.tabSpacing / 2),
+          // Segments reflow when the response pane is very narrow.
+          child: Wrap(
+            spacing: layout.tabSpacing / 2,
+            runSpacing: layout.tabSpacing / 2,
+            children: [
+              _seg(context, _BodyMode.pretty, context.l10n.pretty),
+              _seg(context, _BodyMode.raw, context.l10n.raw),
+              _seg(context, _BodyMode.tree, context.l10n.tree),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _seg(
-    BuildContext context,
-    String label,
-    bool active,
-    bool enabled,
-    VoidCallback onTap,
-  ) {
-    final theme = Theme.of(context);
+  Widget _seg(BuildContext context, _BodyMode target, String label) {
+    final active = target == mode;
+    final enabled = target != _BodyMode.tree || treeEnabled;
+    final colors = Theme.of(context).colorScheme;
     final layout = context.appLayout;
-    final activeBg = context.appPalette.selectorActive;
-    final activeIsDark =
-        ThemeData.estimateBrightnessForColor(activeBg) == Brightness.dark;
-    // Deliberate contrast: a readable foreground picked from the dynamic,
-    // theme-derived `activeBg` brightness (docs/architecture/theming.md
-    // exception) — not a themeable surface color.
-    // ignore: avoid_hardcoded_brand_colors
-    final onActive = activeIsDark ? Colors.white : Colors.black;
-    final disabledColor = theme.colorScheme.onSurface.withValues(alpha: 0.35);
-    final seg = Container(
-      key: ValueKey('body_toggle_$label'),
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.badgePaddingHorizontal + 4,
-        vertical: layout.badgePaddingVertical + 2,
-      ),
-      decoration: BoxDecoration(
-        color: active ? activeBg : Colors.transparent,
-        border: Border.all(color: theme.dividerColor, width: layout.borderThin),
-        borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: context.appTypography.displayWeight,
-          color: !enabled
-              ? disabledColor
-              : (active ? onActive : theme.colorScheme.onSurface),
+    final segment = Semantics(
+      selected: active,
+      child: TextButton(
+        key: ValueKey('body_toggle_${target.name.toUpperCase()}'),
+        onPressed: enabled ? () => onChanged(target) : null,
+        style: TextButton.styleFrom(
+          textStyle: Theme.of(context).textTheme.bodyMedium,
+          minimumSize: Size.square(context.touchTargetMin),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+          backgroundColor: active ? colors.primary : Colors.transparent,
+          foregroundColor: active ? colors.onPrimary : colors.onSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
+          ),
+          padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: layout.fontSizeSmall,
+            fontWeight: context.appTypography.titleWeight,
+          ),
         ),
       ),
     );
-    if (!enabled) {
-      return Tooltip(
-        message: 'Tree view needs a JSON object/array under the size limit',
-        child: seg,
-      );
-    }
-    return context.appDecoration.wrapInteractive(onTap: onTap, child: seg);
+    return enabled
+        ? segment
+        : Tooltip(message: context.l10n.treeHint, child: segment);
   }
 }

@@ -15,7 +15,7 @@ import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
 /// superseded generation bail instead of emitting a ghost session for a tab
 /// that was already torn down.
 class McpBloc extends Bloc<McpEvent, McpState> {
-  McpBloc({required this._service}) : super(const McpState()) {
+  new({required this._service}) : super(const McpState()) {
     on<McpConnectRequested>(_onConnect);
     on<McpDisconnectRequested>(_onDisconnect);
     on<McpTabsClosed>(_onTabsClosed);
@@ -121,12 +121,7 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     // A reconnect/tab close that interleaved with the close() await owns the
     // session now — emitting the reset here would clobber it.
     if (isClosed || _epochOf(event.tabId) != epoch) return;
-    emit(
-      state.withSession(
-        event.tabId,
-        const McpTabSession(),
-      ),
-    );
+    emit(state.withSession(event.tabId, const McpTabSession()));
   }
 
   /// Closed tabs: tear down their connections AND drop their session entries
@@ -255,6 +250,6 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     for (final conn in conns) {
       await conn.close();
     }
-    return super.close();
+    return await super.close();
   }
 }

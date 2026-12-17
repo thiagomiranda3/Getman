@@ -20,8 +20,10 @@ void main() {
   test('box names never collide', () {
     const names = [
       HiveBoxes.settings,
+      HiveBoxes.pendingRestore,
       HiveBoxes.tabs,
       HiveBoxes.tabsMeta,
+      HiveBoxes.requestJournal,
       HiveBoxes.history,
       HiveBoxes.collections,
       HiveBoxes.environments,

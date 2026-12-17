@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
@@ -15,9 +15,7 @@ void main() {
 
   patrolWidgetTest(
     '11.3 MB JSON supports prettify, dense search and navigation',
-    (
-      $,
-    ) async {
+    ($) async {
       // Long unbroken fields exercise the worst-case paragraph layout. This
       // server is local and contains no production account data or credentials.
       final body = '{"description":"${'x' * 11300000}","total":42}';
@@ -35,9 +33,7 @@ void main() {
       await $('PRETTIFY ANYWAY').tap();
       await $(find.textContaining('— FORMATTED')).waitUntilVisible();
       final formatted = $.tester
-          .widget<LargeResponseTextView>(
-            find.byType(LargeResponseTextView),
-          )
+          .widget<LargeResponseTextView>(find.byType(LargeResponseTextView))
           .text;
       expect(formatted.substring(0, 24), startsWith('{\n    "description":'));
       expect(

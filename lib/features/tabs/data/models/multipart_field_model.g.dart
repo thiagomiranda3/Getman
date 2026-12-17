@@ -13,15 +13,29 @@ class MultipartFieldModelAdapter extends TypeAdapter<MultipartFieldModel> {
   @override
   MultipartFieldModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    final fields = <int, dynamic>{
-      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
-    };
+    dynamic field0, field1, field2, field3, field4;
+    for (var i = 0; i < numOfFields; i++) {
+      switch (reader.readByte()) {
+        case 0:
+          field0 = reader.read();
+        case 1:
+          field1 = reader.read();
+        case 2:
+          field2 = reader.read();
+        case 3:
+          field3 = reader.read();
+        case 4:
+          field4 = reader.read();
+        default:
+          reader.read();
+      }
+    }
     return MultipartFieldModel(
-      name: fields[0] as String,
-      value: fields[1] == null ? '' : fields[1] as String,
-      isFile: fields[2] == null ? false : fields[2] as bool,
-      filePath: fields[3] as String?,
-      contentType: fields[4] as String?,
+      name: field0 as String,
+      value: field1 == null ? '' : field1 as String,
+      isFile: field2 == null ? false : field2 as bool,
+      filePath: field3 as String?,
+      contentType: field4 as String?,
     );
   }
 

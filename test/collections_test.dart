@@ -11,7 +11,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 void main() {
   late MockCollectionsRepository mockRepository;
@@ -35,10 +35,7 @@ void main() {
     unawaited(collectionsBloc.close());
   });
 
-  const tNode = CollectionNodeEntity(
-    id: '1',
-    name: 'Folder',
-  );
+  const tNode = CollectionNodeEntity(id: '1', name: 'Folder');
 
   test('initial state should be CollectionsState with empty list', () {
     expect(collectionsBloc.state, CollectionsState());
@@ -65,9 +62,8 @@ void main() {
         config: HttpRequestConfigEntity(id: 'leaf-b', url: 'https://b.dev'),
       );
 
-      final index = CollectionsState(
-        collections: const [folder, rootLeaf],
-      ).configById;
+      final index = CollectionsState(collections: const [folder, rootLeaf])
+          .configById;
 
       expect(index.keys, containsAll(<String>['leaf-a', 'leaf-b']));
       expect(index['leaf-a']!.url, 'https://a.dev');
@@ -77,34 +73,11 @@ void main() {
     },
   );
 
-  test(
-    'should emit [isLoading: true, collections: [...]] when LoadCollections '
-    'is added',
-    () async {
-      // Arrange
-      when(
-        () => mockRepository.getCollections(),
-      ).thenAnswer((_) async => [tNode]);
-
-      // Act
-      collectionsBloc.add(const LoadCollections());
-
-      // Assert
-      await expectLater(
-        collectionsBloc.stream,
-        emitsInOrder([
-          CollectionsState(isLoading: true),
-          CollectionsState(collections: const [tNode]),
-        ]),
-      );
-    },
-  );
-
-  test('clears isLoading and keeps current tree when the read fails', () async {
+  test('should emit [isLoading: true, collections: [...]] when LoadCollections '
+      'is added', () async {
     // Arrange
-    when(
-      () => mockRepository.getCollections(),
-    ).thenThrow(const PersistenceFailure('corrupted box'));
+    when(() => mockRepository.getCollections())
+        .thenAnswer((_) async => [tNode]);
 
     // Act
     collectionsBloc.add(const LoadCollections());
@@ -114,17 +87,31 @@ void main() {
       collectionsBloc.stream,
       emitsInOrder([
         CollectionsState(isLoading: true),
-        CollectionsState(),
+        CollectionsState(collections: const [tNode]),
       ]),
+    );
+  });
+
+  test('clears isLoading and keeps current tree when the read fails', () async {
+    // Arrange
+    when(() => mockRepository.getCollections())
+        .thenThrow(const PersistenceFailure('corrupted box'));
+
+    // Act
+    collectionsBloc.add(const LoadCollections());
+
+    // Assert
+    await expectLater(
+      collectionsBloc.stream,
+      emitsInOrder([CollectionsState(isLoading: true), CollectionsState()]),
     );
   });
 
   test('should call saveCollections when AddFolder is added', () async {
     // Arrange
     when(() => mockRepository.getCollections()).thenAnswer((_) async => []);
-    when(
-      () => mockRepository.saveCollections(any()),
-    ).thenAnswer((_) async => {});
+    when(() => mockRepository.saveCollections(any()))
+        .thenAnswer((_) async => {});
 
     // Act
     collectionsBloc.add(const AddFolder('New Folder'));
@@ -143,12 +130,10 @@ void main() {
     );
 
     setUp(() async {
-      when(
-        () => mockRepository.getCollections(),
-      ).thenAnswer((_) async => [parent]);
-      when(
-        () => mockRepository.saveCollections(any()),
-      ).thenAnswer((_) async => {});
+      when(() => mockRepository.getCollections())
+          .thenAnswer((_) async => [parent]);
+      when(() => mockRepository.saveCollections(any()))
+          .thenAnswer((_) async => {});
       collectionsBloc.add(const LoadCollections());
       await expectLater(
         collectionsBloc.stream,
@@ -213,9 +198,8 @@ void main() {
   group('debounced persistence', () {
     test('coalesces a burst of edits into a single save', () async {
       when(() => mockRepository.getCollections()).thenAnswer((_) async => []);
-      when(
-        () => mockRepository.saveCollections(any()),
-      ).thenAnswer((_) async {});
+      when(() => mockRepository.saveCollections(any()))
+          .thenAnswer((_) async {});
       final bloc = CollectionsBloc(
         getCollectionsUseCase: getCollectionsUseCase,
         saveCollectionsUseCase: saveCollectionsUseCase,
@@ -237,9 +221,8 @@ void main() {
 
     test('close flushes a pending save', () async {
       when(() => mockRepository.getCollections()).thenAnswer((_) async => []);
-      when(
-        () => mockRepository.saveCollections(any()),
-      ).thenAnswer((_) async {});
+      when(() => mockRepository.saveCollections(any()))
+          .thenAnswer((_) async {});
       final bloc = CollectionsBloc(
         getCollectionsUseCase: getCollectionsUseCase,
         saveCollectionsUseCase: saveCollectionsUseCase,

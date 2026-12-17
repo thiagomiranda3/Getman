@@ -66,35 +66,32 @@ void main() {
   // These two tests interleave a putEnvironment with an in-flight
   // saveEnvironments and fail under the old clear+putAll implementation.
   group('saveEnvironments concurrent-write safety', () {
-    test(
-      'a putEnvironment interleaved with an in-flight saveEnvironments '
-      'survives the replace (chaining write-back vs import race)',
-      () async {
-        // Active environment on disk, pre-merge.
-        await dataSource.putEnvironment(model('active', 'Active'));
+    test('a putEnvironment interleaved with an in-flight saveEnvironments '
+        'survives the replace (chaining write-back vs import race)', () async {
+      // Active environment on disk, pre-merge.
+      await dataSource.putEnvironment(model('active', 'Active'));
 
-        // The import persists a whole-list snapshot still holding the
-        // PRE-merge copy of 'active'. Start it but don't await, so the put
-        // below lands while the replace is in flight — exactly where the
-        // chaining write-back can run.
-        final save = dataSource.saveEnvironments([
-          model('active', 'Active'),
-          model('imported', 'Imported'),
-        ]);
-        final merged = EnvironmentModel(
-          id: 'active',
-          name: 'Active',
-          variables: const {'token': 'captured'},
-        );
-        final concurrentPut = dataSource.putEnvironment(merged);
-        await Future.wait([save, concurrentPut]);
+      // The import persists a whole-list snapshot still holding the
+      // PRE-merge copy of 'active'. Start it but don't await, so the put
+      // below lands while the replace is in flight — exactly where the
+      // chaining write-back can run.
+      final save = dataSource.saveEnvironments([
+        model('active', 'Active'),
+        model('imported', 'Imported'),
+      ]);
+      final merged = EnvironmentModel(
+        id: 'active',
+        name: 'Active',
+        variables: const {'token': 'captured'},
+      );
+      final concurrentPut = dataSource.putEnvironment(merged);
+      await Future.wait([save, concurrentPut]);
 
-        // The merged write must win: clear+putAll wiped it (clear emptied the
-        // box under it, putAll re-wrote the pre-merge copy).
-        expect(box.get('active')!.variables['token'], 'captured');
-        expect(box.keys.toSet(), {'active', 'imported'});
-      },
-    );
+      // The merged write must win: clear+putAll wiped it (clear emptied the
+      // box under it, putAll re-wrote the pre-merge copy).
+      expect(box.get('active')!.variables['token'], 'captured');
+      expect(box.keys.toSet(), {'active', 'imported'});
+    });
 
     test(
       'a NEW environment put during an in-flight saveEnvironments is neither '
@@ -115,23 +112,20 @@ void main() {
     );
   });
 
-  test(
-    'getEnvironments returns entries sorted case-insensitively by name, '
-    'independent of Hive key order',
-    () async {
-      // Keys are UUIDs (post key-migration) so Hive's own key-lexicographic
-      // order is unrelated to display order; insertion order here is
-      // deliberately neither alphabetical nor key-sorted.
-      await dataSource.putEnvironment(model('zzz-key', 'banana'));
-      await dataSource.putEnvironment(model('aaa-key', 'Apple'));
-      await dataSource.putEnvironment(model('mmm-key', 'cherry'));
+  test('getEnvironments returns entries sorted case-insensitively by name, '
+      'independent of Hive key order', () async {
+    // Keys are UUIDs (post key-migration) so Hive's own key-lexicographic
+    // order is unrelated to display order; insertion order here is
+    // deliberately neither alphabetical nor key-sorted.
+    await dataSource.putEnvironment(model('zzz-key', 'banana'));
+    await dataSource.putEnvironment(model('aaa-key', 'Apple'));
+    await dataSource.putEnvironment(model('mmm-key', 'cherry'));
 
-      final names = (await dataSource.getEnvironments())
-          .map((e) => e.name)
-          .toList();
-      expect(names, ['Apple', 'banana', 'cherry']);
-    },
-  );
+    final names = (await dataSource.getEnvironments())
+        .map((e) => e.name)
+        .toList();
+    expect(names, ['Apple', 'banana', 'cherry']);
+  });
 
   test('migrateLegacyKeysIfNeeded re-keys int-keyed entries by id', () async {
     await box.addAll([

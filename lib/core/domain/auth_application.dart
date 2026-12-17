@@ -18,7 +18,7 @@ import 'package:getman/core/utils/header_utils.dart';
 /// decision here stops those two callers from drifting and gives a future
 /// OAuth2 type a single place to grow into.
 class AuthApplication {
-  const AuthApplication({this.headers = const {}, this.queryParam});
+  const new({this.headers = const {}, this.queryParam});
 
   /// Header(s) to add. Already respects "an explicit header wins": empty when
   /// the relevant header is already set or the credential is blank.
@@ -54,6 +54,14 @@ AuthApplication resolveAuthApplication({
     case AuthType.none:
     case AuthType.inherit:
       return AuthApplication.none;
+    case AuthType.oauth2:
+      // Preview/code generation only. Real sends acquire a session token first.
+      if (HeaderUtils.hasHeader(currentHeaders, 'authorization')) {
+        return AuthApplication.none;
+      }
+      return const AuthApplication(
+        headers: {'Authorization': 'Bearer {{oauth2_access_token}}'},
+      );
     case AuthType.bearer:
       if (HeaderUtils.hasHeader(currentHeaders, 'authorization')) {
         return AuthApplication.none;

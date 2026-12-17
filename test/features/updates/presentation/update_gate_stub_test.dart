@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/updates/presentation/update_gate_stub.dart';
 
 void main() {

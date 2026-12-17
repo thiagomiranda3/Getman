@@ -11,7 +11,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 
 /// One dropdown section: a panel plus the (query-filtered) tabs it owns.
 class OpenTabGroup extends Equatable {
-  const OpenTabGroup({required this.panel, required this.tabs});
+  const new({required this.panel, required this.tabs});
   final PanelEntity panel;
   final List<HttpRequestTabEntity> tabs;
 
@@ -25,8 +25,9 @@ class OpenTabGroup extends Equatable {
 /// tab. Panels left with no matching tabs are omitted.
 List<OpenTabGroup> filterOpenTabGroups(
   List<PanelEntity> panels,
-  String query,
-) {
+  String query, {
+  String? untitled,
+}) {
   final q = query.trim().toLowerCase();
   final groups = <OpenTabGroup>[];
   for (final panel in panels) {
@@ -35,7 +36,11 @@ List<OpenTabGroup> filterOpenTabGroups(
         : panel.tabs
               .where(
                 (t) =>
-                    t.displayTitle.toLowerCase().contains(q) ||
+                    (untitled == null
+                            ? t.displayTitle
+                            : t.titleWithFallback(untitled))
+                        .toLowerCase()
+                        .contains(q) ||
                     t.config.method.toLowerCase().contains(q) ||
                     t.config.url.toLowerCase().contains(q),
               )

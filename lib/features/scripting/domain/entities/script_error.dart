@@ -6,7 +6,7 @@ import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 const _unchanged = Object();
 
 class ScriptError extends Equatable {
-  const ScriptError({
+  const new({
     required this.kind,
     required this.message,
     required this.phase,

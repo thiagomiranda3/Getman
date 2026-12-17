@@ -17,13 +17,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 /// Records errors reported to `Bloc.observer.onError` so a test can assert a
 /// reorder with stale indices early-returns instead of throwing a RangeError.
@@ -75,9 +75,7 @@ void main() {
     when(() => repository.getActivePanelId()).thenAnswer((_) async => null);
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
     return TabsBloc(
       repository: repository,
       sendRequestUseCase: sendRequestUseCase,
@@ -89,9 +87,7 @@ void main() {
   /// so callers (Tasks 5/6) start from exactly one loaded panel with one tab.
   Future<TabsBloc> buildLoadedBloc() async {
     final bloc = buildBloc()..add(const LoadTabs());
-    await bloc.stream.firstWhere(
-      (s) => !s.isLoading && s.panels.length == 1,
-    );
+    await bloc.stream.firstWhere((s) => !s.isLoading && s.panels.length == 1);
     return bloc;
   }
 
@@ -131,12 +127,10 @@ void main() {
       // panels/meta — so these writes happen at least once (migration) plus once
       // more on teardown. We assert "at least once" rather than an exact count.
       verify: (_) {
-        verify(
-          () => repository.putPanel(any()),
-        ).called(greaterThanOrEqualTo(1));
-        verify(
-          () => repository.savePanelMeta(any(), any()),
-        ).called(greaterThanOrEqualTo(1));
+        verify(() => repository.putPanel(any()))
+            .called(greaterThanOrEqualTo(1));
+        verify(() => repository.savePanelMeta(any(), any()))
+            .called(greaterThanOrEqualTo(1));
       },
     );
   });
@@ -283,38 +277,33 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('MoveTabToPanel', () {
-    test(
-      'moves a tab to the target and stays on the current panel',
-      () async {
-        final bloc = await buildLoadedBloc();
-        addTearDown(bloc.close);
+    test('moves a tab to the target and stays on the current panel', () async {
+      final bloc = await buildLoadedBloc();
+      addTearDown(bloc.close);
 
-        final p1 = bloc.state.panels.single.id;
+      final p1 = bloc.state.panels.single.id;
 
-        // Panel 1: add a second tab.
-        bloc.add(const AddTab());
-        await bloc.stream.firstWhere((s) => s.panels.first.tabs.length == 2);
+      // Panel 1: add a second tab.
+      bloc.add(const AddTab());
+      await bloc.stream.firstWhere((s) => s.panels.first.tabs.length == 2);
 
-        // Create Panel 2 — it becomes active (and starts empty).
-        bloc.add(const AddPanel());
-        await bloc.stream.firstWhere((s) => s.panels.length == 2);
-        final p2 = bloc.state.panels[1].id;
+      // Create Panel 2 — it becomes active (and starts empty).
+      bloc.add(const AddPanel());
+      await bloc.stream.firstWhere((s) => s.panels.length == 2);
+      final p2 = bloc.state.panels[1].id;
 
-        // Switch back to Panel 1.
-        bloc.add(SetActivePanel(p1));
-        await bloc.stream.firstWhere((s) => s.activePanelId == p1);
+      // Switch back to Panel 1.
+      bloc.add(SetActivePanel(p1));
+      await bloc.stream.firstWhere((s) => s.activePanelId == p1);
 
-        // Move Panel 1's last tab into the empty Panel 2.
-        final movingId = bloc.state.panels.byId(p1)!.tabs.last.tabId;
-        bloc.add(MoveTabToPanel(movingId, p2));
-        await bloc.stream.firstWhere(
-          (s) => s.panels.byId(p2)!.tabs.length == 1,
-        );
+      // Move Panel 1's last tab into the empty Panel 2.
+      final movingId = bloc.state.panels.byId(p1)!.tabs.last.tabId;
+      bloc.add(MoveTabToPanel(movingId, p2));
+      await bloc.stream.firstWhere((s) => s.panels.byId(p2)!.tabs.length == 1);
 
-        expect(bloc.state.activePanelId, bloc.state.panels.first.id);
-        expect(bloc.state.panels[1].tabs.single.tabId, movingId);
-      },
-    );
+      expect(bloc.state.activePanelId, bloc.state.panels.first.id);
+      expect(bloc.state.panels[1].tabs.single.tabId, movingId);
+    });
 
     test(
       'moving the last tab out of a panel leaves the source empty',
@@ -332,62 +321,52 @@ void main() {
         // Move Panel 1's only tab to Panel 2 — Panel 1 must go empty, not
         // re-seed a blank.
         bloc.add(MoveTabToPanel(onlyTab, p2));
-        await bloc.stream.firstWhere(
-          (s) => s.panels.byId(p1)!.tabs.isEmpty,
-        );
+        await bloc.stream.firstWhere((s) => s.panels.byId(p1)!.tabs.isEmpty);
 
         expect(bloc.state.panels.byId(p1)!.tabs, isEmpty);
         expect(bloc.state.panels.byId(p1)!.activeTabId, '');
       },
     );
 
-    test(
-      "moving a tab into an empty panel makes it that panel's active tab "
-      "(a non-empty panel must never keep activeTabId of '')",
-      () async {
-        final bloc = await buildLoadedBloc();
-        addTearDown(bloc.close);
+    test("moving a tab into an empty panel makes it that panel's active tab "
+        "(a non-empty panel must never keep activeTabId of '')", () async {
+      final bloc = await buildLoadedBloc();
+      addTearDown(bloc.close);
 
-        final p1 = bloc.state.panels.single.id;
-        bloc.add(const AddPanel()); // empty, activeTabId ''
-        await bloc.stream.firstWhere((s) => s.panels.length == 2);
-        final p2 = bloc.state.panels[1].id;
+      final p1 = bloc.state.panels.single.id;
+      bloc.add(const AddPanel()); // empty, activeTabId ''
+      await bloc.stream.firstWhere((s) => s.panels.length == 2);
+      final p2 = bloc.state.panels[1].id;
 
-        final movingId = bloc.state.panels.byId(p1)!.tabs.first.tabId;
-        bloc.add(MoveTabToPanel(movingId, p2));
-        await bloc.stream.firstWhere(
-          (s) => s.panels.byId(p2)!.tabs.length == 1,
-        );
+      final movingId = bloc.state.panels.byId(p1)!.tabs.first.tabId;
+      bloc.add(MoveTabToPanel(movingId, p2));
+      await bloc.stream.firstWhere((s) => s.panels.byId(p2)!.tabs.length == 1);
 
-        expect(bloc.state.panels.byId(p2)!.activeTabId, movingId);
-      },
-    );
+      expect(bloc.state.panels.byId(p2)!.activeTabId, movingId);
+    });
   });
 
   group('MoveTabToNewPanel', () {
-    test(
-      'creates a panel containing only the moved tab',
-      () async {
-        final bloc = await buildLoadedBloc();
-        addTearDown(bloc.close);
+    test('creates a panel containing only the moved tab', () async {
+      final bloc = await buildLoadedBloc();
+      addTearDown(bloc.close);
 
-        final p1 = bloc.state.panels.single.id;
+      final p1 = bloc.state.panels.single.id;
 
-        // Panel 1: add a second tab.
-        bloc.add(const AddTab());
-        await bloc.stream.firstWhere((s) => s.panels.first.tabs.length == 2);
-        final moving = bloc.state.panels.single.tabs.last.tabId;
+      // Panel 1: add a second tab.
+      bloc.add(const AddTab());
+      await bloc.stream.firstWhere((s) => s.panels.first.tabs.length == 2);
+      final moving = bloc.state.panels.single.tabs.last.tabId;
 
-        // Move that tab to a brand new panel.
-        bloc.add(MoveTabToNewPanel(moving));
-        await bloc.stream.firstWhere((s) => s.panels.length == 2);
+      // Move that tab to a brand new panel.
+      bloc.add(MoveTabToNewPanel(moving));
+      await bloc.stream.firstWhere((s) => s.panels.length == 2);
 
-        expect(bloc.state.panels.length, 2);
-        expect(bloc.state.panels.last.tabs.length, 1);
-        expect(bloc.state.panels.last.tabs.single.tabId, isNotEmpty);
-        expect(bloc.state.activePanelId, p1); // stayed put
-      },
-    );
+      expect(bloc.state.panels.length, 2);
+      expect(bloc.state.panels.last.tabs.length, 1);
+      expect(bloc.state.panels.last.tabs.single.tabId, isNotEmpty);
+      expect(bloc.state.activePanelId, p1); // stayed put
+    });
   });
 
   group('RemoveTab (last tab in a panel)', () {
@@ -404,7 +383,7 @@ void main() {
       expect(bloc.state.panels.single.tabs, isEmpty);
       expect(bloc.state.panels.single.activeTabId, '');
       // The derived active-panel view is empty too — the UI shows the
-      // "NO OPEN TABS" placeholder.
+      // "No open tabs" placeholder.
       expect(bloc.state.tabs, isEmpty);
     });
   });
@@ -416,10 +395,7 @@ void main() {
     test('SetActiveIndex does not throw on empty panels', () async {
       final bloc = buildBloc();
       addTearDown(bloc.close);
-      expect(
-        () => bloc.add(const SetActiveIndex(0)),
-        returnsNormally,
-      );
+      expect(() => bloc.add(const SetActiveIndex(0)), returnsNormally);
       // Give the handler a tick to complete.
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.panels, isEmpty); // state unchanged
@@ -436,10 +412,7 @@ void main() {
     test('ReorderTabs does not throw on empty panels', () async {
       final bloc = buildBloc();
       addTearDown(bloc.close);
-      expect(
-        () => bloc.add(const ReorderTabs(0, 1)),
-        returnsNormally,
-      );
+      expect(() => bloc.add(const ReorderTabs(0, 1)), returnsNormally);
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.panels, isEmpty);
     });
@@ -447,10 +420,7 @@ void main() {
     test('CloseOtherTabs does not throw on empty panels', () async {
       final bloc = buildBloc();
       addTearDown(bloc.close);
-      expect(
-        () => bloc.add(const CloseOtherTabs('x')),
-        returnsNormally,
-      );
+      expect(() => bloc.add(const CloseOtherTabs('x')), returnsNormally);
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.panels, isEmpty);
     });
@@ -458,10 +428,7 @@ void main() {
     test('CloseTabsToTheRight does not throw on empty panels', () async {
       final bloc = buildBloc();
       addTearDown(bloc.close);
-      expect(
-        () => bloc.add(const CloseTabsToTheRight('x')),
-        returnsNormally,
-      );
+      expect(() => bloc.add(const CloseTabsToTheRight('x')), returnsNormally);
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.panels, isEmpty);
     });
@@ -469,10 +436,7 @@ void main() {
     test('CloseTabsToTheLeft does not throw on empty panels', () async {
       final bloc = buildBloc();
       addTearDown(bloc.close);
-      expect(
-        () => bloc.add(const CloseTabsToTheLeft('x')),
-        returnsNormally,
-      );
+      expect(() => bloc.add(const CloseTabsToTheLeft('x')), returnsNormally);
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.panels, isEmpty);
     });
@@ -480,10 +444,7 @@ void main() {
     test('DuplicateTab does not throw on empty panels', () async {
       final bloc = buildBloc();
       addTearDown(bloc.close);
-      expect(
-        () => bloc.add(const DuplicateTab('x')),
-        returnsNormally,
-      );
+      expect(() => bloc.add(const DuplicateTab('x')), returnsNormally);
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.panels, isEmpty);
     });
@@ -585,9 +546,8 @@ void main() {
         // Gate putTab so AddTab parks on its tabs-box await (mimics the slow
         // serialization of a tab with large cached response bodies).
         final putTabGate = Completer<void>();
-        when(
-          () => repository.putTab(any()),
-        ).thenAnswer((_) => putTabGate.future);
+        when(() => repository.putTab(any()))
+            .thenAnswer((_) => putTabGate.future);
 
         // AddTab emits (new tab becomes active) then blocks awaiting putTab.
         bloc.add(const AddTab());
@@ -609,9 +569,9 @@ void main() {
         // The LAST putPanel must carry the newer activeTabId (the seed tab).
         // The buggy pre-await snapshot carried the added tab instead, so a
         // restart would activate the wrong tab.
-        final persisted = verify(
-          () => repository.putPanel(captureAny()),
-        ).captured.cast<PanelEntity>();
+        final persisted = verify(() => repository.putPanel(captureAny()))
+            .captured
+            .cast<PanelEntity>();
         expect(
           persisted.last.activeTabId,
           seedTabId,

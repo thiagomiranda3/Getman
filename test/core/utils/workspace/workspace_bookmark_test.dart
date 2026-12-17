@@ -85,9 +85,7 @@ void main() {
       });
 
       test('returns null when the channel throws', () async {
-        mockChannel(
-          (call) async => throw PlatformException(code: 'denied'),
-        );
+        mockChannel((call) async => throw PlatformException(code: 'denied'));
         expect(await WorkspaceBookmarks.pickDirectory(), isNull);
       });
     });
@@ -105,18 +103,13 @@ void main() {
         expect(result?.stale, isTrue);
       });
 
-      test(
-        'falls back to the original bookmark and stale=false when the '
-        'native side omits them',
-        () async {
-          mockChannel((call) async => {'path': '/ws'});
-          final result = await WorkspaceBookmarks.resolveAndAccess(
-            'stored-b64',
-          );
-          expect(result?.bookmark, 'stored-b64');
-          expect(result?.stale, isFalse);
-        },
-      );
+      test('falls back to the original bookmark and stale=false when the '
+          'native side omits them', () async {
+        mockChannel((call) async => {'path': '/ws'});
+        final result = await WorkspaceBookmarks.resolveAndAccess('stored-b64');
+        expect(result?.bookmark, 'stored-b64');
+        expect(result?.stale, isFalse);
+      });
 
       test('returns null when access could not be re-acquired', () async {
         mockChannel((call) async => null);

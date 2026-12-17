@@ -4,9 +4,9 @@ import 'package:getman/features/settings/domain/repositories/settings_repository
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockRepo extends Mock implements SettingsRepository {}
+class _MockRepo extends Mock implements SettingsRepository;
 
-class _FakeSettings extends Fake implements SettingsEntity {}
+class _FakeSettings extends Fake implements SettingsEntity;
 
 void main() {
   setUpAll(() => registerFallbackValue(_FakeSettings()));

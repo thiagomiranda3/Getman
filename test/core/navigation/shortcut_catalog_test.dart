@@ -5,18 +5,18 @@ void main() {
   group('shortcutCatalog', () {
     test('lists every AppShortcutAction exactly once (both platforms)', () {
       for (final useMeta in [true, false]) {
-        final actions = shortcutCatalog(
-          useMeta: useMeta,
-        ).map((e) => e.action).toList();
+        final actions = shortcutCatalog(useMeta: useMeta)
+            .map((e) => e.action)
+            .toList();
         expect(actions.toSet(), AppShortcutAction.values.toSet());
         expect(actions.length, AppShortcutAction.values.length);
       }
     });
 
     test('keeps every pre-catalog settings-tab entry verbatim', () {
-      final titles = shortcutCatalog(
-        useMeta: true,
-      ).map((e) => e.title).toList();
+      final titles = shortcutCatalog(useMeta: true)
+          .map((e) => e.title)
+          .toList();
       expect(
         titles,
         containsAll(<String>[
@@ -50,9 +50,8 @@ void main() {
     });
 
     test('next/previous tab stay Control-based even on macOS', () {
-      final next = shortcutCatalog(
-        useMeta: true,
-      ).firstWhere((e) => e.action == AppShortcutAction.nextTab);
+      final next = shortcutCatalog(useMeta: true)
+          .firstWhere((e) => e.action == AppShortcutAction.nextTab);
       expect(next.keyCaps, ['⌃', 'Tab']);
     });
   });

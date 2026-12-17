@@ -52,6 +52,7 @@ import 'flows/tree_search_collapse_test.dart' as tree_search_collapse;
 import 'flows/unresolved_vars_chip_test.dart' as unresolved_vars_chip;
 import 'flows/url_enter_to_send_test.dart' as url_enter_to_send;
 import 'flows/variable_substitution_test.dart' as variable_substitution;
+import 'workspace_flows_test.dart' as workspace;
 
 /// Aggregator: runs every flow in a **single** `flutter test` invocation, so
 /// the macOS app is built and launched **once** and all cases run sequentially
@@ -76,6 +77,8 @@ void main() {
   scripts_jwt.main();
   scripts_limits.main();
   scripts_ui.main();
+
+  workspace.main();
 
   // Feature flows.
   tabs.main();

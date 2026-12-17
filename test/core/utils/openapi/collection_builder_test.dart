@@ -75,30 +75,27 @@ void main() {
     expect(result.root.children.any((n) => n.name == 'ping'), isTrue);
   });
 
-  test(
-    'operation-level server override produces a concrete absolute URL, '
-    'bypassing {{baseUrl}}',
-    () {
-      const api = NormalizedApi(
-        title: 'Demo',
-        servers: [NormalizedServer(url: 'https://api.example.com/v1')],
-        operations: [
-          NormalizedOperation(
-            method: 'POST',
-            path: '/webhook',
-            name: 'Webhook',
-            server: NormalizedServer(
-              url: 'https://{host}',
-              variables: {'host': 'hooks.example.com'},
-            ),
+  test('operation-level server override produces a concrete absolute URL, '
+      'bypassing {{baseUrl}}', () {
+    const api = NormalizedApi(
+      title: 'Demo',
+      servers: [NormalizedServer(url: 'https://api.example.com/v1')],
+      operations: [
+        NormalizedOperation(
+          method: 'POST',
+          path: '/webhook',
+          name: 'Webhook',
+          server: NormalizedServer(
+            url: 'https://{host}',
+            variables: {'host': 'hooks.example.com'},
           ),
-        ],
-      );
-      final result = buildImport(api);
-      final leaf = result.root.children.single.children.single;
-      expect(leaf.config!.url, 'https://hooks.example.com/webhook');
-    },
-  );
+        ),
+      ],
+    );
+    final result = buildImport(api);
+    final leaf = result.root.children.single.children.single;
+    expect(leaf.config!.url, 'https://hooks.example.com/webhook');
+  });
 
   test('leaf config: templated url, path-param tokenized, query + header', () {
     final result = buildImport(_api);
@@ -141,42 +138,39 @@ void main() {
     expect(env.secretKeys, contains('apiKey'));
   });
 
-  test(
-    'oauth2 auth warning is prefixed with method+path and op warnings '
-    'propagate to the result',
-    () {
-      const api = NormalizedApi(
-        title: 'T',
-        operations: [
-          NormalizedOperation(
-            method: 'POST',
-            path: '/pets',
-            name: 'Create pet',
-            security: NormalizedSecurityScheme(kind: SecuritySchemeKind.oauth2),
-            warnings: ['body guessed from the first content type'],
-          ),
-        ],
-      );
-      final result = buildImport(api);
-      expect(
-        result.warnings,
-        contains('body guessed from the first content type'),
-      );
-      expect(
-        result.warnings.any(
-          (w) => w.startsWith('POST /pets:') && w.contains('OAuth2'),
+  test('oauth2 auth warning is prefixed with method+path and op warnings '
+      'propagate to the result', () {
+    const api = NormalizedApi(
+      title: 'T',
+      operations: [
+        NormalizedOperation(
+          method: 'POST',
+          path: '/pets',
+          name: 'Create pet',
+          security: NormalizedSecurityScheme(kind: SecuritySchemeKind.oauth2),
+          warnings: ['body guessed from the first content type'],
         ),
-        isTrue,
-      );
-      expect(
-        AuthConfig.fromMap(
-          result.root.children.single.children.single.config!.auth,
-        ).type,
-        AuthType.none,
-        reason: 'oauth2 maps to no auth',
-      );
-    },
-  );
+      ],
+    );
+    final result = buildImport(api);
+    expect(
+      result.warnings,
+      contains('body guessed from the first content type'),
+    );
+    expect(
+      result.warnings.any(
+        (w) => w.startsWith('POST /pets:') && w.contains('OAuth2'),
+      ),
+      isTrue,
+    );
+    expect(
+      AuthConfig.fromMap(
+        result.root.children.single.children.single.config!.auth,
+      ).type,
+      AuthType.none,
+      reason: 'oauth2 maps to no auth',
+    );
+  });
 
   test('an untagged op on the root path groups under "default"', () {
     const api = NormalizedApi(
@@ -204,26 +198,23 @@ void main() {
     ]);
   });
 
-  test(
-    'server without a usable description is named by host, or "server" '
-    'when the URL has no host',
-    () {
-      const api = NormalizedApi(
-        title: 'T',
-        servers: [
-          NormalizedServer(url: 'https://api.example.com/v1'),
-          NormalizedServer(url: 'https://h.dev', description: '   '),
-          NormalizedServer(url: ''),
-        ],
-      );
-      final result = buildImport(api);
-      expect(result.environments.map((e) => e.name), [
-        'api.example.com',
-        'h.dev',
-        'server',
-      ]);
-    },
-  );
+  test('server without a usable description is named by host, or "server" '
+      'when the URL has no host', () {
+    const api = NormalizedApi(
+      title: 'T',
+      servers: [
+        NormalizedServer(url: 'https://api.example.com/v1'),
+        NormalizedServer(url: 'https://h.dev', description: '   '),
+        NormalizedServer(url: ''),
+      ],
+    );
+    final result = buildImport(api);
+    expect(result.environments.map((e) => e.name), [
+      'api.example.com',
+      'h.dev',
+      'server',
+    ]);
+  });
 
   test('raw JSON body lands on the leaf with its Content-Type header', () {
     const api = NormalizedApi(

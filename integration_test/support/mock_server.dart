@@ -5,7 +5,7 @@ import 'dart:io';
 /// A request the [MockServer] received, captured so a flow can assert on what
 /// the app actually sent (e.g. that `{{var}}` was substituted before the send).
 class RecordedRequest {
-  RecordedRequest({
+  new({
     required this.method,
     required this.uri,
     required this.headers,
@@ -37,7 +37,7 @@ typedef MockResponder = FutureOr<void> Function(HttpRequest request);
 /// expect(server.received.single.method, 'GET');
 /// ```
 class MockServer {
-  MockServer._(this._server, this._responder) {
+  new _(this._server, this._responder) {
     _server.listen(_handle);
   }
 

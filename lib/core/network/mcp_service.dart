@@ -28,7 +28,7 @@ const String _kClientVersion = '1.0';
 
 /// A JSON-RPC error returned by an MCP server, or a transport-level failure.
 class McpException implements Exception {
-  McpException(this.message, {this.code});
+  new(this.message, {this.code});
   final String message;
   final int? code;
   @override
@@ -50,7 +50,7 @@ abstract class McpConnection {
 /// Opens MCP connections over Streamable HTTP (JSON-RPC 2.0). Pure `dio`, so it
 /// is web-safe (no `dart:io`). The [Dio] is injectable for tests.
 class McpService {
-  McpService({Dio? dio}) : _dio = dio ?? buildMcpDio(NetworkConfig.defaults);
+  new({Dio? dio}) : _dio = dio ?? buildMcpDio(NetworkConfig.defaults);
   final Dio _dio;
 
   /// Adapter-relevant config of the last [applyConfig] that rebuilt the
@@ -132,7 +132,7 @@ class McpService {
 }
 
 class _HttpMcpConnection implements McpConnection {
-  _HttpMcpConnection(this._dio, this._url, this._headers);
+  new(this._dio, this._url, this._headers);
   final Dio _dio;
   final String _url;
   final Map<String, String> _headers;
@@ -177,11 +177,10 @@ class _HttpMcpConnection implements McpConnection {
     Map<String, dynamic> arguments, {
     CancelToken? cancelToken,
   }) async {
-    final (result, _) = await _request(
-      'tools/call',
-      {'name': name, 'arguments': arguments},
-      cancelToken: cancelToken,
-    );
+    final (result, _) = await _request('tools/call', {
+      'name': name,
+      'arguments': arguments,
+    }, cancelToken: cancelToken);
     return McpToolResult.fromJson(result);
   }
 
@@ -279,7 +278,7 @@ class _HttpMcpConnection implements McpConnection {
     final contentType = headerValues.isNotEmpty ? headerValues.first : '';
 
     if (contentType.contains('text/event-stream')) {
-      return _readSseReply(body, expectedId);
+      return await _readSseReply(body, expectedId);
     }
 
     final decoded = _tryDecode(await _drain(body));

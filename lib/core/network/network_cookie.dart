@@ -14,7 +14,7 @@ import 'package:getman/core/utils/cookie_parser.dart';
 /// A cookie with only an `Expires` HTTP-date is treated as a session cookie —
 /// parsing RFC HTTP dates without dart:io is out of scope for v1 (documented).
 class NetworkCookie extends Equatable {
-  const NetworkCookie({
+  const new({
     required this.name,
     required this.value,
     required this.domain,

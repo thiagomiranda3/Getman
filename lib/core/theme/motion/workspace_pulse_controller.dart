@@ -17,9 +17,7 @@ import 'package:flutter/foundation.dart';
 /// leaves), so it never wakes the app when no animated ambient is mounted
 /// (e.g. reduceEffects or a calm theme).
 class WorkspacePulseController extends ChangeNotifier {
-  WorkspacePulseController({
-    this._tickInterval = const Duration(seconds: 1),
-  });
+  new({this._tickInterval = const Duration(seconds: 1)});
 
   final Duration _tickInterval;
   Timer? _timer;

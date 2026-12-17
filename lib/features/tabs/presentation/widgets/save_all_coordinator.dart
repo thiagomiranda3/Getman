@@ -18,7 +18,9 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// One planned save: the linked node to update and the config to write.
 typedef SaveAllEntry = ({String nodeId, HttpRequestConfigEntity config});
@@ -34,18 +36,24 @@ SaveAllPlan planSaveAllTabs({
   required Map<String, HttpRequestConfigEntity> savedConfigs,
   TabDirtyChecker dirtyChecker = const TabDirtyChecker(),
 }) {
+  return _planSaves(panels.expand((p) => p.tabs), savedConfigs, dirtyChecker);
+}
+
+SaveAllPlan _planSaves(
+  Iterable<HttpRequestTabEntity> tabs,
+  Map<String, HttpRequestConfigEntity> savedConfigs,
+  TabDirtyChecker dirtyChecker,
+) {
   final toSave = <SaveAllEntry>[];
   var skipped = 0;
-  for (final panel in panels) {
-    for (final tab in panel.tabs) {
-      if (!dirtyChecker(tab: tab, savedConfigs: savedConfigs)) continue;
-      final nodeId = tab.collectionNodeId;
-      if (nodeId == null || !savedConfigs.containsKey(nodeId)) {
-        skipped++;
-        continue;
-      }
-      toSave.add((nodeId: nodeId, config: tab.config));
+  for (final tab in tabs) {
+    if (!dirtyChecker(tab: tab, savedConfigs: savedConfigs)) continue;
+    final nodeId = tab.collectionNodeId;
+    if (nodeId == null || !savedConfigs.containsKey(nodeId)) {
+      skipped++;
+      continue;
     }
+    toSave.add((nodeId: nodeId, config: tab.config));
   }
   return (toSave: toSave, skippedCount: skipped);
 }
@@ -55,32 +63,52 @@ SaveAllPlan planSaveAllTabs({
 String saveAllSnackBarMessage({
   required int savedCount,
   required int skippedCount,
+  AppLocalizations? localizations,
 }) {
-  final skipClause = skippedCount == 0
-      ? ''
-      : ' · $skippedCount unlinked tab${skippedCount == 1 ? '' : 's'} skipped';
-  if (savedCount == 0) return 'Nothing to save$skipClause';
-  return 'Saved $savedCount request${savedCount == 1 ? '' : 's'}$skipClause';
+  final strings = localizations ?? english;
+  final skipClause = skippedCount == 0 ? '' : strings.skippedTabs(skippedCount);
+  if (savedCount == 0) return strings.nothingToSave(skipClause);
+  return strings.savedRequests(savedCount, skipClause);
 }
 
 /// Plan against live bloc state, dispatch one UpdateNodeRequest per dirty
 /// linked tab, and report. Call from a context below MaterialApp with
 /// TabsBloc/CollectionsBloc/TabDirtyChecker providers in scope.
 void saveAllTabs(BuildContext context) {
-  final collectionsBloc = context.read<CollectionsBloc>();
-  final plan = planSaveAllTabs(
-    panels: context.read<TabsBloc>().state.panels,
-    savedConfigs: collectionsBloc.state.configById,
-    dirtyChecker: context.read<TabDirtyChecker>(),
+  _save(
+    context,
+    planSaveAllTabs(
+      panels: context.read<TabsBloc>().state.panels,
+      savedConfigs: context.read<CollectionsBloc>().state.configById,
+      dirtyChecker: context.read<TabDirtyChecker>(),
+    ),
   );
+}
+
+/// Shell fallback when focus is outside RequestView. Only the editor can
+/// link an unsaved request via the name prompt.
+void saveFromShell(BuildContext context, HttpRequestTabEntity tab) {
+  final plan = _planSaves(
+    [tab],
+    context.read<CollectionsBloc>().state.configById,
+    context.read<TabDirtyChecker>(),
+  );
+  _save(context, plan, single: true);
+}
+
+void _save(BuildContext context, SaveAllPlan plan, {bool single = false}) {
+  final collectionsBloc = context.read<CollectionsBloc>();
+  if (single && plan.skippedCount > 0) {
+    showAppSnackBar(context, context.l10n.focusFirst);
+    return;
+  }
   for (final entry in plan.toSave) {
-    collectionsBloc.add(
-      UpdateNodeRequest(entry.nodeId, entry.config.copyWith()),
-    );
+    collectionsBloc.add(UpdateNodeRequest(entry.nodeId, entry.config));
   }
   showAppSnackBar(
     context,
     saveAllSnackBarMessage(
+      localizations: context.l10n,
       savedCount: plan.toSave.length,
       skippedCount: plan.skippedCount,
     ),

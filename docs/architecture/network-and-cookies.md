@@ -4,6 +4,21 @@
 
 Networking is `dio` (cancel tokens wrapped by `NetworkCancelHandle`). The live client is `NetworkService` (`lib/core/network/network_service.dart`).
 
+Each send has a private `_RedirectChain` in `redirect_chain.dart` that owns
+the current URL, method, headers and payload. `_inspect` in `inspect_hop.dart`
+records the outgoing hop with OAuth masking. `_ResponseReader` in
+`response_reader.dart` handles stream limits, decoding, timing and metadata
+for the final response.
+
+## Timing waterfall
+
+NetworkService records cumulative stopwatch microseconds after each redirect
+has drained, on receipt of the final headers and when reading the body ends.
+The duration control opens the same waterfall on both response layouts.
+Connection setup, upload and server wait share the headers interval. Dio
+does not expose individual DNS, TCP or TLS measurements here. Decoding
+after the stopwatch stops is excluded. Missing measurements hide the chart.
+
 ## Manual redirect loop
 
 `SettingsEntity.maxRedirects` (default `5`) is stored on `BaseOptions.maxRedirects` but **enforced by `NetworkService`'s manual redirect loop**, not by Dio's own follow-redirects. Each hop is sent with `followRedirects: false` so the cookie interceptor runs per hop:
@@ -108,3 +123,36 @@ After stream collection/decompression/classification, textual bodies over
 and receives only bytes and headers, preserving UTF-8/Latin-1 behavior without
 capturing Dio or sockets. Cancellation is checked after the worker returns,
 before any response can reach history. Smaller bodies decode inline.
+
+## OAuth 2.0
+
+`OAuth2RepositoryImpl` uses a separate bounded HTTP transport with certificate
+verification, no cookie jar and redirects disabled. Only loopback providers
+may use HTTP. The access and refresh tokens stay in memory, keyed by request
+ID, resource origin and resolved settings. Concurrent exchanges share a
+future. Expiry triggers refresh or a fresh grant before dispatch. The resource
+request is never replayed on a 401.
+
+Desktop authorization code uses S256 PKCE and the system browser.
+`oauth_callback_io.dart` temporarily binds a loopback socket, validates the
+callback host, path and state, and closes on completion, timeout or cancellation.
+This needs the macOS network server entitlement. The web stub cannot bind
+a receiver. Client credentials requires no browser.
+
+## Request Inspector
+
+TabsRepositoryImpl attaches an execution-local RequestInspection to the
+cancellation handle. NetworkService copies Dio request options after the
+interceptors on each hop and includes inferred native transport defaults.
+Failures without an HTTP status use zero. OAuth Authorization is masked at
+capture. Other sensitive fields and known secret values are masked by
+default at display and cURL export. Previews of multipart, binary and text
+over 64 Ki characters disable export. Only the latest send has a trace.
+
+## GraphQL explorer
+
+Load schema issues an explicit GraphQL introspection POST through the
+TabsRepository with the current auth, headers and variable map. It skips
+scripts and request history. Closing the explorer cancels the fetch.
+Field suggestions, argument types and documentation come from this
+schema. Confirming a field path changes the editor only.

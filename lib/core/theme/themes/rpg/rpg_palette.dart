@@ -1,10 +1,10 @@
 // Raw Color constants for the Arcane Quest (RPG) theme (see class doc below).
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Arcane Quest RPG palette — dark fantasy jewels + parchment light mode.
 class RpgPalette {
-  RpgPalette._();
+  new _();
 
   // Dark (the canonical RPG feel) — deep velvet night + torchlight gold.
   static const Color backgroundDark = Color(0xFF0A0714);

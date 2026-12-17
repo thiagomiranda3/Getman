@@ -2,9 +2,13 @@
 // switching tabs doesn't rebuild the editor tree from scratch; see class doc
 // below for the reconciliation algorithm and per-tab focus-scope handling.
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart'
     as re_editor
     show CodeLineEditingController;
@@ -32,14 +36,24 @@ const int kMaxLiveTabViews = 5;
 /// [childBuilder] is exposed for testing — production code leaves it null so
 /// the default [RequestView] builder is used.
 class TabContentStack extends StatefulWidget {
-  const TabContentStack({
+  const new({
     required this.tabs,
     required this.activeIndex,
     super.key,
     this.childBuilder,
+    this.splitLeftId,
+    this.splitRightId,
+    this.onActivate,
+    this.tabSplitRatio = 0.5,
+    this.onSplitResize,
   });
   final List<HttpRequestTabEntity> tabs;
   final int activeIndex;
+  final double tabSplitRatio;
+  final ValueChanged<double>? onSplitResize;
+  final String? splitLeftId;
+  final String? splitRightId;
+  final ValueChanged<String>? onActivate;
 
   /// Overrides the child builder. Provide a lightweight stand-in in tests to
   /// avoid setting up the full BLoC/provider tree that [RequestView] needs.
@@ -76,8 +90,39 @@ class _TabContentStackState extends State<TabContentStack> {
   /// require a focus-steal post-frame callback.
   String? _lastActiveId;
 
+  // The actual editors subscribe to their own tab. Reuse their widget
+  // instances when a sibling opens, closes or moves, up to the live LRU cap.
+  final _views = <String, RequestView>{};
+
+  Widget _view(String id) {
+    final custom = widget.childBuilder;
+    if (custom != null) return custom(id);
+    final independent = id == widget.splitRightId;
+    final cached = _views[id];
+    if (cached != null && cached.independentSections == independent) {
+      return cached;
+    }
+    return _views[id] = RequestView(
+      key: ValueKey('view_$id'),
+      tabId: id,
+      independentSections: independent,
+    );
+  }
+
+  final _drag = ValueNotifier<double?>(null);
+
+  @override
+  void didUpdateWidget(TabContentStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.splitLeftId != widget.splitLeftId ||
+        oldWidget.splitRightId != widget.splitRightId) {
+      _drag.value = null;
+    }
+  }
+
   @override
   void dispose() {
+    _drag.dispose();
     for (final node in _scopeNodes.values) {
       node.dispose();
     }
@@ -110,6 +155,7 @@ class _TabContentStackState extends State<TabContentStack> {
   void _evict(String id) {
     _liveIds.remove(id);
     _lastUsed.remove(id);
+    _views.remove(id);
     final node = _scopeNodes.remove(id);
     if (node != null) {
       _pendingDispose[id] = node;
@@ -148,6 +194,12 @@ class _TabContentStackState extends State<TabContentStack> {
       _liveIds.add(activeId);
     }
 
+    for (final id in [widget.splitLeftId, widget.splitRightId]) {
+      if (id == null || !currentIds.contains(id)) continue;
+      if (!_liveIds.contains(id)) _liveIds.add(id);
+      _lastUsed[id] = ++_useCounter;
+    }
+
     // 3. Stamp the active id as most-recently used.
     _lastUsed[activeId] = ++_useCounter;
 
@@ -157,7 +209,11 @@ class _TabContentStackState extends State<TabContentStack> {
       String? lruId;
       var lruStamp = _useCounter + 1;
       for (final id in _liveIds) {
-        if (id == activeId) continue;
+        if (id == activeId ||
+            id == widget.splitLeftId ||
+            id == widget.splitRightId) {
+          continue;
+        }
         final stamp = _lastUsed[id] ?? 0;
         if (stamp < lruStamp) {
           lruStamp = stamp;
@@ -179,10 +235,6 @@ class _TabContentStackState extends State<TabContentStack> {
   Widget build(BuildContext context) {
     final activeId = _reconcile();
 
-    if (activeId == null) {
-      return const SizedBox.shrink();
-    }
-
     // Schedule a single post-frame callback to (a) flush evicted FocusScopeNode
     // disposals after the framework has detached them, and (b) request focus
     // into the newly-active scope so keyboard shortcuts inside RequestView
@@ -193,14 +245,17 @@ class _TabContentStackState extends State<TabContentStack> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _flushPendingDispose();
-        if (focusTarget != null) _scopeNodes[focusTarget]?.requestFocus();
+        if (focusTarget != null && focusTarget == _lastActiveId) {
+          _scopeNodes[focusTarget]?.requestFocus();
+        }
       });
     }
 
-    final builder =
-        widget.childBuilder ??
-        (String id) => RequestView(key: ValueKey('view_$id'), tabId: id);
+    if (activeId == null) return const SizedBox.shrink();
+    return _layout(activeId);
+  }
 
+  Widget _layout(String activeId) {
     // Use Stack + Offstage rather than IndexedStack. IndexedStack wraps
     // children in anonymous Offstage nodes internally, so Flutter cannot match
     // keyed children across rebuilds when the children list changes — the
@@ -212,25 +267,158 @@ class _TabContentStackState extends State<TabContentStack> {
     // ancestor relayout — every resize or splitter drag lays out all live views
     // (up to kMaxLiveTabViews). This is an intentional trade-off; the cap keeps
     // the cost bounded.
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (final id in _liveIds)
-          Offstage(
-            key: ValueKey('offstage_$id'),
-            offstage: id != activeId,
-            child: ExcludeFocus(
-              excluding: id != activeId,
-              child: FocusScope(
-                node: _scopeFor(id),
-                child: TickerMode(
-                  enabled: id == activeId,
-                  child: builder(id),
-                ),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final left = widget.splitLeftId;
+        final right = widget.splitRightId;
+        final split =
+            left != null && right != null && constraints.maxWidth > kPhoneMax;
+        bool visible(String id) =>
+            id == activeId || (split && (id == left || id == right));
+        void activate(String id) {
+          if (split && visible(id) && id != activeId) {
+            widget.onActivate?.call(id);
+          }
+        }
+
+        final media = MediaQuery.of(context);
+        final handle = split ? context.appLayout.splitterThickness : 0.0;
+        final available = constraints.maxWidth - handle;
+        // Keep the compact editor usable even when the window shrinks.
+        final minWidth = (kPhoneMax - handle) / 2;
+        final minRatio = split ? minWidth / available : 0.0;
+        final views = {for (final id in _liveIds) id: _view(id)};
+        return ValueListenableBuilder<double?>(
+          valueListenable: _drag,
+          builder: (context, local, _) {
+            double clamp(double value) => value.clamp(minRatio, 1 - minRatio);
+            final ratio = clamp(local ?? widget.tabSplitRatio);
+            final leftWidth = available * ratio;
+            double widthFor(String id) => !split
+                ? available
+                : id == right
+                ? available - leftWidth
+                : leftWidth;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final id in _liveIds)
+                  Offstage(
+                    key: ValueKey('offstage_$id'),
+                    offstage: !visible(id),
+                    child: Align(
+                      alignment: id == right
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: SizedBox(
+                        width: widthFor(id),
+                        height: constraints.maxHeight,
+                        child: MediaQuery(
+                          data: split
+                              ? media.copyWith(
+                                  size: Size(
+                                    widthFor(id),
+                                    constraints.maxHeight,
+                                  ),
+                                )
+                              : media,
+                          child: Listener(
+                            onPointerDown: (_) => activate(id),
+                            child: ExcludeFocus(
+                              excluding: !visible(id),
+                              child: FocusScope(
+                                node: _scopeFor(id),
+                                onFocusChange: (focused) {
+                                  if (focused) activate(id);
+                                },
+                                child: TickerMode(
+                                  enabled: visible(id),
+                                  child: views[id]!,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (split)
+                  Positioned(
+                    left: leftWidth,
+                    top: 0,
+                    bottom: 0,
+                    width: handle,
+                    child: _SplitHandle(
+                      ratio: ratio,
+                      available: available,
+                      minRatio: minRatio,
+                      drag: _drag,
+                      onCommit: widget.onSplitResize,
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _SplitHandle extends StatelessWidget {
+  const new({
+    required this.ratio,
+    required this.available,
+    required this.minRatio,
+    required this.drag,
+    required this.onCommit,
+  });
+  final double ratio;
+  final double available;
+  final double minRatio;
+  final ValueNotifier<double?> drag;
+  final ValueChanged<double>? onCommit;
+  double clamp(double value) => value.clamp(minRatio, 1 - minRatio);
+  @override
+  Widget build(BuildContext context) {
+    String percent(double value) => '${(value * 100).round()}%';
+    final larger = clamp(ratio + 0.05);
+    final smaller = clamp(ratio - 0.05);
+    void commit(double value) {
+      drag.value = null;
+      onCommit?.call(value);
+    }
+
+    void resize(double delta) {
+      drag.value = clamp((drag.value ?? ratio) + delta / available);
+    }
+
+    return Semantics(
+      label: context.l10n.resizeSplit,
+      value: percent(ratio),
+      increasedValue: percent(larger),
+      decreasedValue: percent(smaller),
+      onIncrease: () => commit(larger),
+      onDecrease: () => commit(smaller),
+      child: Tooltip(
+        message: context.l10n.resizeSplit,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const VerticalDivider(),
+            Splitter(
+              key: const ValueKey('tab_splitter'),
+              isVertical: false,
+              onUpdate: resize,
+              onEnd: () {
+                final value = drag.value;
+                if (value != null) commit(value);
+              },
+              onDoubleTap: () => commit(0.5),
             ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 }

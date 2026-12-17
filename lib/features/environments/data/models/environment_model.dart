@@ -9,7 +9,7 @@ part 'environment_model.g.dart';
 
 @HiveType(typeId: 4)
 class EnvironmentModel extends HiveObject {
-  EnvironmentModel({
+  new({
     required this.name,
     String? id,
     Map<String, String>? variables,
@@ -18,13 +18,12 @@ class EnvironmentModel extends HiveObject {
        variables = variables ?? <String, String>{},
        secretKeys = secretKeys ?? <String>[];
 
-  factory EnvironmentModel.fromEntity(EnvironmentEntity entity) =>
-      EnvironmentModel(
-        id: entity.id,
-        name: entity.name,
-        variables: Map<String, String>.from(entity.variables),
-        secretKeys: entity.secretKeys.toList(),
-      );
+  factory fromEntity(EnvironmentEntity entity) => EnvironmentModel(
+    id: entity.id,
+    name: entity.name,
+    variables: Map<String, String>.from(entity.variables),
+    secretKeys: entity.secretKeys.toList(),
+  );
   @HiveField(0)
   String id;
 

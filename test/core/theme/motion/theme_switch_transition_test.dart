@@ -1,7 +1,7 @@
 // test/core/theme/motion/theme_switch_transition_test.dart
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/motion/theme_switch_transition.dart';
+import 'package:getman/core/ui/material.dart';
 
 void main() {
   testWidgets('plays an overlay on themeId change, then settles', (

@@ -2,10 +2,10 @@
 // pairs per brightness, the single rust-red accent, per-method HTTP colors,
 // and status colors.
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class EditorialPalette {
-  EditorialPalette._();
+  new _();
 
   static const Color paperLight = Color(0xFFF2EAD8);
   static const Color paperDark = Color(0xFF141210);
@@ -16,6 +16,7 @@ class EditorialPalette {
   static const Color inkSoftLight = Color(0xFF5B4A3E);
   static const Color inkSoftDark = Color(0xFFA89684);
 
+  static const Color accentDark = Color(0xFFE78668);
   static const Color accent = Color(0xFF9C3A23);
 
   static const Color codeBackgroundLight = Color(0xFFEAE0C9);

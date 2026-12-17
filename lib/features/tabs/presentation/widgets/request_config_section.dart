@@ -1,9 +1,9 @@
 // Split-pane request editor: PARAMS/AUTH/HEADERS/BODY/SCRIPTS tab strip, shown
 // beside ResponseSection on wide layouts. The strip's selection is
 // workspace-global (RequestSectionIndex), two-way synced per instance.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
@@ -13,6 +13,7 @@ import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Split-pane request editor: PARAMS / HEADERS / BODY tab strip. The phone
@@ -23,7 +24,7 @@ import 'package:re_editor/re_editor.dart';
 /// synced with the shared notifier, so switching request tabs keeps the same
 /// section focused.
 class RequestConfigSection extends StatefulWidget {
-  const RequestConfigSection({
+  const new({
     required this.tabId,
     required this.bodyController,
     required this.variablesController,
@@ -94,9 +95,16 @@ class _RequestConfigSectionState extends State<RequestConfigSection>
       children: [
         BrandedTabBar(
           controller: _tabController,
-          labels: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
+          labels: [
+            context.l10n.params,
+            context.l10n.auth,
+            context.l10n.headers,
+            context.l10n.body,
+            context.l10n.scripts,
+          ],
           isScrollable: true,
           tabKeyPrefix: 'reqtab',
+          tabIds: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
         ),
         Expanded(
           child: context.appDecoration.frost(

@@ -43,8 +43,8 @@ static JSValue retain_diagnostics(JSContext *ctx, JSValueConst receiver, int arg
  }
  if(text)JS_FreeCString(ctx,text); return JS_UNDEFINED;
 }
-static int interrupted(JSRuntime *rt, void *opaque) {
- (void)rt; Control *c=opaque;
+static int interrupted(JSContext *ctx, void *opaque) {
+ (void)ctx; Control *c=opaque;
  if(atomic_load(&c->cancelled)) { c->status=3; return 1; }
  if(millis()>=c->deadline) { c->status=2; return 1; } return 0;
 }
@@ -95,7 +95,7 @@ API void gm_eval(Control *c, const char *source, const char *filename, int timeo
  JSValue value=JS_Eval(ctx,source,strlen(source),filename,JS_EVAL_TYPE_GLOBAL);
  if(JS_IsException(value)) exception(ctx,c,JS_GetException(ctx));
  else {
-  while(JS_PromiseState(ctx,value)==JS_PROMISE_PENDING && !interrupted(rt,c)) {
+  while(JS_PromiseState(ctx,value)==JS_PROMISE_PENDING && !interrupted(ctx,c)) {
    JSContext *jobctx=NULL; int jobs=JS_ExecutePendingJob(rt,&jobctx);
    if(jobs<0) { exception(jobctx,c,JS_GetException(jobctx)); break; }
    if(!jobs) {

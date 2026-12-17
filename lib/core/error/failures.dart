@@ -5,7 +5,7 @@
 import 'package:equatable/equatable.dart';
 
 abstract class Failure extends Equatable implements Exception {
-  const Failure(this.message);
+  const new(this.message);
   final String message;
 
   @override
@@ -13,7 +13,7 @@ abstract class Failure extends Equatable implements Exception {
 }
 
 class PersistenceFailure extends Failure {
-  const PersistenceFailure(super.message);
+  const new(super.message);
 }
 
 enum NetworkFailureType {
@@ -28,7 +28,7 @@ enum NetworkFailureType {
 }
 
 class NetworkFailure extends Failure {
-  const NetworkFailure(super.message, {required this.type, this.statusCode});
+  const new(super.message, {required this.type, this.statusCode});
   final NetworkFailureType type;
   final int? statusCode;
 

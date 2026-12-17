@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart' show ListTile;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart' show ListTile;
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 

@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 
 void main() {
@@ -34,11 +34,7 @@ void main() {
     tester,
   ) async {
     final deltas = <double>[];
-    await pumpSplitter(
-      tester,
-      isVertical: false,
-      onUpdate: deltas.add,
-    );
+    await pumpSplitter(tester, isVertical: false, onUpdate: deltas.add);
 
     await tester.drag(find.byType(Splitter), const Offset(20, 0));
     await tester.pump();
@@ -52,11 +48,7 @@ void main() {
     tester,
   ) async {
     final deltas = <double>[];
-    await pumpSplitter(
-      tester,
-      isVertical: true,
-      onUpdate: deltas.add,
-    );
+    await pumpSplitter(tester, isVertical: true, onUpdate: deltas.add);
 
     await tester.drag(find.byType(Splitter), const Offset(0, 20));
     await tester.pump();
@@ -155,11 +147,7 @@ void main() {
   testWidgets('lays out without overflow in horizontal configuration', (
     tester,
   ) async {
-    await pumpSplitter(
-      tester,
-      isVertical: false,
-      onUpdate: (_) {},
-    );
+    await pumpSplitter(tester, isVertical: false, onUpdate: (_) {});
 
     expect(tester.takeException(), isNull);
     expect(find.byType(Splitter), findsOneWidget);
@@ -168,11 +156,7 @@ void main() {
   testWidgets('lays out without overflow in vertical configuration', (
     tester,
   ) async {
-    await pumpSplitter(
-      tester,
-      isVertical: true,
-      onUpdate: (_) {},
-    );
+    await pumpSplitter(tester, isVertical: true, onUpdate: (_) {});
 
     expect(tester.takeException(), isNull);
     expect(find.byType(Splitter), findsOneWidget);

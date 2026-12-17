@@ -4,7 +4,7 @@ import 'package:getman/core/network/in_memory_cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 
 class _FakePersistence implements CookiePersistence {
-  _FakePersistence([this.stored = const []]);
+  new([this.stored = const []]);
   List<NetworkCookie> stored;
   final List<NetworkCookie> upserted = [];
   final List<String> removed = [];

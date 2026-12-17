@@ -20,11 +20,11 @@ import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.da
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _Tabs extends Mock implements TabsRepository {}
+class _Tabs extends Mock implements TabsRepository;
 
-class _History extends Mock implements AddToHistoryUseCase {}
+class _History extends Mock implements AddToHistoryUseCase;
 
-class _Settings extends Mock implements GetSettingsUseCase {}
+class _Settings extends Mock implements GetSettingsUseCase;
 
 class ScriptEnvironment extends Mock implements EnvironmentsRepository {
   final values = <String, String>{};
@@ -55,7 +55,7 @@ class ScriptRuntime implements ScriptRuntimeRepository {
     ScriptLimits limits = const ScriptLimits(),
   }) async {
     inputs.add(input);
-    return run?.call(input) ?? ScriptOutput();
+    return await run?.call(input) ?? ScriptOutput();
   }
 
   @override
@@ -67,13 +67,13 @@ class ScriptTrust implements ScriptTrustRepository {
   Future<bool> Function()? check;
   @override
   Future<bool> isTrusted(String configId, RequestScripts scripts) async =>
-      check?.call() ?? trusted;
+      await check?.call() ?? trusted;
   @override
   Future<void> trust(String configId, RequestScripts scripts) async {}
 }
 
 class RecordingSend extends SendRequestUseCase {
-  RecordingSend()
+  new()
     : super(
         tabsRepository: _Tabs(),
         addToHistoryUseCase: _History(),
@@ -96,7 +96,7 @@ class RecordingSend extends SendRequestUseCase {
     sent = config;
     history = historyConfig;
     variables = envVars;
-    return network?.call() ??
+    return await network?.call() ??
         const HttpResponseEntity(
           statusCode: 200,
           body: 'ok',
@@ -107,7 +107,7 @@ class RecordingSend extends SendRequestUseCase {
 }
 
 class ScriptExecutionHarness {
-  ScriptExecutionHarness() {
+  new() {
     execute = ExecuteRequestUseCase(
       sendRequest: network,
       runtime: runtime,

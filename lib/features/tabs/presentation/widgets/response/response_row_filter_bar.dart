@@ -6,15 +6,16 @@
 // TextField's contentPadding routes through AppLayout.inputPadding /
 // inputPaddingVertical (matching json_tree_view.dart's filter field) rather
 // than a hardcoded EdgeInsets literal — theme adherence mandate.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A magnifier icon that expands into a row-filter [TextField].
 ///
 /// The host filters its rows by name+value case-insensitive contains on the
 /// string reported through [onQueryChanged] (`''` = no filter).
 class ResponseRowFilterBar extends StatefulWidget {
-  const ResponseRowFilterBar({required this.onQueryChanged, super.key});
+  const new({required this.onQueryChanged, super.key});
 
   /// Reports the current filter query; `''` when cleared or closed.
   final ValueChanged<String> onQueryChanged;
@@ -59,7 +60,7 @@ class _ResponseRowFilterBarState extends State<ResponseRowFilterBar> {
         children: [
           IconButton(
             key: const ValueKey('row_filter_toggle'),
-            tooltip: 'Filter rows',
+            tooltip: context.l10n.filterRows,
             visualDensity: VisualDensity.compact,
             icon: Icon(
               _open ? Icons.search_off : Icons.search,
@@ -75,7 +76,7 @@ class _ResponseRowFilterBarState extends State<ResponseRowFilterBar> {
                 focusNode: _focus,
                 onChanged: widget.onQueryChanged,
                 decoration: InputDecoration(
-                  hintText: 'FILTER...',
+                  hintText: context.l10n.filter,
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: layout.inputPadding,

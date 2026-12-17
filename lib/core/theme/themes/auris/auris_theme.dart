@@ -17,7 +17,6 @@
 // title/subtitle or textTheme, which are already aligned.
 
 import 'package:auris/auris.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_copy.dart';
 import 'package:getman/core/theme/extensions/app_decoration.dart';
 import 'package:getman/core/theme/extensions/app_layout.dart';
@@ -30,6 +29,7 @@ import 'package:getman/core/theme/themes/auris/auris_decorations.dart';
 import 'package:getman/core/theme/themes/auris/auris_motion.dart';
 import 'package:getman/core/theme/themes/auris/auris_palette.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Builds [ThemeData] for the AURIS theme.
 ///
@@ -56,7 +56,17 @@ ThemeData aurisTheme(
 
   // AurisTheme attaches AurisScheme automatically — confirmed in C1.
   // _normalizeTextLerp uses copyWith, which preserves base.extensions.
-  final scheme = base.extension<AurisScheme>()!;
+  final original = base.extension<AurisScheme>()!;
+  // AurisBadge paints dangerBright over a tint of the same color.
+  final scheme = brightness == Brightness.dark
+      ? original.copyWith(
+          dangerBright: Color.lerp(
+            original.dangerBright,
+            original.textBright,
+            .15,
+          ),
+        )
+      : original;
 
   final layout = isCompact ? AppLayout.compact : AppLayout.normal;
 
@@ -99,14 +109,11 @@ ThemeData aurisTheme(
   );
 
   return base.copyWith(
-    // CRITICAL: spread base extensions FIRST so AurisScheme is preserved.
-    // Every auris widget calls Theme.of(context).extension<AurisScheme>()!
-    // and will throw if this extension is missing.
-    // Cast needed: base.extensions.values is Iterable<ThemeExtension<dynamic>>
-    // but the list literal infers ThemeExtension<Object?>, which is compatible
-    // after the explicit cast below.
+    // Keep all kit extensions and replace its scheme with the one used above.
     extensions: [
-      ...base.extensions.values,
+      for (final extension in base.extensions.values)
+        if (extension is! AurisScheme) extension,
+      scheme,
       layout,
       palette,
       shape,
@@ -114,7 +121,7 @@ ThemeData aurisTheme(
       decoration,
       // AURIS HUD motion (Phase E1).
       aurisMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: '// NO SIGNAL'),
+      AppCopy(emptyResponse: (strings) => strings.noSignal),
       // AURIS component slots: each surface maps to its Auris* widget.
       aurisComponents(),
     ],

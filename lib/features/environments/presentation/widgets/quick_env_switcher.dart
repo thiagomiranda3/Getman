@@ -4,16 +4,17 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Cmd/Ctrl+E quick switcher: an arrow-navigable list of `No Environment` plus
 /// every saved environment. A smaller sibling of `CommandPalette` scoped to
@@ -21,7 +22,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 /// (passed in by [show]) and dispatches the existing
 /// [UpdateActiveEnvironmentId] event — no new bloc.
 class QuickEnvSwitcher extends StatefulWidget {
-  const QuickEnvSwitcher({
+  const new({
     required this.environments,
     required this.activeId,
     required this.settingsBloc,
@@ -56,7 +57,14 @@ class QuickEnvSwitcher extends StatefulWidget {
 }
 
 class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
-  late final List<_EnvRow> _rows = _buildRows();
+  late List<_EnvRow> _rows;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rows = _buildRows();
+  }
+
   // Index of the keyboard-highlighted row; opens on the active row so a stray
   // Enter is a harmless re-select.
   late final ValueNotifier<int> _selected = ValueNotifier<int>(
@@ -72,7 +80,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
   List<_EnvRow> _buildRows() {
     return [
       _EnvRow(
-        label: 'No Environment',
+        label: context.l10n.noEnvironment,
         envId: null,
         isActive: widget.activeId == null,
       ),
@@ -94,7 +102,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
   void _invoke(int index) {
     final row = _rows[index.clamp(0, _rows.length - 1)];
     widget.settingsBloc.add(UpdateActiveEnvironmentId(row.envId));
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 
   @override
@@ -131,7 +139,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: const Text('SWITCH ENVIRONMENT'),
+      title: Text(context.l10n.switchEnvironment),
       content: SizedBox(
         width: context.isDialogFullscreen
             ? double.maxFinite
@@ -141,9 +149,8 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
           child: ValueListenableBuilder<int>(
             valueListenable: _selected,
             builder: (context, selected, _) {
-              final highlight = Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: 0.14);
+              final highlight = Theme.of(context).colorScheme.primary
+                  .withValues(alpha: 0.14);
               return ListView.builder(
                 shrinkWrap: true,
                 itemCount: _rows.length,
@@ -185,7 +192,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('CLOSE'),
+          child: Text(context.l10n.close),
         ),
       ],
     );
@@ -196,21 +203,17 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
 /// saved environment. A small union so selection is a single index with no
 /// magic-string sentinels in the keyboard code.
 class _EnvRow {
-  const _EnvRow({
-    required this.label,
-    required this.envId,
-    required this.isActive,
-  });
+  const new({required this.label, required this.envId, required this.isActive});
   final String label;
   final String? envId;
   final bool isActive;
 }
 
 class _MoveSelectionIntent extends Intent {
-  const _MoveSelectionIntent(this.delta);
+  const new(this.delta);
   final int delta;
 }
 
 class _RunSelectionIntent extends Intent {
-  const _RunSelectionIntent();
+  const new();
 }

@@ -6,17 +6,18 @@
 // themes — new themes get it by wrapping their bespoke row in this atom.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Wraps a data row (header/cookie) and reveals a copy icon on hover that
 /// copies [value] — always the row's VALUE, never the label — to the
 /// clipboard. Desktop-first: the affordance is hover-driven; the wrapped
 /// row's own content and hit-testing are untouched.
 class HoverCopyRow extends StatefulWidget {
-  const HoverCopyRow({required this.value, required this.child, super.key});
+  const new({required this.value, required this.child, super.key});
 
   /// The text placed on the clipboard when the copy icon is pressed.
   final String value;
@@ -33,8 +34,9 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
 
   Future<void> _copy() async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     await Clipboard.setData(ClipboardData(text: widget.value));
-    showAppSnackBarVia(messenger, 'Value copied');
+    showAppSnackBarVia(messenger, strings.valueCopied);
   }
 
   @override
@@ -59,12 +61,9 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
                   type: MaterialType.transparency,
                   child: IconButton(
                     key: const ValueKey('row_copy_value_button'),
-                    tooltip: 'Copy value',
+                    tooltip: context.l10n.copyValue,
                     visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      Icons.copy_outlined,
-                      size: layout.smallIconSize,
-                    ),
+                    icon: Icon(Icons.copy_outlined, size: layout.smallIconSize),
                     onPressed: () => unawaited(_copy()),
                   ),
                 ),

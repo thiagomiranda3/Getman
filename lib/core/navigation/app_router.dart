@@ -10,10 +10,7 @@ class AppRouter {
   final router = GoRouter(
     initialLocation: home,
     routes: [
-      GoRoute(
-        path: home,
-        builder: (context, state) => const MainScreen(),
-      ),
+      GoRoute(path: home, builder: (context, state) => const MainScreen()),
     ],
   );
 }

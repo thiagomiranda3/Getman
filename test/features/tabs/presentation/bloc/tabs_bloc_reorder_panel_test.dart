@@ -16,13 +16,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 /// Records errors reported to `Bloc.observer.onError` so a test can assert an
 /// event handler did NOT throw.
@@ -110,30 +110,27 @@ void main() {
       .map((t) => t.tabId)
       .toList();
 
-  test(
-    'a reorder carrying panelId applies to THAT panel even when another '
-    'panel became active mid-drag — never the active one',
-    () async {
-      await loadTwoPanels(activeId: 'p1');
-      // The panel switch that races the drop (Cmd+Shift+] / Cmd+Shift+T
-      // reopen activating another panel).
-      bloc.add(const SetActivePanel('p2'));
-      await pumpEventQueue();
-      expect(bloc.state.activePanelId, 'p2');
+  test('a reorder carrying panelId applies to THAT panel even when another '
+      'panel became active mid-drag — never the active one', () async {
+    await loadTwoPanels(activeId: 'p1');
+    // The panel switch that races the drop (Cmd+Shift+] / Cmd+Shift+T
+    // reopen activating another panel).
+    bloc.add(const SetActivePanel('p2'));
+    await pumpEventQueue();
+    expect(bloc.state.activePanelId, 'p2');
 
-      bloc.add(const ReorderTabs(0, 2, panelId: 'p1'));
-      await pumpEventQueue();
+    bloc.add(const ReorderTabs(0, 2, panelId: 'p1'));
+    await pumpEventQueue();
 
-      // The captured panel got the reorder its indices described…
-      expect(panelOrder('p1'), ['b', 'c', 'a']);
-      // …the active panel was never touched, and the right panel persisted.
-      expect(panelOrder('p2'), ['x', 'y']);
-      expect(bloc.state.activePanelId, 'p2');
-      verify(
-        () => repository.putPanel(any(that: hasPanelTabIds(['b', 'c', 'a']))),
-      ).called(1);
-    },
-  );
+    // The captured panel got the reorder its indices described…
+    expect(panelOrder('p1'), ['b', 'c', 'a']);
+    // …the active panel was never touched, and the right panel persisted.
+    expect(panelOrder('p2'), ['x', 'y']);
+    expect(bloc.state.activePanelId, 'p2');
+    verify(
+      () => repository.putPanel(any(that: hasPanelTabIds(['b', 'c', 'a']))),
+    ).called(1);
+  });
 
   test('a reorder whose panel has vanished is a no-op', () async {
     final observer = _RecordingBlocObserver();
@@ -153,40 +150,34 @@ void main() {
     verifyNever(() => repository.putPanel(any()));
   });
 
-  test(
-    'a null panelId keeps the legacy behavior: the active panel at '
-    'processing time',
-    () async {
-      await loadTwoPanels(activeId: 'p2');
+  test('a null panelId keeps the legacy behavior: the active panel at '
+      'processing time', () async {
+    await loadTwoPanels(activeId: 'p2');
 
-      bloc.add(const ReorderTabs(0, 1));
-      await pumpEventQueue();
+    bloc.add(const ReorderTabs(0, 1));
+    await pumpEventQueue();
 
-      expect(panelOrder('p2'), ['y', 'x']);
-      expect(panelOrder('p1'), ['a', 'b', 'c']);
-    },
-  );
+    expect(panelOrder('p2'), ['y', 'x']);
+    expect(panelOrder('p1'), ['a', 'b', 'c']);
+  });
 
-  test(
-    'stale indices against the panelId-resolved panel still bail '
-    '(bounds guard runs on the target panel)',
-    () async {
-      final observer = _RecordingBlocObserver();
-      final previous = Bloc.observer;
-      Bloc.observer = observer;
-      addTearDown(() => Bloc.observer = previous);
+  test('stale indices against the panelId-resolved panel still bail '
+      '(bounds guard runs on the target panel)', () async {
+    final observer = _RecordingBlocObserver();
+    final previous = Bloc.observer;
+    Bloc.observer = observer;
+    addTearDown(() => Bloc.observer = previous);
 
-      await loadTwoPanels(activeId: 'p1');
-      observer.errors.clear();
+    await loadTwoPanels(activeId: 'p1');
+    observer.errors.clear();
 
-      // Valid for p1 (3 tabs) but out of range for p2 (2 tabs): the guard
-      // must evaluate against the event's panel, not the active one.
-      bloc.add(const ReorderTabs(0, 2, panelId: 'p2'));
-      await pumpEventQueue();
+    // Valid for p1 (3 tabs) but out of range for p2 (2 tabs): the guard
+    // must evaluate against the event's panel, not the active one.
+    bloc.add(const ReorderTabs(0, 2, panelId: 'p2'));
+    await pumpEventQueue();
 
-      expect(observer.errors, isEmpty);
-      expect(panelOrder('p1'), ['a', 'b', 'c']);
-      expect(panelOrder('p2'), ['x', 'y']);
-    },
-  );
+    expect(observer.errors, isEmpty);
+    expect(panelOrder('p1'), ['a', 'b', 'c']);
+    expect(panelOrder('p2'), ['x', 'y']);
+  });
 }

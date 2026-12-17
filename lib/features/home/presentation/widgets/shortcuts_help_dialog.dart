@@ -10,17 +10,18 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// The Cmd/Ctrl+/ cheat sheet: every global shortcut, platform-correct, in
 /// the exact table the settings SHORTCUTS tab renders.
 class ShortcutsHelpDialog extends StatelessWidget {
-  const ShortcutsHelpDialog({super.key});
+  const new({super.key});
 
   static Future<void> show(BuildContext context) => showResponsiveDialog<void>(
     context,
@@ -61,12 +62,12 @@ class ShortcutsHelpDialog extends StatelessWidget {
       child: Focus(
         autofocus: true,
         child: ResponsiveDialogScaffold(
-          title: const Text('KEYBOARD SHORTCUTS'),
+          title: Text(context.l10n.shortcutsTitle),
           content: content,
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         ),

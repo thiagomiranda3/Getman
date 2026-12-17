@@ -13,7 +13,7 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart'
 /// no feature imports) so [NetworkService] never depends on the settings
 /// feature. [SettingsEntity.toNetworkConfig] maps user settings to this.
 class NetworkConfig {
-  const NetworkConfig({
+  const new({
     this.connectTimeoutMs = 30000,
     this.sendTimeoutMs = 30000,
     this.receiveTimeoutMs = 60000,

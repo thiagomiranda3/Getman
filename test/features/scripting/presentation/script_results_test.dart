@@ -1,7 +1,7 @@
 // Script diagnostics stay useful without an HTTP response and mask secrets.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/scripting/domain/entities/script_error.dart';
 import 'package:getman/features/scripting/domain/entities/script_error_kind.dart';
 import 'package:getman/features/scripting/domain/entities/script_output.dart';

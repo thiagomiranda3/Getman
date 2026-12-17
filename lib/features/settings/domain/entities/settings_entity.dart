@@ -10,7 +10,7 @@ import 'package:getman/core/theme/theme_ids.dart';
 const Object _unchanged = Object();
 
 class SettingsEntity extends Equatable {
-  const SettingsEntity({
+  const new({
     this.historyLimit = 100,
     this.saveResponseInHistory = false,
     this.alwaysPrettifyLargeResponses = false,
@@ -18,6 +18,7 @@ class SettingsEntity extends Equatable {
     this.isCompactMode = false,
     this.isVerticalLayout = false,
     this.splitRatio = 0.5,
+    this.tabSplitRatio = 0.5,
     this.sideMenuWidth = 300.0,
     this.themeId = kClassicThemeId,
     this.activeEnvironmentId,
@@ -39,6 +40,7 @@ class SettingsEntity extends Equatable {
     this.skippedUpdateVersion,
     this.gitUserName,
     this.gitUserEmail,
+    this.languageCode,
   });
   final int historyLimit;
   final bool saveResponseInHistory;
@@ -61,6 +63,7 @@ class SettingsEntity extends Equatable {
   final bool isCompactMode;
   final bool isVerticalLayout;
   final double splitRatio;
+  final double tabSplitRatio;
   final double sideMenuWidth;
   final String themeId;
   final String? activeEnvironmentId;
@@ -111,6 +114,9 @@ class SettingsEntity extends Equatable {
   final String? gitUserName;
   final String? gitUserEmail;
 
+  /// Language override. Null follows the system locale.
+  final String? languageCode;
+
   SettingsEntity copyWith({
     int? historyLimit,
     bool? saveResponseInHistory,
@@ -119,6 +125,7 @@ class SettingsEntity extends Equatable {
     bool? isCompactMode,
     bool? isVerticalLayout,
     double? splitRatio,
+    double? tabSplitRatio,
     double? sideMenuWidth,
     String? themeId,
     Object? activeEnvironmentId = _unchanged,
@@ -140,6 +147,7 @@ class SettingsEntity extends Equatable {
     Object? skippedUpdateVersion = _unchanged,
     Object? gitUserName = _unchanged,
     Object? gitUserEmail = _unchanged,
+    Object? languageCode = _unchanged,
   }) {
     return SettingsEntity(
       historyLimit: historyLimit ?? this.historyLimit,
@@ -151,6 +159,7 @@ class SettingsEntity extends Equatable {
       isCompactMode: isCompactMode ?? this.isCompactMode,
       isVerticalLayout: isVerticalLayout ?? this.isVerticalLayout,
       splitRatio: splitRatio ?? this.splitRatio,
+      tabSplitRatio: tabSplitRatio ?? this.tabSplitRatio,
       sideMenuWidth: sideMenuWidth ?? this.sideMenuWidth,
       themeId: themeId ?? this.themeId,
       activeEnvironmentId: identical(activeEnvironmentId, _unchanged)
@@ -194,6 +203,9 @@ class SettingsEntity extends Equatable {
       gitUserEmail: identical(gitUserEmail, _unchanged)
           ? this.gitUserEmail
           : gitUserEmail as String?,
+      languageCode: identical(languageCode, _unchanged)
+          ? this.languageCode
+          : languageCode as String?,
     );
   }
 
@@ -220,6 +232,7 @@ class SettingsEntity extends Equatable {
     isCompactMode,
     isVerticalLayout,
     splitRatio,
+    tabSplitRatio,
     sideMenuWidth,
     themeId,
     activeEnvironmentId,
@@ -241,5 +254,6 @@ class SettingsEntity extends Equatable {
     skippedUpdateVersion,
     gitUserName,
     gitUserEmail,
+    languageCode,
   ];
 }

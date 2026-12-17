@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -14,7 +14,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_head
 
 // Lightweight fake — only exposes `state`.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -58,10 +58,7 @@ Future<void> _pump(
 Future<void> _openFilterAndType(WidgetTester tester, String query) async {
   await tester.tap(find.byKey(const ValueKey('row_filter_toggle')));
   await tester.pumpAndSettle();
-  await tester.enterText(
-    find.byKey(const ValueKey('row_filter_field')),
-    query,
-  );
+  await tester.enterText(find.byKey(const ValueKey('row_filter_field')), query);
   await tester.pumpAndSettle();
 }
 

@@ -11,7 +11,7 @@ import 'package:getman/features/updates/presentation/update_phase.dart';
 /// release + display version and the gate's action callbacks. Web-safe (no
 /// `updat`/`dart:io` import); exposed to the widget tree via `RepositoryProvider`.
 class UpdateController extends ChangeNotifier {
-  UpdateController(this._repository);
+  new(this._repository);
 
   final UpdateRepository _repository;
 

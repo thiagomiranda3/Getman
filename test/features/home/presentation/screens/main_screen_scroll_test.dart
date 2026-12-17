@@ -16,19 +16,15 @@
 // scroll — keying the dedup on the active tab's IDENTITY (not the bare
 // index) is what makes that true.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Verbatim copy of `_MainScreenState._ensureActiveTabVisible`'s guard
 /// clauses + scheduling, with the geometry/animateTo body reduced to a
 /// counter increment (the fix under test is entirely about WHETHER the body
 /// runs, not what it computes once it does).
 class _ScrollDedupHarness extends StatefulWidget {
-  const _ScrollDedupHarness({
-    required this.activeIndex,
-    required this.tabIds,
-    super.key,
-  });
+  const new({required this.activeIndex, required this.tabIds, super.key});
 
   final int activeIndex;
   final List<String> tabIds;
@@ -83,9 +79,7 @@ void main() {
         _ScrollDedupHarness(
           key: key,
           activeIndex: 0,
-          tabIds: const [
-            'panelA-tab0',
-          ],
+          tabIds: const ['panelA-tab0'],
         ),
       );
       await tester.pump();
@@ -98,9 +92,7 @@ void main() {
         _ScrollDedupHarness(
           key: key,
           activeIndex: 0,
-          tabIds: const [
-            'panelB-tab0',
-          ],
+          tabIds: const ['panelB-tab0'],
         ),
       );
       await tester.pump();

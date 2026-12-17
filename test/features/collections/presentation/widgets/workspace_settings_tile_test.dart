@@ -12,11 +12,11 @@
 // macOS needs-reconnect renders, and the CHOOSE FOLDER connect flows (the
 // directory picker is driven through file_picker's mocked method channel).
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -30,8 +30,10 @@ import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../../support/test_file_picker.dart';
+
 class _MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
 /// Recording fake over the REAL service: stubs the tile-facing disk I/O
 /// ([flushPending]/[read]/[scheduleMirror]) and records the order the tile
@@ -39,7 +41,7 @@ class _MockWorkspaceDataSource extends Mock
 /// `isMirroringSuspended` gate semantics — which is exactly what the
 /// suspension tests assert on (a hand-stubbed gate would only test itself).
 class _FakeWorkspaceSyncService extends WorkspaceSyncService {
-  _FakeWorkspaceSyncService() : super(_MockWorkspaceDataSource());
+  new() : super(_MockWorkspaceDataSource());
 
   /// Tile-facing calls in the order they were made ('flushPending', 'read').
   final calls = <String>[];
@@ -72,15 +74,16 @@ class _FakeWorkspaceSyncService extends WorkspaceSyncService {
   }
 }
 
-class MockCollectionsBloc extends Mock implements CollectionsBloc {}
+class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
-class _FakeSettingsEvent extends Fake implements SettingsEvent {}
+class _FakeSettingsEvent extends Fake implements SettingsEvent;
 
 void main() {
+  installTestFilePicker();
   setUpAll(() {
     registerFallbackValue(_FakeCollectionsEvent());
     registerFallbackValue(_FakeSettingsEvent());
@@ -99,9 +102,7 @@ void main() {
     when(() => collectionsBloc.add(any())).thenReturn(null);
     settingsBloc = MockSettingsBloc();
     when(() => settingsBloc.state).thenReturn(
-      const SettingsState(
-        settings: SettingsEntity(workspacePath: '/tmp/ws'),
-      ),
+      const SettingsState(settings: SettingsEntity(workspacePath: '/tmp/ws')),
     );
     when(() => settingsBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => settingsBloc.add(any())).thenReturn(null);
@@ -140,20 +141,17 @@ void main() {
     );
   }
 
-  testWidgets(
-    'a failed workspace read on RELOAD FROM DISK replaces nothing '
-    'and shows an error',
-    (tester) async {
-      sync.readError = const FormatException('conflict markers in a.req.json');
+  testWidgets('a failed workspace read on RELOAD FROM DISK replaces nothing '
+      'and shows an error', (tester) async {
+    sync.readError = const FormatException('conflict markers in a.req.json');
 
-      await pump(tester);
-      await tester.tap(find.text('RELOAD FROM DISK'));
-      await tester.pumpAndSettle();
+    await pump(tester);
+    await tester.tap(find.text('RELOAD FROM DISK'));
+    await tester.pumpAndSettle();
 
-      verifyNever(() => collectionsBloc.add(any()));
-      expect(find.textContaining('Could not read the workspace'), findsOne);
-    },
-  );
+    verifyNever(() => collectionsBloc.add(any()));
+    expect(find.textContaining('Could not read the workspace'), findsOne);
+  });
 
   testWidgets('a successful read replaces the collections', (tester) async {
     final onDisk = [const CollectionNodeEntity(id: 'n1', name: 'A')];
@@ -183,62 +181,50 @@ void main() {
     expect(sync.calls, ['flushPending', 'read']);
   });
 
-  testWidgets(
-    'RELOAD FROM DISK dispatches ReplaceCollections with mirroring '
-    'suspended, and releases the gate afterwards',
-    (tester) async {
-      bool? suspendedAtDispatch;
-      when(() => collectionsBloc.add(any())).thenAnswer((_) {
-        suspendedAtDispatch = sync.isMirroringSuspended;
-      });
+  testWidgets('RELOAD FROM DISK dispatches ReplaceCollections with mirroring '
+      'suspended, and releases the gate afterwards', (tester) async {
+    bool? suspendedAtDispatch;
+    when(() => collectionsBloc.add(any())).thenAnswer((_) {
+      suspendedAtDispatch = sync.isMirroringSuspended;
+    });
 
-      await pump(tester);
-      await tester.tap(find.text('RELOAD FROM DISK'));
-      await tester.pumpAndSettle();
+    await pump(tester);
+    await tester.tap(find.text('RELOAD FROM DISK'));
+    await tester.pumpAndSettle();
 
-      // Suspended at dispatch: the state change must not be mirrored back
-      // over the files just read. Released after: a leaked gate would
-      // silently stop mirroring for the rest of the session.
-      expect(suspendedAtDispatch, isTrue);
-      expect(sync.isMirroringSuspended, isFalse);
-    },
-  );
+    // Suspended at dispatch: the state change must not be mirrored back
+    // over the files just read. Released after: a leaked gate would
+    // silently stop mirroring for the rest of the session.
+    expect(suspendedAtDispatch, isTrue);
+    expect(sync.isMirroringSuspended, isFalse);
+  });
 
-  testWidgets(
-    'a failed mirror flush aborts RELOAD FROM DISK — nothing read, '
-    'nothing replaced',
-    (tester) async {
-      sync.flushResult = false;
+  testWidgets('a failed mirror flush aborts RELOAD FROM DISK — nothing read, '
+      'nothing replaced', (tester) async {
+    sync.flushResult = false;
 
-      await pump(tester);
-      await tester.tap(find.text('RELOAD FROM DISK'));
-      await tester.pumpAndSettle();
+    await pump(tester);
+    await tester.tap(find.text('RELOAD FROM DISK'));
+    await tester.pumpAndSettle();
 
-      expect(sync.calls, ['flushPending']);
-      verifyNever(() => collectionsBloc.add(any()));
-      expect(
-        find.textContaining('Could not write the workspace'),
-        findsOne,
-      );
-    },
-  );
+    expect(sync.calls, ['flushPending']);
+    verifyNever(() => collectionsBloc.add(any()));
+    expect(find.textContaining('Could not write the workspace'), findsOne);
+  });
 
   testWidgets('DISCONNECT clears the workspace path', (tester) async {
     await pump(tester);
     await tester.tap(find.text('DISCONNECT'));
     await tester.pump();
 
-    verify(
-      () => settingsBloc.add(const UpdateWorkspacePath(null)),
-    ).called(1);
+    verify(() => settingsBloc.add(const UpdateWorkspacePath(null))).called(1);
   });
 
   testWidgets('without a workspace only CHOOSE FOLDER is offered', (
     tester,
   ) async {
-    when(() => settingsBloc.state).thenReturn(
-      const SettingsState(settings: SettingsEntity()),
-    );
+    when(() => settingsBloc.state)
+        .thenReturn(const SettingsState(settings: SettingsEntity()));
 
     await pump(tester);
 
@@ -261,32 +247,27 @@ void main() {
       (tester) async {
         await pump(tester);
 
-        expect(
-          find.textContaining('Reconnect this folder'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Reconnect this folder'), findsOneWidget);
       },
       variant: onMacOS,
     );
 
-    testWidgets(
-      'no reconnect warning once a bookmark is stored',
-      (tester) async {
-        when(() => settingsBloc.state).thenReturn(
-          const SettingsState(
-            settings: SettingsEntity(
-              workspacePath: '/tmp/ws',
-              workspaceBookmark: 'bm==',
-            ),
+    testWidgets('no reconnect warning once a bookmark is stored', (
+      tester,
+    ) async {
+      when(() => settingsBloc.state).thenReturn(
+        const SettingsState(
+          settings: SettingsEntity(
+            workspacePath: '/tmp/ws',
+            workspaceBookmark: 'bm==',
           ),
-        );
+        ),
+      );
 
-        await pump(tester);
+      await pump(tester);
 
-        expect(find.textContaining('Reconnect this folder'), findsNothing);
-      },
-      variant: onMacOS,
-    );
+      expect(find.textContaining('Reconnect this folder'), findsNothing);
+    }, variant: onMacOS);
   });
 
   group('CHOOSE FOLDER', () {
@@ -315,9 +296,8 @@ void main() {
             verify(() => collectionsBloc.add(captureAny())).captured.single
                 as ReplaceCollections;
         expect(event.rootNodes, onDisk);
-        verify(
-          () => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')),
-        ).called(1);
+        verify(() => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')))
+            .called(1);
         expect(find.text('Workspace connected'), findsOneWidget);
       },
     );
@@ -360,10 +340,7 @@ void main() {
         expect(sync.calls, ['flushPending']);
         verifyNever(() => settingsBloc.add(any()));
         verifyNever(() => collectionsBloc.add(any()));
-        expect(
-          find.textContaining('Could not write the workspace'),
-          findsOne,
-        );
+        expect(find.textContaining('Could not write the workspace'), findsOne);
       },
     );
 
@@ -382,9 +359,8 @@ void main() {
         // Empty on-disk folder → export + connect, exactly as with a
         // healthy flush.
         expect(sync.calls, ['flushPending', 'read']);
-        verify(
-          () => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')),
-        ).called(1);
+        verify(() => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')))
+            .called(1);
         expect(find.text('Workspace connected'), findsOneWidget);
       },
     );
@@ -403,9 +379,8 @@ void main() {
       expect(sync.scheduledMirrors, hasLength(1));
       expect(sync.scheduledMirrors.single.$1, '/picked/ws');
       verifyNever(() => collectionsBloc.add(any()));
-      verify(
-        () => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')),
-      ).called(1);
+      verify(() => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')))
+          .called(1);
       expect(find.text('Workspace connected'), findsOneWidget);
     });
 
@@ -417,10 +392,7 @@ void main() {
       await tester.tap(find.text('CHOOSE FOLDER'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining('Could not read that folder'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Could not read that folder'), findsOneWidget);
       // The failed read must also not leak the suspension gate.
       expect(sync.isMirroringSuspended, isFalse);
       verifyNever(() => settingsBloc.add(any()));

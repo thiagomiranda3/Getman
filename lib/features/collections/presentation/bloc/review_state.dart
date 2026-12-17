@@ -23,7 +23,7 @@ enum ReviewStatus {
 }
 
 class ReviewState extends Equatable {
-  const ReviewState({
+  const new({
     this.status = ReviewStatus.initial,
     this.gitAvailable = true,
     this.repoExists = true,

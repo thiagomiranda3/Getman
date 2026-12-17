@@ -11,7 +11,7 @@ import 'package:getman/features/environments/domain/repositories/environments_re
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 
 class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
-  EnvironmentsRepositoryImpl(this.localDataSource);
+  new(this.localDataSource);
   final EnvironmentsLocalDataSource localDataSource;
 
   @override

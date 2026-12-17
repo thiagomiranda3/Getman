@@ -4,9 +4,9 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
@@ -14,12 +14,13 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Full-height modal bottom sheet that replaces the horizontal tab strip on
 /// compact-phone viewports. Each open tab is a row with method badge, title,
 /// close button, and drag handle for reorder. Tap a row to switch tabs.
 class TabSwitcherSheet extends StatelessWidget {
-  const TabSwitcherSheet({required this.onRequestClose, super.key});
+  const new({required this.onRequestClose, super.key});
   final Future<bool> Function(String tabId) onRequestClose;
 
   static Future<void> show(
@@ -86,7 +87,7 @@ class TabSwitcherSheet extends StatelessWidget {
                     child: tabs.isEmpty
                         ? Center(
                             child: Text(
-                              'NO OPEN TABS',
+                              context.l10n.noOpenTabs,
                               style: TextStyle(
                                 fontSize: layout.fontSizeSubtitle,
                                 fontWeight: context.appTypography.displayWeight,
@@ -148,7 +149,7 @@ class TabSwitcherSheet extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.count});
+  const new({required this.count});
   final int count;
 
   @override
@@ -180,7 +181,7 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(width: 16),
           Text(
-            'OPEN TABS · $count',
+            context.l10n.tabsCount(count),
             style: TextStyle(
               fontSize: layout.headerFontSize,
               fontWeight: context.appTypography.displayWeight,
@@ -196,10 +197,7 @@ class _Header extends StatelessWidget {
 
 /// Horizontally scrollable row of panel chips, shown above the tab list.
 class _PanelRow extends StatelessWidget {
-  const _PanelRow({
-    required this.panels,
-    required this.activePanelId,
-  });
+  const new({required this.panels, required this.activePanelId});
   final List<PanelEntity> panels;
   final String activePanelId;
 
@@ -243,11 +241,7 @@ class _PanelRow extends StatelessWidget {
 
 /// A single panel chip inside the panel row.
 class _PanelChip extends StatelessWidget {
-  const _PanelChip({
-    required this.panel,
-    required this.isActive,
-    super.key,
-  });
+  const new({required this.panel, required this.isActive, super.key});
   final PanelEntity panel;
   final bool isActive;
 
@@ -255,7 +249,7 @@ class _PanelChip extends StatelessWidget {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'RENAME PANEL',
+        title: context.l10n.renamePanel,
         initialText: panel.name,
         allowEmpty: true,
         onConfirm: (value) =>
@@ -273,7 +267,7 @@ class _PanelChip extends StatelessWidget {
         ? theme.colorScheme.onPrimary
         : theme.colorScheme.onSurface;
     final background = isActive
-        ? theme.primaryColor
+        ? theme.colorScheme.primary
         : theme.colorScheme.surface;
 
     return Material(
@@ -305,7 +299,7 @@ class _PanelChip extends StatelessWidget {
               IconButton(
                 icon: Icon(Icons.edit, size: layout.iconSize - 2),
                 onPressed: () => _openRename(context),
-                tooltip: 'RENAME',
+                tooltip: context.l10n.rename,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                 color: foreground,
@@ -320,7 +314,7 @@ class _PanelChip extends StatelessWidget {
 
 /// The trailing "+ New panel" chip in the panel row.
 class _AddPanelChip extends StatelessWidget {
-  const _AddPanelChip({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -347,7 +341,7 @@ class _AddPanelChip extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Text(
-                'NEW PANEL',
+                context.l10n.newPanelTitle,
                 style: TextStyle(
                   fontSize: layout.fontSizeNormal,
                   fontWeight: context.appTypography.bodyWeight,
@@ -363,7 +357,7 @@ class _AddPanelChip extends StatelessWidget {
 }
 
 class _TabRow extends StatelessWidget {
-  const _TabRow({
+  const new({
     required this.tab,
     required this.index,
     required this.isActive,
@@ -383,7 +377,7 @@ class _TabRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final title = tab.displayTitle;
+    final title = tab.titleWithFallback(context.l10n.newRequest);
     // Only show the move popup when there are 2+ panels (one to move from, one
     // to move to). With a single panel there is nowhere to move to.
     final hasMultiplePanels = panels.length > 1;
@@ -391,7 +385,7 @@ class _TabRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: isActive ? theme.primaryColor : theme.colorScheme.surface,
+        color: isActive ? theme.colorScheme.primary : theme.colorScheme.surface,
         shape: RoundedRectangleBorder(
           side: BorderSide(color: theme.dividerColor, width: layout.borderThin),
           borderRadius: BorderRadius.circular(context.appShape.panelRadius),
@@ -422,6 +416,17 @@ class _TabRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                IconButton(
+                  icon: Icon(
+                    tab.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    size: layout.smallIconSize,
+                  ),
+                  tooltip: tab.isPinned
+                      ? context.l10n.unpinTab
+                      : context.l10n.pinTab,
+                  onPressed: () =>
+                      context.read<TabsBloc>().add(ToggleTabPin(tab.tabId)),
+                ),
                 if (hasMultiplePanels)
                   _MoveToPanelButton(
                     tab: tab,
@@ -437,7 +442,7 @@ class _TabRow extends StatelessWidget {
                         : theme.colorScheme.error,
                   ),
                   onPressed: onClose,
-                  tooltip: 'CLOSE',
+                  tooltip: context.l10n.close,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
                     minWidth: 32,
@@ -466,11 +471,7 @@ class _TabRow extends StatelessWidget {
 
 /// Popup menu button for moving a tab to another panel.
 class _MoveToPanelButton extends StatelessWidget {
-  const _MoveToPanelButton({
-    required this.tab,
-    required this.panels,
-    required this.isActive,
-  });
+  const new({required this.tab, required this.panels, required this.isActive});
   final HttpRequestTabEntity tab;
   final List<PanelEntity> panels;
   final bool isActive;
@@ -486,7 +487,7 @@ class _MoveToPanelButton extends StatelessWidget {
     return PopupMenuButton<_MoveTarget>(
       key: ValueKey('tab_move_panel_${tab.tabId}'),
       icon: Icon(Icons.open_with, size: layout.iconSize, color: iconColor),
-      tooltip: 'MOVE TO PANEL',
+      tooltip: context.l10n.movePanel,
       onSelected: (target) {
         if (target.newPanel) {
           context.read<TabsBloc>().add(MoveTabToNewPanel(tab.tabId));
@@ -514,7 +515,7 @@ class _MoveToPanelButton extends StatelessWidget {
           PopupMenuItem<_MoveTarget>(
             key: ValueKey('tab_move_to_new_panel_${tab.tabId}'),
             value: const _MoveTarget(newPanel: true),
-            child: const Text('NEW PANEL'),
+            child: Text(context.l10n.newPanelTitle),
           ),
         ];
       },
@@ -525,13 +526,13 @@ class _MoveToPanelButton extends StatelessWidget {
 /// Simple value class to discriminate between "move to existing panel" and
 /// "move to a brand-new panel" inside the popup menu.
 class _MoveTarget {
-  const _MoveTarget({this.panelId, this.newPanel = false});
+  const new({this.panelId, this.newPanel = false});
   final String? panelId;
   final bool newPanel;
 }
 
 class _Footer extends StatelessWidget {
-  const _Footer({required this.onNewTab, required this.onDismiss});
+  const new({required this.onNewTab, required this.onDismiss});
   final VoidCallback onNewTab;
   final VoidCallback onDismiss;
 
@@ -553,7 +554,7 @@ class _Footer extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: onNewTab,
                 icon: Icon(Icons.add, size: layout.iconSize),
-                label: const Text('NEW TAB'),
+                label: Text(context.l10n.newTabTitle),
               ),
             ),
           ),
@@ -561,7 +562,7 @@ class _Footer extends StatelessWidget {
           context.appDecoration.wrapInteractive(
             child: OutlinedButton(
               onPressed: onDismiss,
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ),
         ],

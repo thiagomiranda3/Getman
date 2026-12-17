@@ -4,9 +4,9 @@
 // own `gh auth` session — stores no credential itself.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/open_url.dart';
@@ -16,12 +16,13 @@ import 'package:getman/features/collections/presentation/bloc/git_sync_event.dar
 import 'package:getman/features/collections/presentation/bloc/pull_requests_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/pull_requests_event.dart';
 import 'package:getman/features/collections/presentation/bloc/pull_requests_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// GitHub pull-request panel reached from the branch chip. Renders one of three
 /// views off `availability`: install prompt / auth prompt / the open-PR list
 /// with create + refresh. Rides on the user's `gh auth` — stores no credential.
 class PullRequestsDialog {
-  const PullRequestsDialog._();
+  const new _();
 
   static Future<void> show(BuildContext context, {required String root}) {
     // Capture both blocs before the dialog's own subtree: the list lives under
@@ -45,7 +46,7 @@ class PullRequestsDialog {
 /// The dialog content (public for widget testing). Stateful only to dispatch
 /// the one-shot [LoadPullRequests] on open, mirroring `ReviewChangesButton`.
 class PullRequestsBody extends StatefulWidget {
-  const PullRequestsBody({required this.root, super.key});
+  const new({required this.root, super.key});
   final String root;
 
   @override
@@ -78,16 +79,20 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
       },
       builder: (context, state) {
         return ResponsiveDialogScaffold(
-          title: const Text('PULL REQUESTS'),
+          title: Text(context.l10n.pullRequests),
           content: SizedBox(
             width: layout.dialogWidth,
-            height: layout.settingsDialogHeight,
-            child: _view(context, state),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: layout.settingsDialogHeight,
+              ),
+              child: _view(context, state),
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).maybePop(),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         );
@@ -98,16 +103,16 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
   Widget _view(BuildContext context, PullRequestsState state) {
     switch (state.availability) {
       case GhAvailability.notInstalled:
-        return const _InstallPrompt();
+        return const SingleChildScrollView(child: _InstallPrompt());
       case GhAvailability.notAuthenticated:
-        return _AuthPrompt(root: widget.root);
+        return SingleChildScrollView(child: _AuthPrompt(root: widget.root));
       case GhAvailability.available:
         return _AvailableView(root: widget.root, state: state);
     }
   }
 
   void _onCreated(BuildContext context, PullRequestRef ref) {
-    showAppSnackBar(context, 'PR #${ref.number} opened.');
+    showAppSnackBar(context, context.l10n.prOpened(ref.number));
     // The push changed ahead/behind — refresh the branch chip.
     context.read<GitSyncBloc>().add(LoadBranchStatus(widget.root));
   }
@@ -118,12 +123,12 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           key: const ValueKey('pr_error_dialog'),
-          title: const Text('GIT ERROR'),
+          title: Text(context.l10n.gitError),
           content: SingleChildScrollView(child: Text(message)),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         ),
@@ -133,7 +138,7 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
 }
 
 class _InstallPrompt extends StatelessWidget {
-  const _InstallPrompt();
+  const new();
 
   @override
   Widget build(BuildContext context) {
@@ -141,20 +146,14 @@ class _InstallPrompt extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Text(
-          'GitHub CLI (gh) not found',
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.noCli, textAlign: TextAlign.center),
         SizedBox(height: layout.tabSpacing),
-        const Text(
-          'Getman opens pull requests through the gh command-line tool.',
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.cliHint, textAlign: TextAlign.center),
         SizedBox(height: layout.pagePadding),
         FilledButton(
           key: const ValueKey('pr_install_gh'),
           onPressed: () => unawaited(openUrl('https://cli.github.com')),
-          child: const Text('INSTALL GH'),
+          child: Text(context.l10n.installGh),
         ),
       ],
     );
@@ -162,7 +161,7 @@ class _InstallPrompt extends StatelessWidget {
 }
 
 class _AuthPrompt extends StatelessWidget {
-  const _AuthPrompt({required this.root});
+  const new({required this.root});
   final String root;
 
   @override
@@ -171,27 +170,19 @@ class _AuthPrompt extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Text(
-          'Sign in with the GitHub CLI',
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.loginGh, textAlign: TextAlign.center),
         SizedBox(height: layout.tabSpacing),
-        const Text(
-          'Run this in a terminal, then refresh:',
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.terminalHint, textAlign: TextAlign.center),
         SizedBox(height: layout.tabSpacing),
         SelectableText(
           'gh auth login',
-          style: TextStyle(
-            fontFamily: context.appTypography.codeFontFamily,
-          ),
+          style: TextStyle(fontFamily: context.appTypography.codeFontFamily),
         ),
         SizedBox(height: layout.pagePadding),
         OutlinedButton(
           onPressed: () =>
               context.read<PullRequestsBloc>().add(LoadPullRequests(root)),
-          child: const Text('REFRESH'),
+          child: Text(context.l10n.refresh),
         ),
       ],
     );
@@ -199,7 +190,7 @@ class _AuthPrompt extends StatelessWidget {
 }
 
 class _AvailableView extends StatelessWidget {
-  const _AvailableView({required this.root, required this.state});
+  const new({required this.root, required this.state});
   final String root;
   final PullRequestsState state;
 
@@ -212,9 +203,14 @@ class _AvailableView extends StatelessWidget {
     final layout = context.appLayout;
     final busy = _busy;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: layout.controlSpacing,
+          runSpacing: layout.tabSpacing,
           children: [
             OutlinedButton(
               key: const ValueKey('pr_refresh'),
@@ -223,18 +219,17 @@ class _AvailableView extends StatelessWidget {
                   : () => context.read<PullRequestsBloc>().add(
                       LoadPullRequests(root),
                     ),
-              child: const Text('REFRESH'),
+              child: Text(context.l10n.refresh),
             ),
-            const Spacer(),
             FilledButton(
               key: const ValueKey('pr_create'),
               onPressed: busy ? null : () => _openCreateForm(context),
-              child: const Text('CREATE PULL REQUEST…'),
+              child: Text(context.l10n.createPrMenu),
             ),
           ],
         ),
         SizedBox(height: layout.tabSpacing),
-        Expanded(child: _list(context)),
+        Flexible(child: _list(context)),
       ],
     );
   }
@@ -244,9 +239,13 @@ class _AvailableView extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
     if (state.prs.isEmpty) {
-      return const Center(child: Text('No open pull requests.'));
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: context.appLayout.inputPadding),
+        child: Text(context.l10n.noPr),
+      );
     }
     return ListView.builder(
+      shrinkWrap: true,
       itemCount: state.prs.length,
       itemBuilder: (context, i) => _PrRow(pr: state.prs[i]),
     );
@@ -268,7 +267,7 @@ class _AvailableView extends StatelessWidget {
 }
 
 class _PrRow extends StatelessWidget {
-  const _PrRow({required this.pr});
+  const new({required this.pr});
   final PullRequestEntity pr;
 
   @override
@@ -285,7 +284,7 @@ class _PrRow extends StatelessWidget {
           if (pr.isDraft) ...[
             SizedBox(width: layout.tabSpacing),
             Text(
-              'DRAFT',
+              context.l10n.draft,
               style: TextStyle(
                 fontWeight: context.appTypography.titleWeight,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -301,13 +300,14 @@ class _PrRow extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     final ok = await openUrl(pr.url);
-    if (!ok) showAppSnackBarVia(messenger, 'Could not open the PR url.');
+    if (!ok) showAppSnackBarVia(messenger, strings.prFailed);
   }
 }
 
 class _ChecksGlyph extends StatelessWidget {
-  const _ChecksGlyph({required this.checks});
+  const new({required this.checks});
   final PrChecks checks;
 
   @override
@@ -341,7 +341,7 @@ class _ChecksGlyph extends StatelessWidget {
 
 /// The create form (a second dialog). Base + title + optional body + draft.
 class _CreatePrForm extends StatefulWidget {
-  const _CreatePrForm({required this.root, required this.initialBase});
+  const new({required this.root, required this.initialBase});
   final String root;
   final String initialBase;
 
@@ -384,7 +384,7 @@ class _CreatePrFormState extends State<_CreatePrForm> {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: const Text('CREATE PULL REQUEST'),
+      title: Text(context.l10n.createPr),
       content: SizedBox(
         width: layout.dialogWidth,
         child: Column(
@@ -395,8 +395,8 @@ class _CreatePrFormState extends State<_CreatePrForm> {
               key: const ValueKey('pr_form_base'),
               controller: _base,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'BASE BRANCH',
+              decoration: InputDecoration(
+                labelText: context.l10n.baseBranch,
                 hintText: 'main',
               ),
             ),
@@ -404,7 +404,7 @@ class _CreatePrFormState extends State<_CreatePrForm> {
             TextField(
               key: const ValueKey('pr_form_title'),
               controller: _title,
-              decoration: const InputDecoration(labelText: 'PR TITLE'),
+              decoration: InputDecoration(labelText: context.l10n.prTitle),
               onChanged: (_) => setState(() {}),
             ),
             SizedBox(height: layout.tabSpacing),
@@ -413,15 +413,13 @@ class _CreatePrFormState extends State<_CreatePrForm> {
               controller: _body,
               minLines: 3,
               maxLines: 6,
-              decoration: const InputDecoration(
-                labelText: 'PR body (optional)',
-              ),
+              decoration: InputDecoration(labelText: context.l10n.prBody),
             ),
             SizedBox(height: layout.tabSpacing),
             SwitchListTile(
               key: const ValueKey('pr_form_draft'),
               contentPadding: EdgeInsets.zero,
-              title: const Text('Create as draft'),
+              title: Text(context.l10n.asDraft),
               value: _draft,
               onChanged: (v) => setState(() => _draft = v),
             ),
@@ -431,12 +429,12 @@ class _CreatePrFormState extends State<_CreatePrForm> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('CANCEL'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           key: const ValueKey('pr_form_submit'),
           onPressed: _canSubmit ? _submit : null,
-          child: const Text('CREATE'),
+          child: Text(context.l10n.create),
         ),
       ],
     );
@@ -455,6 +453,6 @@ class _CreatePrFormState extends State<_CreatePrForm> {
         draft: _draft,
       ),
     );
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 }

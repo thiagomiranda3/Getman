@@ -4,13 +4,13 @@
 // with no exceptions, using a real brutalist theme (which uses
 // defaultAppComponents).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -34,19 +34,19 @@ import 'package:re_editor/re_editor.dart';
 // Mocks
 // ---------------------------------------------------------------------------
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -54,7 +54,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 // ---------------------------------------------------------------------------
@@ -133,9 +133,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   // -------------------------------------------------------------------------
@@ -143,45 +141,39 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('statusBadge default slot', () {
-    testWidgets(
-      'renders STATUS: label and the status code, no exception',
-      (tester) async {
-        await _pumpSlot(
-          tester,
-          Builder(
-            builder: (context) =>
-                Theme.of(context).extension<AppComponents>()!.statusBadge(
-                  context,
-                  statusCode: 200,
-                ),
-          ),
-        );
+    testWidgets('renders STATUS: label and the status code, no exception', (
+      tester,
+    ) async {
+      await _pumpSlot(
+        tester,
+        Builder(
+          builder: (context) =>
+              Theme.of(context)
+                  .extension<AppComponents>()!
+                  .statusBadge(context, statusCode: 200),
+        ),
+      );
 
-        expect(find.text('STATUS: '), findsOneWidget);
-        expect(find.text('200'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(find.text('STATUS: '), findsOneWidget);
+      expect(find.text('200'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
-    testWidgets(
-      'renders a 404 status code correctly',
-      (tester) async {
-        await _pumpSlot(
-          tester,
-          Builder(
-            builder: (context) =>
-                Theme.of(context).extension<AppComponents>()!.statusBadge(
-                  context,
-                  statusCode: 404,
-                ),
-          ),
-        );
+    testWidgets('renders a 404 status code correctly', (tester) async {
+      await _pumpSlot(
+        tester,
+        Builder(
+          builder: (context) =>
+              Theme.of(context)
+                  .extension<AppComponents>()!
+                  .statusBadge(context, statusCode: 404),
+        ),
+      );
 
-        expect(find.text('STATUS: '), findsOneWidget);
-        expect(find.text('404'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(find.text('STATUS: '), findsOneWidget);
+      expect(find.text('404'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -189,69 +181,53 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('metric default slot', () {
-    testWidgets(
-      'renders TIME label and value, no exception',
-      (tester) async {
-        await _pumpSlot(
-          tester,
-          Builder(
-            builder: (context) =>
-                Theme.of(context).extension<AppComponents>()!.metric(
-                  context,
-                  label: 'TIME',
-                  value: '42 ms',
-                ),
-          ),
-        );
+    testWidgets('renders TIME label and value, no exception', (tester) async {
+      await _pumpSlot(
+        tester,
+        Builder(
+          builder: (context) =>
+              Theme.of(context)
+                  .extension<AppComponents>()!
+                  .metric(context, label: 'TIME', value: '42 ms'),
+        ),
+      );
 
-        expect(find.text('TIME: '), findsOneWidget);
-        expect(find.text('42 ms'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(find.text('TIME: '), findsOneWidget);
+      expect(find.text('42 ms'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
-    testWidgets(
-      'renders SIZE label and value, no exception',
-      (tester) async {
-        await _pumpSlot(
-          tester,
-          Builder(
-            builder: (context) =>
-                Theme.of(context).extension<AppComponents>()!.metric(
-                  context,
-                  label: 'SIZE',
-                  value: '1.2 KB',
-                ),
-          ),
-        );
+    testWidgets('renders SIZE label and value, no exception', (tester) async {
+      await _pumpSlot(
+        tester,
+        Builder(
+          builder: (context) =>
+              Theme.of(context)
+                  .extension<AppComponents>()!
+                  .metric(context, label: 'SIZE', value: '1.2 KB'),
+        ),
+      );
 
-        expect(find.text('SIZE: '), findsOneWidget);
-        expect(find.text('1.2 KB'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(find.text('SIZE: '), findsOneWidget);
+      expect(find.text('1.2 KB'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
-    testWidgets(
-      'appends unit to value when unit is provided',
-      (tester) async {
-        await _pumpSlot(
-          tester,
-          Builder(
-            builder: (context) =>
-                Theme.of(context).extension<AppComponents>()!.metric(
-                  context,
-                  label: 'TIME',
-                  value: '100',
-                  unit: 'ms',
-                ),
-          ),
-        );
+    testWidgets('appends unit to value when unit is provided', (tester) async {
+      await _pumpSlot(
+        tester,
+        Builder(
+          builder: (context) =>
+              Theme.of(context)
+                  .extension<AppComponents>()!
+                  .metric(context, label: 'TIME', value: '100', unit: 'ms'),
+        ),
+      );
 
-        expect(find.text('TIME: '), findsOneWidget);
-        expect(find.text('100 ms'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(find.text('TIME: '), findsOneWidget);
+      expect(find.text('100 ms'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -259,61 +235,79 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('ResponseSection metadata row via slots', () {
-    testWidgets(
-      'STATUS, TIME, SIZE labels all appear in the metadata row',
-      (tester) async {
-        const tabId = 'slotTab1';
-        const tab = HttpRequestTabEntity(
-          tabId: tabId,
-          config: HttpRequestConfigEntity(id: tabId),
-          response: HttpResponseEntity(
-            statusCode: 201,
-            body: '{"ok":true}',
-            headers: {},
-            durationMs: 55,
-          ),
-        );
-        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-        addTearDown(bloc.close);
-        final controller = CodeLineEditingController();
-        addTearDown(controller.dispose);
+    testWidgets('STATUS, TIME, SIZE labels all appear in the metadata row', (
+      tester,
+    ) async {
+      const tabId = 'slotTab1';
+      const tab = HttpRequestTabEntity(
+        tabId: tabId,
+        config: HttpRequestConfigEntity(id: tabId),
+        response: HttpResponseEntity(
+          statusCode: 201,
+          body: '{"ok":true}',
+          headers: {},
+          durationMs: 55,
+        ),
+      );
+      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: brutalistTheme(Brightness.light),
-            home: Scaffold(
-              body: MultiBlocProvider(
-                providers: [
-                  BlocProvider.value(value: bloc),
-                  BlocProvider<SettingsBloc>(
-                    create: (_) => _settingsBloc(),
-                  ),
-                  BlocProvider<CollectionsBloc>(
-                    create: (_) => _FakeCollectionsBloc(),
-                  ),
-                  BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
-                ],
-                child: ResponseSection(
-                  tabId: tabId,
-                  responseController: controller,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          home: Scaffold(
+            body: MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: bloc),
+                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+                BlocProvider<CollectionsBloc>(
+                  create: (_) => _FakeCollectionsBloc(),
                 ),
+                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+              ],
+              child: ResponseSection(
+                tabId: tabId,
+                responseController: controller,
               ),
             ),
           ),
-        );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 300)),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
 
-        // The three slot labels must all be present.
-        expect(find.text('STATUS: '), findsOneWidget);
-        expect(find.text('TIME: '), findsOneWidget);
-        expect(find.text('SIZE: '), findsOneWidget);
-        // Status code value.
-        expect(find.text('201'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      // The three slot labels must all be present.
+      expect(find.text('STATUS: '), findsOneWidget);
+      expect(find.text('TIME: '), findsOneWidget);
+      expect(find.text('SIZE: '), findsOneWidget);
+      // Status code value.
+      expect(find.text('201'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      bloc.add(
+        UpdateTab(
+          tab.copyWith(
+            response: const HttpResponseEntity(
+              statusCode: 0,
+              body: 'Connection refused',
+              headers: {},
+              durationMs: 0,
+            ),
+          ),
+        ),
+      );
+      await tester.idle(); // Deliver the bloc event before the first frame.
+      await tester.pump();
+      expect(find.text('No HTTP response').hitTestable(), findsOneWidget);
+      expect(find.text('STATUS: '), findsNothing);
+      expect(find.text('TIME: '), findsNothing);
+      expect(find.text('SIZE: '), findsNothing);
+      expect(find.byTooltip('Copy response'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
   });
 }

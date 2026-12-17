@@ -7,10 +7,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
@@ -18,12 +18,14 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_menu.dart'
     show renameOpenTabsForNode;
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Touch-first replacement for the three-dot context menu. Opened via long-
 /// press on a collection node when `BuildContext.isPhone` is true. Exposes
@@ -36,6 +38,7 @@ class NodeActionSheet {
       context: context,
       backgroundColor: Colors.transparent,
       useSafeArea: true,
+      isScrollControlled: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(context.appShape.sheetRadius),
@@ -50,7 +53,7 @@ class NodeActionSheet {
           ),
           child: ColoredBox(
             color: Theme.of(sheetContext).scaffoldBackgroundColor,
-            child: _SheetBody(node: node),
+            child: SingleChildScrollView(child: _SheetBody(node: node)),
           ),
         ),
       ),
@@ -59,7 +62,7 @@ class NodeActionSheet {
 }
 
 class _SheetBody extends StatelessWidget {
-  const _SheetBody({required this.node});
+  const new({required this.node});
   final CollectionNodeEntity node;
 
   @override
@@ -109,15 +112,25 @@ class _SheetBody extends StatelessWidget {
           if (node.isFolder && node.config == null)
             _Action(
               icon: node.isFavorite ? Icons.star_border : Icons.star,
-              label: node.isFavorite ? 'UNFAVORITE' : 'FAVORITE',
+              label: node.isFavorite
+                  ? context.l10n.unfavorite
+                  : context.l10n.favorite,
               onTap: () {
                 context.read<CollectionsBloc>().add(ToggleFavorite(node.id));
                 Navigator.of(context).pop();
               },
             ),
           _Action(
+            icon: Icons.label_outline,
+            label: context.l10n.workTags,
+            onTap: () {
+              Navigator.of(context).pop();
+              unawaited(editTags(context, node.id));
+            },
+          ),
+          _Action(
             icon: Icons.edit,
-            label: 'RENAME',
+            label: context.l10n.rename,
             onTap: () {
               final bloc = context.read<CollectionsBloc>();
               final tabsBloc = context.read<TabsBloc>();
@@ -125,7 +138,7 @@ class _SheetBody extends StatelessWidget {
               unawaited(
                 NamePromptDialog.show(
                   context,
-                  title: 'RENAME',
+                  title: context.l10n.rename,
                   initialText: node.name,
                   onConfirm: (name) {
                     bloc.add(RenameNode(node.id, name));
@@ -139,17 +152,20 @@ class _SheetBody extends StatelessWidget {
           ),
           _Action(
             icon: Icons.description_outlined,
-            label: 'EDIT DESCRIPTION',
+            label: context.l10n.editDescription,
             onTap: () {
               final bloc = context.read<CollectionsBloc>();
               Navigator.of(context).pop();
               unawaited(
                 NamePromptDialog.show(
                   context,
-                  title: 'DESCRIPTION',
+                  title: context.l10n.description,
                   initialText: node.description ?? '',
-                  hintText:
-                      'Notes for this ${node.isFolder ? 'folder' : 'request'}',
+                  hintText: context.l10n.notes(
+                    node.isFolder
+                        ? context.l10n.folder
+                        : context.l10n.requestNoun,
+                  ),
                   allowEmpty: true,
                   multiline: true,
                   onConfirm: (text) =>
@@ -161,15 +177,15 @@ class _SheetBody extends StatelessWidget {
           if (node.isFolder)
             _Action(
               icon: Icons.create_new_folder,
-              label: 'ADD SUBFOLDER',
+              label: context.l10n.addSubfolder,
               onTap: () {
                 final bloc = context.read<CollectionsBloc>();
                 Navigator.of(context).pop();
                 unawaited(
                   NamePromptDialog.show(
                     context,
-                    title: 'ADD SUBFOLDER',
-                    confirmLabel: 'ADD',
+                    title: context.l10n.addSubfolder,
+                    confirmLabel: context.l10n.add,
                     onConfirm: (name) =>
                         bloc.add(AddFolder(name, parentId: node.id)),
                   ),
@@ -179,7 +195,7 @@ class _SheetBody extends StatelessWidget {
           if (node.isFolder)
             _Action(
               icon: Icons.data_object,
-              label: 'VARIABLES',
+              label: context.l10n.variables,
               onTap: () {
                 Navigator.of(context).pop();
                 unawaited(CollectionVariablesDialog.show(context, node));
@@ -187,7 +203,7 @@ class _SheetBody extends StatelessWidget {
             ),
           _Action(
             icon: Icons.drive_file_move_outline,
-            label: 'MOVE TO...',
+            label: context.l10n.moveTo,
             onTap: () {
               final bloc = context.read<CollectionsBloc>();
               Navigator.of(context).pop();
@@ -196,7 +212,7 @@ class _SheetBody extends StatelessWidget {
           ),
           _Action(
             icon: Icons.file_download,
-            label: 'EXPORT TO POSTMAN',
+            label: context.l10n.exportPostman,
             onTap: () {
               // Live re-fetch BEFORE popping: while the search filter is
               // active this sheet holds a filtered copy (children pruned to
@@ -208,7 +224,7 @@ class _SheetBody extends StatelessWidget {
           ),
           _Action(
             icon: Icons.article_outlined,
-            label: 'EXPORT AS API DOCS…',
+            label: context.l10n.exportDocsMenu,
             onTap: () {
               final live = _liveNode(context, node);
               Navigator.of(context).pop();
@@ -217,7 +233,7 @@ class _SheetBody extends StatelessWidget {
           ),
           _Action(
             icon: Icons.delete_outline,
-            label: 'DELETE',
+            label: context.l10n.delete,
             isDestructive: true,
             onTap: () => deleteNodeWithUndo(
               context,
@@ -233,7 +249,7 @@ class _SheetBody extends StatelessWidget {
 }
 
 class _Action extends StatelessWidget {
-  const _Action({
+  const new({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -318,7 +334,7 @@ class _MoveToSheet {
                         children: [
                           Expanded(
                             child: Text(
-                              'MOVE "${source.name}" TO...',
+                              context.l10n.moveNamed(source.name),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -344,7 +360,7 @@ class _MoveToSheet {
                           if (index == 0) {
                             return _Action(
                               icon: Icons.home_outlined,
-                              label: 'ROOT (TOP LEVEL)',
+                              label: context.l10n.root,
                               onTap: () {
                                 bloc.add(MoveNode(source.id, null));
                                 Navigator.of(sheetContext).pop();
@@ -393,7 +409,7 @@ class _MoveToSheet {
 }
 
 class _FolderEntry {
-  const _FolderEntry({required this.node, required this.depth});
+  const new({required this.node, required this.depth});
   final CollectionNodeEntity node;
   final int depth;
 }
@@ -421,6 +437,6 @@ Future<void> _exportNode(BuildContext context, CollectionNodeEntity node) {
       debugLabel: 'export.postmanCollection',
     ),
     fileName: '${slugFilename(node.name)}.postman_collection.json',
-    dialogTitle: 'EXPORT COLLECTION',
+    dialogTitle: context.l10n.exportCollection,
   );
 }

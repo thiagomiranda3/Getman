@@ -13,10 +13,10 @@ void main() {
   });
 
   test('learns complete keys before incomplete values and closing braces', () {
-    expect(
-      extractJsonFieldCounts('{"user": {"email":'),
-      {'user': 1, 'email': 1},
-    );
+    expect(extractJsonFieldCounts('{"user": {"email":'), {
+      'user': 1,
+      'email': 1,
+    });
     expect(extractJsonFieldCounts('{"incomplete'), isEmpty);
     expect(extractJsonFieldCounts('{"noColon"'), isEmpty);
   });
@@ -34,17 +34,14 @@ void main() {
     expect(extractJsonFieldCounts('["notAKey": 1]'), isEmpty);
     expect(extractJsonFieldCounts('"notAKey": 1'), isEmpty);
     expect(extractJsonFieldCounts(r'{"bad\q": 1}'), isEmpty);
-    expect(extractJsonFieldCounts('{"real": "value": "fake": 1}'), {
-      'real': 1,
-    });
+    expect(extractJsonFieldCounts('{"real": "value": "fake": 1}'), {'real': 1});
     expect(extractJsonFieldCounts('{"": 1}'), isEmpty);
   });
 
   test('stops at malformed string values before learning subsequent keys', () {
-    expect(
-      extractJsonFieldCounts(r'{"valid":"bad\q","later":1}'),
-      {'valid': 1},
-    );
+    expect(extractJsonFieldCounts(r'{"valid":"bad\q","later":1}'), {
+      'valid': 1,
+    });
   });
 
   test('continues learning after opaque unquoted variable values', () {
@@ -55,10 +52,10 @@ void main() {
       ),
       {'id': 1, 'name': 1, 'items': 1, 'nested': 1},
     );
-    expect(
-      extractJsonFieldCounts('{"value": {{"fake":1}}, "real": 2}'),
-      {'value': 1, 'real': 1},
-    );
+    expect(extractJsonFieldCounts('{"value": {{"fake":1}}, "real": 2}'), {
+      'value': 1,
+      'real': 1,
+    });
     expect(extractJsonFieldCounts('{{key}}: 1'), isEmpty);
     expect(extractJsonFieldCounts('{"value": {{incomplete'), {'value': 1});
   });

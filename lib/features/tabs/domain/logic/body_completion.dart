@@ -12,7 +12,7 @@ enum BodyCompletionKind { field, variable }
 /// Immutable replacement plan; offsets use the editor's UTF-16 coordinates.
 class BodyCompletionTarget extends Equatable {
   /// Creates a replacement plan for the current editor snapshot.
-  const BodyCompletionTarget({
+  const new({
     required this.kind,
     required this.query,
     required this.replaceStart,
@@ -135,13 +135,13 @@ BodyCompletionTarget? _variableTarget(String text, int caret) {
 enum _Slot { key, colon, value, comma }
 
 class _Frame {
-  _Frame({required this.object}) : slot = object ? _Slot.key : _Slot.value;
+  new({required this.object}) : slot = object ? _Slot.key : _Slot.value;
   final bool object;
   _Slot slot;
 }
 
 class _JsonContext {
-  _JsonContext(this.text, this.caret, {required this.explicit});
+  new(this.text, this.caret, {required this.explicit});
 
   final String text;
   final int caret;
@@ -275,10 +275,7 @@ class _JsonContext {
     if (closed) index++;
     if (caret > start && caret <= contentEnd) {
       if (slot == _Slot.value) {
-        return (
-          target: explicit ? _emptyVariable(caret) : null,
-          valid: false,
-        );
+        return (target: explicit ? _emptyVariable(caret) : null, valid: false);
       }
       final prefix = _decodeString('${text.substring(start, caret)}"');
       if (prefix == null) return (target: null, valid: false);

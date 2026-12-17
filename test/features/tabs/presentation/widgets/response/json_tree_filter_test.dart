@@ -6,6 +6,24 @@ import 'package:getman/features/tabs/presentation/widgets/response/json_tree_vie
 
 void main() {
   group('filterJsonTree', () {
+    test('over-budget matches still count and later shallow matches fit', () {
+      final result = filterJsonTree(
+        data: {
+          'a': [
+            {'x': 'found'},
+          ],
+          'b.b': 'found',
+          'list': ['found', 'found'],
+        },
+        query: 'found',
+        maxRevealed: 2,
+      );
+      expect(result.matchCount, 4);
+      expect(result.matchedPaths, {r'$["b.b"]'});
+      expect(result.ancestorPaths, isEmpty);
+      expect(result.truncated, isTrue);
+    });
+
     final data = {
       'user': {
         'name': 'Ada Lovelace',
@@ -62,9 +80,7 @@ void main() {
     });
 
     test('reveal cap truncates but still counts every match', () {
-      final big = {
-        for (var i = 0; i < 600; i++) 'match_key_$i': i,
-      };
+      final big = {for (var i = 0; i < 600; i++) 'match_key_$i': i};
       final r = filterJsonTree(data: big, query: 'match_key');
       expect(r.matchCount, 600);
       expect(r.truncated, isTrue);
@@ -178,10 +194,11 @@ void main() {
         expanded: {r'$.user', r'$.user.address', r'$.other'},
         filter: filter,
       );
-      expect(
-        nodes.map((n) => n.path).toList(),
-        [r'$.user', r'$.user.address', r'$.user.address.zip'],
-      );
+      expect(nodes.map((n) => n.path).toList(), [
+        r'$.user',
+        r'$.user.address',
+        r'$.user.address.zip',
+      ]);
     });
 
     test('descendants of a matched container stay visible when expanded', () {
@@ -191,17 +208,15 @@ void main() {
         expanded: {r'$.user', r'$.user.address'},
         filter: filter,
       );
-      expect(
-        nodes.map((n) => n.path).toList(),
-        [r'$.user', r'$.user.address', r'$.user.address.zip'],
-      );
+      expect(nodes.map((n) => n.path).toList(), [
+        r'$.user',
+        r'$.user.address',
+        r'$.user.address.zip',
+      ]);
     });
 
     test('null filter behaves exactly as before', () {
-      final nodes = flattenVisibleJsonTree(
-        data: data,
-        expanded: <String>{},
-      );
+      final nodes = flattenVisibleJsonTree(data: data, expanded: <String>{});
       expect(nodes.map((n) => n.path).toList(), [r'$.user', r'$.other']);
     });
   });
@@ -285,11 +300,7 @@ void main() {
       expect(unbounded.matchCount, 1);
       expect(unbounded.truncated, isFalse);
 
-      final capped = filterJsonTree(
-        data: data,
-        query: 'needle',
-        maxDepth: 4,
-      );
+      final capped = filterJsonTree(data: data, query: 'needle', maxDepth: 4);
       expect(capped.matchCount, 0);
       expect(capped.matchedPaths, isEmpty);
       expect(capped.truncated, isTrue);
@@ -311,9 +322,7 @@ void main() {
         'flag truncation (nothing was skipped)', () {
       final r = filterJsonTree(
         data: {
-          'a': {
-            'b': <String, Object?>{},
-          },
+          'a': {'b': <String, Object?>{}},
         },
         query: 'zzz',
         maxDepth: 2,

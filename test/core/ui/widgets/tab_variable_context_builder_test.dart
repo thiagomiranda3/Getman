@@ -2,10 +2,10 @@
 // correctly assembles a LayeredVariableContext from live bloc state (env vars +
 // collection-node vars for the tab's linked node).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -27,30 +27,28 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class _MockCollectionsRepository extends Mock
-    implements CollectionsRepository {}
+class _MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   setUpAll(() {
@@ -149,9 +147,7 @@ void main() {
     // CollectionsBloc: seeded with the node carrying 'path' = '/v1'.
     final collectionsRepo = _MockCollectionsRepository();
     when(collectionsRepo.getCollections).thenAnswer((_) async => const []);
-    when(
-      () => collectionsRepo.saveCollections(any()),
-    ).thenAnswer((_) async {});
+    when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
 
     final collectionsBloc = CollectionsBloc(
       getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),

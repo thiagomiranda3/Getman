@@ -12,3 +12,6 @@ PRODUCT_BUNDLE_IDENTIFIER = br.com.tommiranda.getman
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 br.com.tommiranda. All rights reserved.
+
+// Preserve MediaKit's FlutterTexture reference through the Intel link.
+LD[arch=x86_64][sdk=macosx27*] = $(SRCROOT)/Flutter/link_media_kit_intel.py

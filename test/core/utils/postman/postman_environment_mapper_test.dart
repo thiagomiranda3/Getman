@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -10,9 +11,9 @@ void main() {
         name: 'Staging',
         variables: const {'host': 'staging.api', 'token': 'abc'},
       );
-      final decoded =
-          jsonDecode(PostmanEnvironmentMapper.toJson(env))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanEnvironmentMapper.toJson(env),
+      ) as Map<String, dynamic>;
       expect(decoded['name'], 'Staging');
       expect(decoded['_postman_variable_scope'], 'environment');
       expect(decoded['id'], isA<String>());
@@ -30,9 +31,9 @@ void main() {
         variables: const {'host': 'staging.api', 'token': 's3cr3t'},
         secretKeys: const {'token'},
       );
-      final decoded =
-          jsonDecode(PostmanEnvironmentMapper.toJson(env))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanEnvironmentMapper.toJson(env),
+      ) as Map<String, dynamic>;
       final values = (decoded['values'] as List).cast<Map<String, dynamic>>();
 
       final tokenEntry = values.firstWhere((v) => v['key'] == 'token');
@@ -144,30 +145,24 @@ void main() {
       );
     });
 
-    test(
-      'throws FormatException when the top-level value is not an object '
-      'or array',
-      () {
-        expect(
-          () => PostmanEnvironmentMapper.fromJson('42'),
-          throwsFormatException,
-        );
-      },
-    );
+    test('throws FormatException when the top-level value is not an object '
+        'or array', () {
+      expect(
+        () => PostmanEnvironmentMapper.fromJson('42'),
+        throwsFormatException,
+      );
+    });
 
-    test(
-      'throws FormatException for a JSON object that is not a Postman '
-      'environment (no "values" list, no _postman_variable_scope)',
-      () {
-        expect(
-          () => PostmanEnvironmentMapper.fromJson('{"foo": "bar"}'),
-          throwsFormatException,
-          reason:
-              'importing a random JSON object must not silently report '
-              '"Imported 1 environment(s)" with a junk env',
-        );
-      },
-    );
+    test('throws FormatException for a JSON object that is not a Postman '
+        'environment (no "values" list, no _postman_variable_scope)', () {
+      expect(
+        () => PostmanEnvironmentMapper.fromJson('{"foo": "bar"}'),
+        throwsFormatException,
+        reason:
+            'importing a random JSON object must not silently report '
+            '"Imported 1 environment(s)" with a junk env',
+      );
+    });
 
     test(
       'accepts an object with _postman_variable_scope but no "values" list',
@@ -180,19 +175,16 @@ void main() {
       },
     );
 
-    test(
-      'throws FormatException when an array item is not a Postman '
-      'environment',
-      () {
-        expect(
-          () => PostmanEnvironmentMapper.fromJson(
-            '[{"name": "A", "values": [{"key":"x","value":"1"}]}, '
-            '{"junk": true}]',
-          ),
-          throwsFormatException,
-        );
-      },
-    );
+    test('throws FormatException when an array item is not a Postman '
+        'environment', () {
+      expect(
+        () => PostmanEnvironmentMapper.fromJson(
+          '[{"name": "A", "values": [{"key":"x","value":"1"}]}, '
+          '{"junk": true}]',
+        ),
+        throwsFormatException,
+      );
+    });
   });
 
   group('round-trip', () {

@@ -4,16 +4,13 @@
 // Failures keep the window visible instead of leaving an invisible failed boot.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class StartupGate extends StatefulWidget {
-  const StartupGate({
-    required this.settings,
-    required this.initialize,
-    super.key,
-  });
+  const new({required this.settings, required this.initialize, super.key});
 
   final SettingsEntity settings;
   final Future<Widget> Function() initialize;
@@ -55,6 +52,10 @@ class _StartupGateState extends State<StartupGate> {
     final settings = widget.settings;
     return MaterialApp(
       title: 'GETMAN',
+      locale: languageOverride(settings.languageCode),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localeListResolutionCallback: resolveLanguage,
       debugShowCheckedModeBanner: false,
       themeAnimationDuration: Duration.zero,
       theme: resolveThemeData(
@@ -65,7 +66,7 @@ class _StartupGateState extends State<StartupGate> {
       home: Scaffold(
         body: Center(
           child: _failed
-              ? const Text('Unable to start Getman. Please restart the app.')
+              ? Builder(builder: (context) => Text(context.l10n.startupFailed))
               : const CircularProgressIndicator(),
         ),
       ),

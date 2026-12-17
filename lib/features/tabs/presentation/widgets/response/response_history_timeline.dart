@@ -5,19 +5,20 @@
 // Selecting one dispatches ViewResponseHistoryEntry, which swaps the
 // displayed response without mutating the history itself. Hidden entirely
 // below two history entries.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Time-travel control for the response metadata row: a dropdown of recent
 /// responses (newest-first). Selecting one swaps the displayed response via
 /// [ViewResponseHistoryEntry]. Hidden when fewer than two responses exist.
 class ResponseHistoryTimeline extends StatelessWidget {
-  const ResponseHistoryTimeline({
+  const new({
     required this.tabId,
     required this.history,
     required this.viewedHistoryEntryId,
@@ -57,7 +58,7 @@ class ResponseHistoryTimeline extends StatelessWidget {
 
     return PopupMenuButton<String>(
       key: const ValueKey('response_history_button'),
-      tooltip: 'Response history',
+      tooltip: context.l10n.responseHistory,
       onSelected: (id) => context.read<TabsBloc>().add(
         ViewResponseHistoryEntry(tabId: tabId, entryId: id),
       ),
@@ -67,7 +68,7 @@ class ResponseHistoryTimeline extends StatelessWidget {
             value: history[i].id,
             child: _MenuRow(
               entry: history[i],
-              label: i == 0 ? 'Latest' : '#${i + 1}',
+              label: i == 0 ? context.l10n.latest : '#${i + 1}',
               selected: i == currentIndex,
               clock: _clock(history[i].capturedAt),
             ),
@@ -99,7 +100,9 @@ class ResponseHistoryTimeline extends StatelessWidget {
             ),
             SizedBox(width: layout.tabSpacing),
             Text(
-              viewingOld ? 'HISTORY: #${currentIndex + 1}' : 'HISTORY',
+              viewingOld
+                  ? context.l10n.historyIndex(currentIndex + 1)
+                  : context.l10n.history,
               style: TextStyle(
                 color: theme.colorScheme.onSurface,
                 fontSize: layout.fontSizeSmall,
@@ -119,7 +122,7 @@ class ResponseHistoryTimeline extends StatelessWidget {
 }
 
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({
+  const new({
     required this.entry,
     required this.label,
     required this.selected,

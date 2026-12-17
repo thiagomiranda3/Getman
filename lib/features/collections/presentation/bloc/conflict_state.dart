@@ -9,7 +9,7 @@ import 'package:getman/features/collections/domain/entities/file_conflict.dart';
 enum ConflictStatus { initial, loading, ready, resolving, done, error }
 
 class ConflictState extends Equatable {
-  const ConflictState({
+  const new({
     this.status = ConflictStatus.initial,
     this.conflicts = const [],
     this.batch = 0,

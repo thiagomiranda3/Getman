@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_filter.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 
@@ -144,10 +144,7 @@ void main() {
         'a': 1,
         'b': {'c': 2},
       };
-      final nodes = flattenVisibleJsonTree(
-        data: data,
-        expanded: {r'$.b'},
-      );
+      final nodes = flattenVisibleJsonTree(data: data, expanded: {r'$.b'});
       expect(nodes.map((n) => n.path).toList(), [r'$.a', r'$.b', r'$.b.c']);
     });
 
@@ -476,26 +473,23 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets(
-      'copy path on a key the grammar cannot express refuses with a '
-      'snackbar and copies nothing',
-      (tester) async {
-        final clips = mockClipboard(tester);
-        await tester.pumpWidget(_host(const {'a]b': 1}));
+    testWidgets('copy path on a key the grammar cannot express refuses with a '
+        'snackbar and copies nothing', (tester) async {
+      final clips = mockClipboard(tester);
+      await tester.pumpWidget(_host(const {'a]b': 1}));
 
-        await tester.tap(find.byKey(const ValueKey(r'tree_menu_$["a]b"]')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Copy path'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(r'tree_menu_$["a]b"]')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy path'));
+      await tester.pumpAndSettle();
 
-        expect(clips, isEmpty);
-        expect(
-          find.text('This key cannot be expressed as a JSON path'),
-          findsOneWidget,
-        );
-        await tester.pump(const Duration(seconds: 3));
-      },
-    );
+      expect(clips, isEmpty);
+      expect(
+        find.text('This key cannot be expressed as a JSON path'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+    });
   });
 
   group('kTreeMaxDepth depth guard (I10)', () {
@@ -530,10 +524,12 @@ void main() {
         expanded: plan.containerPaths,
         maxDepth: 3,
       );
-      expect(
-        nodes.map((n) => n.label).toList(),
-        ['[0]', '[0]', '[0]', '[nested too deep — 3 more levels]'],
-      );
+      expect(nodes.map((n) => n.label).toList(), [
+        '[0]',
+        '[0]',
+        '[0]',
+        '[nested too deep — 3 more levels]',
+      ]);
       expect(nodes.last.path, r'$[0][0][0]#truncated');
     });
 
@@ -581,10 +577,7 @@ void main() {
         MaterialApp(
           theme: brutalistTheme(Brightness.light),
           home: Scaffold(
-            body: JsonTreeView(
-              data: jsonDecode('[[[[[[1]]]]]]'),
-              maxDepth: 3,
-            ),
+            body: JsonTreeView(data: jsonDecode('[[[[[[1]]]]]]'), maxDepth: 3),
           ),
         ),
       );
@@ -592,10 +585,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tree_expand_all')));
       await tester.pumpAndSettle();
 
-      expect(
-        _row('[nested too deep — 3 more levels]'),
-        findsOneWidget,
-      );
+      expect(_row('[nested too deep — 3 more levels]'), findsOneWidget);
       // Three real rows get a menu; the marker leaf does not.
       expect(find.byType(PopupMenuButton<String>), findsNWidgets(3));
       expect(

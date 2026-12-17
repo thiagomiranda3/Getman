@@ -6,7 +6,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -14,6 +13,7 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_components.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -37,19 +37,19 @@ import 'package:re_editor/re_editor.dart';
 // Mocks
 // ---------------------------------------------------------------------------
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -57,7 +57,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 // ---------------------------------------------------------------------------
@@ -159,9 +159,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   // -------------------------------------------------------------------------
@@ -226,67 +224,60 @@ void main() {
       // Complete the in-flight request before tearDown runs bloc.close() so
       // the bloc can drain without hanging.
       completer.completeError(
-        const NetworkFailure(
-          'cancelled',
-          type: NetworkFailureType.cancelled,
-        ),
+        const NetworkFailure('cancelled', type: NetworkFailureType.cancelled),
       );
       // Let the error propagate through the bloc handler.
       await tester.pump();
     },
   );
 
-  testWidgets(
-    'isSending tab pending skeleton has Semantics liveRegion label',
-    (tester) async {
-      const tabId = 'tabPendingSem';
-      final completer = Completer<HttpResponseEntity>();
-      when(
-        () => sendRequestUseCase(
-          config: any(named: 'config'),
-          envVars: any(named: 'envVars'),
-          cancelHandle: any(named: 'cancelHandle'),
-        ),
-      ).thenAnswer((_) => completer.future);
+  testWidgets('isSending tab pending skeleton has Semantics liveRegion label', (
+    tester,
+  ) async {
+    const tabId = 'tabPendingSem';
+    final completer = Completer<HttpResponseEntity>();
+    when(
+      () => sendRequestUseCase(
+        config: any(named: 'config'),
+        envVars: any(named: 'envVars'),
+        cancelHandle: any(named: 'cancelHandle'),
+      ),
+    ).thenAnswer((_) => completer.future);
 
-      const tab = HttpRequestTabEntity(
-        tabId: tabId,
-        config: HttpRequestConfigEntity(id: tabId),
-      );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
+    const tab = HttpRequestTabEntity(
+      tabId: tabId,
+      config: HttpRequestConfigEntity(id: tabId),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
 
-      bloc.add(const SendRequest(tabId: tabId));
-      await bloc.stream.firstWhere((s) {
-        final t = s.tabs.firstWhere(
-          (x) => x.tabId == tabId,
-          orElse: () => const HttpRequestTabEntity(
-            tabId: '_none',
-            config: HttpRequestConfigEntity(id: '_none'),
-          ),
-        );
-        return t.isSending;
-      });
-
-      final controller = CodeLineEditingController();
-      addTearDown(controller.dispose);
-
-      await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
-
-      // Brutalist theme: BrutalPressIndicator wraps the skeleton in Semantics.
-      expect(find.byType(BrutalPressIndicator), findsOneWidget);
-      expect(
-        tester.getSemantics(find.byType(BrutalPressIndicator)),
-        matchesSemantics(label: 'PRINTING…', isLiveRegion: true),
-      );
-
-      completer.completeError(
-        const NetworkFailure(
-          'cancelled',
-          type: NetworkFailureType.cancelled,
+    bloc.add(const SendRequest(tabId: tabId));
+    await bloc.stream.firstWhere((s) {
+      final t = s.tabs.firstWhere(
+        (x) => x.tabId == tabId,
+        orElse: () => const HttpRequestTabEntity(
+          tabId: '_none',
+          config: HttpRequestConfigEntity(id: '_none'),
         ),
       );
-      await tester.pump();
-    },
-  );
+      return t.isSending;
+    });
+
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+
+    await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
+
+    // Brutalist theme: BrutalPressIndicator wraps the skeleton in Semantics.
+    expect(find.byType(BrutalPressIndicator), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byType(BrutalPressIndicator)),
+      matchesSemantics(label: 'PRINTING…', isLiveRegion: true),
+    );
+
+    completer.completeError(
+      const NetworkFailure('cancelled', type: NetworkFailureType.cancelled),
+    );
+    await tester.pump();
+  });
 }

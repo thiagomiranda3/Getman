@@ -13,7 +13,7 @@ import 'package:getman/features/environments/domain/entities/environment_entity.
 
 /// A version-agnostic view of an OpenAPI 3.x / Swagger 2.0 spec.
 class NormalizedApi extends Equatable {
-  const NormalizedApi({
+  const new({
     required this.title,
     this.servers = const [],
     this.operations = const [],
@@ -28,11 +28,7 @@ class NormalizedApi extends Equatable {
 }
 
 class NormalizedServer extends Equatable {
-  const NormalizedServer({
-    required this.url,
-    this.description,
-    this.variables = const {},
-  });
+  const new({required this.url, this.description, this.variables = const {}});
 
   /// May contain `{var}` server-variable templates.
   final String url;
@@ -46,7 +42,7 @@ class NormalizedServer extends Equatable {
 }
 
 class NormalizedParam extends Equatable {
-  const NormalizedParam({required this.name, this.value = ''});
+  const new({required this.name, this.value = ''});
   final String name;
   final String value;
 
@@ -55,7 +51,7 @@ class NormalizedParam extends Equatable {
 }
 
 class NormalizedBody extends Equatable {
-  const NormalizedBody({
+  const new({
     required this.bodyType,
     this.raw = '',
     this.contentType,
@@ -81,7 +77,7 @@ enum SecuritySchemeKind {
 }
 
 class NormalizedSecurityScheme extends Equatable {
-  const NormalizedSecurityScheme({required this.kind, this.apiKeyName});
+  const new({required this.kind, this.apiKeyName});
   final SecuritySchemeKind kind;
 
   /// The header/query parameter name for `apiKey` schemes.
@@ -92,7 +88,7 @@ class NormalizedSecurityScheme extends Equatable {
 }
 
 class NormalizedOperation extends Equatable {
-  const NormalizedOperation({
+  const new({
     required this.method,
     required this.path,
     required this.name,
@@ -141,11 +137,7 @@ class NormalizedOperation extends Equatable {
 /// secret env-var name to seed (empty) into every created environment, plus an
 /// optional human warning (e.g. unsupported OAuth2).
 class NormalizedAuth extends Equatable {
-  const NormalizedAuth({
-    required this.config,
-    this.secretVarName,
-    this.warning,
-  });
+  const new({required this.config, this.secretVarName, this.warning});
   final AuthConfig config;
   final String? secretVarName;
   final String? warning;
@@ -157,7 +149,7 @@ class NormalizedAuth extends Equatable {
 /// The product of an import: a single collection [root] node, the
 /// [environments] to create, and any non-fatal [warnings] to surface.
 class ImportResult extends Equatable {
-  const ImportResult({
+  const new({
     required this.root,
     this.environments = const [],
     this.warnings = const [],

@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_code_autocomplete.dart';
 import 'package:re_editor/re_editor.dart';
@@ -112,10 +112,7 @@ void main() {
       expect(value, isNotNull);
       expect(value!.input, 'ho');
       expect(value.prompts, isNotEmpty);
-      expect(
-        value.prompts.map((p) => p.word),
-        contains('host'),
-      );
+      expect(value.prompts.map((p) => p.word), contains('host'));
     });
 
     testWidgets('returns null on a non-collapsed selection', (tester) async {

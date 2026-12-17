@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
@@ -7,7 +8,7 @@ import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockHistoryRepository extends Mock implements HistoryRepository {}
+class MockHistoryRepository extends Mock implements HistoryRepository;
 
 void main() {
   late MockHistoryRepository mockRepository;
@@ -17,25 +18,19 @@ void main() {
     watchHistoryUseCase: WatchHistoryUseCase(mockRepository),
     deleteHistoryEntryUseCase: DeleteHistoryEntryUseCase(mockRepository),
     clearHistoryUseCase: ClearHistoryUseCase(mockRepository),
-    restoreHistoryEntriesUseCase: RestoreHistoryEntriesUseCase(
-      mockRepository,
-    ),
+    restoreHistoryEntriesUseCase: RestoreHistoryEntriesUseCase(mockRepository),
   );
 
   setUp(() {
     mockRepository = MockHistoryRepository();
     watchController = StreamController<List<HttpRequestConfigEntity>>();
-    when(
-      () => mockRepository.watchHistory(),
-    ).thenAnswer((_) => watchController.stream);
+    when(() => mockRepository.watchHistory())
+        .thenAnswer((_) => watchController.stream);
   });
 
   tearDown(() => watchController.close());
 
-  const tConfig = HttpRequestConfigEntity(
-    id: '1',
-    url: 'https://example.com',
-  );
+  const tConfig = HttpRequestConfigEntity(id: '1', url: 'https://example.com');
 
   test(
     'starts loading until the watch stream delivers the initial list',

@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +5,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -14,7 +14,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_cook
 import 'package:getman/features/tabs/presentation/widgets/response/response_headers_view.dart';
 
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -96,9 +96,7 @@ void main() {
 
       await tester.tap(button);
       await tester.pump();
-      expect(clips, [
-        'content-type: application/json\nx-request-id: abc-123',
-      ]);
+      expect(clips, ['content-type: application/json\nx-request-id: abc-123']);
       expect(find.text('Headers copied'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
     });
@@ -133,9 +131,7 @@ void main() {
 
       await tester.tap(button);
       await tester.pump();
-      expect(clips, [
-        'sessionId: abc123; Path=/; HttpOnly\nplain: 1',
-      ]);
+      expect(clips, ['sessionId: abc123; Path=/; HttpOnly\nplain: 1']);
       expect(find.text('Cookies copied'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
     });

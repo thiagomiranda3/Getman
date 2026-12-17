@@ -32,9 +32,8 @@ void main() {
     await enterUrl($, server.url);
 
     // CONNECT runs the initialize handshake + tools/list over real HTTP.
-    await $(
-      const ValueKey('mcp_connect_button'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('mcp_connect_button'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
 
     // Once connected, the panel lists the advertised tools.
     await $('Tools (1)').waitUntilVisible();
@@ -47,9 +46,8 @@ void main() {
     await pumpFrames($);
 
     // CALL with the default `{}` arguments → the mock echoes them back.
-    await $(
-      const ValueKey('mcp_call_button'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('mcp_call_button'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
 
     // The result header + view render once the call returns.
     await $('Result').waitUntilVisible();
@@ -57,9 +55,8 @@ void main() {
     expect(server.receivedMethods, contains('tools/call'));
 
     // DISCONNECT returns the panel to the not-connected prompt.
-    await $(
-      const ValueKey('mcp_connect_button'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('mcp_connect_button'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
     await pumpFrames($);
     await $(find.textContaining('Not connected')).waitUntilVisible();
   });

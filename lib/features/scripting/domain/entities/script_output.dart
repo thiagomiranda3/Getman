@@ -9,7 +9,7 @@ import 'package:getman/features/scripting/domain/entities/script_test_result.dar
 const _unchanged = Object();
 
 class ScriptOutput extends Equatable {
-  ScriptOutput({
+  new({
     Map<String, String> temporaryVariables = const {},
     ScriptPatch? environmentPatch,
     ScriptRequestPatch? requestPatch,

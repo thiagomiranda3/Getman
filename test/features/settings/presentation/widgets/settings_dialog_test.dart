@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
@@ -17,9 +17,9 @@ import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
-class _MockSaveSettings extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettings extends Mock implements SaveSettingsUseCase;
 
-class _MockCookieStore extends Mock implements CookieStore {}
+class _MockCookieStore extends Mock implements CookieStore;
 
 class _FakeUpdateRepository implements UpdateRepository {
   @override
@@ -187,33 +187,49 @@ void main() {
 
   group('numeric settings fields commit on blur/submit, not per keystroke', () {
     testWidgets(
-      'typing a partial value does not dispatch until blur',
+      'clamping twice to the same limit restores the effective value',
       (tester) async {
-        final (bloc, save) = _blocWithMock();
+        final bloc = _bloc();
         addTearDown(bloc.close);
         await _open(tester, bloc);
-
-        // "50" typed one keystroke at a time — the "5" midpoint must never
-        // reach the bloc (it would irreversibly trim the history box to 5
-        // if a send completed in that window).
-        await tester.enterText(
-          find.byKey(const ValueKey('history_limit_field')),
-          '5',
+        final field = find.byKey(
+          const ValueKey('response_history_limit_field'),
         );
-        await tester.pump();
-        verifyNever(() => save(any()));
-        expect(
-          bloc.state.settings.historyLimit,
-          const SettingsEntity().historyLimit,
-        );
-
-        FocusManager.instance.primaryFocus?.unfocus();
-        await tester.pumpAndSettle();
-
-        verify(() => save(any())).called(1);
-        expect(bloc.state.settings.historyLimit, 5);
+        for (final value in ['100', '101']) {
+          await tester.enterText(field, value);
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump();
+          expect(tester.widget<TextField>(field).controller!.text, '50');
+        }
       },
     );
+    testWidgets('typing a partial value does not dispatch until blur', (
+      tester,
+    ) async {
+      final (bloc, save) = _blocWithMock();
+      addTearDown(bloc.close);
+      await _open(tester, bloc);
+
+      // "50" typed one keystroke at a time — the "5" midpoint must never
+      // reach the bloc (it would irreversibly trim the history box to 5
+      // if a send completed in that window).
+      await tester.enterText(
+        find.byKey(const ValueKey('history_limit_field')),
+        '5',
+      );
+      await tester.pump();
+      verifyNever(() => save(any()));
+      expect(
+        bloc.state.settings.historyLimit,
+        const SettingsEntity().historyLimit,
+      );
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      verify(() => save(any())).called(1);
+      expect(bloc.state.settings.historyLimit, 5);
+    });
 
     testWidgets(
       'an out-of-range value is clamped on blur, the field echoes the '
@@ -383,6 +399,23 @@ void main() {
       expect(bloc.state.settings.verifySsl, isFalse);
     });
 
+    testWidgets('editing the proxy does not rebuild timeout fields', (
+      tester,
+    ) async {
+      final bloc = _bloc();
+      addTearDown(bloc.close);
+      await _open(tester, bloc, initialTab: SettingsTab.network);
+      final timeout = find.byKey(const ValueKey('receive_timeout_field'));
+      final before = tester.widget<TextField>(timeout);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'e.g. 127.0.0.1:8888'),
+        'localhost:8080',
+      );
+      await tester.pump();
+      expect(bloc.state.settings.proxyUrl, 'localhost:8080');
+      await tester.pump();
+      expect(tester.widget<TextField>(timeout), same(before));
+    });
     testWidgets('proxy field sets proxyUrl per keystroke; blank clears it', (
       tester,
     ) async {

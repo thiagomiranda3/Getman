@@ -7,15 +7,18 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/theme/themes/classic/classic_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/json_file_io.dart';
+
+import '../../support/test_file_picker.dart';
 
 const _pickerChannel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
 
 void main() {
+  installTestFilePicker();
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;
@@ -37,7 +40,10 @@ void main() {
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
+      MaterialApp(
+        theme: classicTheme(Brightness.light),
+        home: const Scaffold(body: SizedBox.shrink()),
+      ),
     );
     return tester.element(find.byType(SizedBox));
   }
@@ -46,7 +52,7 @@ void main() {
     test('large picked UTF-8 content round-trips through the worker', () async {
       final content = 'ação 🚀' * 20000;
       final bytes = utf8.encode(content);
-      final picked = PlatformFile(
+      final picked = TestPlatformFile(
         name: 'large.json',
         size: bytes.length,
         bytes: bytes,
@@ -57,7 +63,7 @@ void main() {
     test('prefers in-memory bytes over the path', () async {
       final onDisk = File('${tempDir.path}/a.json')
         ..writeAsStringSync('{"from":"disk"}');
-      final picked = PlatformFile(
+      final picked = TestPlatformFile(
         name: 'a.json',
         size: 16,
         path: onDisk.path,
@@ -69,12 +75,16 @@ void main() {
     test('falls back to reading the path when bytes are absent', () async {
       final onDisk = File('${tempDir.path}/b.json')
         ..writeAsStringSync('{"b":2}');
-      final picked = PlatformFile(name: 'b.json', size: 7, path: onDisk.path);
+      final picked = TestPlatformFile(
+        name: 'b.json',
+        size: 7,
+        path: onDisk.path,
+      );
       expect(await readPickedFile(picked), '{"b":2}');
     });
 
     test('returns null when the file has neither bytes nor path', () async {
-      final picked = PlatformFile(name: 'ghost.json', size: 0);
+      final picked = TestPlatformFile(name: 'ghost.json', size: 0);
       expect(await readPickedFile(picked), isNull);
     });
   });

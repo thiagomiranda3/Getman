@@ -8,7 +8,7 @@ import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockDio extends Mock implements Dio {}
+class _MockDio extends Mock implements Dio;
 
 ResponseBody _jsonBody(Map<String, dynamic> json, {int status = 200}) {
   final bytes = Uint8List.fromList(utf8.encode(jsonEncode(json)));
@@ -471,71 +471,65 @@ void main() {
     },
   );
 
-  test(
-    'connect completes when initialize arrives over an SSE stream that '
-    'stays open',
-    () async {
-      final controller = StreamController<Uint8List>();
-      stubPosts([
-        resp(
-          _openSseBody(controller),
-          headers: {
-            'mcp-session-id': ['sse-sess'],
-          },
-        ),
-        // initialized notification ack
-        resp(_jsonBody({'jsonrpc': '2.0'})),
-      ]);
-
-      final pending = service.connect('https://mcp.dev/');
-      controller.add(_sseFrame(_initResult()));
-
-      final conn = await pending.timeout(const Duration(seconds: 5));
-      expect(conn.session.sessionId, 'sse-sess');
-      expect(conn.session.serverName, 'demo');
-      await controller.close();
-    },
-  );
-
-  test(
-    'a server-initiated request with a colliding id is skipped and the real '
-    'reply that follows wins',
-    () async {
-      // Same id as the tools/call request, but no result/error: a
-      // server-initiated `ping` REQUEST, not the reply. Mistaking it for the
-      // reply produced a bogus "Malformed" error before the real reply.
-      final ping = {'jsonrpc': '2.0', 'id': 2, 'method': 'ping'};
-      final reply = {
-        'jsonrpc': '2.0',
-        'id': 2,
-        'result': {
-          'content': [
-            {'type': 'text', 'text': 'real'},
-          ],
+  test('connect completes when initialize arrives over an SSE stream that '
+      'stays open', () async {
+    final controller = StreamController<Uint8List>();
+    stubPosts([
+      resp(
+        _openSseBody(controller),
+        headers: {
+          'mcp-session-id': ['sse-sess'],
         },
-      };
-      stubPosts([
-        resp(
-          _jsonBody(_initResult()),
-          headers: {
-            'mcp-session-id': ['s1'],
-          },
-        ),
-        resp(_jsonBody({'jsonrpc': '2.0'})),
-        resp(
-          _rawBody(
-            'data: ${jsonEncode(ping)}\n\ndata: ${jsonEncode(reply)}\n\n',
-            'text/event-stream',
-          ),
-        ),
-      ]);
+      ),
+      // initialized notification ack
+      resp(_jsonBody({'jsonrpc': '2.0'})),
+    ]);
 
-      final conn = await service.connect('https://mcp.dev/');
-      final result = await conn.callTool('echo', const {});
-      expect(result.textBlocks, ['real']);
-      expect(result.isError, isFalse);
-    },
-  );
+    final pending = service.connect('https://mcp.dev/');
+    controller.add(_sseFrame(_initResult()));
+
+    final conn = await pending.timeout(const Duration(seconds: 5));
+    expect(conn.session.sessionId, 'sse-sess');
+    expect(conn.session.serverName, 'demo');
+    await controller.close();
+  });
+
+  test('a server-initiated request with a colliding id is skipped and the real '
+      'reply that follows wins', () async {
+    // Same id as the tools/call request, but no result/error: a
+    // server-initiated `ping` REQUEST, not the reply. Mistaking it for the
+    // reply produced a bogus "Malformed" error before the real reply.
+    final ping = {'jsonrpc': '2.0', 'id': 2, 'method': 'ping'};
+    final reply = {
+      'jsonrpc': '2.0',
+      'id': 2,
+      'result': {
+        'content': [
+          {'type': 'text', 'text': 'real'},
+        ],
+      },
+    };
+    stubPosts([
+      resp(
+        _jsonBody(_initResult()),
+        headers: {
+          'mcp-session-id': ['s1'],
+        },
+      ),
+      resp(_jsonBody({'jsonrpc': '2.0'})),
+      resp(
+        _rawBody(
+          'data: ${jsonEncode(ping)}\n\ndata: ${jsonEncode(reply)}\n\n',
+          'text/event-stream',
+        ),
+      ),
+    ]);
+
+    final conn = await service.connect('https://mcp.dev/');
+    final result = await conn.callTool('echo', const {});
+    expect(result.textBlocks, ['real']);
+    expect(result.isError, isFalse);
+  });
 
   test('a reply whose id is echoed as a String still matches', () async {
     final controller = StreamController<Uint8List>();
@@ -608,55 +602,52 @@ void main() {
     },
   );
 
-  test(
-    'a non-conformant error (string code / numeric message) surfaces the '
-    "server's text instead of a Dart TypeError",
-    () async {
-      stubPosts([
-        resp(
-          _jsonBody(_initResult()),
-          headers: {
-            'mcp-session-id': ['s1'],
-          },
-        ),
-        resp(_jsonBody({'jsonrpc': '2.0'})),
-        // String code: must not throw a cast error; the message survives.
-        resp(
-          _jsonBody({
-            'jsonrpc': '2.0',
-            'id': 2,
-            'error': {'code': 'TOOL_NOT_FOUND', 'message': 'no such tool'},
-          }),
-        ),
-        // Double code + numeric message: code truncates, message stringifies.
-        resp(
-          _jsonBody({
-            'jsonrpc': '2.0',
-            'id': 3,
-            'error': {'code': -32601.0, 'message': 404},
-          }),
-        ),
-      ]);
+  test('a non-conformant error (string code / numeric message) surfaces the '
+      "server's text instead of a Dart TypeError", () async {
+    stubPosts([
+      resp(
+        _jsonBody(_initResult()),
+        headers: {
+          'mcp-session-id': ['s1'],
+        },
+      ),
+      resp(_jsonBody({'jsonrpc': '2.0'})),
+      // String code: must not throw a cast error; the message survives.
+      resp(
+        _jsonBody({
+          'jsonrpc': '2.0',
+          'id': 2,
+          'error': {'code': 'TOOL_NOT_FOUND', 'message': 'no such tool'},
+        }),
+      ),
+      // Double code + numeric message: code truncates, message stringifies.
+      resp(
+        _jsonBody({
+          'jsonrpc': '2.0',
+          'id': 3,
+          'error': {'code': -32601.0, 'message': 404},
+        }),
+      ),
+    ]);
 
-      final conn = await service.connect('https://mcp.dev/');
-      await expectLater(
-        conn.listTools(),
-        throwsA(
-          isA<McpException>()
-              .having((e) => e.code, 'code', isNull)
-              .having((e) => e.message, 'message', contains('no such tool')),
-        ),
-      );
-      await expectLater(
-        conn.listTools(),
-        throwsA(
-          isA<McpException>()
-              .having((e) => e.code, 'code', -32601)
-              .having((e) => e.message, 'message', '404'),
-        ),
-      );
-    },
-  );
+    final conn = await service.connect('https://mcp.dev/');
+    await expectLater(
+      conn.listTools(),
+      throwsA(
+        isA<McpException>()
+            .having((e) => e.code, 'code', isNull)
+            .having((e) => e.message, 'message', contains('no such tool')),
+      ),
+    );
+    await expectLater(
+      conn.listTools(),
+      throwsA(
+        isA<McpException>()
+            .having((e) => e.code, 'code', -32601)
+            .having((e) => e.message, 'message', '404'),
+      ),
+    );
+  });
 
   group('MCP Dio wiring (network settings)', () {
     test('buildMcpDio honors the configured connect/send/receive '
@@ -689,35 +680,26 @@ void main() {
       expect(built.options.receiveTimeout, Duration.zero);
     });
 
-    test(
-      'applyConfig updates all three timeouts in place on a timeout-only '
-      'change (no adapter swap)',
-      () {
-        final built = McpService.buildMcpDio(NetworkConfig.defaults);
-        final mcpService = McpService(dio: built)
-          ..applyConfig(NetworkConfig.defaults);
-        final adapter = built.httpClientAdapter;
+    test('applyConfig updates all three timeouts in place on a timeout-only '
+        'change (no adapter swap)', () {
+      final built = McpService.buildMcpDio(NetworkConfig.defaults);
+      final mcpService = McpService(dio: built)
+        ..applyConfig(NetworkConfig.defaults);
+      final adapter = built.httpClientAdapter;
 
-        mcpService.applyConfig(
-          const NetworkConfig(
-            connectTimeoutMs: 1111,
-            sendTimeoutMs: 2222,
-            receiveTimeoutMs: 3333,
-          ),
-        );
+      mcpService.applyConfig(
+        const NetworkConfig(
+          connectTimeoutMs: 1111,
+          sendTimeoutMs: 2222,
+          receiveTimeoutMs: 3333,
+        ),
+      );
 
-        expect(
-          built.options.connectTimeout,
-          const Duration(milliseconds: 1111),
-        );
-        expect(built.options.sendTimeout, const Duration(milliseconds: 2222));
-        expect(
-          built.options.receiveTimeout,
-          const Duration(milliseconds: 3333),
-        );
-        // A timeout-only change must not drop the adapter's socket pool.
-        expect(built.httpClientAdapter, same(adapter));
-      },
-    );
+      expect(built.options.connectTimeout, const Duration(milliseconds: 1111));
+      expect(built.options.sendTimeout, const Duration(milliseconds: 2222));
+      expect(built.options.receiveTimeout, const Duration(milliseconds: 3333));
+      // A timeout-only change must not drop the adapter's socket pool.
+      expect(built.httpClientAdapter, same(adapter));
+    });
   });
 }

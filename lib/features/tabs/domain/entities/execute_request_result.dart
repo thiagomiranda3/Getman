@@ -9,7 +9,7 @@ const _unchanged = Object();
 enum ScriptExecutionPhase { idle, preRequest, network, postResponse }
 
 class ExecuteRequestResult extends Equatable {
-  const ExecuteRequestResult({
+  const new({
     this.response,
     this.preRequest,
     this.postResponse,
@@ -17,7 +17,7 @@ class ExecuteRequestResult extends Equatable {
     this.cancelled = false,
     this.secretValues = const {},
   });
-  const ExecuteRequestResult.cancelled()
+  const new cancelled()
     : response = null,
       preRequest = null,
       postResponse = null,

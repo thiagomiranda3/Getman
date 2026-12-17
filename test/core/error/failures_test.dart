@@ -41,9 +41,7 @@ void main() {
     test('type participates in equality', () {
       expect(
         const NetworkFailure('boom', type: NetworkFailureType.sendTimeout),
-        isNot(
-          const NetworkFailure('boom', type: NetworkFailureType.cancelled),
-        ),
+        isNot(const NetworkFailure('boom', type: NetworkFailureType.cancelled)),
       );
     });
 
@@ -61,10 +59,7 @@ void main() {
     });
 
     test('statusCode defaults to null', () {
-      const failure = NetworkFailure(
-        'boom',
-        type: NetworkFailureType.unknown,
-      );
+      const failure = NetworkFailure('boom', type: NetworkFailureType.unknown);
       expect(failure.statusCode, isNull);
       expect(failure.message, 'boom');
     });

@@ -9,9 +9,9 @@ import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockGit extends Mock implements GitService {}
+class _MockGit extends Mock implements GitService;
 
-class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource {}
+class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource;
 
 void main() {
   const root = '/ws';
@@ -35,9 +35,8 @@ void main() {
     when(() => git.branches(root)).thenAnswer((_) async => ['main', 'feat/x']);
     when(() => git.hasRemote(root)).thenAnswer((_) async => true);
     when(() => git.isRebaseInProgress(root)).thenAnswer((_) async => false);
-    when(
-      () => git.aheadBehind(root),
-    ).thenAnswer((_) async => const AheadBehind(ahead: 2, behind: 1));
+    when(() => git.aheadBehind(root))
+        .thenAnswer((_) async => const AheadBehind(ahead: 2, behind: 1));
     when(() => git.stashList(root)).thenAnswer(
       (_) async => const [StashEntry(index: 0, message: 'WIP on main')],
     );
@@ -54,9 +53,8 @@ void main() {
         authorEmail: any(named: 'authorEmail'),
       ),
     ).thenAnswer((_) async => PullOutcome.clean);
-    when(
-      () => git.push(root, setUpstream: any(named: 'setUpstream')),
-    ).thenAnswer((_) async {});
+    when(() => git.push(root, setUpstream: any(named: 'setUpstream')))
+        .thenAnswer((_) async {});
     when(() => git.hasUpstream(root)).thenAnswer((_) async => true);
     when(() => git.addRemote(root, any(), any())).thenAnswer((_) async {});
   });
@@ -209,23 +207,20 @@ void main() {
     expect(await service.isDirty(root), isFalse);
   });
 
-  test(
-    'isDirty ignores non-workspace files — an untracked .DS_Store must not '
-    'refuse a branch switch that Review then reports as empty',
-    () async {
-      when(() => git.status(root)).thenAnswer(
-        (_) async => const [
-          GitStatusEntry(
-            indexStatus: '?',
-            worktreeStatus: '?',
-            path: '.DS_Store',
-          ),
-        ],
-      );
+  test('isDirty ignores non-workspace files — an untracked .DS_Store must not '
+      'refuse a branch switch that Review then reports as empty', () async {
+    when(() => git.status(root)).thenAnswer(
+      (_) async => const [
+        GitStatusEntry(
+          indexStatus: '?',
+          worktreeStatus: '?',
+          path: '.DS_Store',
+        ),
+      ],
+    );
 
-      expect(await service.isDirty(root), isFalse);
-    },
-  );
+    expect(await service.isDirty(root), isFalse);
+  });
 
   test('switchTo delegates to git', () async {
     await service.switchTo(root, 'feat/x');
@@ -235,9 +230,8 @@ void main() {
   test('switchTo waits for the pending mirror to land first', () {
     return expectGitWaitsForMirror(
       stubGitOp: (onGitOp) {
-        when(
-          () => git.switchBranch(root, any()),
-        ).thenAnswer((_) async => onGitOp());
+        when(() => git.switchBranch(root, any()))
+            .thenAnswer((_) async => onGitOp());
       },
       invoke: () => service.switchTo(root, 'feat/x'),
     );
@@ -246,9 +240,8 @@ void main() {
   test('create waits for the pending mirror to land first', () {
     return expectGitWaitsForMirror(
       stubGitOp: (onGitOp) {
-        when(
-          () => git.createBranch(root, any()),
-        ).thenAnswer((_) async => onGitOp());
+        when(() => git.createBranch(root, any()))
+            .thenAnswer((_) async => onGitOp());
       },
       invoke: () => service.create(root, 'feat/y'),
     );
@@ -275,9 +268,8 @@ void main() {
   test('push waits for the pending mirror to land first', () {
     return expectGitWaitsForMirror(
       stubGitOp: (onGitOp) {
-        when(
-          () => git.push(root, setUpstream: any(named: 'setUpstream')),
-        ).thenAnswer((_) async => onGitOp());
+        when(() => git.push(root, setUpstream: any(named: 'setUpstream')))
+            .thenAnswer((_) async => onGitOp());
       },
       invoke: () => service.push(root),
     );
@@ -296,9 +288,8 @@ void main() {
   test('stash waits for the pending mirror to land first', () {
     return expectGitWaitsForMirror(
       stubGitOp: (onGitOp) {
-        when(
-          () => git.stashPush(root, any()),
-        ).thenAnswer((_) async => onGitOp());
+        when(() => git.stashPush(root, any()))
+            .thenAnswer((_) async => onGitOp());
       },
       invoke: () => service.stash(root, 'wip'),
     );
@@ -307,9 +298,8 @@ void main() {
   test('popStash waits for the pending mirror to land first', () {
     return expectGitWaitsForMirror(
       stubGitOp: (onGitOp) {
-        when(
-          () => git.stashPop(root, any()),
-        ).thenAnswer((_) async => onGitOp());
+        when(() => git.stashPop(root, any()))
+            .thenAnswer((_) async => onGitOp());
       },
       invoke: () => service.popStash(root, 2),
     );
@@ -331,9 +321,8 @@ void main() {
 
   test('addRemote delegates to git', () async {
     await service.addRemote(root, 'origin', 'https://example.invalid/x.git');
-    verify(
-      () => git.addRemote(root, 'origin', 'https://example.invalid/x.git'),
-    ).called(1);
+    verify(() => git.addRemote(root, 'origin', 'https://example.invalid/x.git'))
+        .called(1);
   });
 
   test('addRemote does not flush: it never touches the tree', () async {
@@ -412,9 +401,9 @@ void main() {
     final ops =
         <String, (void Function(void Function()), Future<void> Function())>{
           'switchTo': (
-            (onOp) => when(
-              () => git.switchBranch(root, any()),
-            ).thenAnswer((_) async => onOp()),
+            (onOp) =>
+                when(() => git.switchBranch(root, any()))
+                    .thenAnswer((_) async => onOp()),
             () => service.switchTo(root, 'feat/x'),
           ),
           'pull': (
@@ -432,15 +421,15 @@ void main() {
             () => service.pull(root),
           ),
           'stash': (
-            (onOp) => when(
-              () => git.stashPush(root, any()),
-            ).thenAnswer((_) async => onOp()),
+            (onOp) =>
+                when(() => git.stashPush(root, any()))
+                    .thenAnswer((_) async => onOp()),
             () => service.stash(root, 'wip'),
           ),
           'popStash': (
-            (onOp) => when(
-              () => git.stashPop(root, any()),
-            ).thenAnswer((_) async => onOp()),
+            (onOp) =>
+                when(() => git.stashPop(root, any()))
+                    .thenAnswer((_) async => onOp()),
             () => service.popStash(root, 0),
           ),
         };
@@ -490,9 +479,8 @@ void main() {
     );
 
     test('a throwing op still resumes mirroring', () async {
-      when(
-        () => git.switchBranch(root, any()),
-      ).thenThrow(GitException('checkout failed'));
+      when(() => git.switchBranch(root, any()))
+          .thenThrow(GitException('checkout failed'));
 
       await expectLater(
         service.switchTo(root, 'feat/x'),

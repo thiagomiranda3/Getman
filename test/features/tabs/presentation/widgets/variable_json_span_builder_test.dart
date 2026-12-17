@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_json_span_builder.dart';
 import 'package:re_editor/re_editor.dart';
@@ -67,9 +67,7 @@ void main() {
 
   testWidgets(
     'a JSON line with no variables is unchanged vs base highlighter',
-    (
-      tester,
-    ) async {
+    (tester) async {
       const line = '{"name": "getman", "version": 1}';
       late String baseText;
       late String overlaidText;

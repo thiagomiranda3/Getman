@@ -3,9 +3,11 @@
 // avoids hardcoding box-name literals at each open/watch call site.
 
 class HiveBoxes {
-  HiveBoxes._();
+  new _();
 
   static const String settings = 'settings';
+  static const String pendingRestore = 'pending_restore';
+  static const String requestJournal = 'request_journal';
   static const String tabs = 'tabs';
 
   /// Untyped companion box for [tabs]: stores the explicit tab order as a

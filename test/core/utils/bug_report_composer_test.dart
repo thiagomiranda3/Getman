@@ -113,10 +113,7 @@ void main() {
         ),
         variables: vars,
       );
-      expect(
-        out,
-        contains('(truncated: full size ${body.length} chars)'),
-      );
+      expect(out, contains('(truncated: full size ${body.length} chars)'));
       expect(out, isNot(contains('TAIL-SENTINEL')));
     });
 

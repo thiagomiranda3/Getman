@@ -17,12 +17,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 class _Collections extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
-class _Workspace extends Mock implements WorkspaceSyncService {}
+class _Workspace extends Mock implements WorkspaceSyncService;
 
 void main() {
   testWidgets('exit waits for pending saves and then the worker flush', (
@@ -36,9 +36,8 @@ void main() {
     final mirrorSave = Completer<bool>();
     final storageFlush = Completer<void>();
     when(tabs.flushPendingSaves).thenAnswer((_) => tabSave.future);
-    when(
-      collections.flushPendingSaves,
-    ).thenAnswer((_) => collectionSave.future);
+    when(collections.flushPendingSaves)
+        .thenAnswer((_) => collectionSave.future);
     when(workspace.flushPending).thenAnswer((_) => mirrorSave.future);
     addTearDown(tabs.close);
     addTearDown(collections.close);

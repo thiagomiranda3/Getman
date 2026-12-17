@@ -1,16 +1,17 @@
 // Selectable preview for the OpenAPI/Swagger importer: folder rows with a
 // tristate group checkbox over their indented request leaves, plus the
 // created-environments summary and any import warnings.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// The selectable preview: folder rows (tristate group checkbox) with their
 /// indented request leaves, plus an environment summary and warnings.
 class SpecImportPreview extends StatelessWidget {
-  const SpecImportPreview({
+  const new({
     required this.result,
     required this.selected,
     required this.onToggleFolder,
@@ -33,9 +34,11 @@ class SpecImportPreview extends StatelessWidget {
 
     final environments = result.environments;
     final envLabel = environments.isEmpty
-        ? 'Creates no environments.'
-        : 'Creates ${environments.length} environment(s): '
-              '${environments.map((e) => e.name).join(', ')}';
+        ? context.l10n.createsNone
+        : context.l10n.createsEnvs(
+            environments.length,
+            environments.map((e) => e.name).join(', '),
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -95,7 +98,7 @@ class SpecImportPreview extends StatelessWidget {
 }
 
 class _FolderRow extends StatelessWidget {
-  const _FolderRow({
+  const new({
     required this.folder,
     required this.selected,
     required this.onToggleFolder,
@@ -157,7 +160,7 @@ class _FolderRow extends StatelessWidget {
 }
 
 class _LeafRow extends StatelessWidget {
-  const _LeafRow({
+  const new({
     required this.leaf,
     required this.selected,
     required this.onChanged,
@@ -197,7 +200,7 @@ class _LeafRow extends StatelessWidget {
 
 /// Inline error text shown below the source input when parsing fails.
 class SpecImportErrorText extends StatelessWidget {
-  const SpecImportErrorText({required this.message, super.key});
+  const new({required this.message, super.key});
 
   final String message;
 

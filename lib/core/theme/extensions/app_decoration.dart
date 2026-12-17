@@ -6,55 +6,49 @@
 // brandedTabIndicator / dialogSurface default to identity/null, so only
 // themes that opt in (chiefly Liquid Glass, plus AURIS for
 // brandedTabIndicator) are affected.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
-typedef PanelBoxBuilder =
-    BoxDecoration Function(
-      BuildContext context, {
-      Color? color,
-      double? borderWidth,
-      double? offset,
-      BorderRadius? borderRadius,
-    });
+typedef PanelBoxBuilder = BoxDecoration Function(
+  BuildContext context, {
+  Color? color,
+  double? borderWidth,
+  double? offset,
+  BorderRadius? borderRadius,
+});
 
-typedef TabShapeBuilder =
-    BoxDecoration Function(
-      BuildContext context, {
-      required bool active,
-      required bool hovered,
-      required bool isFirst,
-    });
+typedef TabShapeBuilder = BoxDecoration Function(
+  BuildContext context, {
+  required bool active,
+  required bool hovered,
+  required bool isFirst,
+});
 
-typedef InteractiveWrapper =
-    Widget Function({
-      required Widget child,
-      VoidCallback? onTap,
-      double? scaleDown,
-    });
+typedef InteractiveWrapper = Widget Function({
+  required Widget child,
+  VoidCallback? onTap,
+  double? scaleDown,
+});
 
-typedef ScaffoldBackgroundWrapper =
-    Widget Function(
-      BuildContext context, {
-      required Widget child,
-    });
+typedef ScaffoldBackgroundWrapper = Widget Function(
+  BuildContext context, {
+  required Widget child,
+});
 
-typedef FrostWrapper =
-    Widget Function(
-      BuildContext context, {
-      required Widget child,
-      BorderRadius? borderRadius,
-    });
+typedef FrostWrapper = Widget Function(
+  BuildContext context, {
+  required Widget child,
+  BorderRadius? borderRadius,
+});
 
 /// Per-theme frosted dialog surface. When non-null, `ResponsiveDialogScaffold`
 /// renders the centered dialog as a custom card built from this (clip + blur +
 /// translucent fill) instead of a plain `AlertDialog`. Null for every theme
 /// that uses an opaque dialog (all themes except Liquid Glass at full effects).
-typedef DialogSurfaceBuilder =
-    Widget Function(
-      BuildContext context, {
-      required Widget child,
-      required BorderRadius borderRadius,
-    });
+typedef DialogSurfaceBuilder = Widget Function(
+  BuildContext context, {
+  required Widget child,
+  required BorderRadius borderRadius,
+});
 
 /// Default [FrostWrapper]: returns [child] unchanged. Themes that don't frost
 /// (everything except Liquid Glass) inherit this via the constructor default,
@@ -66,13 +60,14 @@ Widget _identityFrost(
 }) => child;
 
 class AppDecoration extends ThemeExtension<AppDecoration> {
-  const AppDecoration({
+  const new({
     required this.panelBox,
     required this.tabShape,
     required this.wrapInteractive,
     required this.scaffoldBackground,
     this.frost = _identityFrost,
     this.brandedTabIndicator,
+    this.useTabBarTheme = false,
     this.dialogSurface,
   });
   final PanelBoxBuilder panelBox;
@@ -84,8 +79,11 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
   /// Identity for every theme except Liquid Glass.
   final FrostWrapper frost;
 
+  /// Use the theme’s tab indicator and ink together for unfilled navigation.
+  final bool useTabBarTheme;
+
   /// Optional override for `BrandedTabBar`'s selected-tab indicator. When null
-  /// (e.g. Classic / Brutalist) BrandedTabBar keeps its signature solid filled
+  /// (e.g. Brutalist) BrandedTabBar keeps its signature solid filled
   /// look. Glass supplies a translucent gradient-frosted lozenge, and AURIS a
   /// light-filled tab (its `primaryColor` defaults dark, which would leave the
   /// label unreadable). The `topBorder` argument is honored by the override so
@@ -107,6 +105,7 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
     FrostWrapper? frost,
     Decoration Function(BuildContext context, {bool topBorder})?
     brandedTabIndicator,
+    bool? useTabBarTheme,
     DialogSurfaceBuilder? dialogSurface,
   }) {
     return AppDecoration(
@@ -116,6 +115,7 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
       scaffoldBackground: scaffoldBackground ?? this.scaffoldBackground,
       frost: frost ?? this.frost,
       brandedTabIndicator: brandedTabIndicator ?? this.brandedTabIndicator,
+      useTabBarTheme: useTabBarTheme ?? this.useTabBarTheme,
       dialogSurface: dialogSurface ?? this.dialogSurface,
     );
   }

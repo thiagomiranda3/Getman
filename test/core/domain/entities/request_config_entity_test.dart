@@ -97,9 +97,7 @@ void main() {
         url: 'https://example.com/a?old=1#frag',
       );
       final next = config.copyWith(
-        params: const [
-          QueryParamEntity(key: 'new', value: '2'),
-        ],
+        params: const [QueryParamEntity(key: 'new', value: '2')],
       );
       expect(next.url, 'https://example.com/a?new=2#frag');
     });
@@ -238,14 +236,8 @@ void main() {
 
   group('equality treats header order as significant (B2 reorder)', () {
     test('same headers in the same order are equal', () {
-      const a = HttpRequestConfigEntity(
-        id: 'x',
-        headers: {'A': '1', 'B': '2'},
-      );
-      const b = HttpRequestConfigEntity(
-        id: 'x',
-        headers: {'A': '1', 'B': '2'},
-      );
+      const a = HttpRequestConfigEntity(id: 'x', headers: {'A': '1', 'B': '2'});
+      const b = HttpRequestConfigEntity(id: 'x', headers: {'A': '1', 'B': '2'});
       expect(a, b);
     });
 
@@ -253,14 +245,8 @@ void main() {
       // Equatable's map equality is order-insensitive; without the ordered
       // key view in props a pure header reorder is an invisible no-op — the
       // bloc suppresses the equal state and never persists the new order.
-      const a = HttpRequestConfigEntity(
-        id: 'x',
-        headers: {'A': '1', 'B': '2'},
-      );
-      const b = HttpRequestConfigEntity(
-        id: 'x',
-        headers: {'B': '2', 'A': '1'},
-      );
+      const a = HttpRequestConfigEntity(id: 'x', headers: {'A': '1', 'B': '2'});
+      const b = HttpRequestConfigEntity(id: 'x', headers: {'B': '2', 'A': '1'});
       expect(a == b, isFalse);
     });
   });
@@ -308,10 +294,7 @@ void main() {
         disabledHeaderKeys: {'Content-Type'},
       );
       final next = config.withBodyType(BodyType.urlencoded);
-      expect(
-        next.headers['Content-Type'],
-        'application/x-www-form-urlencoded',
-      );
+      expect(next.headers['Content-Type'], 'application/x-www-form-urlencoded');
       expect(next.disabledHeaderKeys, {'Content-Type'});
     });
 

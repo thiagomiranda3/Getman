@@ -1,21 +1,22 @@
 // CONNECT/DISCONNECT button for WebSocket/SSE tabs; activeVars is a provider
 // (not a snapshot) so press-time env resolution reads the live environment
 // even though the URL bar's builder doesn't rebuild on environment changes.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// CONNECT / DISCONNECT button for WebSocket & SSE requests, driven by the
 /// realtime connection status for this tab.
 class RealtimeButton extends StatelessWidget {
-  const RealtimeButton({
+  const new({
     required this.tabId,
     required this.config,
     required this.isNarrow,
@@ -77,14 +78,19 @@ class RealtimeButton extends StatelessWidget {
               backgroundColor: connected ? theme.colorScheme.error : null,
               foregroundColor: connected ? theme.colorScheme.onError : null,
               padding: EdgeInsets.symmetric(
-                horizontal: isNarrow ? 12 : layout.buttonPaddingHorizontal,
-                vertical: isNarrow ? 10 : layout.buttonPaddingVertical,
+                horizontal: isNarrow
+                    ? layout.controlSpacing
+                    : layout.buttonPaddingHorizontal,
+                vertical: layout.inputPaddingVertical,
               ),
-              minimumSize: Size.zero,
+              visualDensity: VisualDensity.standard,
+              minimumSize: Size(0, layout.controlHeight),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: Text(
-              connected ? (isNarrow ? 'STOP' : 'DISCONNECT') : 'CONNECT',
+              connected
+                  ? (isNarrow ? context.l10n.stop : context.l10n.disconnect)
+                  : context.l10n.connect,
               style: TextStyle(
                 fontSize: layout.fontSizeTitle,
                 fontWeight: context.appTypography.displayWeight,

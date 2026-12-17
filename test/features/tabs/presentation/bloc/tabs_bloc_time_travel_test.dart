@@ -22,13 +22,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   late MockTabsRepository repository;
@@ -103,55 +103,52 @@ void main() {
   );
 
   group('saveLargeResponsesInHistory false + bodyBytes (S5)', () {
-    test(
-      'a superseded bodyBytes (media) entry drops its bytes and body; the '
-      'newest entry keeps them',
-      () async {
-        await loadTab();
-        // A media response: SHORT placeholder body (never crosses the
-        // large-viewer char threshold) but a byte buffer — the pre-fix
-        // downgrade keyed on body.length only and never fired for these,
-        // pinning one buffer per superseded entry.
-        var n = 0;
-        stubSend(() async {
-          n++;
-          return HttpResponseEntity(
-            statusCode: 200,
-            body: '[media body $n]',
-            headers: const {'content-type': 'video/mp4'},
-            durationMs: 1,
-            bodyBytes: Uint8List.fromList(List<int>.filled(64, n)),
-          );
-        });
+    test('a superseded bodyBytes (media) entry drops its bytes and body; the '
+        'newest entry keeps them', () async {
+      await loadTab();
+      // A media response: SHORT placeholder body (never crosses the
+      // large-viewer char threshold) but a byte buffer — the pre-fix
+      // downgrade keyed on body.length only and never fired for these,
+      // pinning one buffer per superseded entry.
+      var n = 0;
+      stubSend(() async {
+        n++;
+        return HttpResponseEntity(
+          statusCode: 200,
+          body: '[media body $n]',
+          headers: const {'content-type': 'video/mp4'},
+          durationMs: 1,
+          bodyBytes: Uint8List.fromList(List<int>.filled(64, n)),
+        );
+      });
 
-        bloc.add(
-          const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
-        );
-        await pumpEventQueue();
-        expect(
-          bloc.state.tabs.single.responseHistory.single.response.bodyBytes,
-          isNotNull,
-        );
+      bloc.add(
+        const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
+      );
+      await pumpEventQueue();
+      expect(
+        bloc.state.tabs.single.responseHistory.single.response.bodyBytes,
+        isNotNull,
+      );
 
-        bloc.add(
-          const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
-        );
-        await pumpEventQueue();
+      bloc.add(
+        const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
+      );
+      await pumpEventQueue();
 
-        final t = bloc.state.tabs.single;
-        expect(t.responseHistory, hasLength(2));
-        // Newest entry keeps its bytes and body — it is what "Latest"
-        // restores.
-        expect(t.responseHistory.first.response.bodyBytes, isNotNull);
-        expect(t.responseHistory.first.response.body, '[media body 2]');
-        // Superseded media entry: buffer released, metadata-only placeholder.
-        expect(t.responseHistory.last.response.bodyBytes, isNull);
-        expect(
-          t.responseHistory.last.response.body,
-          kHistoryBodyNotKeptPlaceholder,
-        );
-      },
-    );
+      final t = bloc.state.tabs.single;
+      expect(t.responseHistory, hasLength(2));
+      // Newest entry keeps its bytes and body — it is what "Latest"
+      // restores.
+      expect(t.responseHistory.first.response.bodyBytes, isNotNull);
+      expect(t.responseHistory.first.response.body, '[media body 2]');
+      // Superseded media entry: buffer released, metadata-only placeholder.
+      expect(t.responseHistory.last.response.bodyBytes, isNull);
+      expect(
+        t.responseHistory.last.response.body,
+        kHistoryBodyNotKeptPlaceholder,
+      );
+    });
 
     test(
       'saveLargeResponsesInHistory true keeps superseded media bytes',
@@ -183,36 +180,33 @@ void main() {
   });
 
   group('viewedHistoryEntryId identity tracking (G2)', () {
-    test(
-      'time-travel to an entry value-equal to the latest still emits — the '
-      'viewed entry is tracked by id, not response value',
-      () async {
-        await loadTab();
-        // Every send returns the SAME response value (status/body/headers/
-        // duration all identical — trivial against localhost).
-        stubSend(() async => resp(200, 'same'));
+    test('time-travel to an entry value-equal to the latest still emits — the '
+        'viewed entry is tracked by id, not response value', () async {
+      await loadTab();
+      // Every send returns the SAME response value (status/body/headers/
+      // duration all identical — trivial against localhost).
+      stubSend(() async => resp(200, 'same'));
 
-        bloc.add(const SendRequest(tabId: 'a'));
-        await pumpEventQueue();
-        bloc.add(const SendRequest(tabId: 'a'));
-        await pumpEventQueue();
+      bloc.add(const SendRequest(tabId: 'a'));
+      await pumpEventQueue();
+      bloc.add(const SendRequest(tabId: 'a'));
+      await pumpEventQueue();
 
-        final hist = bloc.state.tabs.single.responseHistory;
-        expect(hist, hasLength(2));
-        expect(hist[0].response, hist[1].response); // value-equal, distinct ids
-        expect(bloc.state.tabs.single.viewedHistoryEntryId, isNull);
+      final hist = bloc.state.tabs.single.responseHistory;
+      expect(hist, hasLength(2));
+      expect(hist[0].response, hist[1].response); // value-equal, distinct ids
+      expect(bloc.state.tabs.single.viewedHistoryEntryId, isNull);
 
-        bloc.add(ViewResponseHistoryEntry(tabId: 'a', entryId: hist[1].id));
-        await pumpEventQueue();
+      bloc.add(ViewResponseHistoryEntry(tabId: 'a', entryId: hist[1].id));
+      await pumpEventQueue();
 
-        // Pre-fix this state was value-identical to the previous one, so the
-        // emission was suppressed and the timeline stayed on "Latest". The id
-        // records the pick even though the displayed response is unchanged.
-        final t = bloc.state.tabs.single;
-        expect(t.viewedHistoryEntryId, hist[1].id);
-        expect(t.response, hist[1].response);
-      },
-    );
+      // Pre-fix this state was value-identical to the previous one, so the
+      // emission was suppressed and the timeline stayed on "Latest". The id
+      // records the pick even though the displayed response is unchanged.
+      final t = bloc.state.tabs.single;
+      expect(t.viewedHistoryEntryId, hist[1].id);
+      expect(t.response, hist[1].response);
+    });
 
     test('recording a new response clears viewedHistoryEntryId', () async {
       await loadTab();

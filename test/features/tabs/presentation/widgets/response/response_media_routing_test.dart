@@ -1,12 +1,12 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -27,7 +27,7 @@ import 'package:re_editor/re_editor.dart';
 // Lightweight fake blocs that only expose `state` — the widget reads state via
 // context.read<...>() / BlocBuilder and never dispatches events here.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   void push(TabsState next) => emit(next);
 
@@ -40,7 +40,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc(super.initialState);
+  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -48,12 +48,12 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 }
 
 void main() {
@@ -228,42 +228,17 @@ void main() {
     );
   });
 
-  testWidgets(
-    're-sent media response with identical byte length shows the NEW '
-    'payload — regression guard (A5)',
-    (tester) async {
-      // Same length, different content, different Uint8List instances — each
-      // send produces a fresh Uint8List even when the length happens to
-      // match the previous response.
-      final bytesA = Uint8List.fromList(const [1, 2, 3, 4, 5, 6, 7, 8]);
-      final bytesB = Uint8List.fromList(const [8, 7, 6, 5, 4, 3, 2, 1]);
+  testWidgets('re-sent media response with identical byte length shows the NEW '
+      'payload — regression guard (A5)', (tester) async {
+    // Same length, different content, different Uint8List instances — each
+    // send produces a fresh Uint8List even when the length happens to
+    // match the previous response.
+    final bytesA = Uint8List.fromList(const [1, 2, 3, 4, 5, 6, 7, 8]);
+    final bytesB = Uint8List.fromList(const [8, 7, 6, 5, 4, 3, 2, 1]);
 
-      final tabsBloc = await pumpBloc(
-        tester,
-        tabsBloc: _FakeTabsBloc(
-          TabsState(
-            tabs: [
-              tabWith(
-                response: HttpResponseEntity(
-                  statusCode: 200,
-                  body: '',
-                  headers: const {'content-type': 'image/png'},
-                  durationMs: 5,
-                  bodyBytes: bytesA,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
-      final imageBefore = tester.widget<Image>(find.byType(Image));
-      expect((imageBefore.image as MemoryImage).bytes, same(bytesA));
-
-      // Re-send: identical length + body + content-type, but a FRESH bytes
-      // instance — the old gate (comparing bodyBytes?.length) treats this as
-      // "no change" and keeps showing the stale payload.
-      tabsBloc.push(
+    final tabsBloc = await pumpBloc(
+      tester,
+      tabsBloc: _FakeTabsBloc(
         TabsState(
           tabs: [
             tabWith(
@@ -272,22 +247,44 @@ void main() {
                 body: '',
                 headers: const {'content-type': 'image/png'},
                 durationMs: 5,
-                bodyBytes: bytesB,
+                bodyBytes: bytesA,
               ),
             ),
           ],
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
 
-      final imageAfter = tester.widget<Image>(find.byType(Image));
-      expect(
-        (imageAfter.image as MemoryImage).bytes,
-        same(bytesB),
-        reason:
-            'a re-sent response with different bytes of the same length '
-            'must replace the previous payload, not keep showing it',
-      );
-    },
-  );
+    final imageBefore = tester.widget<Image>(find.byType(Image));
+    expect((imageBefore.image as MemoryImage).bytes, same(bytesA));
+
+    // Re-send: identical length + body + content-type, but a FRESH bytes
+    // instance — the old gate (comparing bodyBytes?.length) treats this as
+    // "no change" and keeps showing the stale payload.
+    tabsBloc.push(
+      TabsState(
+        tabs: [
+          tabWith(
+            response: HttpResponseEntity(
+              statusCode: 200,
+              body: '',
+              headers: const {'content-type': 'image/png'},
+              durationMs: 5,
+              bodyBytes: bytesB,
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final imageAfter = tester.widget<Image>(find.byType(Image));
+    expect(
+      (imageAfter.image as MemoryImage).bytes,
+      same(bytesB),
+      reason:
+          'a re-sent response with different bytes of the same length '
+          'must replace the previous payload, not keep showing it',
+    );
+  });
 }

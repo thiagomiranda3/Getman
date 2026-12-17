@@ -7,12 +7,12 @@
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
@@ -34,20 +34,22 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+import '../../../../support/test_file_picker.dart';
+
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 class MockEnvironmentsBloc
     extends MockBloc<EnvironmentsEvent, EnvironmentsState>
-    implements EnvironmentsBloc {}
+    implements EnvironmentsBloc;
 
 class MockSettingsBloc extends MockBloc<SettingsEvent, SettingsState>
-    implements SettingsBloc {}
+    implements SettingsBloc;
 
 /// Records added events instead of processing them — rename tests assert the
 /// exact UpdateTab events `renameOpenTabsForNode` dispatches.
 class _RecordingTabsBloc extends Bloc<TabsEvent, TabsState>
     implements TabsBloc {
-  _RecordingTabsBloc(super.initialState);
+  new(super._state);
 
   final added = <TabsEvent>[];
 
@@ -77,6 +79,7 @@ const _requestNode = CollectionNodeEntity(
 );
 
 void main() {
+  installTestFilePicker();
   late MockCollectionsRepository repo;
 
   setUpAll(() {
@@ -193,11 +196,7 @@ void main() {
     testWidgets('FAVORITE dispatches ToggleFavorite and shows a snackbar', (
       tester,
     ) async {
-      final bloc = await openMenu(
-        tester,
-        _folderNode,
-        seedTree: [_folderNode],
-      );
+      final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
       addTearDown(bloc.close);
 
       await tester.tap(find.text('FAVORITE'));
@@ -328,11 +327,7 @@ void main() {
     testWidgets('VARIABLES opens the collection variables dialog', (
       tester,
     ) async {
-      final bloc = await openMenu(
-        tester,
-        _folderNode,
-        seedTree: [_folderNode],
-      );
+      final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
       addTearDown(bloc.close);
 
       await tester.tap(find.text('VARIABLES'));
@@ -379,11 +374,7 @@ void main() {
     );
 
     testWidgets('EXPORT AS API DOCS… opens the export dialog', (tester) async {
-      final bloc = await openMenu(
-        tester,
-        _folderNode,
-        seedTree: [_folderNode],
-      );
+      final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
       addTearDown(bloc.close);
 
       await tester.tap(find.text('EXPORT AS API DOCS…'));
@@ -480,11 +471,7 @@ void main() {
     testWidgets('DELETE on a folder confirms first, then deletes with UNDO', (
       tester,
     ) async {
-      final bloc = await openMenu(
-        tester,
-        _folderNode,
-        seedTree: [_folderNode],
-      );
+      final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
       addTearDown(bloc.close);
 
       await tester.tap(find.text('DELETE'));
@@ -706,32 +693,29 @@ void main() {
       config: HttpRequestConfigEntity(id: 't2'),
     );
 
-    test(
-      'dispatches exactly one UpdateTab carrying the new name for the '
-      'linked tab and leaves unlinked tabs alone',
-      () {
-        final tabs = _RecordingTabsBloc(
-          const TabsState(
-            panels: [
-              PanelEntity(
-                id: 'p1',
-                name: 'Panel 1',
-                tabs: [linkedTab, unlinkedTab],
-                activeTabId: 't1',
-              ),
-            ],
-            activePanelId: 'p1',
-          ),
-        );
-        addTearDown(tabs.close);
+    test('dispatches exactly one UpdateTab carrying the new name for the '
+        'linked tab and leaves unlinked tabs alone', () {
+      final tabs = _RecordingTabsBloc(
+        const TabsState(
+          panels: [
+            PanelEntity(
+              id: 'p1',
+              name: 'Panel 1',
+              tabs: [linkedTab, unlinkedTab],
+              activeTabId: 't1',
+            ),
+          ],
+          activePanelId: 'p1',
+        ),
+      );
+      addTearDown(tabs.close);
 
-        renameOpenTabsForNode(tabs, 'n1', 'new');
+      renameOpenTabsForNode(tabs, 'n1', 'new');
 
-        final update = tabs.added.single as UpdateTab;
-        expect(update.tab.tabId, 't1');
-        expect(update.tab.collectionName, 'new');
-      },
-    );
+      final update = tabs.added.single as UpdateTab;
+      expect(update.tab.tabId, 't1');
+      expect(update.tab.collectionName, 'new');
+    });
 
     test('carries the rename to linked tabs across all panels', () {
       const linkedInOtherPanel = HttpRequestTabEntity(

@@ -22,7 +22,7 @@ import 'package:getman/features/settings/domain/usecases/settings_usecases.dart'
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 
 class SendRequestUseCase {
-  SendRequestUseCase({
+  new({
     required this.tabsRepository,
     required this.addToHistoryUseCase,
     required this.getSettingsUseCase,

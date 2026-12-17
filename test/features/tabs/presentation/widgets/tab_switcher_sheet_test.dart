@@ -1,9 +1,9 @@
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -12,9 +12,9 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_switcher_sheet.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 HttpRequestTabEntity _tab(String id) => HttpRequestTabEntity(
   tabId: id,
@@ -194,10 +194,7 @@ void main() {
     ) async {
       await _pumpSheet(tester, bloc);
 
-      expect(
-        find.byKey(const ValueKey('tab_move_panel_t1')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('tab_move_panel_t1')), findsOneWidget);
     });
 
     testWidgets('does NOT show move-to-panel button when only 1 panel', (
@@ -205,10 +202,7 @@ void main() {
     ) async {
       await _pumpSheet(tester, bloc, state: _onePanelState());
 
-      expect(
-        find.byKey(const ValueKey('tab_move_panel_t1')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('tab_move_panel_t1')), findsNothing);
     });
 
     testWidgets(
@@ -280,22 +274,16 @@ void main() {
     testWidgets('shows tabs from the active panel', (tester) async {
       await _pumpSheet(tester, bloc);
 
-      expect(
-        find.byKey(const ValueKey('switcher_t1')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('switcher_t1')), findsOneWidget);
     });
 
-    testWidgets('shows NO OPEN TABS when tab list is empty', (tester) async {
+    testWidgets('shows No open tabs when tab list is empty', (tester) async {
       final p1 = _panel('p1', 'Panel 1', ['t1']);
       // Override tabs to empty (bloc serves a state with no active-panel tabs)
-      final emptyState = TabsState(
-        panels: [p1],
-        activePanelId: 'p1',
-      );
+      final emptyState = TabsState(panels: [p1], activePanelId: 'p1');
       await _pumpSheet(tester, bloc, state: emptyState);
 
-      expect(find.text('NO OPEN TABS'), findsOneWidget);
+      expect(find.text('No open tabs'), findsOneWidget);
     });
 
     testWidgets(
@@ -315,22 +303,21 @@ void main() {
       },
     );
 
-    testWidgets(
-      'row close button is a no-op when onRequestClose declines',
-      (tester) async {
-        await _pumpSheet(tester, bloc, onRequestClose: (_) async => false);
+    testWidgets('row close button is a no-op when onRequestClose declines', (
+      tester,
+    ) async {
+      await _pumpSheet(tester, bloc, onRequestClose: (_) async => false);
 
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('switcher_t1')),
-            matching: find.byIcon(Icons.close),
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('switcher_t1')),
+          matching: find.byIcon(Icons.close),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        verifyNever(() => bloc.add(const RemoveTab('t1')));
-      },
-    );
+      verifyNever(() => bloc.add(const RemoveTab('t1')));
+    });
 
     testWidgets('dragging the row handle dispatches ReorderTabs', (
       tester,
@@ -376,18 +363,17 @@ void main() {
       },
     );
 
-    testWidgets(
-      'NEW TAB footer dispatches AddTab and dismisses the sheet',
-      (tester) async {
-        await _pumpModal(tester, bloc);
+    testWidgets('NEW TAB footer dispatches AddTab and dismisses the sheet', (
+      tester,
+    ) async {
+      await _pumpModal(tester, bloc);
 
-        await tester.tap(find.text('NEW TAB'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('NEW TAB'));
+      await tester.pumpAndSettle();
 
-        verify(() => bloc.add(const AddTab())).called(1);
-        expect(find.byType(TabSwitcherSheet), findsNothing);
-      },
-    );
+      verify(() => bloc.add(const AddTab())).called(1);
+      expect(find.byType(TabSwitcherSheet), findsNothing);
+    });
 
     testWidgets(
       'CLOSE footer dismisses the sheet without dispatching anything',

@@ -42,10 +42,7 @@ void main() {
           complete('{sess|ion : "value"}', 'sessionId'),
           '{"sessionId" : "value"}',
         );
-        expect(
-          complete('{sess|": 42}', 'sessionId'),
-          '{"sessionId": 42}',
-        );
+        expect(complete('{sess|": 42}', 'sessionId'), '{"sessionId": 42}');
         expect(complete('{sess|"}', 'sessionId'), '{"sessionId": }');
       },
     );
@@ -206,10 +203,7 @@ void main() {
         target('{"x": 12|34}', explicit: true)?.kind,
         BodyCompletionKind.variable,
       );
-      expect(
-        target('{"x": tr|ue}', explicit: true)?.query,
-        '',
-      );
+      expect(target('{"x": tr|ue}', explicit: true)?.query, '');
     });
     test(
       'completed and malformed placeholders do not trigger automatically',

@@ -11,9 +11,7 @@ import '../support/app_harness.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  patrolWidgetTest('opens via shortcut, filters, and runs a result', (
-    $,
-  ) async {
+  patrolWidgetTest('opens via shortcut, filters, and runs a result', ($) async {
     await bootGetman($);
 
     // Open the palette with the keyboard shortcut (Cmd+K on macOS).

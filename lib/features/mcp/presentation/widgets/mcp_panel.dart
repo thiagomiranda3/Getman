@@ -6,9 +6,9 @@
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/mcp/domain/entities/mcp_tool.dart';
@@ -18,13 +18,14 @@ import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_code_autocomplete.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Post-connect MCP UI for one tab: tool list, the selected tool's schema +
 /// JSON arguments editor + CALL, the last result, and a session log.
 /// Connecting itself is driven by the URL-bar CONNECT button.
 class McpPanel extends StatefulWidget {
-  const McpPanel({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -39,7 +40,7 @@ class _McpPanelState extends State<McpPanel> {
   late final CodeLineEditingController _args;
   final CodeLineEditingController _schema = createJsonCodeController();
   final CodeLineEditingController _result = createJsonCodeController();
-  String? _argsError;
+  bool _invalidArgs = false;
   String? _editingTool;
   String _lastResultText = '';
 
@@ -94,14 +95,15 @@ class _McpPanelState extends State<McpPanel> {
   // scheduled via addPostFrameCallback so controller.text mutations
   // (which call notifyListeners) never fire mid-build.
   void _syncForTool(McpTool? tool) {
-    if (tool?.name == _editingTool) return;
-    _editingTool = tool?.name;
-    _args.text = '{}';
-    _argsError = null;
+    if (tool?.name != _editingTool) {
+      _editingTool = tool?.name;
+      _args.text = '{}';
+      _invalidArgs = false;
+    }
     _schema.text = tool == null
         ? ''
         : tool.inputSchema.isEmpty
-        ? '(no input schema)'
+        ? context.l10n.noSchema
         : const JsonEncoder.withIndent('  ').convert(tool.inputSchema);
   }
 
@@ -115,10 +117,10 @@ class _McpPanelState extends State<McpPanel> {
       parsed = null;
     }
     if (parsed == null) {
-      setState(() => _argsError = 'Arguments must be a JSON object');
+      setState(() => _invalidArgs = true);
       return;
     }
-    setState(() => _argsError = null);
+    setState(() => _invalidArgs = false);
     // Resolve `{{var}}` against the same live context that highlights them.
     final resolved = resolveMcpArguments(parsed, _argsVarContext.allVariables);
     context.read<McpBloc>().add(
@@ -137,7 +139,7 @@ class _McpPanelState extends State<McpPanel> {
     if (r.rawBlocks.isNotEmpty) {
       return const JsonEncoder.withIndent('  ').convert(r.rawBlocks);
     }
-    return r.isError ? '(error, no content)' : '(no content)';
+    return r.isError ? context.l10n.errorNoContent : context.l10n.noContent;
   }
 
   @override
@@ -157,10 +159,10 @@ class _McpPanelState extends State<McpPanel> {
               padding: EdgeInsets.all(layout.pagePadding),
               child: Text(
                 switch (s.status) {
-                  McpConnectionStatus.connecting => 'Connecting…',
+                  McpConnectionStatus.connecting => context.l10n.connecting,
                   McpConnectionStatus.error =>
-                    s.errorMessage ?? 'Connection error',
-                  _ => 'Not connected — press CONNECT to list tools',
+                    s.errorMessage ?? context.l10n.connectionError,
+                  _ => context.l10n.connectToList,
                 },
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -179,7 +181,10 @@ class _McpPanelState extends State<McpPanel> {
         );
         // Schedule off-build: avoids notifyListeners mid-build when the
         // selected tool changes and the controller text needs updating.
-        if (selected?.name != _editingTool) {
+        if (selected?.name != _editingTool ||
+            (selected != null &&
+                selected.inputSchema.isEmpty &&
+                _schema.text != context.l10n.noSchema)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) setState(() => _syncForTool(selected));
           });
@@ -203,7 +208,7 @@ class _McpPanelState extends State<McpPanel> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Tools (${s.tools.length})',
+                context.l10n.tools(s.tools.length),
                 style: TextStyle(fontWeight: typo.titleWeight),
               ),
               SizedBox(height: layout.inputPaddingVertical),
@@ -254,7 +259,7 @@ class _McpPanelState extends State<McpPanel> {
                     ),
                     schemaController: _schema,
                     resultController: _result,
-                    argsError: _argsError,
+                    argsError: _invalidArgs ? context.l10n.invalidArgs : null,
                     calling: s.calling,
                     hasResult: resultText.isNotEmpty,
                     resultIsError: s.lastResult?.isError ?? false,
@@ -266,7 +271,7 @@ class _McpPanelState extends State<McpPanel> {
                 Expanded(
                   child: Center(
                     child: Text(
-                      'Select a tool above',
+                      context.l10n.selectTool,
                       style: TextStyle(
                         color: theme.colorScheme.onSurface.withValues(
                           alpha: 0.5,
@@ -284,7 +289,7 @@ class _McpPanelState extends State<McpPanel> {
 }
 
 class _ToolDetail extends StatelessWidget {
-  const _ToolDetail({
+  const new({
     required this.tool,
     required this.argsEditor,
     required this.schemaController,
@@ -326,7 +331,7 @@ class _ToolDetail extends StatelessWidget {
             SizedBox(height: layout.inputPaddingVertical),
           ],
           Text(
-            'Input schema',
+            context.l10n.inputSchema,
             style: TextStyle(fontWeight: typo.titleWeight),
           ),
           SizedBox(height: layout.inputPaddingVertical),
@@ -340,17 +345,14 @@ class _ToolDetail extends StatelessWidget {
           ),
           SizedBox(height: layout.inputPadding),
           Text(
-            'Arguments (JSON)',
+            context.l10n.arguments,
             style: TextStyle(fontWeight: typo.titleWeight),
           ),
           SizedBox(height: layout.inputPaddingVertical),
           argsEditor,
           if (argsError != null) ...[
             SizedBox(height: layout.inputPaddingVertical),
-            Text(
-              argsError!,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            Text(argsError!, style: TextStyle(color: theme.colorScheme.error)),
           ],
           SizedBox(height: layout.inputPadding),
           Align(
@@ -360,7 +362,7 @@ class _ToolDetail extends StatelessWidget {
                 key: const ValueKey('mcp_call_button'),
                 onPressed: calling ? null : onCall,
                 child: Text(
-                  calling ? 'CALLING…' : 'CALL',
+                  calling ? context.l10n.calling : context.l10n.callAction,
                   style: TextStyle(fontWeight: typo.displayWeight),
                 ),
               ),
@@ -369,7 +371,7 @@ class _ToolDetail extends StatelessWidget {
           if (hasResult) ...[
             SizedBox(height: layout.inputPadding),
             Text(
-              resultIsError ? 'Result (error)' : 'Result',
+              resultIsError ? context.l10n.errorResult : context.l10n.result,
               style: TextStyle(
                 fontWeight: typo.titleWeight,
                 color: resultIsError ? theme.colorScheme.error : null,
@@ -399,7 +401,7 @@ class _ToolDetail extends StatelessWidget {
               child: ExpansionTile(
                 key: const ValueKey('mcp_session_log'),
                 title: Text(
-                  'Session log',
+                  context.l10n.sessionLog,
                   style: TextStyle(fontWeight: typo.titleWeight),
                 ),
                 children: [

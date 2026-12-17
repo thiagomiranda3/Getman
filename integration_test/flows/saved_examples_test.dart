@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart' show Icons;
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 
@@ -25,6 +25,8 @@ Future<void> _captureExample(
 
   // save_as_example_button only shows once the tab is linked (collectionNodeId)
   // AND a response exists — exactly after the save + send above.
+  await $(const ValueKey('response_more_actions')).tap();
+  await $.pumpAndSettle();
   await $(const ValueKey('save_as_example_button')).tap();
   await $.pumpAndSettle();
   expect($('SAVE AS EXAMPLE'), findsWidgets);

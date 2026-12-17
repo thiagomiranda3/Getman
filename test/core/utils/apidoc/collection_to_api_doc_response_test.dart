@@ -23,9 +23,10 @@ void main() {
         ),
       ],
     );
-    final responses = CollectionToApiDoc.build(
-      root,
-    ).operations.single.responses;
+    final responses = CollectionToApiDoc.build(root)
+        .operations
+        .single
+        .responses;
     expect(responses.single.statusCode, 200);
     expect(responses.single.description, 'Successful response');
   });
@@ -59,9 +60,10 @@ void main() {
         ),
       ],
     );
-    final responses = CollectionToApiDoc.build(
-      root,
-    ).operations.single.responses;
+    final responses = CollectionToApiDoc.build(root)
+        .operations
+        .single
+        .responses;
     expect(responses.single.statusCode, 200);
     expect(responses.single.body!.contentType, 'application/json');
     expect(responses.single.body!.schema!.properties['ok']!.type, 'boolean');
@@ -85,9 +87,10 @@ void main() {
         ),
       ],
     );
-    final responses = CollectionToApiDoc.build(
-      root,
-    ).operations.single.responses;
+    final responses = CollectionToApiDoc.build(root)
+        .operations
+        .single
+        .responses;
     expect(responses.map((r) => r.statusCode), contains(404));
   });
 
@@ -143,43 +146,40 @@ void main() {
         ),
       ],
     );
-    final responses = CollectionToApiDoc.build(
-      root,
-    ).operations.single.responses;
+    final responses = CollectionToApiDoc.build(root)
+        .operations
+        .single
+        .responses;
     expect(responses.where((r) => r.statusCode == 200).length, 1);
-    expect(
-      responses.single.description,
-      'Example: myExample',
-    );
+    expect(responses.single.description, 'Example: myExample');
   });
 
-  test(
-    'non-JSON live response body falls back to text/plain content type',
-    () {
-      const root = CollectionNodeEntity(
-        id: 'r',
-        name: 'API',
-        children: [
-          CollectionNodeEntity(
-            id: 'a',
-            name: 'Get',
-            isFolder: false,
-            config: HttpRequestConfigEntity(
-              id: 'c',
-              url: 'https://api.test.com/x',
-              statusCode: 200,
-              responseBody: 'not json at all',
-            ),
+  test('non-JSON live response body falls back to text/plain content type', () {
+    const root = CollectionNodeEntity(
+      id: 'r',
+      name: 'API',
+      children: [
+        CollectionNodeEntity(
+          id: 'a',
+          name: 'Get',
+          isFolder: false,
+          config: HttpRequestConfigEntity(
+            id: 'c',
+            url: 'https://api.test.com/x',
+            statusCode: 200,
+            responseBody: 'not json at all',
           ),
-        ],
-      );
-      final response = CollectionToApiDoc.build(
-        root,
-      ).operations.single.responses.single;
-      expect(response.body!.contentType, 'text/plain');
-      expect(response.body!.example, 'not json at all');
-    },
-  );
+        ),
+      ],
+    );
+    final response = CollectionToApiDoc.build(root)
+        .operations
+        .single
+        .responses
+        .single;
+    expect(response.body!.contentType, 'text/plain');
+    expect(response.body!.example, 'not json at all');
+  });
 
   test('bearer auth is carried on the operation', () {
     final root = CollectionNodeEntity(

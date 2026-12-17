@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_shortcuts_tab.dart';
 
 Widget _host(ThemeData theme) => MaterialApp(
@@ -46,9 +46,7 @@ void main() {
     expect(find.text('⌘'), findsNothing);
   });
 
-  testWidgets('uses mac glyph key caps when platform is macOS', (
-    tester,
-  ) async {
+  testWidgets('uses mac glyph key caps when platform is macOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     await tester.pumpWidget(_host(brutalistTheme(Brightness.light)));
     // Reset within the body: the testWidgets invariant check runs before

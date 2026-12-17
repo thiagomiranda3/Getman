@@ -147,55 +147,52 @@ void main() {
     },
   );
 
-  test(
-    'path-item-level shared parameters apply to every operation, '
-    'op-level winning on the same name+in',
-    () {
-      final spec = {
-        'openapi': '3.0.0',
-        'info': {'title': 'T'},
-        'paths': {
-          '/things': {
+  test('path-item-level shared parameters apply to every operation, '
+      'op-level winning on the same name+in', () {
+    final spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'T'},
+      'paths': {
+        '/things': {
+          'parameters': [
+            {
+              'name': 'tenant',
+              'in': 'query',
+              'schema': {'default': 'acme'},
+            },
+            {
+              'name': 'verbose',
+              'in': 'query',
+              'schema': {'default': 'false'},
+            },
+          ],
+          'get': {
             'parameters': [
-              {
-                'name': 'tenant',
-                'in': 'query',
-                'schema': {'default': 'acme'},
-              },
               {
                 'name': 'verbose',
                 'in': 'query',
-                'schema': {'default': 'false'},
+                'schema': {'default': 'true'},
               },
             ],
-            'get': {
-              'parameters': [
-                {
-                  'name': 'verbose',
-                  'in': 'query',
-                  'schema': {'default': 'true'},
-                },
-              ],
-            },
-            'delete': <String, dynamic>{},
           },
+          'delete': <String, dynamic>{},
         },
-      };
-      final api = normalizeOpenApiV3(spec);
-      final get = api.operations.firstWhere((o) => o.method == 'GET');
-      expect(
-        {for (final p in get.queryParams) p.name: p.value},
-        {'tenant': 'acme', 'verbose': 'true'},
-        reason: 'shared param inherited; op-level override wins',
-      );
-      final del = api.operations.firstWhere((o) => o.method == 'DELETE');
-      expect(
-        {for (final p in del.queryParams) p.name: p.value},
-        {'tenant': 'acme', 'verbose': 'false'},
-        reason: 'ops with no own list still inherit shared params',
-      );
-    },
-  );
+      },
+    };
+    final api = normalizeOpenApiV3(spec);
+    final get = api.operations.firstWhere((o) => o.method == 'GET');
+    expect(
+      {for (final p in get.queryParams) p.name: p.value},
+      {'tenant': 'acme', 'verbose': 'true'},
+      reason: 'shared param inherited; op-level override wins',
+    );
+    final del = api.operations.firstWhere((o) => o.method == 'DELETE');
+    expect(
+      {for (final p in del.queryParams) p.name: p.value},
+      {'tenant': 'acme', 'verbose': 'false'},
+      reason: 'ops with no own list still inherit shared params',
+    );
+  });
 
   group('spec-shape edge cases', () {
     test('missing info/servers/paths → fallback title, empty api', () {
@@ -210,25 +207,22 @@ void main() {
       expect(api.title, 'Imported API');
     });
 
-    test(
-      'non-map server entries are skipped; a variable without a default '
-      'becomes an empty string',
-      () {
-        final api = normalizeOpenApiV3({
-          'info': {'title': 'T'},
-          'servers': [
-            'not-a-map',
-            {
-              'url': 'https://{h}/v1',
-              'variables': {'h': <String, dynamic>{}},
-            },
-          ],
-        });
-        expect(api.servers, hasLength(1));
-        expect(api.servers.single.url, 'https://{h}/v1');
-        expect(api.servers.single.variables, {'h': ''});
-      },
-    );
+    test('non-map server entries are skipped; a variable without a default '
+        'becomes an empty string', () {
+      final api = normalizeOpenApiV3({
+        'info': {'title': 'T'},
+        'servers': [
+          'not-a-map',
+          {
+            'url': 'https://{h}/v1',
+            'variables': {'h': <String, dynamic>{}},
+          },
+        ],
+      });
+      expect(api.servers, hasLength(1));
+      expect(api.servers.single.url, 'https://{h}/v1');
+      expect(api.servers.single.variables, {'h': ''});
+    });
 
     test('non-map path items and non-map operations are skipped', () {
       final api = normalizeOpenApiV3({
@@ -253,50 +247,47 @@ void main() {
   });
 
   group('parameter examples', () {
-    test(
-      'literal example wins, integer schema samples to "0", nameless and '
-      'cookie params are dropped',
-      () {
-        final api = normalizeOpenApiV3({
-          'info': {'title': 'T'},
-          'paths': {
-            '/things': {
-              'get': {
-                'parameters': [
-                  {
-                    // No name → skipped entirely.
-                    'in': 'query',
-                    'schema': {'type': 'string'},
-                  },
-                  {
-                    'name': 'lit',
-                    'in': 'query',
-                    'example': 42,
-                    'schema': {'type': 'string'},
-                  },
-                  {
-                    'name': 'num',
-                    'in': 'query',
-                    'schema': {'type': 'integer'},
-                  },
-                  {
-                    'name': 'session',
-                    'in': 'cookie',
-                    'schema': {'type': 'string'},
-                  },
-                ],
-              },
+    test('literal example wins, integer schema samples to "0", nameless and '
+        'cookie params are dropped', () {
+      final api = normalizeOpenApiV3({
+        'info': {'title': 'T'},
+        'paths': {
+          '/things': {
+            'get': {
+              'parameters': [
+                {
+                  // No name → skipped entirely.
+                  'in': 'query',
+                  'schema': {'type': 'string'},
+                },
+                {
+                  'name': 'lit',
+                  'in': 'query',
+                  'example': 42,
+                  'schema': {'type': 'string'},
+                },
+                {
+                  'name': 'num',
+                  'in': 'query',
+                  'schema': {'type': 'integer'},
+                },
+                {
+                  'name': 'session',
+                  'in': 'cookie',
+                  'schema': {'type': 'string'},
+                },
+              ],
             },
           },
-        });
-        final op = api.operations.single;
-        expect(
-          {for (final p in op.queryParams) p.name: p.value},
-          {'lit': '42', 'num': '0'},
-        );
-        expect(op.headerParams, isEmpty);
-      },
-    );
+        },
+      });
+      final op = api.operations.single;
+      expect(
+        {for (final p in op.queryParams) p.name: p.value},
+        {'lit': '42', 'num': '0'},
+      );
+      expect(op.headerParams, isEmpty);
+    });
   });
 
   group('request-body content negotiation', () {

@@ -9,7 +9,7 @@ import 'package:getman/features/collections/presentation/bloc/pull_requests_even
 import 'package:getman/features/collections/presentation/bloc/pull_requests_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockService extends Mock implements PullRequestService {}
+class _MockService extends Mock implements PullRequestService;
 
 void main() {
   const root = '/ws';
@@ -25,9 +25,8 @@ void main() {
   blocTest<PullRequestsBloc, PullRequestsState>(
     'LoadPullRequests: available → loads PRs',
     build: () {
-      when(
-        () => service.availability(root),
-      ).thenAnswer((_) async => GhAvailability.available);
+      when(() => service.availability(root))
+          .thenAnswer((_) async => GhAvailability.available);
       when(() => service.list(root)).thenAnswer(
         (_) async => const [
           PullRequestEntity(
@@ -63,9 +62,8 @@ void main() {
   blocTest<PullRequestsBloc, PullRequestsState>(
     'LoadPullRequests: notInstalled → ready with availability, no list call',
     build: () {
-      when(
-        () => service.availability(root),
-      ).thenAnswer((_) async => GhAvailability.notInstalled);
+      when(() => service.availability(root))
+          .thenAnswer((_) async => GhAvailability.notInstalled);
       return PullRequestsBloc(service: service);
     },
     act: (b) => b.add(const LoadPullRequests(root)),
@@ -89,9 +87,8 @@ void main() {
   blocTest<PullRequestsBloc, PullRequestsState>(
     'CreatePullRequest: creates, then reloads the list',
     build: () {
-      when(
-        () => service.availability(root),
-      ).thenAnswer((_) async => GhAvailability.available);
+      when(() => service.availability(root))
+          .thenAnswer((_) async => GhAvailability.available);
       when(
         () => service.create(
           root,
@@ -169,9 +166,8 @@ void main() {
   blocTest<PullRequestsBloc, PullRequestsState>(
     'a service failure surfaces as an error state',
     build: () {
-      when(
-        () => service.availability(root),
-      ).thenAnswer((_) async => GhAvailability.available);
+      when(() => service.availability(root))
+          .thenAnswer((_) async => GhAvailability.available);
       when(() => service.list(root)).thenThrow(Exception('boom'));
       return PullRequestsBloc(service: service);
     },
@@ -191,9 +187,8 @@ void main() {
   blocTest<PullRequestsBloc, PullRequestsState>(
     'LoadPullRequests resolves the default base for the create form',
     build: () {
-      when(
-        () => service.availability(root),
-      ).thenAnswer((_) async => GhAvailability.available);
+      when(() => service.availability(root))
+          .thenAnswer((_) async => GhAvailability.available);
       when(() => service.list(root)).thenAnswer((_) async => const []);
       when(() => service.defaultBase(root)).thenAnswer((_) async => 'develop');
       return PullRequestsBloc(service: service);

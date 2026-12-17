@@ -22,7 +22,7 @@ void main() {
       assetBundle: ScriptRuntimeTestAssets(),
     ),
   );
-  tearDown(() async => runtime.close());
+  tearDown(() async => await runtime.close());
 
   Future<ScriptOutput> run(
     String source, {

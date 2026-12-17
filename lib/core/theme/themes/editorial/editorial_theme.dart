@@ -3,7 +3,6 @@
 // paper/ink palette, calm (no event-driven) motion. Attaches Getman's eight
 // theme extensions via ThemeData.copyWith, registered in theme_registry.dart.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_switch_theme.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_components.dart';
@@ -11,6 +10,7 @@ import 'package:getman/core/theme/themes/editorial/editorial_decorations.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_palette.dart';
 import 'package:getman/core/theme/themes/shared/calm_motion.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 ThemeData editorialTheme(
@@ -26,7 +26,7 @@ ThemeData editorialTheme(
   final inkSoft = isDark
       ? EditorialPalette.inkSoftDark
       : EditorialPalette.inkSoftLight;
-  const accent = EditorialPalette.accent;
+  final accent = isDark ? EditorialPalette.accentDark : EditorialPalette.accent;
 
   final layout = isCompact ? AppLayout.compact : AppLayout.normal;
   const shape = AppShape(
@@ -96,9 +96,9 @@ ThemeData editorialTheme(
         : EditorialPalette.codeBackgroundLight,
     variableResolved: EditorialPalette.statusAccentSuccess,
     variableUnresolved: EditorialPalette.statusAccentError,
-    selectorActive: EditorialPalette.accent,
-    findMatchHighlight: EditorialPalette.accent.withValues(alpha: 0.3),
-    findMatchActiveHighlight: EditorialPalette.accent.withValues(alpha: 0.65),
+    selectorActive: accent,
+    findMatchHighlight: accent.withValues(alpha: 0.3),
+    findMatchActiveHighlight: accent.withValues(alpha: 0.65),
     diffAddedForeground: EditorialPalette.statusSuccess,
     diffAddedBackground: EditorialPalette.statusSuccess.withValues(alpha: 0.12),
     diffRemovedForeground: EditorialPalette.statusError,
@@ -288,7 +288,7 @@ ThemeData editorialTheme(
       typography,
       decoration,
       calmMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'Awaiting the first response'),
+      AppCopy(emptyResponse: (strings) => strings.awaitingFirst),
       editorialComponents(),
     ],
   );

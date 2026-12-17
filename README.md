@@ -113,7 +113,7 @@ ritual, animated backgrounds, and optional sound cues.
 
 | Platform    | Download                                                                                           |
 |-------------|----------------------------------------------------------------------------------------------------|
-| macOS       | `getman-vX.Y.Z-macos-arm64.dmg` — open it, drag `Getman.app` into `/Applications`                  |
+| macOS 12+   | `getman-vX.Y.Z-macos-arm64.dmg` — open it, drag `getman.app` into `/Applications`                  |
 | Windows     | `getman-vX.Y.Z-windows-x64-setup.exe` — run the Inno Setup installer                               |
 | Linux (x64) | `getman-vX.Y.Z-linux-x86_64.AppImage` — `chmod +x getman-*.AppImage && ./getman-*.AppImage`        |
 | Web         | [Open the live demo](https://thiagomiranda3.github.io/Getman/) (CORS applies — see note below)     |
@@ -145,7 +145,7 @@ Windows: click "More info" → "Run anyway".
 
 ## Running from source
 
-Getman targets Flutter `3.44.4` (pinned via `.fvmrc`). Use
+Getman targets Flutter `3.50.3` (pinned via `.fvmrc`). Use
 [FVM](https://fvm.app) so your local build matches CI:
 
 ```sh
@@ -162,14 +162,15 @@ Generated Hive adapters are committed — no build_runner step needed for a
 plain run. After changing any `@HiveType` field:
 
 ```sh
-dart run build_runner build --delete-conflicting-outputs
+fvm dart run build_runner build
 ```
 
 Before opening a PR:
 
 ```sh
 fvm flutter analyze                    # very_good_analysis — 0 issues
-fvm dart run custom_lint               # Getman architecture rules
+fvm dart analyze --fatal-infos lib test integration_test
+fvm dart run tool/check_lint_fixtures.dart
 fvm dart run bloc_tools:bloc lint lib  # bloc_lint
 fvm dart format lib test tools         # formatter (the commit hook enforces it)
 fvm flutter test                       # must be 100% green

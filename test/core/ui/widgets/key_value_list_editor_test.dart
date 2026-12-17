@@ -1,9 +1,9 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 
@@ -20,7 +20,7 @@ bool _orderedMapEquals(Map<String, String> a, Map<String, String> b) =>
 /// Harness that echoes every emission back into the editor, mimicking the
 /// BLoC round-trip the real editors live in.
 class _EchoHarness extends StatefulWidget {
-  const _EchoHarness({required this.initial, super.key, this.onEmit});
+  const new({required this.initial, super.key, this.onEmit});
   final Map<String, String> initial;
   final void Function(Map<String, String>)? onEmit;
 
@@ -52,47 +52,72 @@ class _EchoHarnessState extends State<_EchoHarness> {
 }
 
 void main() {
-  Future<void> pump(WidgetTester tester, Widget child) {
-    return tester.pumpWidget(
-      MaterialApp(
-        theme: brutalistTheme(Brightness.light),
-        home: Scaffold(body: child),
-      ),
-    );
-  }
+  _rowEditingTests();
+  _rowActionTests();
+  _clearedKeyTests();
+  _duplicateKeyTests();
+  _layoutTests();
+}
 
-  Finder keyFieldAt(int index) =>
-      find.widgetWithText(TextField, 'KEY').at(index);
+Future<void> _pump(WidgetTester tester, Widget child) {
+  return tester.pumpWidget(
+    MaterialApp(
+      theme: brutalistTheme(Brightness.light),
+      home: Scaffold(body: child),
+    ),
+  );
+}
 
-  Future<void> dragHandleBy(
-    WidgetTester tester,
-    Finder handle,
-    double dy,
+Finder _keyFieldAt(int index) =>
+    find.widgetWithText(TextField, 'KEY').at(index);
+
+Future<void> _dragHandleBy(
+  WidgetTester tester,
+  Finder handle,
+  double dy,
+) async {
+  final gesture = await tester.startGesture(tester.getCenter(handle));
+  await tester.pump(const Duration(milliseconds: 20));
+  await gesture.moveBy(Offset(0, dy / 2));
+  await tester.pump(const Duration(milliseconds: 20));
+  await gesture.moveBy(Offset(0, dy / 2));
+  await tester.pump(const Duration(milliseconds: 20));
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
+String _keyTextAt(WidgetTester tester, int index) => tester
+    .widget<TextField>(find.byKey(ValueKey('kv_key_$index')))
+    .controller!
+    .text;
+
+String _valTextAt(WidgetTester tester, int index) => tester
+    .widget<TextField>(find.byKey(ValueKey('kv_val_$index')))
+    .controller!
+    .text;
+
+void _rowEditingTests() {
+  testWidgets('row hover leaves the key and value widgets intact', (
+    tester,
   ) async {
-    final gesture = await tester.startGesture(tester.getCenter(handle));
-    await tester.pump(const Duration(milliseconds: 20));
-    await gesture.moveBy(Offset(0, dy / 2));
-    await tester.pump(const Duration(milliseconds: 20));
-    await gesture.moveBy(Offset(0, dy / 2));
-    await tester.pump(const Duration(milliseconds: 20));
-    await gesture.up();
+    await _pump(tester, const _EchoHarness(initial: {'Accept': 'json'}));
+    final key = _keyFieldAt(0);
+    final value = find.widgetWithText(TextField, 'VALUE').first;
+    final oldKey = tester.widget<TextField>(key);
+    final oldValue = tester.widget<TextField>(value);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(700, 500));
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(key));
+    await tester.pump();
+    expect(tester.widget<TextField>(key), same(oldKey));
+    expect(tester.widget<TextField>(value), same(oldValue));
     await tester.pumpAndSettle();
-  }
-
-  String keyTextAt(WidgetTester tester, int index) => tester
-      .widget<TextField>(find.byKey(ValueKey('kv_key_$index')))
-      .controller!
-      .text;
-
-  String valTextAt(WidgetTester tester, int index) => tester
-      .widget<TextField>(find.byKey(ValueKey('kv_val_$index')))
-      .controller!
-      .text;
-
+  });
   testWidgets('renders one row per item plus a trailing empty row', (
     tester,
   ) async {
-    await pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
+    await _pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
 
     expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(2));
     expect(find.text('Accept'), findsOneWidget);
@@ -102,12 +127,12 @@ void main() {
     'typing a key into the trailing row emits it and grows a new trailing row',
     (tester) async {
       final emissions = <Map<String, String>>[];
-      await pump(
+      await _pump(
         tester,
         _EchoHarness(initial: const {}, onEmit: emissions.add),
       );
 
-      await tester.enterText(keyFieldAt(0), 'X-Token');
+      await tester.enterText(_keyFieldAt(0), 'X-Token');
       await tester.pump();
 
       expect(emissions.last, {'X-Token': ''});
@@ -119,7 +144,7 @@ void main() {
     tester,
   ) async {
     final emissions = <Map<String, String>>[];
-    await pump(
+    await _pump(
       tester,
       _EchoHarness(initial: const {'Accept': '*/*'}, onEmit: emissions.add),
     );
@@ -141,7 +166,7 @@ void main() {
     (tester) async {
       // Repro (A2): rows [a=1, <blank>]; deleting the blank row must not
       // strand the editor with zero blank rows to type a new one into.
-      await pump(tester, const _EchoHarness(initial: {'a': '1'}));
+      await _pump(tester, const _EchoHarness(initial: {'a': '1'}));
 
       // Two rows: 'a' and the trailing blank.
       expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(2));
@@ -167,16 +192,16 @@ void main() {
   testWidgets(
     'echoes of its own emission do not rebuild the text controllers',
     (tester) async {
-      await pump(tester, const _EchoHarness(initial: {}));
+      await _pump(tester, const _EchoHarness(initial: {}));
 
       final controllerBefore = tester
-          .widget<TextField>(keyFieldAt(0))
+          .widget<TextField>(_keyFieldAt(0))
           .controller;
-      await tester.enterText(keyFieldAt(0), 'X-Token');
+      await tester.enterText(_keyFieldAt(0), 'X-Token');
       await tester.pump(); // echo round-trip via the harness setState
 
       final controllerAfter = tester
-          .widget<TextField>(keyFieldAt(0))
+          .widget<TextField>(_keyFieldAt(0))
           .controller;
       expect(
         identical(controllerBefore, controllerAfter),
@@ -189,7 +214,7 @@ void main() {
 
   testWidgets('a genuinely external change rebuilds the rows', (tester) async {
     final key = GlobalKey<_EchoHarnessState>();
-    await pump(tester, _EchoHarness(key: key, initial: const {}));
+    await _pump(tester, _EchoHarness(key: key, initial: const {}));
 
     key.currentState!.replace({'Authorization': 'Bearer x'});
     await tester.pump();
@@ -202,7 +227,7 @@ void main() {
     testWidgets(
       'no lock toggle when secretKeys is null (params/headers mode)',
       (tester) async {
-        await pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
+        await _pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
         expect(find.byIcon(Icons.lock_open_outlined), findsNothing);
         expect(find.byIcon(Icons.lock_outline), findsNothing);
       },
@@ -211,7 +236,7 @@ void main() {
     testWidgets(
       'a secret variable obscures its value and offers a reveal toggle',
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _SecretHarness(
             initialVars: {'TOKEN': 'abc123'},
@@ -242,7 +267,7 @@ void main() {
     testWidgets(
       're-marking a previously-revealed variable secret re-obscures it',
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _SecretHarness(
             initialVars: {'TOKEN': 'abc123'},
@@ -273,7 +298,7 @@ void main() {
 
     testWidgets('tapping the lock reports the new secret set', (tester) async {
       Set<String>? reported;
-      await pump(
+      await _pump(
         tester,
         _SecretHarness(
           initialVars: const {'TOKEN': 'abc'},
@@ -321,66 +346,62 @@ void main() {
     expect(find.text('token'), findsOneWidget);
   });
 
-  testWidgets(
-    'accepting a {{var}} suggestion persists via onChanged '
-    '(programmatic accept skips TextField.onChanged)',
-    (tester) async {
-      Map<String, String>? emitted;
+  testWidgets('accepting a {{var}} suggestion persists via onChanged '
+      '(programmatic accept skips TextField.onChanged)', (tester) async {
+    Map<String, String>? emitted;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          home: Scaffold(
-            body: KeyValueListEditor<Map<String, String>>(
-              items: const <String, String>{'X': ''},
-              decode: (map) => [for (final e in map.entries) (e.key, e.value)],
-              encode: (rows) => {
-                for (final (key, value) in rows)
-                  if (key.isNotEmpty) key: value,
-              },
-              equals: const MapEquality<String, String>().equals,
-              variableContext: const LayeredVariableContext(
-                environmentVariables: {'baseUrl': 'https://x'},
-                environmentName: 'Dev',
-              ),
-              onChanged: (map) => emitted = map,
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: KeyValueListEditor<Map<String, String>>(
+            items: const <String, String>{'X': ''},
+            decode: (map) => [for (final e in map.entries) (e.key, e.value)],
+            encode: (rows) => {
+              for (final (key, value) in rows)
+                if (key.isNotEmpty) key: value,
+            },
+            equals: const MapEquality<String, String>().equals,
+            variableContext: const LayeredVariableContext(
+              environmentVariables: {'baseUrl': 'https://x'},
+              environmentName: 'Dev',
             ),
+            onChanged: (map) => emitted = map,
           ),
         ),
-      );
+      ),
+    );
 
-      // The row for key 'X' is the first VALUE field (index 0).
-      await tester.enterText(
-        find.widgetWithText(TextField, 'VALUE').first,
-        '{{',
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('baseUrl'), findsOneWidget);
+    // The row for key 'X' is the first VALUE field (index 0).
+    await tester.enterText(find.widgetWithText(TextField, 'VALUE').first, '{{');
+    await tester.pumpAndSettle();
+    expect(find.text('baseUrl'), findsOneWidget);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
 
-      expect(
-        emitted,
-        {'X': '{{baseUrl}}'},
-        reason:
-            'accepting a suggestion must emit via onChanged (onAccepted path)',
-      );
-    },
-  );
+    expect(
+      emitted,
+      {'X': '{{baseUrl}}'},
+      reason:
+          'accepting a suggestion must emit via onChanged (onAccepted path)',
+    );
+  });
+}
 
+void _rowActionTests() {
   group('per-row enable checkbox (B1)', () {
     testWidgets('no checkbox column when rowEnabled/onToggleEnabled are null', (
       tester,
     ) async {
-      await pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
+      await _pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
       expect(find.byType(Checkbox), findsNothing);
     });
 
     testWidgets('one checkbox per row, none on the trailing blank row', (
       tester,
     ) async {
-      await pump(
+      await _pump(
         tester,
         const _ToggleHarness(
           initial: {'A': '1', 'B': '2'},
@@ -396,7 +417,7 @@ void main() {
       tester,
     ) async {
       (int, String, String, bool)? reported;
-      await pump(
+      await _pump(
         tester,
         _ToggleHarness(
           initial: const {'A': '1', 'B': '2'},
@@ -417,7 +438,7 @@ void main() {
     testWidgets('a disabled row renders dimmed (key and value cells)', (
       tester,
     ) async {
-      await pump(
+      await _pump(
         tester,
         const _ToggleHarness(
           initial: {'A': '1', 'B': '2'},
@@ -434,7 +455,7 @@ void main() {
     testWidgets(
       'disabledRowsReadOnly makes disabled row fields non-interactive',
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _ToggleHarness(
             initial: {'A': '1', 'B': '2'},
@@ -453,7 +474,7 @@ void main() {
     testWidgets(
       'a headers-style toggle (items unchanged) keeps controllers alive',
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _ToggleHarness(
             initial: {'A': '1', 'B': '2'},
@@ -461,14 +482,14 @@ void main() {
           ),
         );
         final controllerBefore = tester
-            .widget<TextField>(keyFieldAt(0))
+            .widget<TextField>(_keyFieldAt(0))
             .controller;
 
         await tester.tap(find.byType(Checkbox).first);
         await tester.pump();
 
         final controllerAfter = tester
-            .widget<TextField>(keyFieldAt(0))
+            .widget<TextField>(_keyFieldAt(0))
             .controller;
         expect(
           identical(controllerBefore, controllerAfter),
@@ -481,7 +502,7 @@ void main() {
     testWidgets('deleting a row keeps flags aligned with remaining rows', (
       tester,
     ) async {
-      await pump(
+      await _pump(
         tester,
         const _ToggleHarness(
           initial: {'A': '1', 'B': '2', 'C': '3'},
@@ -508,7 +529,7 @@ void main() {
       'no drag handles or duplicate buttons when the callbacks are null '
       '(existing hosts unchanged)',
       (tester) async {
-        await pump(tester, const _EchoHarness(initial: {'a': '1', 'b': '2'}));
+        await _pump(tester, const _EchoHarness(initial: {'a': '1', 'b': '2'}));
         expect(find.byIcon(Icons.drag_indicator), findsNothing);
         expect(find.byIcon(Icons.content_copy), findsNothing);
       },
@@ -518,7 +539,7 @@ void main() {
       'data rows show handle + duplicate; the trailing blank row shows '
       'neither',
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _ReorderDuplicateHarness(initial: {'a': '1', 'b': '2'}),
         );
@@ -535,7 +556,7 @@ void main() {
       'row visually',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2'},
@@ -545,15 +566,15 @@ void main() {
 
         final row0 = tester.getCenter(find.byKey(const ValueKey('kv_key_0')));
         final row1 = tester.getCenter(find.byKey(const ValueKey('kv_key_1')));
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).first,
           row1.dy - row0.dy + 8,
         );
 
         expect(calls, [(0, 1)]);
-        expect(keyTextAt(tester, 0), 'b');
-        expect(keyTextAt(tester, 1), 'a');
+        expect(_keyTextAt(tester, 0), 'b');
+        expect(_keyTextAt(tester, 1), 'a');
       },
     );
 
@@ -561,7 +582,7 @@ void main() {
       'a drop past the trailing blank row clamps to the last data slot',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2'},
@@ -569,19 +590,17 @@ void main() {
           ),
         );
 
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).first,
           500,
         );
 
-        expect(
-          calls,
-          [(0, 1)],
-          reason: 'newIndex must clamp to the last data row, never the blank',
-        );
-        expect(keyTextAt(tester, 0), 'b');
-        expect(keyTextAt(tester, 1), 'a');
+        expect(calls, [
+          (0, 1),
+        ], reason: 'newIndex must clamp to the last data row, never the blank');
+        expect(_keyTextAt(tester, 0), 'b');
+        expect(_keyTextAt(tester, 1), 'a');
       },
     );
 
@@ -590,7 +609,7 @@ void main() {
       'below',
       (tester) async {
         final calls = <int>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2'},
@@ -604,7 +623,7 @@ void main() {
         expect(calls, [0]);
         // Host inserted a-copy below a: rows are now a, a-copy, b (+ blank).
         expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(4));
-        expect(keyTextAt(tester, 1), 'a-copy');
+        expect(_keyTextAt(tester, 1), 'a-copy');
       },
     );
 
@@ -612,7 +631,7 @@ void main() {
       'a disabled (parked) row shows neither a drag handle nor a duplicate '
       'button — only the checkbox and delete stay live',
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _ReorderDuplicateHarness(
             initial: {'a': '1', 'z': '9', 'b': '2'},
@@ -671,7 +690,9 @@ void main() {
       },
     );
   });
+}
 
+void _clearedKeyTests() {
   group('cleared interior KEY rows translate host indices (_hostIndexFor)', () {
     // Clearing an interior row's KEY keeps the row alive in the editor
     // (echo suppression) while every host's encode drops it — raw editor
@@ -691,7 +712,7 @@ void main() {
       "indices — (1, 0), not the editor's raw (2, 0)",
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -702,7 +723,7 @@ void main() {
 
         // Editor rows: a, '' (cleared b, editor-only), c, blank. Drag 'c'
         // (editor row 2, handle icon 2) to the top slot.
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(2),
           -1000,
@@ -715,8 +736,8 @@ void main() {
               "the host's decoded rows are [a, c] — 'c' is host index 1, "
               'not raw editor index 2',
         );
-        expect(keyTextAt(tester, 0), 'c');
-        expect(keyTextAt(tester, 1), 'a');
+        expect(_keyTextAt(tester, 0), 'c');
+        expect(_keyTextAt(tester, 1), 'a');
       },
     );
 
@@ -725,7 +746,7 @@ void main() {
       'no canonical counterpart to move',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -735,7 +756,7 @@ void main() {
         await clearInteriorKey(tester);
 
         // The cleared row (editor row 1, handle icon 1) drags to the top.
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(1),
           -1000,
@@ -750,7 +771,7 @@ void main() {
       'index — 1, not raw 2 — and the cleared row itself is a no-op',
       (tester) async {
         final calls = <int>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -778,7 +799,7 @@ void main() {
       'decoded index — 1, not raw 2',
       (tester) async {
         (int, String, String, bool)? reported;
-        await pump(
+        await _pump(
           tester,
           _ToggleHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -812,7 +833,7 @@ void main() {
       'params-style toggle (echo genuinely differs) keeps a cleared-key '
       "row's value alive at its position",
       (tester) async {
-        await pump(
+        await _pump(
           tester,
           const _ParamsStyleToggleHarness(
             initial: [('a', '1', true), ('b', '2', true), ('c', '3', true)],
@@ -829,14 +850,14 @@ void main() {
         await tester.pump();
 
         expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(4));
-        expect(keyTextAt(tester, 0), 'a');
-        expect(keyTextAt(tester, 1), '');
+        expect(_keyTextAt(tester, 0), 'a');
+        expect(_keyTextAt(tester, 1), '');
         expect(
-          valTextAt(tester, 1),
+          _valTextAt(tester, 1),
           '2',
           reason: "the cleared-key row's typed value must survive the rebuild",
         );
-        expect(keyTextAt(tester, 2), 'c');
+        expect(_keyTextAt(tester, 2), 'c');
         final checkboxes = tester
             .widgetList<Checkbox>(find.byType(Checkbox))
             .toList();
@@ -854,7 +875,7 @@ void main() {
       'value alive at its position across the rebuild',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -871,7 +892,7 @@ void main() {
         // Drag c (editor row 2) to the top; the ordered-equals echo differs
         // from what was emitted, so the editor rebuilds from canonical
         // [c, a] — the ''=2 row must be reinserted, not eaten.
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(2),
           -1000,
@@ -879,11 +900,11 @@ void main() {
 
         expect(calls, [(1, 0)]);
         expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(4));
-        expect(keyTextAt(tester, 0), 'c');
-        expect(keyTextAt(tester, 1), 'a');
-        expect(keyTextAt(tester, 2), '');
+        expect(_keyTextAt(tester, 0), 'c');
+        expect(_keyTextAt(tester, 1), 'a');
+        expect(_keyTextAt(tester, 2), '');
         expect(
-          valTextAt(tester, 2),
+          _valTextAt(tester, 2),
           '2',
           reason: "the cleared-key row's typed value must survive the rebuild",
         );
@@ -895,7 +916,7 @@ void main() {
       'across the rebuild',
       (tester) async {
         final calls = <int>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -913,19 +934,21 @@ void main() {
 
         expect(calls, [0]);
         expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(5));
-        expect(keyTextAt(tester, 0), 'a');
-        expect(keyTextAt(tester, 1), '');
+        expect(_keyTextAt(tester, 0), 'a');
+        expect(_keyTextAt(tester, 1), '');
         expect(
-          valTextAt(tester, 1),
+          _valTextAt(tester, 1),
           '2',
           reason: "the cleared-key row's typed value must survive the rebuild",
         );
-        expect(keyTextAt(tester, 2), 'a-copy');
-        expect(keyTextAt(tester, 3), 'c');
+        expect(_keyTextAt(tester, 2), 'a-copy');
+        expect(_keyTextAt(tester, 3), 'c');
       },
     );
   });
+}
 
+void _duplicateKeyTests() {
   group('map-host index translation with duplicate keys '
       '(KeyValueHostIndexing)', () {
     // Map hosts collapse duplicate keys: the entry's POSITION is the first
@@ -947,7 +970,7 @@ void main() {
       "the ENTRY index — (1, 0), not the editor's non-empty-key count (2, 0)",
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -964,7 +987,7 @@ void main() {
         // Drag c (editor row 2) to the top. Canonical entries are [a, c]:
         // c is entry 1. Empty-only skipping would report (2, 0) — an
         // out-of-range index the host silently drops (persistent desync).
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(2),
           -1000,
@@ -974,9 +997,9 @@ void main() {
         // Canonical and visual agree: [c, a], with 'a' carrying the
         // last-write value '2' (the duplicate rows collapse on this
         // genuine rebuild).
-        expect(keyTextAt(tester, 0), 'c');
-        expect(keyTextAt(tester, 1), 'a');
-        expect(valTextAt(tester, 1), '2');
+        expect(_keyTextAt(tester, 0), 'c');
+        expect(_keyTextAt(tester, 1), 'a');
+        expect(_valTextAt(tester, 1), '2');
       },
     );
 
@@ -985,7 +1008,7 @@ void main() {
       'the right entry — 1, not the non-empty-key count 2',
       (tester) async {
         final calls = <int>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -1009,7 +1032,7 @@ void main() {
       'its map entry belongs to the first occurrence',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2', 'c': '3'},
@@ -1022,7 +1045,7 @@ void main() {
 
         // Editor row 1 is the second 'a' occurrence — canonically it is the
         // same entry as row 0, so there is nothing for the host to move.
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(1),
           -1000,
@@ -1032,44 +1055,43 @@ void main() {
       },
     );
 
-    testWidgets(
-      'env-style trimming host: keys equal after trim collapse — the '
-      'translation derives that from the codec, not a hardcoded rule',
-      (tester) async {
-        final calls = <(int, int)>[];
-        await pump(
-          tester,
-          _ReorderDuplicateHarness(
-            initial: const {'a': '1', 'b': '2', 'c': '3'},
-            onReorderCalls: calls,
-            orderedEquals: true,
-            trimKeys: true,
-          ),
-        );
+    testWidgets('env-style trimming host: keys equal after trim collapse — the '
+        'translation derives that from the codec, not a hardcoded rule', (
+      tester,
+    ) async {
+      final calls = <(int, int)>[];
+      await _pump(
+        tester,
+        _ReorderDuplicateHarness(
+          initial: const {'a': '1', 'b': '2', 'c': '3'},
+          onReorderCalls: calls,
+          orderedEquals: true,
+          trimKeys: true,
+        ),
+      );
 
-        // Rename b → ' a ' — trims to a duplicate of 'a', collapsing in
-        // encode exactly like the env editor's trimming codec.
-        await renameRowOneTo(tester, ' a ');
+      // Rename b → ' a ' — trims to a duplicate of 'a', collapsing in
+      // encode exactly like the env editor's trimming codec.
+      await renameRowOneTo(tester, ' a ');
 
-        await dragHandleBy(
-          tester,
-          find.byIcon(Icons.drag_indicator).at(2),
-          -1000,
-        );
+      await _dragHandleBy(
+        tester,
+        find.byIcon(Icons.drag_indicator).at(2),
+        -1000,
+      );
 
-        expect(calls, [(1, 0)]);
-        expect(keyTextAt(tester, 0), 'c');
-        expect(keyTextAt(tester, 1), 'a');
-        expect(valTextAt(tester, 1), '2');
-      },
-    );
+      expect(calls, [(1, 0)]);
+      expect(_keyTextAt(tester, 0), 'c');
+      expect(_keyTextAt(tester, 1), 'a');
+      expect(_valTextAt(tester, 1), '2');
+    });
 
     testWidgets(
       'env-style trimming host: a whitespace-only key row is editor-only — '
       'dragging it never reaches the host',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ReorderDuplicateHarness(
             initial: const {'a': '1', 'b': '2'},
@@ -1086,7 +1108,7 @@ void main() {
         await tester.pump();
         expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(4));
 
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(2),
           -1000,
@@ -1101,7 +1123,7 @@ void main() {
       'all real host rows — no first-occurrence collapse',
       (tester) async {
         final calls = <(int, int)>[];
-        await pump(
+        await _pump(
           tester,
           _ListHostReorderHarness(
             initial: const [('a', '1'), ('a', '2'), ('c', '3')],
@@ -1109,7 +1131,7 @@ void main() {
           ),
         );
 
-        await dragHandleBy(
+        await _dragHandleBy(
           tester,
           find.byIcon(Icons.drag_indicator).at(2),
           -1000,
@@ -1122,15 +1144,47 @@ void main() {
               'a list-backed host keeps every duplicate-key row; map-style '
               'first-occurrence counting would report (1, 0)',
         );
-        expect(keyTextAt(tester, 0), 'c');
-        expect(keyTextAt(tester, 1), 'a');
-        expect(valTextAt(tester, 1), '1');
-        expect(keyTextAt(tester, 2), 'a');
-        expect(valTextAt(tester, 2), '2');
+        expect(_keyTextAt(tester, 0), 'c');
+        expect(_keyTextAt(tester, 1), 'a');
+        expect(_valTextAt(tester, 1), '1');
+        expect(_keyTextAt(tester, 2), 'a');
+        expect(_valTextAt(tester, 2), '2');
       },
     );
   });
+}
 
+void _layoutTests() {
+  testWidgets(
+    'blank, enabled and disabled fields keep their column edges on edit',
+    (tester) async {
+      await _pump(
+        tester,
+        const _ReorderDuplicateHarness(
+          initial: {'A': '1', 'B': '2'},
+          disabledKeys: {'B'},
+        ),
+      );
+      (double, double) edges(String role, int index) {
+        final rect = tester.getRect(find.byKey(ValueKey('kv_${role}_$index')));
+        return (rect.left, rect.right);
+      }
+
+      final key = edges('key', 0);
+      final value = edges('val', 0);
+      for (final row in [1, 2]) {
+        expect(edges('key', row), key);
+        expect(edges('val', row), value);
+      }
+      await tester.enterText(find.byKey(const ValueKey('kv_key_2')), 'C');
+      await tester.pump();
+      for (final row in [2, 3]) {
+        expect(edges('key', row), key);
+        expect(edges('val', row), value);
+      }
+      await tester.pumpAndSettle();
+    },
+  );
   group('phone layout + row hover', () {
     testWidgets('phone width stacks the value field under the key row', (
       tester,
@@ -1138,7 +1192,7 @@ void main() {
       tester.view.physicalSize = const Size(600, 900); // phone tier ≤ 700
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      await pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
+      await _pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
 
       final keyRect = tester.getRect(
         find.widgetWithText(TextField, 'KEY').first,
@@ -1164,7 +1218,7 @@ void main() {
         tester.view.physicalSize = const Size(600, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
-        await pump(
+        await _pump(
           tester,
           const _ReorderDuplicateHarness(
             initial: {'a': '1', 'b': '2'},
@@ -1180,37 +1234,34 @@ void main() {
       },
     );
 
-    testWidgets(
-      'phone layout keeps the secret lock toggle on the key row '
-      '(env editor)',
-      (tester) async {
-        tester.view.physicalSize = const Size(600, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.reset);
-        await pump(
-          tester,
-          const _SecretHarness(
-            initialVars: {'TOKEN': 'abc123'},
-            initialSecrets: {'TOKEN'},
-          ),
-        );
+    testWidgets('phone layout keeps the secret lock toggle on the key row '
+        '(env editor)', (tester) async {
+      tester.view.physicalSize = const Size(600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        const _SecretHarness(
+          initialVars: {'TOKEN': 'abc123'},
+          initialSecrets: {'TOKEN'},
+        ),
+      );
 
-        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
-        expect(find.byIcon(Icons.visibility), findsOneWidget);
-        expect(
-          tester
-              .widgetList<TextField>(find.byType(TextField))
-              .any((f) => f.obscureText),
-          isTrue,
-          reason: 'the secret value stays obscured on the phone layout too',
-        );
-      },
-    );
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.byIcon(Icons.visibility), findsOneWidget);
+      expect(
+        tester
+            .widgetList<TextField>(find.byType(TextField))
+            .any((f) => f.obscureText),
+        isTrue,
+        reason: 'the secret value stays obscured on the phone layout too',
+      );
+    });
 
     testWidgets(
       'hovering a row applies the hover decoration and exit clears it',
       (tester) async {
-        await pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
+        await _pump(tester, const _EchoHarness(initial: {'Accept': '*/*'}));
 
         AnimatedContainer rowContainer() => tester.widget<AnimatedContainer>(
           find
@@ -1246,7 +1297,7 @@ void main() {
 }
 
 class _SecretHarness extends StatefulWidget {
-  const _SecretHarness({
+  const new({
     required this.initialVars,
     required this.initialSecrets,
     this.onSecrets,
@@ -1284,7 +1335,7 @@ class _SecretHarnessState extends State<_SecretHarness> {
 }
 
 class _ToggleHarness extends StatefulWidget {
-  const _ToggleHarness({
+  const new({
     required this.initial,
     required this.initiallyDisabled,
     this.readOnlyWhenDisabled = false,
@@ -1294,7 +1345,6 @@ class _ToggleHarness extends StatefulWidget {
   final Set<int> initiallyDisabled;
   final bool readOnlyWhenDisabled;
   // Positional `enabled` mirrors the widget's onToggleEnabled contract.
-  // ignore: avoid_positional_boolean_parameters
   final void Function(int index, String key, String value, bool enabled)?
   onToggle;
 
@@ -1335,7 +1385,7 @@ class _ToggleHarnessState extends State<_ToggleHarness> {
 /// `rowEnabled`/`onToggleEnabled` too, so a single harness covers the B1+B2
 /// interaction (a disabled row's affordance gating).
 class _ReorderDuplicateHarness extends StatefulWidget {
-  const _ReorderDuplicateHarness({
+  const new({
     required this.initial,
     this.onReorderCalls,
     this.onDuplicateCalls,
@@ -1407,10 +1457,7 @@ class _ReorderDuplicateHarnessState extends State<_ReorderDuplicateHarness> {
         final entries = items.entries.toList();
         if (index < 0 || index >= entries.length) return;
         final source = entries[index];
-        entries.insert(
-          index + 1,
-          MapEntry('${source.key}-copy', source.value),
-        );
+        entries.insert(index + 1, MapEntry('${source.key}-copy', source.value));
         setState(() => items = Map.fromEntries(entries));
       },
     );
@@ -1424,7 +1471,7 @@ class _ReorderDuplicateHarnessState extends State<_ReorderDuplicateHarness> {
 /// didUpdateWidget's full rebuild path (a map host's toggle leaves items
 /// untouched and never rebuilds).
 class _ParamsStyleToggleHarness extends StatefulWidget {
-  const _ParamsStyleToggleHarness({required this.initial});
+  const new({required this.initial});
   final List<(String, String, bool)> initial;
 
   @override
@@ -1457,7 +1504,7 @@ class _ParamsStyleToggleHarnessState extends State<_ParamsStyleToggleHarness> {
       onToggleEnabled: (index, key, value, enabled) => setState(() {
         items = [
           for (final (i, r) in items.indexed)
-            i == index ? (r.$1, r.$2, enabled) : r,
+            if (i == index) (r.$1, r.$2, enabled) else r,
         ];
       }),
       onChanged: (rows) => setState(() => items = rows),
@@ -1468,7 +1515,7 @@ class _ParamsStyleToggleHarnessState extends State<_ParamsStyleToggleHarness> {
 /// List-backed host (params-style): duplicate keys are all real host rows —
 /// locks `KeyValueHostIndexing.auto`'s list inference for non-Map items.
 class _ListHostReorderHarness extends StatefulWidget {
-  const _ListHostReorderHarness({required this.initial, this.onReorderCalls});
+  const new({required this.initial, this.onReorderCalls});
   final List<(String, String)> initial;
   final List<(int, int)>? onReorderCalls;
 

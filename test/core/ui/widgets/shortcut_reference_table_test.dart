@@ -4,10 +4,10 @@
 // shared widget (single-source mandate for E1/E2).
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_shortcuts_tab.dart';
 

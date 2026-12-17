@@ -1,11 +1,11 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
@@ -19,11 +19,11 @@ import 'package:getman/features/tabs/presentation/widgets/panel_selector.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class MockCollectionsBloc extends Mock implements CollectionsBloc {}
+class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 const String _workPanelId = 'p2';
 
@@ -192,73 +192,65 @@ void main() {
 
       // Panel menu should now be open in "move" mode.
       // Tap the 'Work' panel row (id: _workPanelId = 'p2').
-      await tester.tap(
-        find.byKey(const ValueKey('panel_row_$_workPanelId')),
-      );
+      await tester.tap(find.byKey(const ValueKey('panel_row_$_workPanelId')));
       await tester.pumpAndSettle();
 
-      verify(
-        () => bloc.add(const MoveTabToPanel('t1', _workPanelId)),
-      ).called(1);
+      verify(() => bloc.add(const MoveTabToPanel('t1', _workPanelId)))
+          .called(1);
     },
   );
 
-  testWidgets(
-    'dropping a tab onto selector and tapping add-footer dispatches '
-    'MoveTabToNewPanel',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
-          home: Scaffold(
-            body: BlocProvider<TabsBloc>.value(
-              value: bloc,
-              child: const Row(
-                children: [
-                  LongPressDraggable<TabDragData>(
-                    key: ValueKey('drag_source2'),
-                    data: TabDragData('t1'),
-                    feedback: Material(child: Text('t1')),
-                    child: SizedBox(
-                      width: 100,
-                      height: 50,
-                      child: ColoredBox(
-                        color: Colors.green,
-                        child: Text('drag me'),
-                      ),
+  testWidgets('dropping a tab onto selector and tapping add-footer dispatches '
+      'MoveTabToNewPanel', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
+        home: Scaffold(
+          body: BlocProvider<TabsBloc>.value(
+            value: bloc,
+            child: const Row(
+              children: [
+                LongPressDraggable<TabDragData>(
+                  key: ValueKey('drag_source2'),
+                  data: TabDragData('t1'),
+                  feedback: Material(child: Text('t1')),
+                  child: SizedBox(
+                    width: 100,
+                    height: 50,
+                    child: ColoredBox(
+                      color: Colors.green,
+                      child: Text('drag me'),
                     ),
                   ),
-                  PanelSelector(),
-                ],
-              ),
+                ),
+                PanelSelector(),
+              ],
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      final sourceCenter = tester.getCenter(
-        find.byKey(const ValueKey('drag_source2')),
-      );
-      final targetCenter = tester.getCenter(
-        find.byKey(const ValueKey('panel_selector_button')),
-      );
-      final gesture = await tester.startGesture(sourceCenter);
-      await tester.pump(const Duration(milliseconds: 600));
-      await gesture.moveTo(targetCenter);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+    final sourceCenter = tester.getCenter(
+      find.byKey(const ValueKey('drag_source2')),
+    );
+    final targetCenter = tester.getCenter(
+      find.byKey(const ValueKey('panel_selector_button')),
+    );
+    final gesture = await tester.startGesture(sourceCenter);
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(targetCenter);
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
 
-      // Tap the "New panel" footer — should dispatch MoveTabToNewPanel.
-      await tester.tap(find.byKey(const ValueKey('panel_add_button')));
-      await tester.pumpAndSettle();
+    // Tap the "New panel" footer — should dispatch MoveTabToNewPanel.
+    await tester.tap(find.byKey(const ValueKey('panel_add_button')));
+    await tester.pumpAndSettle();
 
-      verify(
-        () => bloc.add(const MoveTabToNewPanel('t1')),
-      ).called(1);
-    },
-  );
+    verify(() => bloc.add(const MoveTabToNewPanel('t1'))).called(1);
+  });
 
   testWidgets(
     'move mode excludes the panel that owns the dropped tab (the bloc '
@@ -529,50 +521,47 @@ void main() {
     );
   });
 
-  testWidgets(
-    'row close (X) confirms CLOSE PANEL and dispatches RemovePanel',
-    (tester) async {
-      // closePanelWithSavePrompt runs against the ROOT navigator's context, so
-      // the blocs + TabDirtyChecker must be provided ABOVE MaterialApp (as the
-      // real app shell does).
-      final collectionsBloc = MockCollectionsBloc();
-      when(() => collectionsBloc.state).thenReturn(CollectionsState());
-      when(
-        () => collectionsBloc.stream,
-      ).thenAnswer((_) => const Stream.empty());
+  testWidgets('row close (X) confirms CLOSE PANEL and dispatches RemovePanel', (
+    tester,
+  ) async {
+    // closePanelWithSavePrompt runs against the ROOT navigator's context, so
+    // the blocs + TabDirtyChecker must be provided ABOVE MaterialApp (as the
+    // real app shell does).
+    final collectionsBloc = MockCollectionsBloc();
+    when(() => collectionsBloc.state).thenReturn(CollectionsState());
+    when(() => collectionsBloc.stream).thenAnswer((_) => const Stream.empty());
 
-      await tester.pumpWidget(
-        MultiBlocProvider(
-          providers: [
-            BlocProvider<TabsBloc>.value(value: bloc),
-            BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
-          ],
-          child: RepositoryProvider<TabDirtyChecker>.value(
-            value: const TabDirtyChecker(),
-            child: MaterialApp(
-              theme: resolveTheme('brutalist')(
-                Brightness.light,
-                isCompact: false,
-              ),
-              home: const Scaffold(body: Align(child: PanelSelector())),
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<TabsBloc>.value(value: bloc),
+          BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
+        ],
+        child: RepositoryProvider<TabDirtyChecker>.value(
+          value: const TabDirtyChecker(),
+          child: MaterialApp(
+            theme: resolveTheme('brutalist')(
+              Brightness.light,
+              isCompact: false,
             ),
+            home: const Scaffold(body: Align(child: PanelSelector())),
           ),
         ),
-      );
-      await tester.tap(find.byKey(const ValueKey('panel_selector_button')));
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('panel_selector_button')));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('panel_close_$_workPanelId')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('panel_close_$_workPanelId')));
+    await tester.pumpAndSettle();
 
-      // Both tabs in 'Work' are pristine/unlinked → clean → simple confirm.
-      expect(find.text('CLOSE PANEL?'), findsOneWidget);
-      expect(find.text('Close "Work" and its 2 tabs?'), findsOneWidget);
+    // Both tabs in 'Work' are pristine/unlinked → clean → simple confirm.
+    expect(find.text('CLOSE PANEL?'), findsOneWidget);
+    expect(find.text('Close "Work" and its 2 tabs?'), findsOneWidget);
 
-      await tester.tap(find.text('CLOSE'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('CLOSE'));
+    await tester.pumpAndSettle();
 
-      verify(() => bloc.add(const RemovePanel(_workPanelId))).called(1);
-    },
-  );
+    verify(() => bloc.add(const RemovePanel(_workPanelId))).called(1);
+  });
 }

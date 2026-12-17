@@ -1,45 +1,62 @@
 // Read-only unified response diff view: status/header summary above a
 // per-line-colored body diff, driven by a precomputed ResponseDiffModel.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/line_diff.dart';
 import 'package:getman/core/utils/response_diff_builder.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Read-only unified diff of the current response (left) vs a chosen target
 /// (right). Renders a status/header summary above a per-line-colored body diff.
 class ResponseDiffView extends StatelessWidget {
-  const ResponseDiffView({
+  const new({
     required this.model,
     required this.leftLabel,
     required this.rightLabel,
+    this.requestVersions = false,
     super.key,
   });
 
   final ResponseDiffModel model;
   final String leftLabel;
   final String rightLabel;
+  final bool requestVersions;
 
   @override
   Widget build(BuildContext context) {
     return ResponsiveDialogScaffold(
-      title: const Text('COMPARE RESPONSE'),
+      title: Text(
+        requestVersions
+            ? context.l10n.versionDiff
+            : context.l10n.compareResponseTitle,
+      ),
       content: SizedBox(
         width: context.appLayout.dialogWidth * 1.6,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _summary(context),
+            if (requestVersions)
+              Text('$leftLabel → $rightLabel')
+            else
+              _summary(context),
             SizedBox(height: context.appLayout.sectionSpacing / 2),
-            Flexible(child: _body(context)),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: context.appLayout.settingsDialogHeight,
+                ),
+                child: _body(context),
+              ),
+            ),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('CLOSE'),
+          child: Text(context.l10n.close),
         ),
       ],
     );
@@ -85,8 +102,8 @@ class ResponseDiffView extends StatelessWidget {
         SizedBox(height: layout.tabSpacing),
         Text(
           headerCount == 0
-              ? 'Headers match'
-              : '$headerCount header${headerCount == 1 ? '' : 's'} changed',
+              ? context.l10n.sameHeaders
+              : context.l10n.changedHeaders(headerCount),
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
             color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
@@ -155,18 +172,14 @@ class ResponseDiffView extends StatelessWidget {
     final palette = context.appPalette;
 
     if (model.tooLarge) {
-      return _note(
-        context,
-        'Responses exceed the inline diff size or complexity limit. '
-        'The status and header summary above still apply.',
-      );
+      return _note(context, context.l10n.diffLimit);
     }
     if (model.bodiesIdentical) {
       return _note(
         context,
         model.headerDeltas.isEmpty && model.leftStatus == model.rightStatus
-            ? 'These responses are identical.'
-            : 'Bodies are identical.',
+            ? context.l10n.sameResponses
+            : context.l10n.sameBodies,
       );
     }
 
@@ -234,14 +247,14 @@ class ResponseDiffView extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.all(context.appLayout.pagePadding),
       child: Center(
+        heightFactor: 1,
         child: Text(
           text,
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: context.appLayout.fontSizeNormal,
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withValues(alpha: 0.7),
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.7),
           ),
         ),
       ),

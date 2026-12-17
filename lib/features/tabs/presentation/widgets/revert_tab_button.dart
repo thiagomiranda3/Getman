@@ -10,10 +10,10 @@
 // BlocSelector — the same selector shape as RequestTabChip's dirty star.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -21,9 +21,10 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class RevertTabButton extends StatelessWidget {
-  const RevertTabButton({
+  const new({
     required this.tabId,
     required this.iconSize,
     required this.gap,
@@ -78,21 +79,9 @@ class RevertTabButton extends StatelessWidget {
                       color: theme.colorScheme.secondary,
                       size: iconSize,
                     ),
-                    tooltip: 'Revert Changes',
-                    onPressed: () {
-                      final tabsBloc = context.read<TabsBloc>();
-                      unawaited(
-                        ConfirmDialog.show(
-                          context,
-                          title: 'REVERT CHANGES?',
-                          message: 'Discard unsaved changes to this request?',
-                          confirmLabel: 'REVERT',
-                          onConfirm: () => tabsBloc.add(
-                            RevertTab(tabId: tabId, savedConfig: savedConfig),
-                          ),
-                        ),
-                      );
-                    },
+                    tooltip: context.l10n.revertLabel,
+                    onPressed: () =>
+                        confirmTabRevert(context, tabId, savedConfig),
                   ),
                 ),
                 SizedBox(width: gap),
@@ -103,4 +92,22 @@ class RevertTabButton extends StatelessWidget {
       },
     );
   }
+}
+
+void confirmTabRevert(
+  BuildContext context,
+  String tabId,
+  HttpRequestConfigEntity savedConfig,
+) {
+  final tabs = context.read<TabsBloc>();
+  unawaited(
+    ConfirmDialog.show(
+      context,
+      title: context.l10n.revertQuestion,
+      message: context.l10n.discardQuestion,
+      confirmLabel: context.l10n.revert,
+      onConfirm: () =>
+          tabs.add(RevertTab(tabId: tabId, savedConfig: savedConfig)),
+    ),
+  );
 }

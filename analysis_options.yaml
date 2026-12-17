@@ -17,13 +17,11 @@ analyzer:
     # The project-local lint plugin is its own package (own pubspec/deps); the
     # app analyzer must not descend into it.
     - "tools/**"
-  # custom_lint runs the project-local architecture rules (tools/getman_lints)
-  # plus any other custom_lint plugins. NOTE: these do NOT surface in
-  # `fvm flutter analyze` — they are a separate pass, run via
-  # `fvm dart run custom_lint` (wired into the pre-commit hook + the
-  # verification bar in CLAUDE.md "Build & verification bar").
-  plugins:
-    - custom_lint
+    - build/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
   errors:
     # VGA enables `close_sinks` but pins it to `ignore`; re-promote it so
     # undisposed StreamController/Sink fields are caught (RealtimeService etc.).
@@ -65,50 +63,51 @@ bloc:
     - prefer_file_naming_conventions
     - prefer_void_public_cubit_methods
 
-# custom_lint runs in opt-in mode: only the rules listed here are active. This
-# keeps solid_lints scoped to the three pure-metric rules (no VGA overlap) while
-# preserving the getman_lints architecture rules.
-custom_lint:
-  enable_all_lint_rules: false
-  rules:
-    # getman_lints (project-local architecture rules)
-    - avoid_get_it_in_widgets
-    - avoid_hardcoded_brand_colors
-    - domain_no_infrastructure_imports
-    - bloc_depends_on_abstractions
-    - platform_io_outside_io_files
-    - equatable_props_complete
-    - file_header_required
-    # solid_lints — cherry-picked metrics only. Regression-gate baselines set
-    # just above the current codebase max so the gate is green now and only
-    # FUTURE drift beyond these bounds is blocked (tunable downward later).
-    #
-    # SCOPING NOTE: the standalone `dart run custom_lint` runner reads ONLY the
-    # package-root analysis_options (it does NOT honor nested test/ or
-    # integration_test/ analysis_options, unlike the IDE analysis server), and
-    # neither custom_lint nor solid_lints offers a per-rule path/glob exclude —
-    # so these three metrics necessarily apply to test/ + integration_test/ too.
-    #   - cyclomatic_complexity (50): driven by lib/ (curl_utils.parse ≈ 49-50);
-    #     no test exceeds it — this is a meaningful PRODUCTION-code threshold.
-    #   - number_of_parameters (50): driven by lib/ (SettingsEntity.copyWith ≈ 47
-    #     params); no test has >8 params — also a meaningful PRODUCTION threshold.
-    #   - function_lines_of_code (1000): INFLATED by long test main() bodies (the
-    #     largest test main() ≈ 937 lines). The lib/-only max is ~380
-    #     (rpgTheme builder), so a production-meaningful value would be ~400;
-    #     1000 only keeps the test bodies green. Tighten to 400 once test main()s
-    #     are excludable (e.g. a future custom_lint with path-glob exclude).
-    #
-    # ⚠️ YAML FORMAT — do NOT change the indentation below. Each `max_*` key must
-    # be a SIBLING of its rule-name key inside the same list-map entry, i.e. at the
-    # same column as the rule name (6 spaces — aligned under the rule name, NOT
-    # indented one level deeper). custom_lint_core reads the threshold as a sibling
-    # key in the list-map entry. If you indent `max_*` one level deeper it becomes a
-    # nested child, the threshold is dropped back to the solid_lints default, and
-    # the gate silently changes (CI will then flip red on the existing baseline).
-    # Correct:  `- cyclomatic_complexity:` then `  max_complexity: 50` (same column).
-    - cyclomatic_complexity:
+# Native Dart plugins are resolved independently of Flutter's test tooling.
+plugins:
+  getman_lints:
+    path: tools/getman_lints
+  solid_lints: 2.0.0
+
+# Keep the existing three regression checks. The longest test main() sets
+# the line budget, while application code sets the other two limits.
+solid_lints:
+  diagnostics:
+    cyclomatic_complexity:
       max_complexity: 50
-    - number_of_parameters:
+    number_of_parameters:
       max_parameters: 50
-    - function_lines_of_code:
+    function_lines_of_code:
       max_lines: 1000
+    avoid_debug_print_in_release: false
+    avoid_duplicate_code: false
+    avoid_final_with_getter: false
+    avoid_global_state: false
+    avoid_late_keyword: false
+    avoid_multiple_declarations_per_file: false
+    avoid_non_null_assertion: false
+    avoid_returning_widgets: false
+    avoid_similar_names: false
+    avoid_unnecessary_return_variable: false
+    avoid_unnecessary_setstate: false
+    avoid_unnecessary_type_assertions: false
+    avoid_unrelated_type_assertions: false
+    avoid_unused_parameters: false
+    avoid_using_api: false
+    double_literal_format: false
+    feature_envy: false
+    member_ordering: false
+    named_parameters_ordering: false
+    newline_before_return: false
+    no_empty_block: false
+    no_equal_then_else: false
+    no_magic_number: false
+    prefer_conditional_expressions: false
+    prefer_early_return: false
+    prefer_first: false
+    prefer_last: false
+    prefer_match_file_name: false
+    prefer_mirror_test_structure: false
+    proper_super_calls: false
+    use_descriptive_names_for_type_parameters: false
+    use_nearest_context: false

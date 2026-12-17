@@ -4,11 +4,11 @@
 // UpdateActiveEnvironmentId(null).
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
@@ -20,10 +20,9 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockEnvironmentsRepository extends Mock
-    implements EnvironmentsRepository {}
+class MockEnvironmentsRepository extends Mock implements EnvironmentsRepository;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 EnvironmentsBloc _makeEnvsBloc(
   MockEnvironmentsRepository repo,
@@ -194,9 +193,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('tooltip carries the env-switcher shortcut hint', (
-    tester,
-  ) async {
+  testWidgets('tooltip carries the env-switcher shortcut hint', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
 
     final repo = MockEnvironmentsRepository();

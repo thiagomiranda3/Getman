@@ -30,12 +30,7 @@ Map<String, dynamic> get _spec => {
         'summary': 'Get pet',
         'tags': ['Pets'],
         'parameters': [
-          {
-            'name': 'petId',
-            'in': 'path',
-            'required': true,
-            'type': 'integer',
-          },
+          {'name': 'petId', 'in': 'path', 'required': true, 'type': 'integer'},
           {'name': 'detailed', 'in': 'query', 'type': 'boolean'},
         ],
       },

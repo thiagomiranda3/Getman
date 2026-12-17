@@ -26,7 +26,7 @@ GitService createGitService({Map<String, String>? environmentOverrides}) =>
     _IoGitService(environmentOverrides);
 
 class _IoGitService implements GitService {
-  _IoGitService(this._environmentOverrides);
+  new(this._environmentOverrides);
 
   final Map<String, String>? _environmentOverrides;
 
@@ -103,11 +103,10 @@ class _IoGitService implements GitService {
     // silently failing) while commits/branch ops hit the outer repo. Treating
     // "inside but not the root" as not-a-repo makes the feature offer git
     // init — creating a proper nested repo — instead of half-working.
-    final r = await _run(
-      root,
-      ['rev-parse', '--show-toplevel'],
-      allowFailure: true,
-    );
+    final r = await _run(root, [
+      'rev-parse',
+      '--show-toplevel',
+    ], allowFailure: true);
     if (r.exitCode != 0) return false;
     final toplevel = (r.stdout as String).trim();
     if (toplevel.isEmpty) return false;
@@ -155,7 +154,7 @@ class _IoGitService implements GitService {
     // Keep filesystem latency off the UI isolate, including remote volumes.
     // ignore: avoid_slow_async_io
     if (!await file.exists()) return null;
-    return file.readAsString();
+    return await file.readAsString();
   }
 
   @override
@@ -169,11 +168,13 @@ class _IoGitService implements GitService {
     if (paths.isEmpty) return;
     // `git reset` fails on a repo with no commits yet; fall back to
     // rm --cached.
-    final r = await _run(
-      root,
-      ['reset', '-q', 'HEAD', '--', ...paths],
-      allowFailure: true,
-    );
+    final r = await _run(root, [
+      'reset',
+      '-q',
+      'HEAD',
+      '--',
+      ...paths,
+    ], allowFailure: true);
     if (r.exitCode != 0) {
       await _run(root, [
         'rm',
@@ -202,10 +203,7 @@ class _IoGitService implements GitService {
 
   @override
   Future<List<String>> branches(String root) async {
-    final r = await _run(root, [
-      'branch',
-      '--format=%(refname:short)',
-    ]);
+    final r = await _run(root, ['branch', '--format=%(refname:short)']);
     return (r.stdout as String)
         .split('\n')
         .map((l) => l.trim())
@@ -374,7 +372,7 @@ class _IoGitService implements GitService {
       '--git-path',
       'rebase-apply',
     ], allowFailure: true);
-    return _gitPathExists(root, (r2.stdout as String).trim());
+    return await _gitPathExists(root, (r2.stdout as String).trim());
   }
 
   /// `git rev-parse --git-path` answers relative to the CWD in a normal
@@ -388,7 +386,7 @@ class _IoGitService implements GitService {
     final dir = Directory(gitPath);
     // Keep filesystem latency off the UI isolate, including remote volumes.
     // ignore: avoid_slow_async_io
-    return (dir.isAbsolute ? dir : Directory('$root/$gitPath')).exists();
+    return await (dir.isAbsolute ? dir : Directory('$root/$gitPath')).exists();
   }
 
   @override

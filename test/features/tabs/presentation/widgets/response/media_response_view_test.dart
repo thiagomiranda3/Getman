@@ -1,16 +1,16 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/binary_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_temp_file_io.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 class _FakePathProvider extends PathProviderPlatform {
-  _FakePathProvider(this.tempPath);
+  new(this.tempPath);
 
   final String tempPath;
 
@@ -93,11 +93,7 @@ void main() {
   });
 
   testWidgets('video variant degrades the same way', (tester) async {
-    await _pump(
-      tester,
-      bytes: Uint8List.fromList([0, 1, 2, 3]),
-      isVideo: true,
-    );
+    await _pump(tester, bytes: Uint8List.fromList([0, 1, 2, 3]), isVideo: true);
     await _letLoadFail(tester);
 
     expect(find.byType(BinaryResponseView), findsOneWidget);
@@ -179,9 +175,7 @@ void main() {
       return dir.existsSync() ? dir.listSync() : const [];
     }
 
-    testWidgets('a failed load deletes the temp file it wrote', (
-      tester,
-    ) async {
+    testWidgets('a failed load deletes the temp file it wrote', (tester) async {
       await _pump(tester, bytes: Uint8List.fromList([0, 1, 2, 3]));
       await _letIoLoadFail(tester);
 

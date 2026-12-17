@@ -9,6 +9,18 @@ dirty/edge-path coverage (~95 cases). What remains is genuinely blocked
 
 ## Covered (deep)
 
+- **Local MCP server** — real HTTP client, full access confirmation, paired
+  restart and revocation, semantic actions and cursor, panel creation, HTTP
+  completion, WebSocket frame filtering and HAR to HTTP round trip.
+- **Collection library** — smart filters, tagging, trash, cancel and confirm
+  permanent removal, and recovery after restart. The shared VM and browser
+  persistence scenario also removes the original parent before restoring.
+- **Editor workflows** — language switch and persistence, pin and reopen,
+  groups, Zen mode, quick switching, draggable split, snippets, variable rename,
+  developer toolbox, preflight, implicit HTTP, OAuth client credentials,
+  GraphQL introspection, inspection, timing, baselines, response insights,
+  pagination, Playground and Time Machine.
+
 - **Command palette** — `command_palette_test` + `command_palette_deep_test`
   (open via shortcut, filter, run; jump to a saved request / environment;
   arrow-key navigation).

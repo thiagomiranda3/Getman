@@ -27,13 +27,15 @@ Future<String> loadScriptFixture(String name) async {
     }
   }
   const configured = String.fromEnvironment('SCRIPT_FIXTURE_DIRECTORY');
-  if (configured.isNotEmpty) return File('$configured/$name').readAsString();
+  if (configured.isNotEmpty) {
+    return await File('$configured/$name').readAsString();
+  }
   var directory = Directory.current;
   for (var attempt = 0; attempt < 20; attempt++) {
     final file = File(
       '${directory.path}/integration_test/fixtures/scripts/$name',
     );
-    if (file.existsSync()) return file.readAsString();
+    if (file.existsSync()) return await file.readAsString();
     final parent = directory.parent;
     if (parent.path == directory.path) break;
     directory = parent;
@@ -43,7 +45,7 @@ Future<String> loadScriptFixture(String name) async {
     final file = File(
       '${directory.path}/integration_test/fixtures/scripts/$name',
     );
-    if (file.existsSync()) return file.readAsString();
+    if (file.existsSync()) return await file.readAsString();
     final parent = directory.parent;
     if (parent.path == directory.path) break;
     directory = parent;
@@ -74,7 +76,7 @@ class RealScriptJourney {
     if (approve) {
       await di.sl<ScriptTrustRepository>().trust(config.id, config.scripts);
     }
-    return di.sl<ExecuteRequestUseCase>()(
+    return await di.sl<ExecuteRequestUseCase>()(
       executionId: 'journey-${_serial++}',
       tabId: 'journey-tab',
       config: config,

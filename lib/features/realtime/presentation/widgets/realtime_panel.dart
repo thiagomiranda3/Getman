@@ -1,17 +1,18 @@
 // Live WebSocket/SSE view for one tab; see class doc below. The composer
 // (send box) only renders for WebSocket — SSE is receive-only.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppLogLineKind _logKindFor(RealtimeDirection d) => switch (d) {
   RealtimeDirection.incoming => AppLogLineKind.incoming,
@@ -25,7 +26,7 @@ AppLogLineKind _logKindFor(RealtimeDirection d) => switch (d) {
 /// log (direction shown by icon + label, not color alone), and — for
 /// WebSocket — a composer to send messages.
 class RealtimePanel extends StatefulWidget {
-  const RealtimePanel({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -82,7 +83,9 @@ class _RealtimePanelState extends State<RealtimePanel> {
             return context.appComponents.statusBanner(
               context,
               state: connected ? AppBannerState.success : AppBannerState.error,
-              message: connected ? 'CONNECTED' : 'DISCONNECTED',
+              message: connected
+                  ? context.l10n.connected
+                  : context.l10n.disconnected,
             );
           },
         ),
@@ -102,14 +105,13 @@ class _RealtimePanelState extends State<RealtimePanel> {
                       return Center(
                         child: Text(
                           kind == RequestKind.sse
-                              ? 'CONNECT TO STREAM EVENTS'
-                              : 'CONNECT TO START MESSAGING',
+                              ? context.l10n.connectForEvents
+                              : context.l10n.connectForMessages,
                           style: TextStyle(
                             fontSize: layout.fontSizeNormal,
                             fontWeight: context.appTypography.titleWeight,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: 0.5),
+                            color: Theme.of(context).colorScheme.onSurface
+                                .withValues(alpha: 0.5),
                           ),
                         ),
                       );
@@ -145,8 +147,8 @@ class _RealtimePanelState extends State<RealtimePanel> {
                       enabled: connected,
                       autocorrect: false,
                       enableSuggestions: false,
-                      decoration: const InputDecoration(
-                        hintText: 'Message…',
+                      decoration: InputDecoration(
+                        hintText: context.l10n.message,
                         isDense: true,
                       ),
                       onSubmitted: (_) => _send(),
@@ -158,7 +160,7 @@ class _RealtimePanelState extends State<RealtimePanel> {
                       key: const ValueKey('realtime_send_button'),
                       onPressed: connected ? _send : null,
                       child: Text(
-                        'SEND',
+                        context.l10n.send,
                         style: TextStyle(
                           fontWeight: context.appTypography.displayWeight,
                         ),

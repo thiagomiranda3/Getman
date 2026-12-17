@@ -3,19 +3,20 @@
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Settings control for a client certificate (mutual TLS). Picks a PEM cert +
 /// PEM key file and an optional passphrase; the native Dio adapter builds a
 /// SecurityContext from these. Desktop/mobile only — browsers own TLS, so the
 /// web build shows a notice instead.
 class ClientCertificateTile extends StatefulWidget {
-  const ClientCertificateTile({super.key});
+  const new({super.key});
 
   @override
   State<ClientCertificateTile> createState() => _ClientCertificateTileState();
@@ -44,13 +45,11 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
   Future<void> _pick(BuildContext context, {required bool isCert}) async {
     final settings = context.read<SettingsBloc>();
     final current = settings.state.settings;
-    final result = await FilePicker.pickFiles(
-      dialogTitle: isCert
-          ? 'Choose certificate (PEM)'
-          : 'Choose private key (PEM)',
+    final result = await FilePicker.pickFile(
+      dialogTitle: isCert ? context.l10n.pickCert : context.l10n.pickKey,
     );
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.first.path;
+    if (result == null) return;
+    final path = result.path;
     if (path == null) return;
     settings.add(
       UpdateClientCertificate(
@@ -93,7 +92,7 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                   Icon(Icons.verified_user_outlined, size: layout.iconSize),
                   SizedBox(width: layout.tabSpacing),
                   Text(
-                    'CLIENT CERTIFICATE (mTLS)',
+                    context.l10n.clientCert,
                     style: TextStyle(
                       fontSize: layout.fontSizeNormal,
                       fontWeight: context.appTypography.titleWeight,
@@ -104,7 +103,7 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
               SizedBox(height: layout.tabSpacing),
               if (kIsWeb)
                 Text(
-                  'Available in the desktop/mobile app.',
+                  context.l10n.nativeOnly,
                   style: TextStyle(
                     fontSize: layout.fontSizeSmall,
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
@@ -113,8 +112,8 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
               else ...[
                 Text(
                   certPath == null
-                      ? 'Cert: not set'
-                      : 'Cert: ${_fileName(certPath)}',
+                      ? context.l10n.noCert
+                      : context.l10n.certFile(_fileName(certPath)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -124,8 +123,8 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                 ),
                 Text(
                   keyPath == null
-                      ? 'Key: not set'
-                      : 'Key: ${_fileName(keyPath)}',
+                      ? context.l10n.noKey
+                      : context.l10n.keyFile(_fileName(keyPath)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -140,7 +139,7 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: InputDecoration(
-                    labelText: 'KEY PASSPHRASE (optional)',
+                    labelText: context.l10n.passphrase,
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: layout.inputPadding,
@@ -164,16 +163,16 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                   children: [
                     TextButton(
                       onPressed: () => _pick(context, isCert: true),
-                      child: const Text('CHOOSE CERT'),
+                      child: Text(context.l10n.chooseCert),
                     ),
                     TextButton(
                       onPressed: () => _pick(context, isCert: false),
-                      child: const Text('CHOOSE KEY'),
+                      child: Text(context.l10n.chooseKey),
                     ),
                     if (hasAny)
                       TextButton(
                         onPressed: () => _clear(context),
-                        child: const Text('CLEAR'),
+                        child: Text(context.l10n.clear),
                       ),
                   ],
                 ),

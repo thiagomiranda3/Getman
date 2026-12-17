@@ -4,12 +4,12 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -61,31 +61,30 @@ class _DelayedTrust extends _Trust {
   }
 }
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -93,7 +92,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 SettingsBloc _settingsBloc() {
@@ -171,9 +170,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   /// Wraps [child] with the full provider set the section views need, plus
@@ -270,57 +267,56 @@ void main() {
     expect(find.text('RULES'), findsNothing);
   });
 
-  testWidgets(
-    'offstage script sources sync; selection is inert',
-    (tester) async {
-      final bloc = await _loadedBloc(repository, sendUseCase);
-      addTearDown(bloc.close);
-      final trust = _Trust();
-      final sectionIndex = RequestSectionIndex();
-      addTearDown(sectionIndex.dispose);
-      await tester.pumpWidget(
-        host(
-          bloc: bloc,
-          sectionIndex: sectionIndex,
-          child: RepositoryProvider<ScriptTrustRepository>.value(
-            value: trust,
-            child: const Offstage(child: ScriptsTabView(tabId: 't1')),
-          ),
+  testWidgets('offstage script sources sync; selection is inert', (
+    tester,
+  ) async {
+    final bloc = await _loadedBloc(repository, sendUseCase);
+    addTearDown(bloc.close);
+    final trust = _Trust();
+    final sectionIndex = RequestSectionIndex();
+    addTearDown(sectionIndex.dispose);
+    await tester.pumpWidget(
+      host(
+        bloc: bloc,
+        sectionIndex: sectionIndex,
+        child: RepositoryProvider<ScriptTrustRepository>.value(
+          value: trust,
+          child: const Offstage(child: ScriptsTabView(tabId: 't1')),
         ),
-      );
-      final original = bloc.state.tabs.byId('t1')!;
-      bloc.add(
-        UpdateTab(
-          original.copyWith(
-            config: original.config.copyWith(
-              scripts: const RequestScripts(
-                preRequest: 'console.log("external");',
-                postResponse: 'gm.test("ok", () => {});',
-              ),
+      ),
+    );
+    final original = bloc.state.tabs.byId('t1')!;
+    bloc.add(
+      UpdateTab(
+        original.copyWith(
+          config: original.config.copyWith(
+            scripts: const RequestScripts(
+              preRequest: 'console.log("external");',
+              postResponse: 'gm.test("ok", () => {});',
             ),
           ),
         ),
-      );
-      await tester.pump();
-      await tester.pump();
-      final editors = tester
-          .widgetList<JsonCodeEditor>(
-            find.byType(JsonCodeEditor, skipOffstage: false),
-          )
-          .toList();
-      expect(editors.first.controller.text, 'console.log("external");');
-      final before = bloc.state;
-      editors.first.controller.selection = const CodeLineSelection.collapsed(
-        index: 0,
-        offset: 3,
-      );
-      await tester.pump();
-      expect(bloc.state, before);
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(tester.takeException(), isNull);
-      await tester.runAsync(bloc.close);
-    },
-  );
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final editors = tester
+        .widgetList<JsonCodeEditor>(
+          find.byType(JsonCodeEditor, skipOffstage: false),
+        )
+        .toList();
+    expect(editors.first.controller.text, 'console.log("external");');
+    final before = bloc.state;
+    editors.first.controller.selection = const CodeLineSelection.collapsed(
+      index: 0,
+      offset: 3,
+    );
+    await tester.pump();
+    expect(bloc.state, before);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+    await tester.runAsync(bloc.close);
+  });
 
   testWidgets('trust approval reviews both exact sources before approving', (
     tester,

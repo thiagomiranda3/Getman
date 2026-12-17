@@ -3,8 +3,8 @@
 // tabShape, and an identity scaffoldBackground (no ambient wallpaper — the
 // calm, native default).
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Flat native-style card: surface fill + 1px hairline border + a very subtle
 /// soft shadow (no hard brutalist offset). Radius defaults to the theme's

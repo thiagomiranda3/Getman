@@ -205,38 +205,32 @@ void main() {
       expect(out, contains('https://api.dev/y?k=a%20b%26c'));
     });
 
-    test(
-      'api key in query is NOT appended when the URL already carries a '
-      'same-name param (hand-written wins, mirroring the send path)',
-      () {
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          url: 'https://api.dev/y?k=existing',
-          auth: {'type': 'apikey', 'key': 'k', 'value': 'v', 'addTo': 'query'},
-        );
-        final out = CodeGenService.generate(config, CodeGenTarget.curl);
-        expect(out, contains('https://api.dev/y?k=existing'));
-        expect(out, isNot(contains('k=v')));
-      },
-    );
+    test('api key in query is NOT appended when the URL already carries a '
+        'same-name param (hand-written wins, mirroring the send path)', () {
+      const config = HttpRequestConfigEntity(
+        id: 'c',
+        url: 'https://api.dev/y?k=existing',
+        auth: {'type': 'apikey', 'key': 'k', 'value': 'v', 'addTo': 'query'},
+      );
+      final out = CodeGenService.generate(config, CodeGenTarget.curl);
+      expect(out, contains('https://api.dev/y?k=existing'));
+      expect(out, isNot(contains('k=v')));
+    });
 
-    test(
-      'api key in query checks the RESOLVED URL for the existing param',
-      () {
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          url: 'https://api.dev/y?{{p}}=existing',
-          auth: {'type': 'apikey', 'key': 'k', 'value': 'v', 'addTo': 'query'},
-        );
-        final out = CodeGenService.generate(
-          config,
-          CodeGenTarget.curl,
-          resolve: (v) => EnvironmentResolver.resolve(v, const {'p': 'k'}),
-        );
-        expect(out, contains('https://api.dev/y?k=existing'));
-        expect(out, isNot(contains('k=v')));
-      },
-    );
+    test('api key in query checks the RESOLVED URL for the existing param', () {
+      const config = HttpRequestConfigEntity(
+        id: 'c',
+        url: 'https://api.dev/y?{{p}}=existing',
+        auth: {'type': 'apikey', 'key': 'k', 'value': 'v', 'addTo': 'query'},
+      );
+      final out = CodeGenService.generate(
+        config,
+        CodeGenTarget.curl,
+        resolve: (v) => EnvironmentResolver.resolve(v, const {'p': 'k'}),
+      );
+      expect(out, contains('https://api.dev/y?k=existing'));
+      expect(out, isNot(contains('k=v')));
+    });
 
     test('escapes a single quote in a header value with the POSIX idiom', () {
       const config = HttpRequestConfigEntity(
@@ -342,24 +336,18 @@ void main() {
       expect(out, contains(r"'X-It\'s-Fine': 'v'"));
     });
 
-    test(
-      r'a Windows binary file path never becomes an invalid \U unicode '
-      'escape (backslashes are escaped like the multipart branch already '
-      'does)',
-      () {
-        const config = HttpRequestConfigEntity(
-          id: 'c',
-          url: 'https://api.dev/x',
-          bodyType: BodyType.binary,
-          bodyFilePath: r'C:\Users\me\file.bin',
-        );
-        final out = CodeGenService.generate(
-          config,
-          CodeGenTarget.pythonRequests,
-        );
-        expect(out, contains(r"open('C:\\Users\\me\\file.bin', 'rb')"));
-      },
-    );
+    test(r'a Windows binary file path never becomes an invalid \U unicode '
+        'escape (backslashes are escaped like the multipart branch already '
+        'does)', () {
+      const config = HttpRequestConfigEntity(
+        id: 'c',
+        url: 'https://api.dev/x',
+        bodyType: BodyType.binary,
+        bodyFilePath: r'C:\Users\me\file.bin',
+      );
+      final out = CodeGenService.generate(config, CodeGenTarget.pythonRequests);
+      expect(out, contains(r"open('C:\\Users\\me\\file.bin', 'rb')"));
+    });
 
     test(
       'multiline body is a double-quoted literal, not triple-single-quoted',
@@ -519,34 +507,26 @@ void main() {
         bodyType: BodyType.urlencoded,
         formFields: [MultipartFieldEntity(name: 'note', value: "it's fine")],
       );
-      final out = CodeGenService.generate(
-        config,
-        CodeGenTarget.pythonRequests,
-      );
+      final out = CodeGenService.generate(config, CodeGenTarget.pythonRequests);
       expect(out, contains(r"'note': 'it\'s fine'"));
     });
 
-    test(
-      'curl/Go urlencoded bodies are form-encoded like the send path '
-      '(no parameter injection)',
-      () {
-        const config = HttpRequestConfigEntity(
-          id: 'u',
-          method: 'POST',
-          url: 'https://api.dev/x',
-          headers: {},
-          bodyType: BodyType.urlencoded,
-          formFields: [
-            MultipartFieldEntity(name: 'q', value: 'a b&admin=true'),
-          ],
-        );
-        final curl = CodeGenService.generate(config, CodeGenTarget.curl);
-        expect(curl, contains('q=a+b%26admin%3Dtrue'));
-        expect(curl, isNot(contains('&admin=true')));
-        final go = CodeGenService.generate(config, CodeGenTarget.goNetHttp);
-        expect(go, contains('q=a+b%26admin%3Dtrue'));
-      },
-    );
+    test('curl/Go urlencoded bodies are form-encoded like the send path '
+        '(no parameter injection)', () {
+      const config = HttpRequestConfigEntity(
+        id: 'u',
+        method: 'POST',
+        url: 'https://api.dev/x',
+        headers: {},
+        bodyType: BodyType.urlencoded,
+        formFields: [MultipartFieldEntity(name: 'q', value: 'a b&admin=true')],
+      );
+      final curl = CodeGenService.generate(config, CodeGenTarget.curl);
+      expect(curl, contains('q=a+b%26admin%3Dtrue'));
+      expect(curl, isNot(contains('&admin=true')));
+      final go = CodeGenService.generate(config, CodeGenTarget.goNetHttp);
+      expect(go, contains('q=a+b%26admin%3Dtrue'));
+    });
   });
 
   group('graphql body', () {

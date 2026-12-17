@@ -8,7 +8,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
@@ -18,6 +17,7 @@ import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/core/utils/json_utils.dart';
@@ -52,30 +52,30 @@ import 'package:re_editor/re_editor.dart';
 
 // ── mocks ────────────────────────────────────────────────────────────────
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc {}
+class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
-class MockCollectionsBloc extends Mock implements CollectionsBloc {}
+class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
-class MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class MockRealtimeBloc extends Mock implements RealtimeBloc;
 
 // Fake fallback values.
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
-class _FakeEnvironmentsEvent extends Fake implements EnvironmentsEvent {}
+class _FakeEnvironmentsEvent extends Fake implements EnvironmentsEvent;
 
-class _FakeSettingsEvent extends Fake implements SettingsEvent {}
+class _FakeSettingsEvent extends Fake implements SettingsEvent;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
-class _FakeRealtimeEvent extends Fake implements RealtimeEvent {}
+class _FakeRealtimeEvent extends Fake implements RealtimeEvent;
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -110,9 +110,9 @@ MockEnvironmentsBloc _envBloc() {
 
 MockSettingsBloc _settingsBloc({double splitRatio = 0.5}) {
   final b = MockSettingsBloc();
-  when(() => b.state).thenReturn(
-    SettingsState(settings: SettingsEntity(splitRatio: splitRatio)),
-  );
+  when(
+    () => b.state,
+  ).thenReturn(SettingsState(settings: SettingsEntity(splitRatio: splitRatio)));
   when(() => b.stream).thenAnswer((_) => const Stream.empty());
   when(() => b.add(any())).thenReturn(null);
   return b;
@@ -275,9 +275,7 @@ void main() {
 
   testWidgets(
     'split ratio 0.0 (below minimum) is clamped to 0.1 — both panes non-zero',
-    (
-      tester,
-    ) async {
+    (tester) async {
       const tab = HttpRequestTabEntity(
         tabId: 'rv2',
         config: HttpRequestConfigEntity(id: 'rv2', url: 'https://example.com'),
@@ -328,9 +326,7 @@ void main() {
 
   testWidgets(
     'split ratio 1.0 (above maximum) is clamped to 0.9 — both panes non-zero',
-    (
-      tester,
-    ) async {
+    (tester) async {
       const tab = HttpRequestTabEntity(
         tabId: 'rv3',
         config: HttpRequestConfigEntity(id: 'rv3', url: 'https://example.com'),
@@ -405,10 +401,7 @@ void main() {
     expect(tabsBloc.state.tabs.byId('rv4')!.isSending, isTrue);
 
     // Complete with an error so the bloc clears isSending cleanly.
-    completer.completeError(
-      Exception('test-cancel'),
-      StackTrace.current,
-    );
+    completer.completeError(Exception('test-cancel'), StackTrace.current);
     await tester.pumpAndSettle();
     // After isSending=true, _c IS initialized so the SizedBox unmount is clean.
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
@@ -525,9 +518,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final committed =
-        verify(
-              () => settings.add(captureAny(that: isA<UpdateSplitRatio>())),
-            ).captured.single
+        verify(() => settings.add(captureAny(that: isA<UpdateSplitRatio>())))
+                .captured
+                .single
             as UpdateSplitRatio;
     expect(
       committed.ratio,

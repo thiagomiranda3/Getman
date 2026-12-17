@@ -5,6 +5,7 @@
 // map reads as AuthType.none, so pre-existing records keep working.
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/oauth2_config.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart'
     show HttpRequestConfigEntity;
 
@@ -15,9 +16,10 @@ enum AuthType {
   inherit('inherit'),
   bearer('bearer'),
   basic('basic'),
-  apiKey('apikey');
+  apiKey('apikey'),
+  oauth2('oauth2');
 
-  const AuthType(this.wire);
+  new(this.wire);
 
   final String wire;
 
@@ -34,7 +36,7 @@ enum ApiKeyLocation {
   header('header'),
   query('query');
 
-  const ApiKeyLocation(this.wire);
+  new(this.wire);
 
   final String wire;
 
@@ -52,8 +54,9 @@ enum ApiKeyLocation {
 class AuthConfig extends Equatable {
   // apiKey
 
-  const AuthConfig({
+  const new({
     this.type = AuthType.none,
+    this.oauth2 = const OAuth2Config(),
     this.token = '',
     this.username = '',
     this.password = '',
@@ -62,10 +65,13 @@ class AuthConfig extends Equatable {
     this.apiKeyLocation = ApiKeyLocation.header,
   });
 
-  factory AuthConfig.fromMap(Map<String, String> map) {
+  factory fromMap(Map<String, String> map) {
     if (map.isEmpty) return none;
     return AuthConfig(
       type: AuthType.fromWire(map['type']),
+      oauth2: map['type'] == 'oauth2'
+          ? OAuth2Config.fromMap(map)
+          : const OAuth2Config(),
       token: map['token'] ?? '',
       username: map['username'] ?? '',
       password: map['password'] ?? '',
@@ -75,6 +81,7 @@ class AuthConfig extends Equatable {
     );
   }
   final AuthType type;
+  final OAuth2Config oauth2;
   final String token; // bearer
   final String username; // basic
   final String password; // basic
@@ -92,6 +99,8 @@ class AuthConfig extends Equatable {
         return const {};
       case AuthType.inherit:
         return const {'type': 'inherit'};
+      case AuthType.oauth2:
+        return {'type': 'oauth2', ...oauth2.toMap()};
       case AuthType.bearer:
         return {'type': 'bearer', 'token': token};
       case AuthType.basic:
@@ -108,6 +117,7 @@ class AuthConfig extends Equatable {
 
   AuthConfig copyWith({
     AuthType? type,
+    OAuth2Config? oauth2,
     String? token,
     String? username,
     String? password,
@@ -117,6 +127,7 @@ class AuthConfig extends Equatable {
   }) {
     return AuthConfig(
       type: type ?? this.type,
+      oauth2: oauth2 ?? this.oauth2,
       token: token ?? this.token,
       username: username ?? this.username,
       password: password ?? this.password,
@@ -129,6 +140,7 @@ class AuthConfig extends Equatable {
   @override
   List<Object?> get props => [
     type,
+    oauth2,
     token,
     username,
     password,

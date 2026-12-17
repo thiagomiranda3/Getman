@@ -3,7 +3,6 @@
 // VM-B3: smoke + effect-presence + tap-safety + reduceEffects tests for the
 // loud-theme tree drag/drop/expand juice hooks.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/auris/auris_motion.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
@@ -13,6 +12,7 @@ import 'package:getman/core/theme/themes/glass/glass_motion.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_motion.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 // ---------------------------------------------------------------------------
@@ -27,9 +27,7 @@ Future<void> _pumpHook(
   await tester.pumpWidget(
     MaterialApp(
       theme: theme,
-      home: Scaffold(
-        body: Builder(builder: builder),
-      ),
+      home: Scaffold(body: Builder(builder: builder)),
     ),
   );
   await tester.pump(const Duration(milliseconds: 200));
@@ -53,9 +51,9 @@ void main() {
   testWidgets('glass treeDragFeedback: smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => glassMotion(
-        reduceEffects: false,
-      ).treeDragFeedback(ctx, child: _kChild),
+      (ctx) =>
+          glassMotion(reduceEffects: false)
+              .treeDragFeedback(ctx, child: _kChild),
       glassTheme(Brightness.dark),
     );
   });
@@ -63,9 +61,9 @@ void main() {
   testWidgets('glass treeDropHighlight(inactive): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => glassMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: false),
+      (ctx) =>
+          glassMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: false),
       glassTheme(Brightness.dark),
     );
   });
@@ -73,9 +71,9 @@ void main() {
   testWidgets('glass treeDropHighlight(active): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => glassMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: true),
+      (ctx) =>
+          glassMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: true),
       glassTheme(Brightness.dark),
     );
   });
@@ -83,9 +81,9 @@ void main() {
   testWidgets('glass treeExpandFlourish(expanded): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => glassMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      (ctx) =>
+          glassMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       glassTheme(Brightness.dark),
     );
   });
@@ -103,9 +101,9 @@ void main() {
   testWidgets('rpg treeDropHighlight(active): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => rpgMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: true),
+      (ctx) =>
+          rpgMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: true),
       rpgTheme(Brightness.dark),
     );
   });
@@ -113,9 +111,9 @@ void main() {
   testWidgets('rpg treeExpandFlourish(expanded): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => rpgMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      (ctx) =>
+          rpgMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       rpgTheme(Brightness.dark),
     );
   });
@@ -124,9 +122,9 @@ void main() {
   testWidgets('brutalist treeDragFeedback: smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => brutalistMotion(
-        reduceEffects: false,
-      ).treeDragFeedback(ctx, child: _kChild),
+      (ctx) =>
+          brutalistMotion(reduceEffects: false)
+              .treeDragFeedback(ctx, child: _kChild),
       brutalistTheme(Brightness.dark),
     );
   });
@@ -134,9 +132,9 @@ void main() {
   testWidgets('brutalist treeDropHighlight(active): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => brutalistMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: true),
+      (ctx) =>
+          brutalistMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: true),
       brutalistTheme(Brightness.dark),
     );
   });
@@ -144,9 +142,9 @@ void main() {
   testWidgets('brutalist treeExpandFlourish(expanded): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => brutalistMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      (ctx) =>
+          brutalistMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       brutalistTheme(Brightness.dark),
     );
   });
@@ -155,9 +153,9 @@ void main() {
   testWidgets('auris treeDragFeedback: smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => aurisMotion(
-        reduceEffects: false,
-      ).treeDragFeedback(ctx, child: _kChild),
+      (ctx) =>
+          aurisMotion(reduceEffects: false)
+              .treeDragFeedback(ctx, child: _kChild),
       aurisTheme(Brightness.dark),
     );
   });
@@ -165,9 +163,9 @@ void main() {
   testWidgets('auris treeDropHighlight(active): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => aurisMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: true),
+      (ctx) =>
+          aurisMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: true),
       aurisTheme(Brightness.dark),
     );
   });
@@ -175,9 +173,9 @@ void main() {
   testWidgets('auris treeExpandFlourish(expanded): smoke', (t) async {
     await _pumpHook(
       t,
-      (ctx) => aurisMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      (ctx) =>
+          aurisMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       aurisTheme(Brightness.dark),
     );
   });
@@ -231,9 +229,9 @@ void main() {
   testWidgets('glass treeDragFeedback adds layer', (t) async {
     await assertDragFeedbackHasLayer(
       t,
-      makeWidget: (ctx) => glassMotion(
-        reduceEffects: false,
-      ).treeDragFeedback(ctx, child: _kChild),
+      makeWidget: (ctx) =>
+          glassMotion(reduceEffects: false)
+              .treeDragFeedback(ctx, child: _kChild),
       theme: glassTheme(Brightness.dark),
     );
   });
@@ -250,9 +248,9 @@ void main() {
   testWidgets('brutalist treeDragFeedback adds layer', (t) async {
     await assertDragFeedbackHasLayer(
       t,
-      makeWidget: (ctx) => brutalistMotion(
-        reduceEffects: false,
-      ).treeDragFeedback(ctx, child: _kChild),
+      makeWidget: (ctx) =>
+          brutalistMotion(reduceEffects: false)
+              .treeDragFeedback(ctx, child: _kChild),
       theme: brutalistTheme(Brightness.dark),
     );
   });
@@ -260,9 +258,9 @@ void main() {
   testWidgets('auris treeDragFeedback adds layer', (t) async {
     await assertDragFeedbackHasLayer(
       t,
-      makeWidget: (ctx) => aurisMotion(
-        reduceEffects: false,
-      ).treeDragFeedback(ctx, child: _kChild),
+      makeWidget: (ctx) =>
+          aurisMotion(reduceEffects: false)
+              .treeDragFeedback(ctx, child: _kChild),
       theme: aurisTheme(Brightness.dark),
     );
   });
@@ -329,9 +327,9 @@ void main() {
   testWidgets('glass treeDropHighlight active>identity layers', (t) async {
     await assertDropHighlightActiveDiffers(
       t,
-      makeWidget: (ctx, {required active}) => glassMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: active),
+      makeWidget: (ctx, {required active}) =>
+          glassMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: active),
       theme: glassTheme(Brightness.dark),
     );
   });
@@ -339,9 +337,9 @@ void main() {
   testWidgets('rpg treeDropHighlight active>identity layers', (t) async {
     await assertDropHighlightActiveDiffers(
       t,
-      makeWidget: (ctx, {required active}) => rpgMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: active),
+      makeWidget: (ctx, {required active}) =>
+          rpgMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: active),
       theme: rpgTheme(Brightness.dark),
     );
   });
@@ -349,9 +347,9 @@ void main() {
   testWidgets('brutalist treeDropHighlight active>identity layers', (t) async {
     await assertDropHighlightActiveDiffers(
       t,
-      makeWidget: (ctx, {required active}) => brutalistMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: active),
+      makeWidget: (ctx, {required active}) =>
+          brutalistMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: active),
       theme: brutalistTheme(Brightness.dark),
     );
   });
@@ -359,9 +357,9 @@ void main() {
   testWidgets('auris treeDropHighlight active>identity layers', (t) async {
     await assertDropHighlightActiveDiffers(
       t,
-      makeWidget: (ctx, {required active}) => aurisMotion(
-        reduceEffects: false,
-      ).treeDropHighlight(ctx, child: _kChild, active: active),
+      makeWidget: (ctx, {required active}) =>
+          aurisMotion(reduceEffects: false)
+              .treeDropHighlight(ctx, child: _kChild, active: active),
       theme: aurisTheme(Brightness.dark),
     );
   });
@@ -379,9 +377,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
-        home: Scaffold(
-          body: Builder(builder: makeWidget),
-        ),
+        home: Scaffold(body: Builder(builder: makeWidget)),
       ),
     );
 
@@ -405,9 +401,9 @@ void main() {
   testWidgets('glass treeExpandFlourish is tap-safe', (t) async {
     await assertFlourishTapSafe(
       t,
-      makeWidget: (ctx) => glassMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      makeWidget: (ctx) =>
+          glassMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       theme: glassTheme(Brightness.dark),
     );
   });
@@ -415,9 +411,9 @@ void main() {
   testWidgets('rpg treeExpandFlourish is tap-safe', (t) async {
     await assertFlourishTapSafe(
       t,
-      makeWidget: (ctx) => rpgMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      makeWidget: (ctx) =>
+          rpgMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       theme: rpgTheme(Brightness.dark),
     );
   });
@@ -425,9 +421,9 @@ void main() {
   testWidgets('brutalist treeExpandFlourish is tap-safe', (t) async {
     await assertFlourishTapSafe(
       t,
-      makeWidget: (ctx) => brutalistMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      makeWidget: (ctx) =>
+          brutalistMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       theme: brutalistTheme(Brightness.dark),
     );
   });
@@ -435,9 +431,9 @@ void main() {
   testWidgets('auris treeExpandFlourish is tap-safe', (t) async {
     await assertFlourishTapSafe(
       t,
-      makeWidget: (ctx) => aurisMotion(
-        reduceEffects: false,
-      ).treeExpandFlourish(ctx, child: _kChild, expanded: true),
+      makeWidget: (ctx) =>
+          aurisMotion(reduceEffects: false)
+              .treeExpandFlourish(ctx, child: _kChild, expanded: true),
       theme: aurisTheme(Brightness.dark),
     );
   });

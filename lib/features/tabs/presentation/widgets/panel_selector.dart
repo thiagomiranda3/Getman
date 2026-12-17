@@ -14,11 +14,11 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -26,6 +26,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Max width of the active-panel label in the tab strip before it ellipsizes.
 /// Mirrors the environment selector's 120 cap so the two selectors line up; the
@@ -49,7 +50,7 @@ const double _menuGap = 4;
 /// [PopupMenuButton]/`showMenu` can't host — so the list is rendered in a
 /// manually-managed [OverlayEntry] (same pattern as the tab hover tooltip).
 class PanelSelector extends StatefulWidget {
-  const PanelSelector({super.key});
+  const new({super.key});
 
   @override
   State<PanelSelector> createState() => _PanelSelectorState();
@@ -191,7 +192,7 @@ class _PanelSelectorState extends State<PanelSelector> {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'RENAME PANEL',
+        title: context.l10n.renamePanel,
         initialText: panel.name,
         allowEmpty: true,
         onConfirm: (value) => bloc.add(RenamePanel(panel.id, value)),
@@ -224,7 +225,7 @@ class _PanelSelectorState extends State<PanelSelector> {
 /// otherwise. Wrapped in a [DragTarget] so a dragged tab (Task 9) can land on
 /// it.
 class _SelectorButton extends StatelessWidget {
-  const _SelectorButton({
+  const new({
     required this.activeName,
     required this.onTap,
     required this.onTabDropped,
@@ -238,7 +239,7 @@ class _SelectorButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final compact = context.layoutMode == LayoutMode.phone;
+    final compact = context.isPhone;
 
     // Typed to TabDragData (not a bare String) so a collection-node drag
     // (NodeDragData) neither highlights this target nor gets accepted (D4).
@@ -252,10 +253,10 @@ class _SelectorButton extends StatelessWidget {
           child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: compact ? layout.tabSpacing : layout.inputPadding,
-              vertical: layout.inputPaddingVertical,
+              vertical: layout.inputPaddingVertical / 2,
             ),
             decoration: BoxDecoration(
-              color: hovering ? theme.primaryColor : null,
+              color: hovering ? theme.colorScheme.primary : null,
               border: Border.all(
                 color: theme.dividerColor,
                 width: layout.borderThin,
@@ -274,23 +275,28 @@ class _SelectorButton extends StatelessWidget {
                       ? theme.colorScheme.onPrimary
                       : theme.colorScheme.onSurface,
                 ),
-                SizedBox(width: layout.tabSpacing),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: compact ? _labelMaxWidthCompact : _labelMaxWidth,
-                  ),
-                  child: Text(
-                    activeName,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeSmall,
-                      fontWeight: context.appTypography.titleWeight,
-                      color: hovering
-                          ? theme.colorScheme.onPrimary
-                          : theme.colorScheme.onSurface,
+                // The compact TabChip already shows the panel name.
+                if (!context.useTabSwitcher) ...[
+                  SizedBox(width: layout.tabSpacing),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: compact
+                          ? _labelMaxWidthCompact
+                          : _labelMaxWidth,
+                    ),
+                    child: Text(
+                      activeName,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: layout.fontSizeSmall,
+                        fontWeight: context.appTypography.titleWeight,
+                        color: hovering
+                            ? theme.colorScheme.onPrimary
+                            : theme.colorScheme.onSurface,
+                      ),
                     ),
                   ),
-                ),
+                ],
                 Icon(
                   Icons.arrow_drop_down,
                   size: layout.smallIconSize,
@@ -312,7 +318,7 @@ class _SelectorButton extends StatelessWidget {
 /// supplied [tabsBloc] so reorder / rename / close reflect immediately while
 /// the overlay stays open.
 class _PanelMenu extends StatelessWidget {
-  const _PanelMenu({
+  const new({
     required this.left,
     required this.top,
     required this.width,
@@ -376,7 +382,7 @@ class _PanelMenu extends StatelessWidget {
 }
 
 class _PanelMenuCard extends StatelessWidget {
-  const _PanelMenuCard({required this.onDismiss, this.droppedTabId});
+  const new({required this.onDismiss, this.droppedTabId});
 
   final VoidCallback onDismiss;
   final String? droppedTabId;
@@ -389,7 +395,13 @@ class _PanelMenuCard extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: Container(
-        decoration: context.appDecoration.panelBox(context),
+        // This overlay sits above other controls, without a backdrop blur.
+        decoration: context.appDecoration.panelBox(
+          context,
+          color: theme.cardColor.a < 1
+              ? theme.dialogTheme.backgroundColor
+              : null,
+        ),
         constraints: BoxConstraints(maxHeight: layout.quickListMaxHeight),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -448,10 +460,7 @@ class _PanelMenuCard extends StatelessWidget {
               ),
             ),
             Divider(height: layout.borderThin, color: theme.dividerColor),
-            _AddPanelFooter(
-              onDismiss: onDismiss,
-              droppedTabId: droppedTabId,
-            ),
+            _AddPanelFooter(onDismiss: onDismiss, droppedTabId: droppedTabId),
           ],
         ),
       ),
@@ -463,7 +472,7 @@ class _PanelMenuCard extends StatelessWidget {
 /// with rename (pencil) and close (✕) affordances. The ✕ is omitted when only
 /// one panel remains (you can't close the last panel).
 class _PanelRow extends StatelessWidget {
-  const _PanelRow({
+  const new({
     required this.index,
     required this.panel,
     required this.isActive,
@@ -490,7 +499,7 @@ class _PanelRow extends StatelessWidget {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'RENAME PANEL',
+        title: context.l10n.renamePanel,
         initialText: panel.name,
         allowEmpty: true,
         onConfirm: (value) => bloc.add(RenamePanel(panel.id, value)),
@@ -572,7 +581,7 @@ class _PanelRow extends StatelessWidget {
             IconButton(
               key: ValueKey('panel_rename_${panel.id}'),
               icon: Icon(Icons.edit, size: layout.smallIconSize),
-              tooltip: 'Rename',
+              tooltip: context.l10n.renameLabel,
               color: theme.colorScheme.onSurface,
               visualDensity: VisualDensity.compact,
               constraints: const BoxConstraints(),
@@ -583,7 +592,7 @@ class _PanelRow extends StatelessWidget {
               IconButton(
                 key: ValueKey('panel_close_${panel.id}'),
                 icon: Icon(Icons.close, size: layout.smallIconSize),
-                tooltip: 'Close panel',
+                tooltip: context.l10n.closePanel,
                 color: theme.colorScheme.error,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(),
@@ -615,7 +624,7 @@ class _PanelRow extends StatelessWidget {
 }
 
 class _AddPanelFooter extends StatelessWidget {
-  const _AddPanelFooter({required this.onDismiss, this.droppedTabId});
+  const new({required this.onDismiss, this.droppedTabId});
 
   final VoidCallback onDismiss;
 
@@ -636,7 +645,7 @@ class _AddPanelFooter extends StatelessWidget {
     );
 
     return Tooltip(
-      message: 'New Panel — $newPanelHint',
+      message: context.l10n.panelTooltip(newPanelHint),
       child: InkWell(
         key: const ValueKey('panel_add_button'),
         onTap: () {
@@ -663,7 +672,7 @@ class _AddPanelFooter extends StatelessWidget {
               ),
               SizedBox(width: layout.tabSpacing),
               Text(
-                'New panel',
+                context.l10n.newPanel,
                 style: TextStyle(
                   fontSize: layout.fontSizeNormal,
                   fontWeight: context.appTypography.titleWeight,

@@ -12,7 +12,7 @@ enum VariableValueKind { resolved, secret, dynamicValue, unresolved }
 
 /// The classification of a single variable name for the hover tooltip.
 class ResolvedVariable extends Equatable {
-  const ResolvedVariable({
+  const new({
     required this.name,
     required this.kind,
     this.value,
@@ -37,7 +37,7 @@ class ResolvedVariable extends Equatable {
 /// Flutter, no Hive. Lives beside [EnvironmentResolver] in core/utils so core
 /// widgets can depend on it without reaching into a feature.
 class VariableResolutionHelper {
-  const VariableResolutionHelper._();
+  const new _();
 
   static ResolvedVariable classify({
     required String name,

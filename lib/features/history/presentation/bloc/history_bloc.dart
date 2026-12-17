@@ -20,7 +20,7 @@ import 'package:getman/features/history/presentation/bloc/history_state.dart';
 /// Mirrors the history box through `watchHistory()` and handles the D3
 /// management events: per-entry delete, clear-all, and undo-restore.
 class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
-  HistoryBloc({
+  new({
     required this._watchHistoryUseCase,
     required this._deleteHistoryEntryUseCase,
     required this._clearHistoryUseCase,
@@ -55,7 +55,7 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
   @override
   Future<void> close() async {
     await _subscription?.cancel();
-    return super.close();
+    return await super.close();
   }
 
   void _onHistoryUpdated(HistoryUpdated event, Emitter<HistoryState> emit) {

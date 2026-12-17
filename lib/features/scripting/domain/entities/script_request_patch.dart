@@ -4,7 +4,7 @@ import 'package:equatable/equatable.dart';
 const _unchanged = Object();
 
 class ScriptRequestPatch extends Equatable {
-  ScriptRequestPatch({
+  new({
     this.url,
     this.method,
     this.body,

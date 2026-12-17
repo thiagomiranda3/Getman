@@ -16,9 +16,10 @@
 // switch toggling the glass frost wrapper reparents the element instead of
 // disposing/remounting it (remounting while the old element is still
 // subscribed crashes re_editor).
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/large_line_find_guard.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_json_span_builder.dart';
@@ -53,7 +54,7 @@ import 'package:re_highlight/styles/atom-one-light.dart';
 ///   (`ShowShortcutsIntent`) wins instead. We drop the activator entirely.
 @visibleForTesting
 class AppCodeShortcutsActivatorsBuilder extends CodeShortcutsActivatorsBuilder {
-  const AppCodeShortcutsActivatorsBuilder();
+  const new();
 
   static const _defaults = DefaultCodeShortcutsActivatorsBuilder();
 
@@ -190,7 +191,7 @@ CodeLineEditingController createJsonCodeController({
 }
 
 class JsonCodeEditor extends StatelessWidget {
-  const JsonCodeEditor({
+  const new({
     required this.controller,
     super.key,
     this.readOnly = false,
@@ -234,6 +235,7 @@ class JsonCodeEditor extends StatelessWidget {
           // -> crash. The controller key makes Flutter reparent the single
           // editor element instead, preserving its state across the toggle.
           key: GlobalObjectKey(controller),
+          toolbarController: ToolboxCodeMenu(controller, readOnly: readOnly),
           controller: controller,
           findController: finder,
           readOnly: readOnly,

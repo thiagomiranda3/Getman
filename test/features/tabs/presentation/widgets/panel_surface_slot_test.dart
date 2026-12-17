@@ -8,13 +8,13 @@
 // Pattern follows response_metadata_slot_test.dart, realtime_panel_test.dart,
 // and bulk_kv_toggle_test.dart.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -49,35 +49,34 @@ import 'package:re_editor/re_editor.dart';
 // Mocks
 // ---------------------------------------------------------------------------
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _MockTabsBloc extends Mock implements TabsBloc {}
+class _MockTabsBloc extends Mock implements TabsBloc;
 
-class _MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class _MockRealtimeBloc extends Mock implements RealtimeBloc;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -85,7 +84,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 // ---------------------------------------------------------------------------
@@ -124,12 +123,7 @@ Future<TabsBloc> _loadedBloc(
   );
   when(() => repository.getPanels()).thenAnswer(
     (_) async => [
-      PanelEntity(
-        id: 'p1',
-        name: 'Panel 1',
-        tabs: [tab],
-        activeTabId: tabId,
-      ),
+      PanelEntity(id: 'p1', name: 'Panel 1', tabs: [tab], activeTabId: tabId),
     ],
   );
   when(() => repository.getActivePanelId()).thenAnswer((_) async => 'p1');
@@ -168,9 +162,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   // -------------------------------------------------------------------------
@@ -181,47 +173,46 @@ void main() {
   // We assert the empty state is visible + no exception thrown.
   // -------------------------------------------------------------------------
 
-  testWidgets(
-    'ResponseSection renders via surface slot with no exception',
-    (tester) async {
-      const tabId = 'panel_resp';
-      final bloc = await _loadedBloc(repository, sendUseCase, tabId);
-      addTearDown(bloc.close);
-      final controller = CodeLineEditingController();
-      addTearDown(controller.dispose);
+  testWidgets('ResponseSection renders via surface slot with no exception', (
+    tester,
+  ) async {
+    const tabId = 'panel_resp';
+    final bloc = await _loadedBloc(repository, sendUseCase, tabId);
+    addTearDown(bloc.close);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          home: Scaffold(
-            body: MultiBlocProvider(
-              providers: [
-                BlocProvider.value(value: bloc),
-                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
-                BlocProvider<CollectionsBloc>(
-                  create: (_) => _FakeCollectionsBloc(),
-                ),
-                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
-              ],
-              child: ResponseSection(
-                tabId: tabId,
-                responseController: controller,
-                showMetadata: false,
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: bloc),
+              BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+              BlocProvider<CollectionsBloc>(
+                create: (_) => _FakeCollectionsBloc(),
               ),
+              BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+            ],
+            child: ResponseSection(
+              tabId: tabId,
+              responseController: controller,
+              showMetadata: false,
             ),
           ),
         ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
 
-      // The brutalist empty-response copy text (from AppCopy.emptyResponse).
-      expect(find.text('HIT SEND TO GET A RESPONSE'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    // The brutalist empty-response copy text (from AppCopy.emptyResponse).
+    expect(find.text('HIT SEND TO GET A RESPONSE'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   // -------------------------------------------------------------------------
   // RequestConfigSection — surface slot
@@ -337,58 +328,54 @@ void main() {
   // RealtimePanel — surface slot
   // -------------------------------------------------------------------------
 
-  testWidgets(
-    'RealtimePanel renders via surface slot with no exception',
-    (tester) async {
-      const tabId = 'rt_test';
-      final tabsBloc = _MockTabsBloc();
-      final realtimeBloc = _MockRealtimeBloc();
+  testWidgets('RealtimePanel renders via surface slot with no exception', (
+    tester,
+  ) async {
+    const tabId = 'rt_test';
+    final tabsBloc = _MockTabsBloc();
+    final realtimeBloc = _MockRealtimeBloc();
 
-      when(() => tabsBloc.state).thenReturn(
-        const TabsState(
-          tabs: [
-            HttpRequestTabEntity(
-              tabId: tabId,
-              config: HttpRequestConfigEntity(
-                id: tabId,
-                kind: RequestKind.webSocket,
-              ),
+    when(() => tabsBloc.state).thenReturn(
+      const TabsState(
+        tabs: [
+          HttpRequestTabEntity(
+            tabId: tabId,
+            config: HttpRequestConfigEntity(
+              id: tabId,
+              kind: RequestKind.webSocket,
             ),
-          ],
-        ),
-      );
-      when(() => realtimeBloc.state).thenReturn(
-        RealtimeState(
-          sessions: {
-            tabId: RealtimeSession(
-              frames: [RealtimeFrame.incoming('ping')],
-            ),
-          },
-        ),
-      );
-      when(
-        () => realtimeBloc.stream,
-      ).thenAnswer((_) => const Stream<RealtimeState>.empty());
+          ),
+        ],
+      ),
+    );
+    when(() => realtimeBloc.state).thenReturn(
+      RealtimeState(
+        sessions: {
+          tabId: RealtimeSession(frames: [RealtimeFrame.incoming('ping')]),
+        },
+      ),
+    );
+    when(() => realtimeBloc.stream)
+        .thenAnswer((_) => const Stream<RealtimeState>.empty());
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          home: Scaffold(
-            body: RepositoryProvider<TabsBloc>.value(
-              value: tabsBloc,
-              child: BlocProvider<RealtimeBloc>.value(
-                value: realtimeBloc,
-                child: const RealtimePanel(tabId: tabId),
-              ),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: RepositoryProvider<TabsBloc>.value(
+            value: tabsBloc,
+            child: BlocProvider<RealtimeBloc>.value(
+              value: realtimeBloc,
+              child: const RealtimePanel(tabId: tabId),
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      // Frame content is still rendered inside the surface slot.
-      expect(find.text('ping'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    // Frame content is still rendered inside the surface slot.
+    expect(find.text('ping'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

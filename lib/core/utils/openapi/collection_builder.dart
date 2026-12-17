@@ -121,10 +121,7 @@ List<EnvironmentEntity> _environments(
     return [
       EnvironmentEntity(
         name: 'Imported',
-        variables: {
-          'baseUrl': '',
-          for (final v in secretVars) v: '',
-        },
+        variables: {'baseUrl': '', for (final v in secretVars) v: ''},
         secretKeys: {...secretVars},
       ),
     ];

@@ -27,7 +27,7 @@ import 'package:getman/core/utils/header_utils.dart';
 /// request with no file stays header-free (matching prior behavior); the code
 /// generator applies it unconditionally because it always shows the header.
 class BodyTypeUtils {
-  BodyTypeUtils._();
+  new _();
 
   /// Canonical header name used whenever a row is inserted.
   static const String contentTypeHeader = 'Content-Type';

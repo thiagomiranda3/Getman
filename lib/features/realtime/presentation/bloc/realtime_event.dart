@@ -7,13 +7,13 @@ import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
 
 abstract class RealtimeEvent extends Equatable {
-  const RealtimeEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
 
 class Connect extends RealtimeEvent {
-  const Connect({
+  const new({
     required this.tabId,
     required this.kind,
     required this.url,
@@ -28,7 +28,7 @@ class Connect extends RealtimeEvent {
 }
 
 class SendRealtimeMessage extends RealtimeEvent {
-  const SendRealtimeMessage(this.tabId, this.text);
+  const new(this.tabId, this.text);
   final String tabId;
   final String text;
   @override
@@ -36,7 +36,7 @@ class SendRealtimeMessage extends RealtimeEvent {
 }
 
 class Disconnect extends RealtimeEvent {
-  const Disconnect(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
@@ -48,7 +48,7 @@ class Disconnect extends RealtimeEvent {
 /// closed tab's WebSocket/SSE stream stayed open (and streaming into state)
 /// until app exit.
 class RealtimeTabsClosed extends RealtimeEvent {
-  const RealtimeTabsClosed(this.tabIds);
+  const new(this.tabIds);
   final Set<String> tabIds;
   @override
   List<Object?> get props => [tabIds];
@@ -57,7 +57,7 @@ class RealtimeTabsClosed extends RealtimeEvent {
 /// Internal: a frame arrived on a connection's stream. Routed through the bloc
 /// so state is only ever emitted from within an event handler.
 class FrameReceived extends RealtimeEvent {
-  const FrameReceived(this.tabId, this.frame);
+  const new(this.tabId, this.frame);
   final String tabId;
   final RealtimeFrame frame;
   @override

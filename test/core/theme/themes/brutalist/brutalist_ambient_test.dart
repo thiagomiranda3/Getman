@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_ambient.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:provider/provider.dart';
 
 void main() {

@@ -9,8 +9,9 @@ Persistence is `hive_ce` + `hive_ce_flutter` (the community Hive fork — binary
 Native builds have one persistent storage isolate (`getman.storage`). Only the
 small `settings` box belongs to the UI isolate, so the first frame has the saved
 appearance. After that frame, `di.initServices` opens `StorageConnection`; its
-worker owns **all nine feature boxes** (tabs, panels, tabs_meta, history,
-collections, environments, cookies, body_field_dictionary and script_trust).
+worker owns **all ten feature boxes** (tabs, panels, tabs_meta, history,
+collections, environments, cookies, body_field_dictionary, script_trust and
+request_journal).
 Opening/decoding, legacy migrations, model/entity conversion, deduplication,
 sorting and Hive serialization run inside `StorageBackend` in that isolate.
 Settings writes remain on the UI isolate. No schema, typeId, field index, file
@@ -75,6 +76,37 @@ tests exercise the actual native owner against temporary real Hive files.
 
 **Never renumber an existing `typeId`.** Add new models with a fresh ID (**next free: 14**).
 
+## Tab metadata and portable backups
+
+`HttpRequestTabModel` fields 10 and 11 store the pin and timing boundaries
+in microseconds. `StoredResponseModel` field 6 carries the same boundaries
+for the timeline. Old records load unpinned with empty timing data.
+
+The UI owns the optional `pending_restore` box only for a queued restore.
+Its verified snapshot has the same local storage protection as other Hive
+data. At boot, before service creation, a temporary storage connection
+applies the replacement, closes the worker and lets the UI load restored
+settings. The pending record remains until the writes succeed, so an
+interrupted restore can run again. The exported file uses a versioned
+GETMAN01 envelope, PBKDF2-HMAC-SHA256, a fresh salt and AES-256-GCM.
+The codec reads live entries through the generated adapters. Extend its
+adapter registry and validation when adding models or portable boxes.
+
+## Local request journal
+
+A saved response baseline retains the cumulative timing boundaries in
+`StoredResponseModel.timingUs`, including after an encrypted restore.
+Earlier baselines still load with an empty list.
+
+`HiveBoxes.requestJournal` is a worker-owned dynamic box. For each SHA-256
+digest of a config ID, key prefix `v` holds up to 20 rows of name, epoch
+milliseconds and an existing HttpRequestConfig without response columns.
+Prefix `b` holds a StoredResponseModel reference. No additional adapters are
+needed. The journal is local to the profile, persists across tab closure
+and participates in encrypted backups. Older snapshots restore an empty
+journal. Both entries can contain literal secrets. Only raw request templates
+are checkpointed, never the resolved Inspector trace.
+
 ## JSON field dictionary (primitive box)
 
 `body_field_dictionary` (`HiveBoxes.bodyFieldDictionary`) stores global, local
@@ -102,12 +134,16 @@ interrupting editing.
 - **`maxRedirects`** at `HiveField(18)` (default `5`) — see docs/architecture/network-and-cookies.md for the manual redirect loop that enforces it.
 - **`clientCertPath` / `clientKeyPath` / `clientCertPassphrase`** at `HiveField(19/20/21)` (nullable; mTLS). Plain-string data — never a `dart:io` `SecurityContext`.
 - **`responseHistoryLimit`** at `HiveField(23)` (default `5`; `0` disables time-travel, clamped `0..50`).
-- **`saveLargeResponsesInHistory`** at `HiveField(24)` (default `true`; when `false`, *superseded* history entries over `kLargeResponseViewerChars` are downgraded to metadata-only). Both response-history fields are carried on the `SendRequest` event (computed at dispatch from `SettingsBloc`, like `envVars`) — the bloc holds no settings reference. The downgrade happens in `TabsBloc._recordResponse` (newest entry always keeps its full body); the unconditional 1 MiB `kMaxPersistedResponseBodyChars` cap is applied separately in `HiveTabsPersistence._toPersistableModel`.
+- **`saveLargeResponsesInHistory`** at `HiveField(24)` (default `true`; when `false`, *superseded* history entries over `kLargeResponseViewerChars` are downgraded to metadata-only). Both response-history fields are carried on the `SendRequest` event (computed at dispatch from `SettingsBloc`, like `envVars`) — the bloc holds no settings reference. The downgrade happens in `recordResponse` in `response_history.dart` (newest entry always keeps its full body); the unconditional 1 MiB `kMaxPersistedResponseBodyChars` cap is applied separately in `HiveTabsPersistence._toPersistableModel`.
 - **`checkForUpdatesOnStartup`** at `HiveField(25)` (default `true`; toggled via `UpdateCheckForUpdatesOnStartup`).
 - **`skippedUpdateVersion`** at `HiveField(26)` (nullable; set via `SetSkippedUpdateVersion` when the user picks "Skip this version"). A still-newer release prompts again because `shouldPromptForUpdate` only suppresses the exact skipped version — the stored value is never cleared.
 - **`gitUserName`** at `HiveField(28)` and **`gitUserEmail`** at `HiveField(29)` — the git commit identity, used inline (`git -c user.name=…`) by the git-sync feature, never written to the user's global git config.
 
-**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 30.)**
+- **`languageCode`** at `HiveField(30)` — optional language override. Missing or null follows the operating system, including on upgrades.
+
+- **`tabSplitRatio`** at `HiveField(31)` — left editor fraction in split view. Defaults to 0.5 and persists independently of the request/response split.
+
+**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 32.)**
 
 ## Entity ↔ Model boundary
 
@@ -116,7 +152,7 @@ Every data-layer model implements `toEntity()` / `fromEntity()` / `copyWith()`. 
 ## Regenerate after any `@HiveType` change
 
 ```
-dart run build_runner build --delete-conflicting-outputs
+fvm dart run build_runner build
 ```
 
 ## Write timing
@@ -137,3 +173,25 @@ Each value is a SHA-256 digest of API version and both source strings. It is
 installation-local, never part of workspace/Postman exports. Stage enablement
 does not grant trust. Transient tests, logs, patches and execution IDs are never
 persisted with requests. Field 19 stores only the request-owned script bundle.
+
+## Editor library
+
+The storage worker stores one versioned JSON string at editor_library_v1
+in tabs_meta. Group membership, theme color indices, collapsed names and
+named snippets share the existing portable backup. The library never
+enters the Git mirror. Treat snippets as local plaintext. Old profiles
+start with an empty library. Zen mode and the MRU order are transient.
+
+## Local collection library
+
+`HiveBoxes.tabsMeta` holds `collection_library_v1`, a JSON value written by
+the storage worker. `BackupCodec` encodes trashed nodes through the portable
+collection adapter and validates this entry on backup import. Older profiles
+start empty. Tags, smart queries and trash are local and included in encrypted
+backups. There are no new Hive type IDs or fields.
+
+The serialized tree save queue flushes deletion, restore and permanent removal
+immediately. It writes newly trashed subtrees before removing live nodes and
+retains earlier trash until the tree is saved. Restoring therefore writes
+the recovered tree before dropping the snapshot. MCP pairing lives outside
+the boxes and stays out of backups.

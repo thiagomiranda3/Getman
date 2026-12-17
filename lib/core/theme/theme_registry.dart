@@ -10,7 +10,7 @@
 // ThemeDescriptor entry here and an id constant in theme_ids.dart — read
 // docs/THEME_AUTHORING.md first, since a theme is motion + components, not
 // just colors.
-import 'package:flutter/material.dart';
+import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -19,18 +19,18 @@ import 'package:getman/core/theme/themes/dracula/dracula_theme.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
-typedef AppThemeBuilder =
-    ThemeData Function(
-      Brightness brightness, {
-      bool isCompact,
-      bool reduceEffects,
-    });
+typedef AppThemeBuilder = ThemeData Function(
+  Brightness brightness, {
+  bool isCompact,
+  bool reduceEffects,
+});
 
 /// Everything a theme registration needs: identity (persisted in settings),
 /// a display name for the UI picker, and the actual builder.
 class ThemeDescriptor {
-  const ThemeDescriptor({
+  const new({
     required this.id,
     required this.displayName,
     required this.builder,
@@ -89,7 +89,7 @@ AppThemeBuilder resolveTheme(String? themeId) =>
 // Cache keyed by (resolved theme id, brightness, isCompact, reduceEffects).
 // ThemeData is immutable and theme builders are pure functions of these inputs,
 // so entries are safe to share indefinitely.
-// Bounded: themes × brightness × compact × reduceEffects ≤ ~16 entries total.
+// Bounded: themes × brightness × compact × reduceEffects 56 entries total.
 final Map<(String, Brightness, bool, bool), ThemeData> _themeDataCache = {};
 
 /// Resolve and build the [ThemeData] for [themeId], caching by
@@ -105,12 +105,95 @@ ThemeData resolveThemeData(
   // fallback theme rather than creating a separate (never-reused) entry.
   final resolvedId = resolveThemeDescriptor(themeId).id;
   final key = (resolvedId, brightness, isCompact, reduceEffects);
-  return _themeDataCache.putIfAbsent(
-    key,
-    () => resolveTheme(resolvedId)(
+  return _themeDataCache.putIfAbsent(key, () {
+    final base = resolveTheme(resolvedId)(
       brightness,
       isCompact: isCompact,
       reduceEffects: reduceEffects,
+    );
+    final theme = brightness == Brightness.dark ? _darkText(base) : base;
+    // Use the theme's primary action shape and padding for both Material
+    // constructors. Preserve a theme's own filled style if it defines one.
+    return theme.copyWith(
+      textButtonTheme: _readableTextButtons(theme),
+      filledButtonTheme: theme.filledButtonTheme.style != null
+          ? theme.filledButtonTheme
+          : FilledButtonThemeData(style: theme.elevatedButtonTheme.style),
+    );
+  });
+}
+
+// Accent colors designed for filled controls (notably gold on parchment)
+// can disappear when used as text. Keep the hue and mix in surface ink
+// only as far as needed. Resolve once per cached theme, never per frame.
+TextButtonThemeData _readableTextButtons(ThemeData theme) {
+  final buttons = theme.textButtonTheme;
+  final style = buttons.style;
+  final accent = style?.foregroundColor?.resolve({});
+  if (style == null || accent == null) return buttons;
+  final scheme = theme.colorScheme;
+  final background = theme.dialogTheme.backgroundColor ?? scheme.surface;
+  final surface = Color.alphaBlend(background, scheme.surface);
+  final color = _readableInk(accent, surface, scheme.onSurface);
+  if (color == accent) return buttons;
+  return TextButtonThemeData(
+    style: style.copyWith(
+      foregroundColor: TextButton.styleFrom(foregroundColor: color)
+          .foregroundColor,
     ),
   );
+}
+
+// A hue used for a solid badge can be too dark as text on a dark panel.
+// Resolve these roles separately at theme creation, including translucent
+// tints behind the diff lines and the input hints.
+ThemeData _darkText(ThemeData theme) {
+  final scheme = theme.colorScheme;
+  final palette = theme.extension<AppPalette>()!;
+  final surface = Color.alphaBlend(
+    scheme.surface,
+    theme.dialogTheme.backgroundColor ?? theme.scaffoldBackgroundColor,
+  );
+  final field = theme.inputDecorationTheme;
+  final input = Color.alphaBlend(field.fillColor ?? surface, surface);
+  final code = Color.alphaBlend(palette.codeBackground, surface);
+  final hint = field.hintStyle;
+  Color ink(Color color, Color background) =>
+      _readableInk(color, background, scheme.onSurface);
+  final error = ink(scheme.error, surface);
+  final adjusted = palette.copyWith(
+    variableResolved: ink(ink(palette.variableResolved, input), code),
+    variableUnresolved: ink(ink(palette.variableUnresolved, input), code),
+    diffAddedForeground: ink(
+      palette.diffAddedForeground,
+      Color.alphaBlend(palette.diffAddedBackground, code),
+    ),
+    diffRemovedForeground: ink(
+      palette.diffRemovedForeground,
+      Color.alphaBlend(palette.diffRemovedBackground, code),
+    ),
+  );
+  return theme.copyWith(
+    colorScheme: scheme.copyWith(error: error, onError: palette.onColor(error)),
+    inputDecorationTheme: hint?.color == null
+        ? field
+        : field.copyWith(
+            hintStyle: hint!.copyWith(color: ink(hint.color!, input)),
+          ),
+    extensions: [
+      for (final extension in theme.extensions.values)
+        if (extension is! AppPalette) extension,
+      adjusted,
+    ],
+  );
+}
+
+Color _readableInk(Color accent, Color surface, Color fallback) {
+  final base = surface.computeLuminance() + .05;
+  for (var step = 0; step <= 10; step++) {
+    final color = Color.lerp(accent, fallback, step / 10)!;
+    final ink = Color.alphaBlend(color, surface).computeLuminance() + .05;
+    if (ink / base >= 4.5 || base / ink >= 4.5) return color;
+  }
+  return fallback;
 }

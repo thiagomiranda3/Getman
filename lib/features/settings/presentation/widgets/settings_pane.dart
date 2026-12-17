@@ -1,8 +1,8 @@
 // Shared scroll/column pane wrapper used by every settings-dialog tab
 // (the four in-dialog tabs and SettingsShortcutsTab).
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 Widget settingsPane(BuildContext context, List<Widget> children) {
   final layout = context.appLayout;

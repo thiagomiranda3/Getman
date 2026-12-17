@@ -10,18 +10,14 @@ import 'package:flutter/services.dart';
 /// A picked workspace folder: its path plus, on macOS, the security-scoped
 /// bookmark (base64) that re-authorizes access on a later launch.
 class WorkspaceLocation {
-  const WorkspaceLocation(this.path, {this.bookmark});
+  const new(this.path, {this.bookmark});
   final String path;
   final String? bookmark;
 }
 
 /// The outcome of re-acquiring access from a persisted bookmark on launch.
 class WorkspaceAccessResult {
-  const WorkspaceAccessResult({
-    required this.path,
-    required this.bookmark,
-    required this.stale,
-  });
+  const new({required this.path, required this.bookmark, required this.stale});
   final String path;
 
   /// The bookmark to persist going forward — refreshed when the OS reported the

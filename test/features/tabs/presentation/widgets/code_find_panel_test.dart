@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -178,9 +178,10 @@ void main() {
         final editing = CodeLineEditingController();
         addTearDown(editing.dispose);
         // 40 distinct matches so a few steps never wrap.
-        editing.text = List.generate(40, (i) => 'line $i token_zz here').join(
-          '\n',
-        );
+        editing.text = List.generate(
+          40,
+          (i) => 'line $i token_zz here',
+        ).join('\n');
         final findCtrl = CodeFindController(editing);
         addTearDown(findCtrl.dispose);
         findCtrl.findMode();

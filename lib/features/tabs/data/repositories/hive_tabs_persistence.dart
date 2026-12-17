@@ -12,7 +12,7 @@ import 'package:getman/features/tabs/domain/repositories/tabs_persistence.dart';
 import 'package:uuid/uuid.dart';
 
 class HiveTabsPersistence implements TabsPersistence {
-  HiveTabsPersistence(this.localDataSource);
+  new(this.localDataSource);
   final TabsLocalDataSource localDataSource;
 
   @override

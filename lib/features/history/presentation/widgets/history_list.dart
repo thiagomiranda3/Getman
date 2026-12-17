@@ -13,14 +13,15 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/hover_highlight.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/features/history/domain/logic/history_day_grouper.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -28,10 +29,11 @@ import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
 class HistoryList extends StatefulWidget {
-  const HistoryList({super.key});
+  const new({super.key});
 
   @override
   State<HistoryList> createState() => _HistoryListState();
@@ -68,8 +70,8 @@ class _HistoryListState extends State<HistoryList> {
       ..add(DeleteHistoryEntry(config.id));
     showAppSnackBar(
       context,
-      'History entry deleted',
-      actionLabel: 'UNDO',
+      context.l10n.entryDeleted,
+      actionLabel: context.l10n.undo,
       duration: const Duration(seconds: 5),
       onAction: () => bloc.add(RestoreHistoryEntries([config])),
     );
@@ -84,17 +86,17 @@ class _HistoryListState extends State<HistoryList> {
     unawaited(
       ConfirmDialog.show(
         context,
-        title: 'CLEAR ALL HISTORY',
-        message: 'Clear all history?',
-        confirmLabel: 'CLEAR',
+        title: context.l10n.clearHistory,
+        message: context.l10n.clearHistoryQuestion,
+        confirmLabel: context.l10n.clear,
         onConfirm: () {
           bloc.add(const ClearHistory());
           // ConfirmDialog pops itself before onConfirm runs, so this context
           // (the HistoryList's) is still mounted.
           showAppSnackBar(
             context,
-            'History cleared',
-            actionLabel: 'UNDO',
+            context.l10n.historyCleared,
+            actionLabel: context.l10n.undo,
             duration: const Duration(seconds: 5),
             onAction: () => bloc.add(RestoreHistoryEntries(captured)),
           );
@@ -121,7 +123,7 @@ class _HistoryListState extends State<HistoryList> {
                       key: const ValueKey('history_search_field'),
                       controller: _searchController,
                       decoration: InputDecoration(
-                        hintText: 'SEARCH HISTORY...',
+                        hintText: context.l10n.searchHistory,
                         hintStyle: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,
@@ -163,7 +165,7 @@ class _HistoryListState extends State<HistoryList> {
                           ? null
                           : () => _confirmClearAll(context),
                       child: Text(
-                        'CLEAR ALL',
+                        context.l10n.clearAll,
                         style: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,
@@ -213,7 +215,7 @@ class _HistoryListState extends State<HistoryList> {
       }
       return Center(
         child: Text(
-          'NO RESULTS FOUND',
+          context.l10n.noResults,
           style: TextStyle(
             fontSize: context.appLayout.fontSizeNormal,
             fontWeight: context.appTypography.displayWeight,
@@ -225,7 +227,16 @@ class _HistoryListState extends State<HistoryList> {
 
     // Flatten day groups into a sealed row list so ListView.builder stays
     // lazy (only visible rows build their widgets).
-    final groups = groupHistoryByDay(items, DateTime.now());
+    final strings = context.l10n;
+    final dates = MaterialLocalizations.of(context);
+    final groups = groupHistoryByDay(
+      items,
+      DateTime.now(),
+      todayLabel: strings.today,
+      yesterdayLabel: strings.yesterday,
+      earlierLabel: strings.earlier,
+      formatDate: (day) => dates.formatMediumDate(day).toUpperCase(),
+    );
     final rows = <_HistoryRow>[
       for (final group in groups) ...[
         _HeaderRow(group.label),
@@ -262,64 +273,30 @@ class _HistoryListState extends State<HistoryList> {
 
   /// First-run guidance — styled like the collections tree's empty state
   /// (icon + caps title + sentence subtitle), with a distinct icon/copy.
-  Widget _buildFirstRunEmptyState(BuildContext context) {
-    final layout = context.appLayout;
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(layout.pagePadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.history_toggle_off,
-              size: layout.iconSize * 2,
-              color: theme.dividerColor,
-            ),
-            SizedBox(height: layout.sectionSpacing),
-            Text(
-              'NO REQUESTS SENT YET',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-            SizedBox(height: layout.tabSpacing),
-            Text(
-              'Sent requests appear here automatically.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.bodyWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildFirstRunEmptyState(BuildContext context) => PaneEmptyState(
+    icon: Icons.history_toggle_off,
+    title: context.l10n.noRequests,
+    hint: context.l10n.historyHint,
+  );
 }
 
 /// Sealed union for the flattened, lazily-built list: a day header or an
 /// entry (mirrors collections_list.dart's _TreeItem pattern).
-sealed class _HistoryRow {}
+sealed class _HistoryRow;
 
 class _HeaderRow extends _HistoryRow {
-  _HeaderRow(this.label);
+  new(this.label);
   final String label;
 }
 
 class _EntryRow extends _HistoryRow {
-  _EntryRow(this.config);
+  new(this.config);
   final HttpRequestConfigEntity config;
 }
 
 /// One day-group header (TODAY / YESTERDAY / 'MON, JUL 20' / EARLIER).
 class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.label, super.key});
+  const new({required this.label, super.key});
   final String label;
 
   @override
@@ -349,7 +326,7 @@ class _DayHeader extends StatelessWidget {
 }
 
 class _HistoryItemWidget extends StatefulWidget {
-  const _HistoryItemWidget({
+  const new({
     required this.config,
     required this.onTap,
     required this.onDelete,
@@ -398,7 +375,9 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
             dense: true,
             onTap: widget.onTap,
             title: Text(
-              widget.config.url.isEmpty ? '(NO URL)' : widget.config.url,
+              widget.config.url.isEmpty
+                  ? context.l10n.noUrl
+                  : widget.config.url,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -432,7 +411,7 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
                       size: layout.smallIconSize,
                       color: theme.colorScheme.error,
                     ),
-                    tooltip: 'Delete entry',
+                    tooltip: context.l10n.deleteEntry,
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(),
                     padding: EdgeInsets.all(layout.badgePaddingVertical),

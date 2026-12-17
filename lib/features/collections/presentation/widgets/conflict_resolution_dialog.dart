@@ -13,9 +13,9 @@
 // user able to retry instead of stuck with a wedged rebase and no UI.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/collections/domain/entities/file_conflict.dart';
@@ -27,6 +27,7 @@ import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Drives the resolve → continue loop for an in-progress rebase, opened from
@@ -35,7 +36,7 @@ import 'package:re_editor/re_editor.dart';
 /// commit's worth of files; RESOLVE & CONTINUE may surface another batch
 /// before the rebase finishes.
 class ConflictResolutionDialog {
-  const ConflictResolutionDialog._();
+  const new _();
 
   static Future<void> show(BuildContext context, {required String root}) {
     // Capture both blocs before the dialog's own subtree: the conflict list
@@ -67,7 +68,7 @@ class ConflictResolutionDialog {
 /// in-progress picks for the current batch — the bloc only knows resolved
 /// choices once RESOLVE & CONTINUE is dispatched.
 class ConflictResolutionBody extends StatefulWidget {
-  const ConflictResolutionBody({required this.root, super.key});
+  const new({required this.root, super.key});
   final String root;
 
   @override
@@ -169,12 +170,12 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           key: const ValueKey('conflict_error_dialog'),
-          title: const Text('GIT ERROR'),
+          title: Text(context.l10n.gitError),
           content: SingleChildScrollView(child: Text(message)),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         ),
@@ -203,25 +204,22 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
             // current == null), which hides the branch chip until some
             // unrelated refresh happens.
             context.read<GitSyncBloc>().add(LoadBranchStatus(widget.root));
-            unawaited(Navigator.of(context).maybePop());
+            Navigator.of(context).maybePop();
             return;
           }
           // Capture before popping: the dialog's own context is about to be
           // deactivated, so the snackbar goes through the captured messenger.
           final messenger = ScaffoldMessenger.of(context);
           final gitBloc = context.read<GitSyncBloc>();
-          unawaited(Navigator.of(context).maybePop());
+          Navigator.of(context).maybePop();
           showAppSnackBarVia(
             messenger,
             state.editsStashed
                 // Mirrors GitSyncBloc's PullOutcome.cleanEditsStashed message:
                 // the rebase finished but the autostash re-apply conflicted,
                 // so the edits were parked in the stash instead of the tree.
-                ? 'Conflicts resolved, but your uncommitted local edits '
-                      'conflicted with the merged changes. They were kept in '
-                      'the git stash — open STASHES in the branch menu to '
-                      're-apply or drop them.'
-                : 'Conflicts resolved.',
+                ? context.l10n.stashConflict
+                : context.l10n.resolved,
           );
           // ConflictsResolved (not LoadBranchStatus) both refreshes branch
           // status AND bumps reloadToken so BranchSyncListener reloads the
@@ -240,24 +238,28 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
         }
         final busy = state.isBusy;
         return ResponsiveDialogScaffold(
-          title: Text('Resolving conflicts — commit ${state.batch + 1}'),
+          title: Text(context.l10n.resolving(state.batch + 1)),
           content: SizedBox(
             width: layout.dialogWidth,
-            height: layout.settingsDialogHeight,
-            child: _content(context, state),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: layout.settingsDialogHeight,
+              ),
+              child: _content(context, state),
+            ),
           ),
           actions: [
             TextButton(
               key: const ValueKey('conflict_cancel'),
               onPressed: busy ? null : () => _cancel(context),
-              child: const Text('CANCEL'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               key: const ValueKey('conflict_resolve'),
               onPressed: (!busy && _allPicked(state.conflicts))
                   ? () => _submit(context, state.conflicts)
                   : null,
-              child: const Text('RESOLVE & CONTINUE'),
+              child: Text(context.l10n.resolveContinue),
             ),
           ],
         );
@@ -277,6 +279,7 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
       case ConflictStatus.error:
         final layout = context.appLayout;
         return ListView.separated(
+          shrinkWrap: true,
           itemCount: state.conflicts.length,
           separatorBuilder: (_, _) => SizedBox(height: layout.tabSpacing),
           itemBuilder: (context, i) => _fileTile(context, state.conflicts[i]),
@@ -305,13 +308,13 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
 /// user-edited) resolved value. For opaque/list conflicts [value] is always
 /// the literal marker `'incoming'`/`'yours'` — never a real value.
 class FieldPick {
-  const FieldPick({required this.side, required this.value});
+  const new({required this.side, required this.value});
   final FileSide side;
   final String value;
 }
 
 class _FieldLevelTile extends StatelessWidget {
-  const _FieldLevelTile({
+  const new({
     required this.conflict,
     required this.picks,
     required this.onPick,
@@ -342,7 +345,7 @@ class _FieldLevelTile extends StatelessWidget {
           SizedBox(height: layout.tabSpacing),
           if (node.conflicts.isEmpty)
             Text(
-              'Auto-merged.',
+              context.l10n.autoMerged,
               key: ValueKey('conflict_automerged_${conflict.path}'),
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -367,7 +370,7 @@ class _FieldLevelTile extends StatelessWidget {
 }
 
 class _FieldConflictRow extends StatefulWidget {
-  const _FieldConflictRow({
+  const new({
     required this.path,
     required this.fieldConflict,
     required this.pick,
@@ -480,7 +483,7 @@ class _FieldConflictRowState extends State<_FieldConflictRow> {
             Expanded(
               child: _SideButton(
                 key: ValueKey('take_incoming_$keyBase'),
-                label: 'TAKE INCOMING',
+                label: context.l10n.takeIncoming,
                 selected: pick?.side == FileSide.incoming,
                 onTap: () => _pickSide(FileSide.incoming),
               ),
@@ -489,7 +492,7 @@ class _FieldConflictRowState extends State<_FieldConflictRow> {
             Expanded(
               child: _SideButton(
                 key: ValueKey('keep_yours_$keyBase'),
-                label: 'KEEP YOURS',
+                label: context.l10n.keepYours,
                 selected: pick?.side == FileSide.yours,
                 onTap: () => _pickSide(FileSide.yours),
               ),
@@ -516,7 +519,7 @@ class _FieldConflictRowState extends State<_FieldConflictRow> {
 }
 
 class _CoarseTile extends StatelessWidget {
-  const _CoarseTile({
+  const new({
     required this.conflict,
     required this.picked,
     required this.onPick,
@@ -534,11 +537,11 @@ class _CoarseTile extends StatelessWidget {
   /// incoming/yours that happens to be. Hardcoding these to
   /// incoming/yours inverted the buttons whenever *you* were the deleting
   /// side (FIX C1).
-  String _label(FileSide side, String defaultLabel) {
+  String _label(BuildContext context, FileSide side, String defaultLabel) {
     if (!_isDeleteModify) return defaultLabel;
     return side == conflict.deletedSide
-        ? 'Accept the deletion'
-        : 'Keep the edited request';
+        ? context.l10n.acceptDelete
+        : context.l10n.keepEdited;
   }
 
   @override
@@ -564,7 +567,11 @@ class _CoarseTile extends StatelessWidget {
               Expanded(
                 child: _SideButton(
                   key: ValueKey('take_incoming_${conflict.path}'),
-                  label: _label(FileSide.incoming, 'TAKE INCOMING'),
+                  label: _label(
+                    context,
+                    FileSide.incoming,
+                    context.l10n.takeIncoming,
+                  ),
                   selected: picked == FileSide.incoming,
                   onTap: () => onPick(FileSide.incoming),
                 ),
@@ -573,7 +580,11 @@ class _CoarseTile extends StatelessWidget {
               Expanded(
                 child: _SideButton(
                   key: ValueKey('keep_yours_${conflict.path}'),
-                  label: _label(FileSide.yours, 'KEEP YOURS'),
+                  label: _label(
+                    context,
+                    FileSide.yours,
+                    context.l10n.keepYours,
+                  ),
                   selected: picked == FileSide.yours,
                   onTap: () => onPick(FileSide.yours),
                 ),
@@ -588,7 +599,7 @@ class _CoarseTile extends StatelessWidget {
 
 /// A single two-state pick button: filled when selected, outlined otherwise.
 class _SideButton extends StatelessWidget {
-  const _SideButton({
+  const new({
     required this.label,
     required this.selected,
     required this.onTap,

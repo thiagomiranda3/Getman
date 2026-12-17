@@ -191,9 +191,8 @@ void main() {
     () {
       final headers = {'Accept': 'application/json'};
       final removals = {'old'};
-      final response = ScriptResponse(
-        status: 200,
-      ).copyWith(status: 201, durationMs: 24, text: 'ok', headers: headers);
+      final response = ScriptResponse(status: 200)
+          .copyWith(status: 201, durationMs: 24, text: 'ok', headers: headers);
       final patch = ScriptRequestPatch().copyWith(
         url: '/x',
         method: 'POST',

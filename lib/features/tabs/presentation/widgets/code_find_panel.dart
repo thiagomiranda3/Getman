@@ -9,9 +9,10 @@
 // (which fires once then unfocuses on desktop, dropping the second Enter).
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// How long the find box waits after the last keystroke before actually running
@@ -32,11 +33,7 @@ const Duration kFindDebounce = Duration(milliseconds: 180);
 const double kFindPanelHeight = 54;
 
 class CodeFindPanel extends StatefulWidget implements PreferredSizeWidget {
-  const CodeFindPanel({
-    required this.controller,
-    required this.readOnly,
-    super.key,
-  });
+  const new({required this.controller, required this.readOnly, super.key});
   final CodeFindController controller;
   final bool readOnly;
 
@@ -195,7 +192,7 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
                 focusNode: widget.controller.findInputFocusNode,
                 autofocus: true,
                 decoration: InputDecoration(
-                  hintText: 'FIND...',
+                  hintText: context.l10n.find,
                   isDense: true,
                   prefixIcon: Icon(Icons.search, size: layout.iconSize),
                   // While a search is pending/running show a spinner instead of a

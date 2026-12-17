@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 
 void main() {
@@ -58,9 +58,7 @@ void main() {
     expect(snackBar.backgroundColor, theme.colorScheme.secondary);
   });
 
-  testWidgets('renders a themed action and fires the callback', (
-    tester,
-  ) async {
+  testWidgets('renders a themed action and fires the callback', (tester) async {
     final theme = brutalistTheme(Brightness.light);
     var undone = false;
     await tester.pumpWidget(

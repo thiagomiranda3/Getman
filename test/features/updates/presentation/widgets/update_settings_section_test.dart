@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -17,7 +17,7 @@ class _FakeRepo implements UpdateRepository {
   Future<ReleaseInfo?> fetchLatestRelease(UpdatePlatform p) async => null;
 }
 
-class _MockSave extends Mock implements SaveSettingsUseCase {}
+class _MockSave extends Mock implements SaveSettingsUseCase;
 
 void main() {
   setUpAll(() => registerFallbackValue(const SettingsEntity()));

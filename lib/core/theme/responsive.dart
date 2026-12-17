@@ -1,22 +1,17 @@
 // Viewport-width breakpoints and the derived LayoutMode tiers (compactPhone /
 // phone / tablet / desktop) that drive navigation and panel-layout branches;
 // orthogonal to AppLayout's isCompact density, which drives paddings/fonts.
-import 'package:flutter/material.dart' show Drawer;
 import 'package:flutter/widgets.dart';
 import 'package:getman/core/theme/app_theme.dart' show AppLayout;
 import 'package:getman/core/theme/extensions/app_layout.dart' show AppLayout;
+import 'package:getman/core/ui/material.dart' show Drawer;
 
 /// Progressive layout modes derived from viewport width.
 ///
 /// These are orthogonal to [AppLayout]'s density (driven by the user's
 /// `isCompactMode` setting). `LayoutMode` drives navigation and panel-layout
 /// branches; [AppLayout] drives paddings and font sizes.
-enum LayoutMode {
-  compactPhone,
-  phone,
-  tablet,
-  desktop,
-}
+enum LayoutMode { compactPhone, phone, tablet, desktop }
 
 /// Width thresholds (inclusive upper bounds). The largest tier has no upper
 /// bound.

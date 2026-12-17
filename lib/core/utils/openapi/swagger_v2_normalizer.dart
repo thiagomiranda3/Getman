@@ -117,25 +117,18 @@ NormalizedOperation _operation({
         }
       case 'header':
         if (pName != null) {
-          headers.add(
-            NormalizedParam(name: pName, value: _paramValue(param)),
-          );
+          headers.add(NormalizedParam(name: pName, value: _paramValue(param)));
         }
       case 'formData':
         if (pName != null) {
           formFields.add(
-            MultipartFieldEntity(
-              name: pName,
-              isFile: param['type'] == 'file',
-            ),
+            MultipartFieldEntity(name: pName, isFile: param['type'] == 'file'),
           );
         }
       case 'body':
         final schema = param['schema'];
         if (schema is Map) {
-          final resolved = refs.deepResolve(
-            Map<String, dynamic>.from(schema),
-          );
+          final resolved = refs.deepResolve(Map<String, dynamic>.from(schema));
           final sample = resolved is Map<String, dynamic>
               ? sampleSchema(resolved)
               : null;

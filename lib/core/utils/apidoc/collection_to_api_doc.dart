@@ -22,7 +22,7 @@ import 'package:getman/features/environments/domain/entities/environment_entity.
 /// servers + templated paths. Bodies/responses/auth are filled in by the
 /// body/response/auth helpers (added in later tasks). Pure Dart.
 class CollectionToApiDoc {
-  CollectionToApiDoc._();
+  new _();
 
   static final RegExp _leadingVar = RegExp(
     r'^\{\{\s*([A-Za-z0-9_\-\.]+)\s*\}\}',
@@ -40,9 +40,7 @@ class CollectionToApiDoc {
         if (child.isFolder) {
           walk(child, [...folderPath, child.name]);
         } else if (child.config != null) {
-          operations.add(
-            _operation(child, folderPath, env, servers, warnings),
-          );
+          operations.add(_operation(child, folderPath, env, servers, warnings));
         }
       }
     }
@@ -89,11 +87,7 @@ class CollectionToApiDoc {
     final templatedPath = split.path.replaceAllMapped(_pathVar, (m) {
       final name = m.group(1)!.trim();
       pathParams.add(
-        ApiParam(
-          name: name,
-          isRequired: true,
-          example: _resolved(name, env),
-        ),
+        ApiParam(name: name, isRequired: true, example: _resolved(name, env)),
       );
       return '{$name}';
     });
@@ -306,7 +300,7 @@ class CollectionToApiDoc {
 }
 
 class _ServerPath {
-  const _ServerPath(this.server, this.path);
+  const new(this.server, this.path);
   final ApiServer server;
   final String path;
 }

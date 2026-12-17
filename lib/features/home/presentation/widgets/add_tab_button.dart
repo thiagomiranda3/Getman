@@ -1,15 +1,16 @@
 // "+" button at the end of the tab strip; dispatches AddTab on TabsBloc.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_highlight.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class AddTabButton extends StatelessWidget {
-  const AddTabButton({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +25,7 @@ class AddTabButton extends StatelessWidget {
     );
     return HoverHighlight(
       decoration: (hovered) => BoxDecoration(
-        color: hovered ? theme.primaryColor : theme.scaffoldBackgroundColor,
+        color: hovered ? theme.hoverColor : theme.scaffoldBackgroundColor,
         border: Border(
           left: BorderSide(
             color: theme.dividerColor,
@@ -35,7 +36,7 @@ class AddTabButton extends StatelessWidget {
       child: context.appDecoration.wrapInteractive(
         child: IconButton(
           key: const ValueKey('add_tab_button'),
-          tooltip: 'New Tab — $newTabHint',
+          tooltip: context.l10n.newTabTooltip(newTabHint),
           icon: Icon(
             Icons.add,
             size: layout.addIconSize,

@@ -1,10 +1,10 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
@@ -20,15 +20,15 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 /// Stub the panel reads so [LoadTabs] surfaces [tab] in the active panel.
 void _stubLoad(MockTabsRepository repo, HttpRequestTabEntity tab) {
@@ -84,12 +84,9 @@ void main() {
     when(() => tabsRepo.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => tabsRepo.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
-    when(
-      () => collectionsRepo.getCollections(),
-    ).thenAnswer((_) async => const []);
+    when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
+    when(() => collectionsRepo.getCollections())
+        .thenAnswer((_) async => const []);
     when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
   });
 
@@ -166,6 +163,32 @@ void main() {
     return gesture;
   }
 
+  testWidgets(
+    'repeated body edits only rebuild the chip when dirtiness changes',
+    (tester) async {
+      final tab = _emptyTab();
+      final bloc = await pumpTab(tester, tab);
+      final title = find.text('NEW REQUEST');
+      final clean = tester.widget<Text>(title);
+      Future<void> edit(String value) async {
+        bloc.add(
+          UpdateTab(tab.copyWith(config: tab.config.copyWith(body: value))),
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await edit('one');
+      final dirty = tester.widget<Text>(title);
+      expect(dirty, isNot(same(clean)));
+      expect(find.text('*'), findsOneWidget);
+      await edit('two');
+      expect(tester.widget<Text>(title), same(dirty));
+      await edit('');
+      expect(find.text('*'), findsNothing);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
   testWidgets('shows name + URL in a tooltip after the hover delay', (
     tester,
   ) async {
@@ -380,87 +403,84 @@ void main() {
     },
   );
 
-  testWidgets(
-    'context menu shows MOVE TO PANEL when multiple panels exist',
-    (tester) async {
-      final tab1 = _linkedTab();
-      final tab2 = _emptyTab();
-      // Set up two panels so the MOVE TO PANEL item appears.
-      when(() => tabsRepo.getPanels()).thenAnswer(
-        (_) async => [
-          PanelEntity(
-            id: 'p1',
-            name: 'Panel 1',
-            tabs: [tab1],
-            activeTabId: tab1.tabId,
-          ),
-          PanelEntity(
-            id: 'p2',
-            name: 'Panel 2',
-            tabs: [tab2],
-            activeTabId: tab2.tabId,
-          ),
-        ],
-      );
-      when(() => tabsRepo.getActivePanelId()).thenAnswer((_) async => 'p1');
+  testWidgets('context menu shows MOVE TO PANEL when multiple panels exist', (
+    tester,
+  ) async {
+    final tab1 = _linkedTab();
+    final tab2 = _emptyTab();
+    // Set up two panels so the MOVE TO PANEL item appears.
+    when(() => tabsRepo.getPanels()).thenAnswer(
+      (_) async => [
+        PanelEntity(
+          id: 'p1',
+          name: 'Panel 1',
+          tabs: [tab1],
+          activeTabId: tab1.tabId,
+        ),
+        PanelEntity(
+          id: 'p2',
+          name: 'Panel 2',
+          tabs: [tab2],
+          activeTabId: tab2.tabId,
+        ),
+      ],
+    );
+    when(() => tabsRepo.getActivePanelId()).thenAnswer((_) async => 'p1');
 
-      final tabsBloc = TabsBloc(
-        repository: tabsRepo,
-        sendRequestUseCase: sendUseCase,
-      )..add(const LoadTabs());
-      await tabsBloc.stream.firstWhere(
-        (s) => !s.isLoading && s.tabs.isNotEmpty,
-      );
+    final tabsBloc = TabsBloc(
+      repository: tabsRepo,
+      sendRequestUseCase: sendUseCase,
+    )..add(const LoadTabs());
+    await tabsBloc.stream.firstWhere((s) => !s.isLoading && s.tabs.isNotEmpty);
 
-      final collectionsBloc = CollectionsBloc(
-        getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
-        saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
-        saveDebounce: const Duration(milliseconds: 5),
-      )..add(const ReplaceCollections([]));
-      await collectionsBloc.stream.first;
+    final collectionsBloc = CollectionsBloc(
+      getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
+      saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
+      saveDebounce: const Duration(milliseconds: 5),
+    )..add(const ReplaceCollections([]));
+    await collectionsBloc.stream.first;
 
-      addTearDown(tabsBloc.close);
-      addTearDown(collectionsBloc.close);
+    addTearDown(tabsBloc.close);
+    addTearDown(collectionsBloc.close);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          home: Scaffold(
-            body: MultiBlocProvider(
-              providers: [
-                BlocProvider.value(value: tabsBloc),
-                BlocProvider.value(value: collectionsBloc),
-              ],
-              child: RepositoryProvider<TabDirtyChecker>.value(
-                value: const TabDirtyChecker(),
-                child: Center(
-                  child: RequestTabChip(
-                    tabId: tab1.tabId,
-                    index: 0,
-                    isActive: true,
-                    onTap: () {},
-                    onClose: () async => true,
-                  ),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: tabsBloc),
+              BlocProvider.value(value: collectionsBloc),
+            ],
+            child: RepositoryProvider<TabDirtyChecker>.value(
+              value: const TabDirtyChecker(),
+              child: Center(
+                child: RequestTabChip(
+                  tabId: tab1.tabId,
+                  index: 0,
+                  isActive: true,
+                  onTap: () {},
+                  onClose: () async => true,
                 ),
               ),
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      // The tab title text is inside the GestureDetector — tap there with the
-      // secondary mouse button to trigger onSecondaryTapDown → context menu.
-      final titlePos = tester.getCenter(find.text('GetUsers'));
-      await tester.tapAt(titlePos, buttons: kSecondaryMouseButton);
-      await tester.pumpAndSettle();
+    // The tab title text is inside the GestureDetector — tap there with the
+    // secondary mouse button to trigger onSecondaryTapDown → context menu.
+    final titlePos = tester.getCenter(find.text('GetUsers'));
+    await tester.tapAt(titlePos, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey('tab_context_move_to_panel')),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(
+      find.byKey(const ValueKey('tab_context_move_to_panel')),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'MOVE TO PANEL submenu dispatches MoveTabToPanel on target panel tap',
@@ -537,9 +557,7 @@ void main() {
 
       // Tap MOVE TO PANEL — this triggers the post-frame callback that opens
       // the submenu.
-      await tester.tap(
-        find.byKey(const ValueKey('tab_context_move_to_panel')),
-      );
+      await tester.tap(find.byKey(const ValueKey('tab_context_move_to_panel')));
       // Let the post-frame callback fire and the submenu build.
       await tester.pumpAndSettle();
 
@@ -583,18 +601,17 @@ void main() {
       expect(tapped, isTrue);
     });
 
-    testWidgets(
-      'close button animates the chip out and dispatches RemoveTab',
-      (tester) async {
-        final tabsBloc = await pumpTab(tester, _linkedTab());
+    testWidgets('close button animates the chip out and dispatches RemoveTab', (
+      tester,
+    ) async {
+      final tabsBloc = await pumpTab(tester, _linkedTab());
 
-        await tester.tap(find.byKey(const ValueKey('tab_close_tab1')));
-        // Confirm callback + the 300ms reverse size animation.
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab_close_tab1')));
+      // Confirm callback + the 300ms reverse size animation.
+      await tester.pumpAndSettle();
 
-        expect(tabsBloc.state.tabs, isEmpty);
-      },
-    );
+      expect(tabsBloc.state.tabs, isEmpty);
+    });
 
     testWidgets('close is a no-op when onClose declines', (tester) async {
       final tabsBloc = await pumpTab(

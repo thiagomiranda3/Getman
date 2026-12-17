@@ -23,7 +23,7 @@ import 'package:getman/features/collections/domain/logic/three_way_merge.dart';
 /// picks back to the working tree ([resolve]). Pure orchestration over
 /// [GitService] — no `dart:io` here.
 class GitConflictService implements ConflictService {
-  GitConflictService(this._git, this._sync);
+  new(this._git, this._sync);
   final GitService _git;
   final WorkspaceSyncService _sync;
 
@@ -169,8 +169,8 @@ class GitConflictService implements ConflictService {
   /// serializing.
   Future<String> _resolvedContent(String root, FileResolution res) async {
     return res.path.endsWith('.folder.json')
-        ? _resolvedFolderContent(root, res)
-        : _resolvedRequestContent(root, res);
+        ? await _resolvedFolderContent(root, res)
+        : await _resolvedRequestContent(root, res);
   }
 
   Future<String> _resolvedRequestContent(
@@ -193,10 +193,7 @@ class GitConflictService implements ConflictService {
     return _enc.convert(WorkspaceCollectionSerializer.requestToJson(resolved));
   }
 
-  Future<String> _resolvedFolderContent(
-    String root,
-    FileResolution res,
-  ) async {
+  Future<String> _resolvedFolderContent(String root, FileResolution res) async {
     final s1 = await _git.showStage(root, res.path, 1);
     final s2 = await _git.showStage(root, res.path, 2);
     final s3 = await _git.showStage(root, res.path, 3);

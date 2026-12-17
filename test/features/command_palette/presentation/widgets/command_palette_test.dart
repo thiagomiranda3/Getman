@@ -2,11 +2,11 @@
 // dispatches the right event. The four blocs are mocked (the palette holds
 // them directly and only reads .state / calls .add).
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -22,15 +22,15 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends Mock implements TabsBloc {}
+class MockTabsBloc extends Mock implements TabsBloc;
 
-class MockCollectionsBloc extends Mock implements CollectionsBloc {}
+class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
-class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc {}
+class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
-class MockHistoryBloc extends Mock implements HistoryBloc {}
+class MockHistoryBloc extends Mock implements HistoryBloc;
 
 void main() {
   late MockTabsBloc tabs;
@@ -101,6 +101,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('action mode filters out navigation entries and runs new tab', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), '>new tab');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.text('Login'), findsNothing);
+    await tester.tap(find.text('New tab'));
+    verify(() => tabs.add(const AddTab())).called(1);
+  });
+
   testWidgets('lists requests, environments and themes', (tester) async {
     await pump(tester);
     expect(find.text('Login'), findsOneWidget);
@@ -130,6 +142,18 @@ void main() {
     verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
   });
 
+  testWidgets('moving the highlight preserves the result tiles', (
+    tester,
+  ) async {
+    await pump(tester);
+    final row = find.byType(ListTile).first;
+    final before = tester.widget<ListTile>(row);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(tester.widget<ListTile>(row), same(before));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('arrow keys move the highlight; Enter runs the highlighted row', (
     tester,
   ) async {
@@ -143,9 +167,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
 
-    verify(
-      () => settings.add(any(that: isA<UpdateActiveEnvironmentId>())),
-    ).called(1);
+    verify(() => settings.add(any(that: isA<UpdateActiveEnvironmentId>())))
+        .called(1);
     verifyNever(() => tabs.add(any()));
   });
 
@@ -160,9 +183,8 @@ void main() {
     await pump(tester);
     await tester.tap(find.text('Production'));
     await tester.pumpAndSettle();
-    verify(
-      () => settings.add(any(that: isA<UpdateActiveEnvironmentId>())),
-    ).called(1);
+    verify(() => settings.add(any(that: isA<UpdateActiveEnvironmentId>())))
+        .called(1);
   });
 
   testWidgets('request matches by URL fragment, not just name', (tester) async {
@@ -243,9 +265,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final captured =
-          verify(
-                () => tabs.add(captureAny(that: isA<AddTab>())),
-              ).captured.single
+          verify(() => tabs.add(captureAny(that: isA<AddTab>())))
+                  .captured
+                  .single
               as AddTab;
       expect(captured.config?.url, 'https://api.example.com/orders');
       expect(captured.config?.method, 'POST');
@@ -289,9 +311,9 @@ void main() {
       await tester.tap(find.text('https://api.example.com/orders'));
       await tester.pumpAndSettle();
 
-      final captured = verify(
-        () => tabs.add(captureAny(that: isA<AddTab>())),
-      ).captured.cast<AddTab>();
+      final captured = verify(() => tabs.add(captureAny(that: isA<AddTab>())))
+          .captured
+          .cast<AddTab>();
       expect(captured, hasLength(2));
       final firstId = captured[0].config?.id;
       final secondId = captured[1].config?.id;

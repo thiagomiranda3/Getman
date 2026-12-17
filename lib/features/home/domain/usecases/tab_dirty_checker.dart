@@ -9,7 +9,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 
 class TabDirtyChecker {
-  const TabDirtyChecker();
+  const new();
 
   /// Whether [tab] has unsaved changes. For a tab linked to a collection node,
   /// compares against the saved config looked up in [savedConfigs] (the

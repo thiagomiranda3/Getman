@@ -12,7 +12,7 @@ enum RequestKind {
   sse(2),
   mcp(3);
 
-  const RequestKind(this.wire);
+  new(this.wire);
 
   final int wire;
 

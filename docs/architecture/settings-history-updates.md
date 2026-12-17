@@ -7,10 +7,50 @@
 - Settings are loaded synchronously at boot (`settingsBox.get('current')`) and injected as `initialSettings`. There is **no `LoadSettings` event** — do not add one unless you also change boot.
 - Every `Update*` event both saves and emits in the handler — settings (and collections) persist immediately.
 - `SettingsBloc` has one handler per `Update*` event and holds no cross-feature references (e.g. the response-history limits ride on the `SendRequest` event, computed at dispatch — see docs/architecture/tabs-and-panels.md).
-- UI is `settings_dialog.dart` (5 tabs: GENERAL / APPEARANCE / NETWORK / WORKSPACE, plus the shortcuts reference in `settings_shortcuts_tab.dart`); network changes reach the live client via `network_settings_listener.dart`.
+- `settings_dialog.dart` hosts the five tabs in `settings_tabs.dart`, `settings_network_tab.dart` and `settings_shortcuts_tab.dart`. Each `SettingsNumberField` in `settings_controls.dart` tracks its own value and commits on focus loss, submission or dismissal. It restores the effective value even if clamping produces no state change. `network_settings_listener.dart` applies network changes to the live client.
 - The SHORTCUTS tab and the Cmd/Ctrl+/ cheat-sheet dialog (`ShortcutsHelpDialog`, docs/architecture/app-shell.md) render from one shared `ShortcutReferenceTable` (`lib/core/ui/widgets/shortcut_reference_table.dart`) over `shortcutCatalog()` (`lib/core/navigation/shortcut_catalog.dart`) — the single source of truth for shortcut **labels** (title/description/key caps), so the two surfaces can never drift apart. The **bindings** themselves still live in `main.dart`'s `buildAppShortcuts`; adding a shortcut means updating both. `useMetaShortcuts` (also in `shortcut_catalog.dart`) is the one macOS-vs-everything-else predicate every platform-aware surface — including the E2 tooltip hints on SEND/save/beautify/env-selector/new-tab/new-panel — reads; never re-derive it from `Theme.of(context).platform`.
 
+### Language and localization
+
+**SETTINGS → GENERAL → LANGUAGE** dispatches `UpdateLanguageCode`. A null
+preference (**System default**) keeps Flutter listening for changes to the
+system language list. Both `StartupGate` and `MyApp` use `resolveLanguage` to
+match the first supported language in preference order, regardless of region.
+English is the fallback for an empty or unsupported list. A saved language
+overrides that list until the user picks **System default** again.
+
+Use `context.l10n` from `package:getman/l10n/l10n.dart` for UI text. Capture
+the strings before asynchronous work that can outlive the widget. Keep stable
+IDs, user content, protocol values, script source, and stored data independent
+of translated labels. Use named ICU placeholders and plural messages for
+dynamic copy. The catalog is generated with ICU escaping enabled, so double
+literal apostrophes and quote literal braces as in `extractVar`.
+
+To add a language, copy `lib/l10n/app_en.arb` to `app_<code>.arb`, set
+`@@locale` to the language code and `languageName` to its native name, then
+translate every message. Preserve message keys and placeholder names. Run
+`fvm flutter gen-l10n` and `fvm flutter test test/l10n`. Flutter also runs
+generation on `fvm flutter pub get`. The picker reads the generated supported
+locales, so no Dart registration is needed. For the native macOS menu, add a
+`<code>.lproj/MainMenu.strings` variant to the MainMenu group in Xcode and
+declare the language in `CFBundleLocalizations`. AppKit loads that menu in
+the system language at launch.
+
+## Workspace backup
+
+**SETTINGS → WORKSPACE → Workspace backup** exports portable settings,
+collections, environments, history, open panels and tabs, cookies and the
+body field dictionary. The UI flushes pending editor and collection saves
+before the worker takes the snapshot. Local script approvals, Git bookmarks,
+workspace and mTLS configuration stay out. Reconnect external files after
+restoring. A verified restore can be cancelled until the next launch.
+
 ## History
+
+The **Recent values** menu looks up up to eight distinct literal values on
+demand for allowlisted query parameters and headers on the same endpoint.
+It uses the existing history without a separate cache. Clearing history
+therefore removes those suggestions.
 
 All data-source mutations (send, delete, clear, undo) are serialized as complete
 read/modify/write operations. A failed operation still reports its persistence

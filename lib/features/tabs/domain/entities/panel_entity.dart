@@ -15,7 +15,7 @@ extension PanelListLookup on Iterable<PanelEntity> {
 /// "NO OPEN TABS" placeholder. When non-empty, [activeTabId] names a tab in
 /// [tabs]; it is `''` while the panel is empty.
 class PanelEntity extends Equatable {
-  const PanelEntity({
+  const new({
     required this.id,
     required this.name,
     required this.tabs,

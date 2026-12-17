@@ -9,19 +9,24 @@ import 'package:equatable/equatable.dart';
 
 // bodyBytes participates in equality via bodyBytes?.length in props; a full
 // multi-MB byte compare every rebuild is intentionally avoided.
-// ignore: equatable_props_complete
+// ignore: getman_lints/equatable_props_complete
 class HttpResponseEntity extends Equatable {
-  const HttpResponseEntity({
+  const new({
     required this.statusCode,
     required this.body,
     required this.headers,
     required this.durationMs,
     this.bodyBytes,
+    this.timingUs = const [],
   });
   final int statusCode;
   final String body;
   final Map<String, String> headers;
   final int durationMs;
+
+  /// Cumulative microseconds at each completed redirect, final headers and
+  /// end of body. Empty for responses without instrumentation.
+  final List<int> timingUs;
 
   /// Raw bytes for a non-textual (media/binary) response. Held **in memory
   /// only** — never persisted to Hive — so it is null on a restored tab or an
@@ -41,6 +46,7 @@ class HttpResponseEntity extends Equatable {
         body: body,
         headers: headers,
         durationMs: durationMs,
+        timingUs: timingUs,
         bodyBytes: keepBytes ? bodyBytes : null,
       );
 
@@ -52,6 +58,7 @@ class HttpResponseEntity extends Equatable {
     body,
     headers,
     durationMs,
+    timingUs,
     bodyBytes?.length,
   ];
 }

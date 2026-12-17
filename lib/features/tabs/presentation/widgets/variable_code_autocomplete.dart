@@ -5,12 +5,13 @@
 // wrapBodyWithVariableAutocomplete wires this onto a CodeEditor.
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_autocomplete_query.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Pure detection: the active `{{` query at [caret] in [line] and its ranked
@@ -41,7 +42,7 @@ String variableInsertionWord(String name, {required bool hasClosingBraces}) =>
 /// resolved closing-brace decision so `.autocomplete` inserts `name` or
 /// `name}}` correctly.
 class _VariableCodePrompt extends CodePrompt {
-  const _VariableCodePrompt({
+  const new({
     required super.word, // the variable name (display + match key)
     required this.hasClosingBraces,
     required this.classification,
@@ -73,7 +74,7 @@ class _VariableCodePrompt extends CodePrompt {
 
 /// re_editor prompts builder backed by the live [LayeredVariableContext].
 class VariablePromptsBuilder implements CodeAutocompletePromptsBuilder {
-  VariablePromptsBuilder(this.contextProvider);
+  new(this.contextProvider);
 
   final LayeredVariableContext Function() contextProvider;
 
@@ -121,10 +122,7 @@ const double _kMaxMenuHeight = 240;
 
 class _VariableCodeAutocompleteList extends StatelessWidget
     implements PreferredSizeWidget {
-  const _VariableCodeAutocompleteList({
-    required this.notifier,
-    required this.onSelected,
-  });
+  const new({required this.notifier, required this.onSelected});
 
   final ValueNotifier<CodeAutocompleteEditingValue> notifier;
   final ValueChanged<CodeAutocompleteResult> onSelected;
@@ -158,7 +156,9 @@ class _VariableCodeAutocompleteList extends StatelessWidget
               final isSecret = c.kind == VariableValueKind.secret;
               final isDynamic = c.kind == VariableValueKind.dynamicValue;
               final preview = isSecret ? '••••' : (c.value ?? '');
-              final source = isDynamic ? 'dynamic' : (c.environmentName ?? '');
+              final source = isDynamic
+                  ? context.l10n.dynamicValue
+                  : (c.environmentName ?? '');
               final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
               return InkWell(
                 onTap: () => onSelected(value.copyWith(index: i).autocomplete),

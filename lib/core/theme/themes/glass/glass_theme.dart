@@ -1,13 +1,13 @@
 // Builds the Liquid Glass ThemeData (see the function doc below); attaches
 // Getman's eight theme extensions via ThemeData.copyWith.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_components.dart';
 import 'package:getman/core/theme/themes/glass/glass_decorations.dart';
 import 'package:getman/core/theme/themes/glass/glass_motion.dart';
 import 'package:getman/core/theme/themes/glass/glass_palette.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Apple "Liquid Glass" theme. Translucent frosted panels (real backdrop blur),
@@ -34,7 +34,6 @@ ThemeData glassTheme(
   final codeBackground = isDark
       ? GlassPalette.codeBackgroundDark
       : GlassPalette.codeBackgroundLight;
-  const onAccent = Colors.white;
 
   final layout = isCompact ? AppLayout.compact : AppLayout.normal;
   const shape = AppShape(
@@ -96,6 +95,8 @@ ThemeData glassTheme(
     diffRemovedForeground: GlassPalette.statusError,
     diffRemovedBackground: GlassPalette.statusError.withValues(alpha: 0.16),
   );
+
+  final onAccent = palette.onColor(accent);
 
   // Full effects add real frost + an animated wallpaper + animated press;
   // reduced effects keep the identity frost (default), a static wallpaper, and
@@ -183,11 +184,11 @@ ThemeData glassTheme(
       ),
       labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
     ),
-    // Explicit switch styling: an always-visible white thumb, an accent track
-    // when on and a translucent hairline-outlined track when off. Without this
-    // the M3 default produced a near-invisible thumb on the glass surface.
+    // Use contrasting ink on the accent track and surface ink when off.
     switchTheme: SwitchThemeData(
-      thumbColor: const WidgetStatePropertyAll(onAccent),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? onAccent : text,
+      ),
       trackColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) return accent;
         return isDark
@@ -303,7 +304,7 @@ ThemeData glassTheme(
       typography,
       effectiveDecoration,
       glassMotion(reduceEffects: reduceEffects),
-      const AppCopy(emptyResponse: 'SEND A REQUEST TO SEE THE RESPONSE'),
+      AppCopy(emptyResponse: (strings) => strings.sendForResponse),
       glassComponents(reduceEffects: reduceEffects),
     ],
   );

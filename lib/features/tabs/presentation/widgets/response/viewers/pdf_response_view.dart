@@ -11,8 +11,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:pdfx/pdfx.dart';
 
 /// Renders a PDF response inline via pdfx (native pdfium).
@@ -21,7 +22,7 @@ import 'package:pdfx/pdfx.dart';
 /// shows the "Cannot render PDF" fallback — never an infinite spinner —
 /// regardless of whether pdfx's internal state machine auto-transitions.
 class PdfResponseView extends StatefulWidget {
-  const PdfResponseView({required this.bytes, super.key});
+  const new({required this.bytes, super.key});
   final Uint8List bytes;
 
   @override
@@ -72,7 +73,7 @@ class _PdfResponseViewState extends State<PdfResponseView> {
         return;
       }
       setState(
-        () => _controller = PdfControllerPinch(document: Future.value(doc)),
+        () => _controller = PdfControllerPinch(document: Future.syncValue(doc)),
       );
     } on Object catch (e) {
       if (mounted && identical(bytes, widget.bytes)) {
@@ -94,7 +95,7 @@ class _PdfResponseViewState extends State<PdfResponseView> {
         color: context.appPalette.codeBackground,
         child: Center(
           child: Text(
-            'Cannot render PDF',
+            context.l10n.renderPdf,
             style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           ),
         ),
@@ -118,7 +119,7 @@ class _PdfResponseViewState extends State<PdfResponseView> {
               const Center(child: CircularProgressIndicator()),
           errorBuilder: (_, error) => Center(
             child: Text(
-              'Cannot render PDF: $error',
+              context.l10n.pdfError(error),
               style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             ),
           ),

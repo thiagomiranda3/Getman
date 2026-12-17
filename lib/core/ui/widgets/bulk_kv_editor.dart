@@ -1,8 +1,10 @@
 // Multiline "Key: Value" bulk-edit text view backing the bulk mode of the
 // params/headers tabs; mirrors KeyValueListEditor's echo-suppression so the
 // BLoC round-trip never resets the field mid-type.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A single multiline `key: value` text view backing the bulk-edit mode of the
 /// params and headers tabs. Format-agnostic: it reports the **raw text** up via
@@ -14,7 +16,7 @@ import 'package:getman/core/theme/app_theme.dart';
 /// only when [initialText] genuinely changes AND differs from the controller's
 /// current text, so the BLoC round-trip echo never resets the cursor mid-type.
 class BulkKvEditor extends StatefulWidget {
-  const BulkKvEditor({
+  const new({
     required this.initialText,
     required this.onChanged,
     super.key,
@@ -83,6 +85,7 @@ class _BulkKvEditorState extends State<BulkKvEditor> {
     );
 
     return TextField(
+      contextMenuBuilder: toolboxTextMenu,
       key: widget.fieldPrefix == null
           ? null
           : ValueKey('${widget.fieldPrefix}_bulk'),
@@ -96,7 +99,7 @@ class _BulkKvEditorState extends State<BulkKvEditor> {
       enableSuggestions: false,
       style: textStyle,
       decoration: InputDecoration(
-        hintText: 'Key: Value\nKey: Value',
+        hintText: context.l10n.bulkHint,
         hintMaxLines: 2,
         alignLabelWithHint: true,
         contentPadding: EdgeInsets.all(layout.inputPadding),

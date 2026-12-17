@@ -24,31 +24,34 @@ void main() {
     });
 
     test('decodes basic', () {
-      final a = AuthConfig.fromMap(
-        const {'type': 'basic', 'username': 'u', 'password': 'p'},
-      );
+      final a = AuthConfig.fromMap(const {
+        'type': 'basic',
+        'username': 'u',
+        'password': 'p',
+      });
       expect(a.type, AuthType.basic);
       expect(a.username, 'u');
       expect(a.password, 'p');
     });
 
     test('decodes apikey with header/query location', () {
-      final header = AuthConfig.fromMap(
-        const {
-          'type': 'apikey',
-          'key': 'X-Key',
-          'value': 'v',
-          'addTo': 'header',
-        },
-      );
+      final header = AuthConfig.fromMap(const {
+        'type': 'apikey',
+        'key': 'X-Key',
+        'value': 'v',
+        'addTo': 'header',
+      });
       expect(header.type, AuthType.apiKey);
       expect(header.apiKeyName, 'X-Key');
       expect(header.apiKeyValue, 'v');
       expect(header.apiKeyLocation, ApiKeyLocation.header);
 
-      final query = AuthConfig.fromMap(
-        const {'type': 'apikey', 'key': 'k', 'value': 'v', 'addTo': 'query'},
-      );
+      final query = AuthConfig.fromMap(const {
+        'type': 'apikey',
+        'key': 'k',
+        'value': 'v',
+        'addTo': 'query',
+      });
       expect(query.apiKeyLocation, ApiKeyLocation.query);
     });
 

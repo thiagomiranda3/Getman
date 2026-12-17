@@ -1,9 +1,9 @@
 // The AppShape theme extension: panel/button/input/dialog/sheet corner radii
 // (sheetRadius is the modal bottom-sheet top-corner radius).
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class AppShape extends ThemeExtension<AppShape> {
-  const AppShape({
+  const new({
     required this.panelRadius,
     required this.buttonRadius,
     required this.inputRadius,

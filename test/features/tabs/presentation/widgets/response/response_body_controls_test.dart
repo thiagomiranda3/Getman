@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +8,7 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -28,10 +28,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 
+import '../../../../../support/test_file_picker.dart';
+
 // Lightweight fake blocs; the collections bloc records dispatched events so
 // tests can assert on the SaveExampleToNode the dialog flow produced.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -42,7 +44,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _RecordingCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _RecordingCollectionsBloc(super.initialState) {
+  new(super._state) {
     on<CollectionsEvent>((event, emit) => events.add(event));
   }
 
@@ -54,12 +56,12 @@ class _RecordingCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 }
 
 const _tabId = 'tab-controls';
@@ -104,9 +106,7 @@ Future<_RecordingCollectionsBloc> _pump(
           create: (_) => _FakeTabsBloc(TabsState(tabs: [tab])),
         ),
         BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
-        BlocProvider<HistoryBloc>(
-          create: (_) => _FakeHistoryBloc(history),
-        ),
+        BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc(history)),
         BlocProvider<SettingsBloc>(
           create: (_) => _FakeSettingsBloc(
             const SettingsState(settings: SettingsEntity()),
@@ -172,59 +172,60 @@ List<String> _mockClipboard(WidgetTester tester) {
 }
 
 void main() {
+  installTestFilePicker();
   group('save as example', () {
     testWidgets('hidden when the tab is not linked to a collection node', (
       tester,
     ) async {
       await _pump(tester, tab: _tabWith(response: _currentResponse));
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('save_as_example_button')),
         findsNothing,
       );
     });
 
-    testWidgets(
-      'prompts with a "status · time" default and dispatches '
-      'SaveExampleToNode on confirm',
-      (tester) async {
-        final collections = await _pump(
-          tester,
-          tab: _tabWith(response: _currentResponse, nodeId: 'node-1'),
-        );
+    testWidgets('prompts with a "status · time" default and dispatches '
+        'SaveExampleToNode on confirm', (tester) async {
+      final collections = await _pump(
+        tester,
+        tab: _tabWith(response: _currentResponse, nodeId: 'node-1'),
+      );
 
-        await tester.tap(find.byKey(const ValueKey('save_as_example_button')));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('save_as_example_button')));
+      await tester.pumpAndSettle();
 
-        expect(find.text('SAVE AS EXAMPLE'), findsOneWidget);
-        final field = tester.widget<TextField>(
-          find.byKey(const ValueKey('name_prompt_field')),
-        );
-        expect(
-          field.controller!.text,
-          matches(RegExp(r'^200 · \d{2}:\d{2}$')),
-          reason: 'default name is "<status> · <hh:mm>"',
-        );
+      expect(find.text('SAVE AS EXAMPLE'), findsOneWidget);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('name_prompt_field')),
+      );
+      expect(
+        field.controller!.text,
+        matches(RegExp(r'^200 · \d{2}:\d{2}$')),
+        reason: 'default name is "<status> · <hh:mm>"',
+      );
 
-        await tester.enterText(
-          find.byKey(const ValueKey('name_prompt_field')),
-          'Golden run',
-        );
-        await tester.tap(find.text('SAVE'));
-        await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('name_prompt_field')),
+        'Golden run',
+      );
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
 
-        final event = collections.events.single as SaveExampleToNode;
-        expect(event.nodeId, 'node-1');
-        expect(event.example.name, 'Golden run');
-        expect(event.example.config.statusCode, 200);
-        expect(event.example.config.responseBody, '{"a":1}');
-        expect(
-          event.example.config.responseHeaders,
-          {'content-type': 'application/json'},
-        );
-        expect(find.text('Saved example "Golden run"'), findsOneWidget);
-        await tester.pump(const Duration(seconds: 3));
-      },
-    );
+      final event = collections.events.single as SaveExampleToNode;
+      expect(event.nodeId, 'node-1');
+      expect(event.example.name, 'Golden run');
+      expect(event.example.config.statusCode, 200);
+      expect(event.example.config.responseBody, '{"a":1}');
+      expect(event.example.config.responseHeaders, {
+        'content-type': 'application/json',
+      });
+      expect(find.text('Saved example "Golden run"'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
   });
 
   group('compare', () {
@@ -248,15 +249,13 @@ void main() {
           ),
         );
 
-        await tester.tap(
-          find.byKey(const ValueKey('compare_response_button')),
-        );
+        await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('compare_response_button')));
         await tester.pumpAndSettle();
         expect(find.text('COMPARE WITH'), findsOneWidget);
 
-        await tester.tap(
-          find.text('GET https://api.example.com/users · 200'),
-        );
+        await tester.tap(find.text('GET https://api.example.com/users · 200'));
         // ResponseDiffBuilder prettifies both bodies via compute() — two
         // sequential isolate hops, each needing a real-async window
         // (runAsync) followed by a fake-zone microtask flush (pump).
@@ -345,9 +344,9 @@ void main() {
           ),
         );
 
-        await tester.tap(
-          find.byKey(const ValueKey('compare_response_button')),
-        );
+        await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('compare_response_button')));
         await tester.pumpAndSettle();
 
         expect(find.text('SAVED EXAMPLES'), findsOneWidget);

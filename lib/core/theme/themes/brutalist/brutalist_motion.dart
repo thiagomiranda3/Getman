@@ -5,10 +5,8 @@
 // `brutalistMotion` returns identity (const AppMotion()) when reduceEffects is
 // true, per THEME_AUTHORING's mandatory degradation rule.
 
-import 'dart:async';
-
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Brutalist motion: tree drag/drop/expand juice only. Identity when
 /// [reduceEffects].
@@ -31,7 +29,7 @@ AppMotion brutalistMotion({required bool reduceEffects}) {
 /// Ink-stamp slab chip shown under cursor while dragging a tree node.
 /// Hard edges, thick border — quintessentially brutalist.
 class _BrutalistTreeDragFeedback extends StatelessWidget {
-  const _BrutalistTreeDragFeedback({required this.child});
+  const new({required this.child});
   final Widget child;
 
   @override
@@ -58,10 +56,7 @@ class _BrutalistTreeDragFeedback extends StatelessWidget {
 
 /// Slam outline: hard thick border flashes around a drop target while [active].
 class _BrutalistTreeDropHighlight extends StatefulWidget {
-  const _BrutalistTreeDropHighlight({
-    required this.active,
-    required this.child,
-  });
+  const new({required this.active, required this.child});
   final bool active;
   final Widget child;
 
@@ -88,9 +83,9 @@ class _BrutalistTreeDropHighlightState
   void didUpdateWidget(_BrutalistTreeDropHighlight old) {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) {
-      unawaited(_c.forward(from: 0));
+      _c.forward(from: 0);
     } else if (!widget.active && old.active) {
-      unawaited(_c.reverse());
+      _c.reverse();
     }
   }
 
@@ -139,10 +134,7 @@ class _BrutalistTreeDropHighlightState
 /// Uses a [ValueKey] on [expanded] to restart the tween each toggle.
 /// [Transform.scale] does not affect layout — row height stays fixed.
 class _BrutalistTreeExpandFlourish extends StatelessWidget {
-  const _BrutalistTreeExpandFlourish({
-    required this.expanded,
-    required this.child,
-  });
+  const new({required this.expanded, required this.child});
   final bool expanded;
   final Widget child;
 

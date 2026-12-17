@@ -16,11 +16,7 @@ import 'package:getman/core/utils/line_diff.dart';
 /// One differing response header. [left]/[right] are the values on each side;
 /// `null` means the header is absent on that side.
 class HeaderDelta extends Equatable {
-  const HeaderDelta({
-    required this.key,
-    required this.left,
-    required this.right,
-  });
+  const new({required this.key, required this.left, required this.right});
 
   final String key;
   final String? left;
@@ -37,7 +33,7 @@ class HeaderDelta extends Equatable {
 /// A fully-rendered, render-agnostic diff of two responses. The widget layer
 /// only paints this — prettify + the large-body guard already ran here.
 class ResponseDiffModel extends Equatable {
-  const ResponseDiffModel({
+  const new({
     required this.leftStatus,
     required this.rightStatus,
     required this.bodyLines,
@@ -76,7 +72,7 @@ class ResponseDiffModel extends Equatable {
 /// current tab's response, `right` the chosen target. Async because it awaits
 /// a worker for formatting preflight, prettify, splitting, and bounded LCS.
 class ResponseDiffBuilder {
-  const ResponseDiffBuilder._();
+  const new _();
 
   static Future<ResponseDiffModel> build(
     HttpResponseEntity left,
@@ -129,11 +125,7 @@ class ResponseDiffBuilder {
       final r = rightByLower[lower];
       if (l != null && r != null && l.value == r.value) continue; // unchanged
       deltas.add(
-        HeaderDelta(
-          key: l?.key ?? r!.key,
-          left: l?.value,
-          right: r?.value,
-        ),
+        HeaderDelta(key: l?.key ?? r!.key, left: l?.value, right: r?.value),
       );
     }
     deltas.sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));

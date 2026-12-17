@@ -9,7 +9,7 @@ import 'package:getman/features/environments/presentation/bloc/environments_even
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _Repository extends Mock implements EnvironmentsRepository {}
+class _Repository extends Mock implements EnvironmentsRepository;
 
 void main() {
   setUpAll(() {
@@ -21,9 +21,8 @@ void main() {
     () async {
       final repository = _Repository();
       when(() => repository.putEnvironment(any())).thenAnswer((_) async {});
-      when(
-        () => repository.applyVariablePatch(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => repository.applyVariablePatch(any(), any()))
+          .thenAnswer((_) async {});
       final bloc = EnvironmentsBloc(
         getEnvironmentsUseCase: GetEnvironmentsUseCase(repository),
         saveEnvironmentsUseCase: SaveEnvironmentsUseCase(repository),

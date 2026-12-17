@@ -1,9 +1,11 @@
 // Yes/no confirmation dialog for irreversible actions (delete, clear);
 // destructive confirms tint the confirm button with the theme's error color.
-import 'package:flutter/material.dart';
+import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart'
     show NamePromptDialog;
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A yes/no confirmation for irreversible actions (delete, clear). Mirrors
 /// [NamePromptDialog]'s contract: the confirm button closes the dialog first,
@@ -11,19 +13,19 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 /// events without a deactivated context. Destructive confirms are tinted with
 /// the theme's error color.
 class ConfirmDialog extends StatelessWidget {
-  const ConfirmDialog({
+  const new({
     required this.title,
     required this.message,
     required this.onConfirm,
     super.key,
-    this.confirmLabel = 'DELETE',
-    this.cancelLabel = 'CANCEL',
+    this.confirmLabel,
+    this.cancelLabel,
     this.destructive = true,
   });
   final String title;
   final String message;
-  final String confirmLabel;
-  final String cancelLabel;
+  final String? confirmLabel;
+  final String? cancelLabel;
   final bool destructive;
   final VoidCallback onConfirm;
 
@@ -33,8 +35,8 @@ class ConfirmDialog extends StatelessWidget {
     required String title,
     required String message,
     required VoidCallback onConfirm,
-    String confirmLabel = 'DELETE',
-    String cancelLabel = 'CANCEL',
+    String? confirmLabel,
+    String? cancelLabel,
     bool destructive = true,
   }) {
     return showResponsiveDialog<void>(
@@ -55,11 +57,14 @@ class ConfirmDialog extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return ResponsiveDialogScaffold(
       title: Text(title),
-      content: Text(message),
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: context.appLayout.dialogWidth),
+        child: SingleChildScrollView(child: Text(message)),
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(cancelLabel),
+          child: Text(cancelLabel ?? context.l10n.cancel),
         ),
         TextButton(
           onPressed: () {
@@ -69,7 +74,7 @@ class ConfirmDialog extends StatelessWidget {
           style: destructive
               ? TextButton.styleFrom(foregroundColor: colorScheme.error)
               : null,
-          child: Text(confirmLabel),
+          child: Text(confirmLabel ?? context.l10n.delete),
         ),
       ],
     );

@@ -5,10 +5,10 @@
 // mcp_tool.dart, and mcp_tool_result.dart.
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -32,22 +32,21 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockMcpBloc extends MockBloc<McpEvent, McpState> implements McpBloc {}
+class _MockMcpBloc extends MockBloc<McpEvent, McpState> implements McpBloc;
 
 class _MockSettingsBloc extends MockBloc<SettingsEvent, SettingsState>
-    implements SettingsBloc {}
+    implements SettingsBloc;
 
 class _MockEnvironmentsBloc
     extends MockBloc<EnvironmentsEvent, EnvironmentsState>
-    implements EnvironmentsBloc {}
+    implements EnvironmentsBloc;
 
 class _MockCollectionsBloc extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
-class _MockTabsBloc extends MockBloc<TabsEvent, TabsState>
-    implements TabsBloc {}
+class _MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeMcpEvent extends Fake implements McpEvent {}
+class _FakeMcpEvent extends Fake implements McpEvent;
 
 void main() {
   setUpAll(() => registerFallbackValue(_FakeMcpEvent()));
@@ -70,10 +69,7 @@ void main() {
     when(() => tabs.state).thenReturn(const TabsState());
   });
 
-  Widget harness(
-    McpState state, {
-    Brightness brightness = Brightness.light,
-  }) {
+  Widget harness(McpState state, {Brightness brightness = Brightness.light}) {
     when(() => mcp.state).thenReturn(state);
     when(() => mcp.stream).thenAnswer((_) => const Stream.empty());
     return MaterialApp(
@@ -139,35 +135,34 @@ void main() {
     expect(tester.takeException(), isNull); // no RenderFlex overflow
   });
 
-  testWidgets(
-    'connected with session log shows log entries after expansion',
-    (tester) async {
-      await tester.pumpWidget(
-        harness(
-          const McpState(
-            sessions: {
-              't1': McpTabSession(
-                status: McpConnectionStatus.connected,
-                tools: [
-                  McpTool(name: 'add', description: 'Add', inputSchema: {}),
-                ],
-                selectedTool: 'add',
-                log: ['→ initialize', '← tools/list'],
-              ),
-            },
-          ),
+  testWidgets('connected with session log shows log entries after expansion', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      harness(
+        const McpState(
+          sessions: {
+            't1': McpTabSession(
+              status: McpConnectionStatus.connected,
+              tools: [
+                McpTool(name: 'add', description: 'Add', inputSchema: {}),
+              ],
+              selectedTool: 'add',
+              log: ['→ initialize', '← tools/list'],
+            ),
+          },
         ),
-      );
-      await tester.pumpAndSettle();
-      // The log tile may be below the viewport — scroll it into view first.
-      await tester.ensureVisible(find.text('Session log'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Session log'));
-      await tester.pumpAndSettle();
-      expect(find.text('→ initialize'), findsOneWidget);
-      expect(tester.takeException(), isNull); // no RenderFlex overflow
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The log tile may be below the viewport — scroll it into view first.
+    await tester.ensureVisible(find.text('Session log'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Session log'));
+    await tester.pumpAndSettle();
+    expect(find.text('→ initialize'), findsOneWidget);
+    expect(tester.takeException(), isNull); // no RenderFlex overflow
+  });
 
   // A connected session with one selected tool — the base fixture for the
   // detail-pane tests below.
@@ -263,9 +258,8 @@ void main() {
     await tester.tap(find.text('echo'));
     await tester.pump();
 
-    verify(
-      () => mcp.add(const McpToolSelected(tabId: 't1', toolName: 'echo')),
-    ).called(1);
+    verify(() => mcp.add(const McpToolSelected(tabId: 't1', toolName: 'echo')))
+        .called(1);
   });
 
   testWidgets('CALL dispatches McpToolCallRequested with resolved {{vars}}', (
@@ -274,9 +268,7 @@ void main() {
     // An active environment feeds the args editor's variable context, so the
     // `{{host}}` token must be substituted at CALL time.
     when(() => settings.state).thenReturn(
-      const SettingsState(
-        settings: SettingsEntity(activeEnvironmentId: 'e1'),
-      ),
+      const SettingsState(settings: SettingsEntity(activeEnvironmentId: 'e1')),
     );
     when(() => environments.state).thenReturn(
       EnvironmentsState(
@@ -323,11 +315,7 @@ void main() {
 
     verify(
       () => mcp.add(
-        const McpToolCallRequested(
-          tabId: 't1',
-          toolName: 'add',
-          arguments: {},
-        ),
+        const McpToolCallRequested(tabId: 't1', toolName: 'add', arguments: {}),
       ),
     ).called(1);
   });

@@ -39,7 +39,7 @@ const int kTreeExpandAllDepthCap = 3;
 
 /// Result of a [filterJsonTree] walk, in JsonPathBuilder path ids.
 class JsonTreeFilterResult extends Equatable {
-  const JsonTreeFilterResult({
+  const new({
     required this.matchedPaths,
     required this.ancestorPaths,
     required this.matchCount,
@@ -80,6 +80,10 @@ class JsonTreeFilterResult extends Equatable {
   ];
 }
 
+String _append(String path, Object part) => part is int
+    ? JsonPathBuilder.appendIndex(path, part)
+    : JsonPathBuilder.appendKey(path, part as String);
+
 /// Walks decoded JSON [data] and matches [query] (case-insensitive contains)
 /// against key names and primitive value strings. Matching nodes are revealed
 /// together with their ancestor chain, up to [maxRevealed] total revealed
@@ -97,6 +101,14 @@ JsonTreeFilterResult filterJsonTree({
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return JsonTreeFilterResult.empty;
 
+  return _JsonFilter(q, maxRevealed, maxDepth).search(data);
+}
+
+class _JsonFilter {
+  new(this.q, this.maxRevealed, this.maxDepth);
+  final String q;
+  final int maxRevealed;
+  final int maxDepth;
   final matched = <String>{};
   final ancestors = <String>{};
   // Budget = revealed ROWS (matched ∪ ancestors). Tracked as a separate
@@ -106,9 +118,11 @@ JsonTreeFilterResult filterJsonTree({
   // collapsed, hiding its matching descendants while the match counter still
   // announced them ("2 MATCHES" with one invisible).
   final revealed = <String>{};
-  final chain = <String>[];
-  var matchCount = 0;
-  var truncated = false;
+  // Keep keys and indices, not JSONPath strings, during the walk.
+  // After the reveal budget fills we only need a total match count.
+  final chain = <Object>[];
+  int matchCount = 0;
+  bool truncated = false;
 
   bool isMatch(String label, Object? value) {
     if (label.toLowerCase().contains(q)) return true;
@@ -117,25 +131,35 @@ JsonTreeFilterResult filterJsonTree({
     return s.toLowerCase().contains(q);
   }
 
-  void record(String path) {
+  void record(Object key) {
     matchCount++;
-    final newReveals =
-        (revealed.contains(path) ? 0 : 1) +
-        chain.where((a) => !revealed.contains(a)).length;
-    if (revealed.length + newReveals > maxRevealed) {
+    if (revealed.length >= maxRevealed || chain.length >= maxRevealed) {
+      truncated = true;
+      return;
+    }
+    var path = JsonPathBuilder.root;
+    final parents = <String>[];
+    var added = 0;
+    for (final part in chain) {
+      path = _append(path, part);
+      parents.add(path);
+      if (!revealed.contains(path)) added++;
+    }
+    path = _append(path, key);
+    if (!revealed.contains(path)) added++;
+    if (revealed.length + added > maxRevealed) {
       truncated = true;
       return;
     }
     matched.add(path);
-    revealed.add(path);
-    for (final a in chain) {
-      ancestors.add(a);
-      revealed.add(a);
-    }
+    ancestors.addAll(parents);
+    revealed
+      ..add(path)
+      ..addAll(parents);
   }
 
-  void walk(Object? value, String path, String label, int depth) {
-    if (isMatch(label, value)) record(path);
+  void walk(Object? value, Object key, int depth) {
+    if (isMatch(key is int ? '[$key]' : key as String, value)) record(key);
     final hasChildren = value is Map
         ? value.isNotEmpty
         : value is List && value.isNotEmpty;
@@ -148,64 +172,46 @@ JsonTreeFilterResult filterJsonTree({
       truncated = true;
       return;
     }
+    chain.add(key);
     if (value is Map) {
-      chain.add(path);
       for (final e in value.entries) {
-        walk(
-          e.value,
-          JsonPathBuilder.appendKey(path, e.key.toString()),
-          e.key.toString(),
-          depth + 1,
-        );
+        walk(e.value, e.key.toString(), depth + 1);
       }
-      chain.removeLast();
     } else if (value is List) {
-      chain.add(path);
       for (var i = 0; i < value.length; i++) {
-        walk(value[i], JsonPathBuilder.appendIndex(path, i), '[$i]', depth + 1);
+        walk(value[i], i, depth + 1);
       }
-      chain.removeLast();
     }
+    chain.removeLast();
   }
 
-  if (data is Map) {
-    for (final e in data.entries) {
-      walk(
-        e.value,
-        JsonPathBuilder.appendKey(JsonPathBuilder.root, e.key.toString()),
-        e.key.toString(),
-        0,
-      );
+  JsonTreeFilterResult search(Object? data) {
+    if (data is Map) {
+      for (final e in data.entries) {
+        walk(e.value, e.key.toString(), 0);
+      }
+    } else if (data is List) {
+      for (var i = 0; i < data.length; i++) {
+        walk(data[i], i, 0);
+      }
+    } else if (isMatch(JsonPathBuilder.root, data)) {
+      // Scalar root: a single row at `$` (mirrors flattenVisibleJsonTree).
+      matchCount++;
+      matched.add(JsonPathBuilder.root);
     }
-  } else if (data is List) {
-    for (var i = 0; i < data.length; i++) {
-      walk(
-        data[i],
-        JsonPathBuilder.appendIndex(JsonPathBuilder.root, i),
-        '[$i]',
-        0,
-      );
-    }
-  } else if (isMatch(JsonPathBuilder.root, data)) {
-    // Scalar root: a single row at `$` (mirrors flattenVisibleJsonTree).
-    matchCount++;
-    matched.add(JsonPathBuilder.root);
-  }
 
-  return JsonTreeFilterResult(
-    matchedPaths: matched,
-    ancestorPaths: ancestors,
-    matchCount: matchCount,
-    truncated: truncated,
-  );
+    return JsonTreeFilterResult(
+      matchedPaths: matched,
+      ancestorPaths: ancestors,
+      matchCount: matchCount,
+      truncated: truncated,
+    );
+  }
 }
 
 /// The container paths EXPAND ALL should add to the expansion set.
 class JsonTreeExpandAllPlan extends Equatable {
-  const JsonTreeExpandAllPlan({
-    required this.containerPaths,
-    required this.limitedToDepth,
-  });
+  const new({required this.containerPaths, required this.limitedToDepth});
 
   /// Every container path to expand (possibly depth-limited).
   final Set<String> containerPaths;
@@ -238,10 +244,12 @@ JsonTreeExpandAllPlan planExpandAll({
     if (v is Map) {
       for (final child in v.values) {
         count(child, depth + 1);
+        if (total > maxNodes) break;
       }
     } else if (v is List) {
       for (final child in v) {
         count(child, depth + 1);
+        if (total > maxNodes) break;
       }
     }
   }
@@ -249,10 +257,12 @@ JsonTreeExpandAllPlan planExpandAll({
   if (data is Map) {
     for (final child in data.values) {
       count(child, 0);
+      if (total > maxNodes) break;
     }
   } else if (data is List) {
     for (final child in data) {
       count(child, 0);
+      if (total > maxNodes) break;
     }
   } else {
     total = 1;
@@ -266,6 +276,7 @@ JsonTreeExpandAllPlan planExpandAll({
     if (depth >= maxDepth) return; // depth guard (kTreeMaxDepth)
     if (limited && depth >= depthCap) return;
     out.add(path);
+    if (depth + 1 >= maxDepth || (limited && depth + 1 >= depthCap)) return;
     if (value is Map) {
       for (final e in value.entries) {
         collect(

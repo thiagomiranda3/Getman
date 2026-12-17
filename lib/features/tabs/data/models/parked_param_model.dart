@@ -15,13 +15,9 @@ part 'parked_param_model.g.dart';
 /// it travels with history, collections, and tabs automatically.
 @HiveType(typeId: 13)
 class ParkedParamModel {
-  ParkedParamModel({
-    required this.key,
-    this.value = '',
-    this.rowIndex = 0,
-  });
+  new({required this.key, this.value = '', this.rowIndex = 0});
 
-  factory ParkedParamModel.fromEntity(ParkedParamEntity e) =>
+  factory fromEntity(ParkedParamEntity e) =>
       ParkedParamModel(key: e.key, value: e.value, rowIndex: e.rowIndex);
 
   @HiveField(0)

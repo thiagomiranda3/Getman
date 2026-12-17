@@ -7,16 +7,18 @@
 //  • Each private widget stays under ~40 lines.
 //  • No imports from `data/`, no GetIt, no BLoC.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:shimmer/shimmer.dart';
 
 /// Returns an [AppComponents] whose every slot reproduces today's rendering.
 /// Call this in theme builders that have no custom overrides.
-AppComponents defaultAppComponents() {
-  return const AppComponents(
+AppComponents defaultAppComponents({bool reduceEffects = false}) {
+  return AppComponents(
     surface: _defaultSurface,
     methodBadge: _defaultMethodBadge,
     statusBadge: _defaultStatusBadge,
@@ -25,7 +27,8 @@ AppComponents defaultAppComponents() {
     logView: _defaultLogView,
     dataRow: _defaultDataRow,
     select: _defaultSelect,
-    pendingIndicator: _defaultPendingIndicator,
+    pendingIndicator: (context, {label}) =>
+        _DefaultPendingIndicator(label: label, reduceEffects: reduceEffects),
     statusBanner: _defaultStatusBanner,
   );
 }
@@ -60,7 +63,7 @@ Widget _defaultMethodBadge(
 }
 
 class _DefaultMethodBadge extends StatelessWidget {
-  const _DefaultMethodBadge({required this.method, required this.small});
+  const new({required this.method, required this.small});
   final String method;
   final bool small;
 
@@ -91,91 +94,17 @@ class _DefaultMethodBadge extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// statusBadge  — byte-faithful reproduction of the STATUS chip in
-// ResponseMetadataItem: 600ms color-fade keyed by statusCode, label 'STATUS',
-// border, panelRadius, and the same white-in-dark text logic.
+// Response metadata shares a tinted surface. Keep the ink contrasted with
+// the underlying surface even after the highlight fades.
 // ---------------------------------------------------------------------------
 
-Widget _defaultStatusBadge(
-  BuildContext context, {
-  required int statusCode,
-}) {
-  return _DefaultStatusBadge(statusCode: statusCode);
-}
-
-class _DefaultStatusBadge extends StatelessWidget {
-  const _DefaultStatusBadge({required this.statusCode});
-  final int statusCode;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final baseColor = context.appPalette.statusAccent(statusCode);
-    final isDark = theme.brightness == Brightness.dark;
-    final lightOn = context.appPalette.onColor(baseColor);
-    // Deliberate contrast on a variable-colored status badge
-    // (docs/architecture/theming.md exception): STATUS text is always white
-    // in dark mode; light mode keeps the higher-contrast on-color.
-    // ignore: avoid_hardcoded_brand_colors
-    final textColor = isDark ? Colors.white : lightOn;
-
-    return TweenAnimationBuilder<Color?>(
-      key: ValueKey(statusCode),
-      duration: const Duration(milliseconds: 600),
-      tween: ColorTween(
-        begin: baseColor.withValues(alpha: 1),
-        end: baseColor.withValues(alpha: 0.2),
-      ),
-      builder: (context, animColor, child) {
-        return Container(
-          margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
-          padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: layout.isCompact ? 4 : 8,
-          ),
-          decoration: BoxDecoration(
-            color: animColor,
-            border: Border.all(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
-            borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          ),
-          child: child,
-        );
-      },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'STATUS: ',
-            style: TextStyle(
-              color: textColor,
-              fontSize: layout.fontSizeSmall,
-              fontWeight: context.appTypography.titleWeight,
-            ),
-          ),
-          Text(
-            '$statusCode',
-            style: TextStyle(
-              color: textColor,
-              fontWeight: context.appTypography.displayWeight,
-              fontSize: layout.fontSizeNormal,
-            ),
-          ),
-        ],
-      ),
+Widget _defaultStatusBadge(BuildContext context, {required int statusCode}) =>
+    _MetadataChip(
+      label: context.l10n.status,
+      value: '$statusCode',
+      highlight: true,
+      baseColor: context.appPalette.statusAccent(statusCode),
     );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// metric  — byte-faithful reproduction of TIME/SIZE chips in
-// ResponseMetadataItem: 600ms color-fade keyed by value, label text, border,
-// panelRadius, and the same white-in-dark text logic. delta is ignored by the
-// default (not rendered in the original ResponseMetadataItem).
-// ---------------------------------------------------------------------------
 
 Widget _defaultMetric(
   BuildContext context, {
@@ -183,57 +112,45 @@ Widget _defaultMetric(
   required String value,
   String? unit,
   String? delta,
-}) {
-  return _DefaultMetric(label: label, value: value, unit: unit, delta: delta);
-}
+}) => _MetadataChip(
+  label: label,
+  value: unit == null ? value : '$value $unit',
+  baseColor: Theme.of(context).colorScheme.secondary,
+);
 
-class _DefaultMetric extends StatelessWidget {
-  const _DefaultMetric({
+class _MetadataChip extends StatelessWidget {
+  const new({
     required this.label,
     required this.value,
-    this.unit,
-    this.delta,
+    required this.baseColor,
+    this.highlight = false,
   });
   final String label;
   final String value;
-  final String? unit;
-  final String? delta;
+  final Color baseColor;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final baseColor = theme.colorScheme.secondary;
-    final isDark = theme.brightness == Brightness.dark;
-    final lightOn = context.appPalette.onColor(baseColor);
-    // Deliberate contrast on a variable-colored metric chip
-    // (docs/architecture/theming.md exception): TIME/SIZE text is always
-    // white in dark mode; light mode keeps the higher-contrast on-color.
-    // ignore: avoid_hardcoded_brand_colors
-    final textColor = isDark ? Colors.white : lightOn;
-    final displayValue = unit != null ? '$value $unit' : value;
-
+    final textColor = theme.colorScheme.onSurface;
     return TweenAnimationBuilder<Color?>(
-      key: ValueKey(displayValue),
+      key: ValueKey((label, value)),
       duration: const Duration(milliseconds: 600),
       tween: ColorTween(
-        begin: baseColor.withValues(alpha: 1),
-        end: baseColor.withValues(alpha: 0.2),
+        begin: baseColor.withValues(alpha: highlight ? .24 : .08),
+        end: baseColor.withValues(alpha: highlight ? .12 : 0),
       ),
       builder: (context, animColor, child) {
         return Container(
-          margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
           padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: layout.isCompact ? 4 : 8,
+            horizontal: highlight ? layout.tabSpacing : layout.tabSpacing / 2,
+            vertical: layout.tabSpacing / 2,
           ),
           decoration: BoxDecoration(
             color: animColor,
-            border: Border.all(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
-            borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+            borderRadius: BorderRadius.circular(context.appShape.inputRadius),
           ),
           child: child,
         );
@@ -241,16 +158,20 @@ class _DefaultMetric extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (highlight) ...[
+            Icon(Icons.circle, size: layout.tabSpacing, color: baseColor),
+            SizedBox(width: layout.tabSpacing),
+          ],
           Text(
             '$label: ',
             style: TextStyle(
-              color: textColor,
+              color: highlight ? textColor : theme.colorScheme.onSurfaceVariant,
               fontSize: layout.fontSizeSmall,
               fontWeight: context.appTypography.titleWeight,
             ),
           ),
           Text(
-            displayValue,
+            value,
             style: TextStyle(
               color: textColor,
               fontWeight: context.appTypography.displayWeight,
@@ -277,11 +198,7 @@ Widget _defaultToggle(
 }
 
 class _DefaultToggle extends StatelessWidget {
-  const _DefaultToggle({
-    required this.value,
-    required this.onChanged,
-    this.label,
-  });
+  const new({required this.value, required this.onChanged, this.label});
   final bool value;
   final ValueChanged<bool> onChanged;
   final String? label;
@@ -323,7 +240,7 @@ Widget _defaultLogView(
 }
 
 class _DefaultLogView extends StatelessWidget {
-  const _DefaultLogView({required this.lines, this.controller});
+  const new({required this.lines, this.controller});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -340,7 +257,7 @@ class _DefaultLogView extends StatelessWidget {
 }
 
 class _LogLineRow extends StatelessWidget {
-  const _LogLineRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -362,17 +279,17 @@ class _LogLineRow extends StatelessWidget {
       ),
       AppLogLineKind.open => (
         Icons.link,
-        'OPEN',
+        context.l10n.logOpen,
         palette.statusSuccess,
       ),
       AppLogLineKind.close => (
         Icons.link_off,
-        'CLOSE',
+        context.l10n.logClose,
         theme.colorScheme.onSurface,
       ),
       AppLogLineKind.error => (
         Icons.error_outline,
-        'ERROR',
+        context.l10n.logError,
         palette.statusError,
       ),
     };
@@ -427,7 +344,7 @@ Widget _defaultDataRow(
 }
 
 class _DefaultDataRow extends StatelessWidget {
-  const _DefaultDataRow({
+  const new({
     required this.label,
     required this.value,
     required this.highlight,
@@ -463,6 +380,7 @@ class _DefaultDataRow extends StatelessWidget {
           ),
           subtitle: SelectableText(
             value,
+            contextMenuBuilder: toolboxTextMenu,
             style: TextStyle(
               fontSize: layout.fontSizeNormal,
               fontWeight: highlight ? context.appTypography.titleWeight : null,
@@ -486,7 +404,7 @@ Widget _defaultSelect(BuildContext context, AppSelectSpec spec) {
 }
 
 class _DefaultSelect extends StatelessWidget {
-  const _DefaultSelect({required this.spec});
+  const new({required this.spec});
   final AppSelectSpec spec;
 
   @override
@@ -547,77 +465,64 @@ class _DefaultSelect extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// pendingIndicator  — mirrors the Shimmer skeleton in response_section.dart
+// Pending response preview. Fractional widths fit narrow split panes.
 // ---------------------------------------------------------------------------
 
-Widget _defaultPendingIndicator(
-  BuildContext context, {
-  String? label,
-}) {
-  return _DefaultPendingIndicator(label: label);
-}
-
 class _DefaultPendingIndicator extends StatelessWidget {
-  const _DefaultPendingIndicator({this.label});
+  const new({required this.label, required this.reduceEffects});
   final String? label;
+  final bool reduceEffects;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final shimmerFill = theme.colorScheme.onSurface.withValues(alpha: 0.08);
-
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final still = reduceEffects || MediaQuery.disableAnimationsOf(context);
     return Semantics(
       key: const ValueKey('response_pending_indicator'),
-      label: label ?? 'Loading response',
-      liveRegion: true,
-      child: Shimmer.fromColors(
-        baseColor: theme.dividerColor.withValues(alpha: 0.1),
-        highlightColor: theme.dividerColor.withValues(alpha: 0.3),
+      label: label ?? context.l10n.loadingResponse,
+      child: ExcludeSemantics(
+        child: still
+            ? _PendingLines(ink.withValues(alpha: .1))
+            : Shimmer.fromColors(
+                baseColor: ink.withValues(alpha: .08),
+                highlightColor: ink.withValues(alpha: .16),
+                child: _PendingLines(ink),
+              ),
+      ),
+    );
+  }
+}
+
+class _PendingLines extends StatelessWidget {
+  const new(this.ink);
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        primary: false,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: layout.controlSpacing,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 100,
-                  height: 32,
+            for (final width in const [.32, .70, .51, .82, .62, .38])
+              FractionallySizedBox(
+                widthFactor: width,
+                child: Container(
+                  height: layout.fontSizeCode,
                   decoration: BoxDecoration(
-                    color: shimmerFill,
-                    border: Border.all(
-                      color: theme.dividerColor,
-                      width: layout.borderThin,
+                    color: ink,
+                    borderRadius: BorderRadius.circular(
+                      context.appShape.inputRadius,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Container(
-                  width: 100,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: shimmerFill,
-                    border: Border.all(
-                      color: theme.dividerColor,
-                      width: layout.borderThin,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Expanded(
-              child: ListView.builder(
-                itemCount: 15,
-                itemBuilder: (context, _) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Container(
-                    width: double.infinity,
-                    height: 20,
-                    color: shimmerFill,
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -638,7 +543,7 @@ Widget _defaultStatusBanner(
 }
 
 class _DefaultStatusBanner extends StatelessWidget {
-  const _DefaultStatusBanner({required this.state, required this.message});
+  const new({required this.state, required this.message});
   final AppBannerState state;
   final String message;
 
@@ -670,10 +575,7 @@ class _DefaultStatusBanner extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: color,
-        border: Border.all(
-          color: theme.dividerColor,
-          width: layout.borderThin,
-        ),
+        border: Border.all(color: theme.dividerColor, width: layout.borderThin),
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),
       ),
       child: Row(

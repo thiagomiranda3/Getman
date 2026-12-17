@@ -1,11 +1,15 @@
 // Two-step OpenAPI 3.x / Swagger 2.0 importer dialog: pick a source (file,
 // paste, URL) and parse, then a selectable preview before committing. See
 // the class doc below for the bloc-agnostic wiring contract.
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/openapi/collection_builder.dart';
@@ -14,8 +18,13 @@ import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/core/utils/openapi/spec_normalizer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_source.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Multi-step importer for OpenAPI 3.x / Swagger 2.0 specs (JSON or YAML).
 ///
@@ -27,13 +36,15 @@ import 'package:getman/features/collections/presentation/widgets/spec_import_sou
 /// [NetworkService]; this widget only needs the service (for URL fetch) and a
 /// plain callback (see plan "Design decisions locked in" #5).
 class SpecImportDialog extends StatefulWidget {
-  const SpecImportDialog({
+  const new({
     required this.networkService,
     required this.onImport,
+    this.initialText,
     super.key,
   });
 
   /// Used only by the URL source; `null` disables remote fetch.
+  final String? initialText;
   final NetworkService? networkService;
 
   /// Receives the final, selection-pruned [ImportResult] on Import.
@@ -44,12 +55,46 @@ class SpecImportDialog extends StatefulWidget {
     BuildContext context, {
     required NetworkService? networkService,
     required void Function(ImportResult) onImport,
+    String? initialText,
   }) {
     return showResponsiveDialog<void>(
       context,
       builder: (_) => SpecImportDialog(
+        initialText: initialText,
         networkService: networkService,
         onImport: onImport,
+      ),
+    );
+  }
+
+  /// Coordinator for the OpenAPI / Swagger importer. Reads both blocs +
+  /// [NetworkService] here, captures the
+  /// messenger before the dialog, then dispatches the import to both blocs on
+  /// commit — no bloc→bloc coupling.
+  static void openImporter(BuildContext context, {String? initialText}) {
+    final collectionsBloc = context.read<CollectionsBloc>();
+    final environmentsBloc = context.read<EnvironmentsBloc>();
+    final strings = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(
+      SpecImportDialog.show(
+        context,
+        initialText: initialText,
+        networkService: context.read<NetworkService>(),
+        onImport: (result) {
+          collectionsBloc.add(ImportCollections([result.root]));
+          if (result.environments.isNotEmpty) {
+            environmentsBloc.add(ImportEnvironments(result.environments));
+          }
+          showAppSnackBarVia(
+            messenger,
+            strings.importedCollection(result.root.name),
+          );
+          for (final w in result.warnings.take(1)) {
+            // Surface the first warning so OAuth2/unsupported stays visible.
+            showAppSnackBarVia(messenger, w);
+          }
+        },
       ),
     );
   }
@@ -67,6 +112,17 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
   Set<String> _selected = <String>{};
   String? _error;
   bool _fetching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final text = widget.initialText;
+    if (text != null) {
+      _source = SpecImportSource.paste;
+      _pasteController.text = text;
+      unawaited(_parse(text));
+    }
+  }
 
   @override
   void dispose() {
@@ -99,7 +155,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
       if (!mounted || generation != _parseGeneration) return;
       // A JSON-valid but type-wrong spec can throw TypeError out of the
       // normalizers — surface it instead of silently doing nothing.
-      setState(() => _error = 'Import failed: $e');
+      setState(() => _error = context.l10n.importFailed(e));
     } finally {
       if (mounted) setState(() => _parsing = false);
     }
@@ -107,35 +163,34 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
 
   Future<void> _pickFile() async {
     try {
-      final result = await FilePicker.pickFiles(
+      final result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['json', 'yaml', 'yml'],
-        withData: true,
       );
       if (!mounted) return;
-      if (result == null || result.files.isEmpty) return;
-      final content = await readPickedFile(result.files.first);
+      if (result == null) return;
+      final content = await readPickedFile(result);
       if (!mounted) return;
       if (content == null) {
-        setState(() => _error = 'Unable to read the selected file.');
+        setState(() => _error = context.l10n.readFailed);
         return;
       }
       await _parse(content);
     } on Object catch (e) {
       if (!mounted) return; // an await may have thrown after CANCEL disposed us
-      setState(() => _error = 'File import failed: $e');
+      setState(() => _error = context.l10n.fileImportFailed(e));
     }
   }
 
   Future<void> _fetchUrl() async {
     final service = widget.networkService;
     if (service == null) {
-      setState(() => _error = 'Remote fetch is unavailable.');
+      setState(() => _error = context.l10n.noFetch);
       return;
     }
     final url = _urlController.text.trim();
     if (url.isEmpty) {
-      setState(() => _error = 'Enter a URL to fetch.');
+      setState(() => _error = context.l10n.enterUrl);
       return;
     }
     setState(() => _fetching = true);
@@ -145,7 +200,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
       await _parse(response.body);
     } on Object catch (e) {
       if (!mounted) return; // CANCEL during a slow fetch disposes this State
-      setState(() => _error = 'Fetch failed: $e');
+      setState(() => _error = context.l10n.fetchFailed(e));
     } finally {
       if (mounted) setState(() => _fetching = false);
     }
@@ -201,7 +256,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
     final layout = context.appLayout;
     final result = _result;
     return ResponsiveDialogScaffold(
-      title: const Text('IMPORT API SPEC'),
+      title: Text(context.l10n.importSpec),
       content: SizedBox(
         width: layout.dialogWidth,
         child: Column(
@@ -238,7 +293,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
                 child: TextButton.icon(
                   onPressed: _reset,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('LOAD ANOTHER'),
+                  label: Text(context.l10n.loadAnother),
                 ),
               ),
               SizedBox(height: layout.tabSpacing),
@@ -259,11 +314,11 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('CANCEL'),
+          child: Text(context.l10n.cancel),
         ),
         TextButton(
           onPressed: _selected.isEmpty ? null : _import,
-          child: const Text('IMPORT'),
+          child: Text(context.l10n.importAction),
         ),
       ],
     );
@@ -277,7 +332,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
           child: TextButton.icon(
             onPressed: _parsing ? null : _pickFile,
             icon: const Icon(Icons.file_open),
-            label: const Text('PICK FILE'),
+            label: Text(context.l10n.pickFile),
           ),
         );
       case SpecImportSource.paste:
@@ -290,9 +345,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
               minLines: 6,
               maxLines: 12,
               keyboardType: TextInputType.multiline,
-              decoration: const InputDecoration(
-                hintText: 'Paste an OpenAPI / Swagger spec (JSON or YAML)',
-              ),
+              decoration: InputDecoration(hintText: context.l10n.pasteSpec),
             ),
             SizedBox(height: layout.tabSpacing),
             Align(
@@ -301,7 +354,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
                 onPressed: _parsing
                     ? null
                     : () => _parse(_pasteController.text),
-                child: const Text('PARSE'),
+                child: Text(context.l10n.parse),
               ),
             ),
           ],
@@ -323,7 +376,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
             SizedBox(width: layout.tabSpacing),
             TextButton(
               onPressed: _fetching || _parsing ? null : _fetchUrl,
-              child: const Text('FETCH'),
+              child: Text(context.l10n.fetch),
             ),
           ],
         );

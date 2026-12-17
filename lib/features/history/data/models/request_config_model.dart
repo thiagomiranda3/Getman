@@ -25,7 +25,7 @@ part 'request_config_model.g.dart';
 
 @HiveType(typeId: 1)
 class HttpRequestConfig extends HiveObject {
-  HttpRequestConfig({
+  new({
     String? id,
     this.method = 'GET',
     this.url = '',
@@ -48,43 +48,36 @@ class HttpRequestConfig extends HiveObject {
     this.scripts,
   }) : id = id ?? const Uuid().v4(),
        headers =
-           headers ??
-           {
-             'Content-Type': 'application/json',
-             'Accept': '*/*',
-           },
+           headers ?? {'Content-Type': 'application/json', 'Accept': '*/*'},
        params = params ?? {},
        auth = auth ?? {},
        formFields = formFields ?? [];
 
-  factory HttpRequestConfig.fromEntity(HttpRequestConfigEntity entity) =>
-      HttpRequestConfig(
-        id: entity.id,
-        scripts: _encodeScripts(entity.scripts),
-        method: entity.method,
-        url: entity.url,
-        headers: entity.headers,
-        // URL carries the query now; stored params stays empty going forward.
-        params: const {},
-        body: entity.body,
-        auth: entity.auth,
-        bodyType: entity.bodyType.wire,
-        formFields: entity.formFields
-            .map(MultipartFieldModel.fromEntity)
-            .toList(),
-        bodyFilePath: entity.bodyFilePath,
-        graphqlVariables: entity.graphqlVariables,
-        kind: entity.kind.wire,
-        responseBody: entity.responseBody,
-        responseHeaders: entity.responseHeaders,
-        statusCode: entity.statusCode,
-        durationMs: entity.durationMs,
-        sentAt: entity.sentAt,
-        disabledParams: entity.disabledParams
-            .map(ParkedParamModel.fromEntity)
-            .toList(),
-        disabledHeaderKeys: entity.disabledHeaderKeys.toList(),
-      );
+  factory fromEntity(HttpRequestConfigEntity entity) => HttpRequestConfig(
+    id: entity.id,
+    scripts: _encodeScripts(entity.scripts),
+    method: entity.method,
+    url: entity.url,
+    headers: entity.headers,
+    // URL carries the query now; stored params stays empty going forward.
+    params: const {},
+    body: entity.body,
+    auth: entity.auth,
+    bodyType: entity.bodyType.wire,
+    formFields: entity.formFields.map(MultipartFieldModel.fromEntity).toList(),
+    bodyFilePath: entity.bodyFilePath,
+    graphqlVariables: entity.graphqlVariables,
+    kind: entity.kind.wire,
+    responseBody: entity.responseBody,
+    responseHeaders: entity.responseHeaders,
+    statusCode: entity.statusCode,
+    durationMs: entity.durationMs,
+    sentAt: entity.sentAt,
+    disabledParams: entity.disabledParams
+        .map(ParkedParamModel.fromEntity)
+        .toList(),
+    disabledHeaderKeys: entity.disabledHeaderKeys.toList(),
+  );
   @HiveField(0)
   String id;
 

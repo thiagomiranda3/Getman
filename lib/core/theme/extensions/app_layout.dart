@@ -2,10 +2,10 @@
 // extents that widgets pull via context.appLayout instead of hardcoded
 // literals. Ships two presets, `normal` and `compact`, selected by
 // SettingsEntity.isCompactMode.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class AppLayout extends ThemeExtension<AppLayout> {
-  const AppLayout({
+  const new({
     required this.isCompact,
     required this.pagePadding,
     required this.sectionSpacing,
@@ -93,6 +93,45 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// Soft target height of the Settings dialog content in the modal layout;
   /// capped at 70% of the screen height by the dialog itself.
   final double settingsDialogHeight;
+
+  double get kvActionSize => iconSize;
+  double get kvButtonExtent => isCompact ? 32 : 40;
+  double get kvHandleSize => isCompact ? 18 : 20;
+  EdgeInsets kvRowInsets({required bool phone}) => phone
+      ? const EdgeInsets.all(8)
+      : const EdgeInsets.symmetric(horizontal: 4, vertical: 2);
+  double get settingsNumberWidth => 96;
+  double get settingsDividerThickness => 1;
+
+  double get tabMinWidth => isCompact ? 80 : 120;
+  double get tabMaxWidth => isCompact ? 150 : 250;
+  double get tabActionSize => 24;
+  double get toggleLabelGap => 8;
+  double get treeLabelGap => 8;
+  double get dirtyStarGap => 6;
+  double get tabTooltipWidth => 360;
+  double get tabTooltipGap => 4;
+  double get tabScrollThickness => 4;
+  double get newFolderLabelWidth => isCompact ? 112 : 136;
+  double get brandInset => isCompact ? 3 : 5;
+  double get sidebarMinWidth => 200;
+  double get sidebarMaxWidth => 600;
+  double get sendSpinnerStroke => 2;
+  double get sendSpinnerGap => 8;
+
+  /// Minimum inner width for the full request toolbar.
+  double get urlOverflowWidth => 560;
+  double methodSelectorWidth({required bool narrow}) =>
+      narrow ? 56 : (isCompact ? 64 : 76);
+
+  /// Room between related controls, including floating field labels.
+  double get controlSpacing => isCompact ? 8 : 12;
+
+  /// Baseline height for menu entries and primary toolbar actions.
+  double get controlHeight => iconSize + 2 * inputPaddingVertical;
+
+  /// Pointer target across a draggable divider.
+  double get splitterThickness => isCompact ? 12 : 16;
   final double splitterGrabSize;
   final double splitterLineSize;
 
@@ -107,6 +146,9 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// Height of each JSON code editor pane (input schema + arguments) in the
   /// MCP tool detail panel.
   final double mcpEditorPaneHeight;
+
+  /// Bound each preview independently so long results can still be copied.
+  double get toolboxPreviewHeight => settingsDialogHeight / 3;
 
   /// Opacity applied to a disabled (unchecked) key/value editor row —
   /// parked params and disabled headers render dimmed at this alpha.

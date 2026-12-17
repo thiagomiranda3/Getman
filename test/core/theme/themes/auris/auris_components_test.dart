@@ -11,7 +11,6 @@
 // the brutalist theme and asserts every Auris* type is absent.
 
 import 'package:auris/auris_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -22,6 +21,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -50,23 +50,23 @@ import 'package:re_editor/re_editor.dart';
 // Mocks / fakes for the render tests.
 // ---------------------------------------------------------------------------
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _MockTabsBloc extends Mock implements TabsBloc {}
+class _MockTabsBloc extends Mock implements TabsBloc;
 
-class _MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class _MockRealtimeBloc extends Mock implements RealtimeBloc;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -74,7 +74,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 SettingsBloc _settingsBloc() {
@@ -171,10 +171,8 @@ void main() {
     await _pumpSlot(
       tester,
       dark,
-      (context) => context.appComponents.surface(
-        context,
-        child: const Text('BODY'),
-      ),
+      (context) =>
+          context.appComponents.surface(context, child: const Text('BODY')),
     );
     expect(tester.takeException(), isNull);
     // Without a title, surface must produce an AurisContainer but NOT wrap it
@@ -230,11 +228,8 @@ void main() {
     await _pumpSlot(
       tester,
       dark,
-      (context) => context.appComponents.metric(
-        context,
-        label: 'TIME',
-        value: '42 ms',
-      ),
+      (context) =>
+          context.appComponents.metric(context, label: 'TIME', value: '42 ms'),
     );
     expect(tester.takeException(), isNull);
     // metric maps to AurisStatCard OR (if it overflows inline) a compact
@@ -356,9 +351,8 @@ void main() {
       when(() => repository.saveTabs(any())).thenAnswer((_) async {});
       when(() => repository.putTab(any())).thenAnswer((_) async {});
       when(() => repository.putPanel(any())).thenAnswer((_) async {});
-      when(
-        () => repository.savePanelMeta(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => repository.savePanelMeta(any(), any()))
+          .thenAnswer((_) async {});
       final bloc = await _loadedBloc(
         repository,
         sendUseCase,
@@ -430,12 +424,10 @@ void main() {
         },
       ),
     );
-    when(
-      () => realtimeBloc.stream,
-    ).thenAnswer((_) => const Stream<RealtimeState>.empty());
-    when(
-      () => tabsBloc.stream,
-    ).thenAnswer((_) => const Stream<TabsState>.empty());
+    when(() => realtimeBloc.stream)
+        .thenAnswer((_) => const Stream<RealtimeState>.empty());
+    when(() => tabsBloc.stream)
+        .thenAnswer((_) => const Stream<TabsState>.empty());
 
     await tester.pumpWidget(
       MaterialApp(
@@ -478,16 +470,9 @@ void main() {
                   c.methodBadge(context, method: 'GET'),
                   c.statusBadge(context, statusCode: 200),
                   c.metric(context, label: 'TIME', value: '42 ms'),
-                  c.toggle(
-                    context,
-                    value: true,
-                    onChanged: (_) {},
-                    label: 'X',
-                  ),
+                  c.toggle(context, value: true, onChanged: (_) {}, label: 'X'),
                   c.dataRow(context, label: 'a', value: 'b'),
-                  Expanded(
-                    child: c.surface(context, child: const Text('S')),
-                  ),
+                  Expanded(child: c.surface(context, child: const Text('S'))),
                   c.statusBanner(
                     context,
                     state: AppBannerState.info,

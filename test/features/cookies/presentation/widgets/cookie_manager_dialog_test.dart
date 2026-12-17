@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/in_memory_cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/cookies/presentation/widgets/cookie_manager_dialog.dart';
 
 class _FakePersistence implements CookiePersistence {
@@ -52,10 +52,7 @@ void main() {
   testWidgets('lists stored cookies', (tester) async {
     store
       ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'sid=abc; Path=/')
-      ..storeFromSetCookie(
-        Uri.parse('https://api.dev/'),
-        'theme=dark; Path=/',
-      );
+      ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'theme=dark; Path=/');
 
     await pumpAndOpen(tester);
 
@@ -74,10 +71,7 @@ void main() {
   ) async {
     store
       ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'sid=abc; Path=/')
-      ..storeFromSetCookie(
-        Uri.parse('https://api.dev/'),
-        'theme=dark; Path=/',
-      );
+      ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'theme=dark; Path=/');
 
     await pumpAndOpen(tester);
     expect(store.all(), hasLength(2));

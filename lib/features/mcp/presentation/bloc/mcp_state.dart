@@ -19,7 +19,7 @@ enum McpConnectionStatus { disconnected, connecting, connected, error }
 /// The MCP state for one tab: connection status, server session, advertised
 /// tools, the selected tool, the last call result, and a debug log of traffic.
 class McpTabSession extends Equatable {
-  const McpTabSession({
+  const new({
     this.status = McpConnectionStatus.disconnected,
     this.session,
     this.tools = const [],
@@ -80,7 +80,7 @@ class McpTabSession extends Equatable {
 }
 
 class McpState extends Equatable {
-  const McpState({this.sessions = const {}});
+  const new({this.sessions = const {}});
   final Map<String, McpTabSession> sessions;
 
   McpTabSession sessionFor(String tabId) =>

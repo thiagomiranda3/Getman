@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/utils/response_media.dart';
 
@@ -116,9 +117,7 @@ void main() {
       );
       // GZIP header is 2 bytes: [0x1F, 0x8B]
       expect(
-        classifyResponseMedia(
-          sniffBytes: Uint8List.fromList([0x1F, 0x8B]),
-        ),
+        classifyResponseMedia(sniffBytes: Uint8List.fromList([0x1F, 0x8B])),
         ResponseMediaKind.binary,
       );
     });
@@ -139,10 +138,7 @@ void main() {
       expect(mediaExtension(), 'bin');
     });
     test('xhtml+xml returns html extension', () {
-      expect(
-        mediaExtension(contentType: 'application/xhtml+xml'),
-        'html',
-      );
+      expect(mediaExtension(contentType: 'application/xhtml+xml'), 'html');
     });
   });
 }

@@ -12,12 +12,12 @@
 // send/cancel machinery) so the exact prev/next response identity can be
 // controlled precisely.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -41,23 +41,22 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:re_editor/re_editor.dart';
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -65,14 +64,14 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 /// A controllable fake TabsBloc: tests push states directly instead of going
 /// through the real send/cancel machinery, so the exact prev/next response
 /// identity is fully under test control.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   void push(TabsState next) => emit(next);
 
@@ -172,6 +171,41 @@ void main() {
     await tester.pumpAndSettle();
     return tabsBloc;
   }
+
+  testWidgets('the phone ribbon replaces sending with a local failure', (
+    tester,
+  ) async {
+    final tabsBloc = _FakeTabsBloc(
+      TabsState(tabs: [tabWith(isSending: false)]),
+    );
+    addTearDown(tabsBloc.close);
+    await pumpPanel(tester, tabsBloc);
+    tabsBloc.push(TabsState(tabs: [tabWith(isSending: true)]));
+    await tester.idle(); // Deliver the bloc event before the first frame.
+    await tester.pump();
+    expect(find.text('Sending request…').hitTestable(), findsOneWidget);
+    tabsBloc.push(
+      TabsState(
+        tabs: [
+          tabWith(
+            isSending: false,
+            response: const HttpResponseEntity(
+              statusCode: 0,
+              body: 'Connection refused',
+              headers: {},
+              durationMs: 0,
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.idle(); // Deliver the bloc event before the first frame.
+    await tester.pump();
+    expect(find.text('No HTTP response').hitTestable(), findsOneWidget);
+    expect(find.text('0 ms'), findsNothing);
+    expect(find.text('Sending request…'), findsNothing);
+    await tester.pumpAndSettle();
+  });
 
   // Nested tab strips exist inside RESPONSE (ResponseSection has its own
   // TabBarView) — the outer one (this panel's PARAMS/AUTH/.../RESPONSE

@@ -1,5 +1,4 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +6,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -17,7 +17,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_head
 
 // Lightweight fake — only exposes `state`.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -53,13 +53,8 @@ Future<void> _pumpHeaders(
     BlocProvider<TabsBloc>(
       create: (_) => _FakeTabsBloc(TabsState(tabs: [tab])),
       child: MaterialApp(
-        theme: resolveTheme(themeId)(
-          Brightness.light,
-          isCompact: false,
-        ),
-        home: const Scaffold(
-          body: ResponseHeadersView(tabId: _kTabId),
-        ),
+        theme: resolveTheme(themeId)(Brightness.light, isCompact: false),
+        home: const Scaffold(body: ResponseHeadersView(tabId: _kTabId)),
       ),
     ),
   );
@@ -83,13 +78,8 @@ Future<void> _pumpCookies(
     BlocProvider<TabsBloc>(
       create: (_) => _FakeTabsBloc(TabsState(tabs: [tab])),
       child: MaterialApp(
-        theme: resolveTheme(themeId)(
-          Brightness.light,
-          isCompact: false,
-        ),
-        home: const Scaffold(
-          body: ResponseCookiesView(tabId: _kTabId),
-        ),
+        theme: resolveTheme(themeId)(Brightness.light, isCompact: false),
+        home: const Scaffold(body: ResponseCookiesView(tabId: _kTabId)),
       ),
     ),
   );
@@ -135,10 +125,7 @@ void main() {
     testWidgets('renders header key UPPERCASED and value, no exception', (
       tester,
     ) async {
-      await _pumpHeaders(
-        tester,
-        headers: {'content-type': 'application/json'},
-      );
+      await _pumpHeaders(tester, headers: {'content-type': 'application/json'});
       expect(tester.takeException(), isNull);
       // The view uppercases the key at the call site.
       expect(find.textContaining('CONTENT-TYPE'), findsOneWidget);
@@ -249,9 +236,7 @@ void main() {
 
     // AURIS delegates to the external AurisDataRow kit widget, so the
     // selectability contract is only asserted for the in-repo bespoke rows.
-    for (final themeId in overridingThemes.where(
-      (id) => id != kAurisThemeId,
-    )) {
+    for (final themeId in overridingThemes.where((id) => id != kAurisThemeId)) {
       testWidgets('label and value are selectable under $themeId', (
         tester,
       ) async {

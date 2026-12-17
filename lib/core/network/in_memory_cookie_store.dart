@@ -13,10 +13,8 @@ import 'package:getman/core/network/network_cookie.dart';
 /// the session source of truth; mutations flush to durable storage. Expired
 /// cookies are pruned on read. [now] is injectable for deterministic tests.
 class InMemoryCookieStore implements CookieStore {
-  InMemoryCookieStore({
-    required this.persistence,
-    int Function()? now,
-  }) : now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
+  new({required this.persistence, int Function()? now})
+    : now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
   final CookiePersistence persistence;
   final int Function() now;
   final List<NetworkCookie> _cookies = [];

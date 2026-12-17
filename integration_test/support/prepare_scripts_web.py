@@ -11,7 +11,7 @@ port, directory = sys.argv[1:]
 root = pathlib.Path(directory)
 for name in ['pdf.min.mjs', 'pdf.worker.min.mjs']:
     urllib.request.urlretrieve(
-        'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.6.82/build/' + name,
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/' + name,
         root / name,
     )
 index = pathlib.Path('web/index.html')

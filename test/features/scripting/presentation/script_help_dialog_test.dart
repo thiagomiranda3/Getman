@@ -1,7 +1,7 @@
 // Script help remains readable across themes, window sizes and text scaling.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/scripting/presentation/widgets/script_help_dialog.dart';
 
 Future<void> _open(
@@ -13,9 +13,8 @@ Future<void> _open(
     MaterialApp(
       theme: resolveTheme(theme)(Brightness.light),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
       home: Scaffold(

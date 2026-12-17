@@ -17,10 +17,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
@@ -29,13 +30,14 @@ import 'package:getman/features/environments/presentation/widgets/environments_d
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 const String _openEnvEditorValue = '__open_env_editor__';
 
 /// Warning chip + popover for `{{vars}}` that resolve to nothing. Renders
 /// nothing when every referenced variable resolves in the active chain.
 class UnresolvedVarsChip extends StatefulWidget {
-  const UnresolvedVarsChip({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
 
   final String tabId;
 
@@ -137,7 +139,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
     final warnColor = context.appPalette.variableUnresolved;
     return PopupMenuButton<String>(
       key: const ValueKey('unresolved_vars_chip'),
-      tooltip: 'Unresolved variables',
+      tooltip: context.l10n.unresolved,
       position: PopupMenuPosition.under,
       color: theme.colorScheme.surface,
       onSelected: (value) {
@@ -202,20 +204,16 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
         PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            '+$overflow more',
+            context.l10n.more(overflow),
             style: TextStyle(fontSize: layout.fontSizeSmall),
           ),
         ),
-      const PopupMenuDivider(),
-      PopupMenuItem<String>(
-        value: _openEnvEditorValue,
-        child: Row(
-          children: [
-            Icon(Icons.tune, size: layout.smallIconSize),
-            const SizedBox(width: 6),
-            const Text('Open environment editor…'),
-          ],
-        ),
+      PopupMenuDivider(height: layout.controlSpacing),
+      actionMenuItem(
+        context,
+        _openEnvEditorValue,
+        context.l10n.openEnvEditor,
+        Icons.tune,
       ),
     ];
   }

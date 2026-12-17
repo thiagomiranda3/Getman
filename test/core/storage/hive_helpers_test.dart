@@ -5,7 +5,7 @@ import 'package:getman/core/storage/hive_helpers.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockBox extends Mock implements Box<String> {}
+class _MockBox extends Mock implements Box<String>;
 
 void main() {
   setUpAll(() {

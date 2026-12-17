@@ -2,19 +2,19 @@
 // "NEW REQUEST" button dispatches AddTab.
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 Widget _host(TabsBloc bloc) {
   return MaterialApp(
@@ -35,17 +35,25 @@ void main() {
 
   setUp(() {
     bloc = MockTabsBloc();
+    when(() => bloc.canReopenClosedTab).thenReturn(false);
     when(() => bloc.state).thenReturn(const TabsState());
   });
 
-  testWidgets('renders NO OPEN TABS headline', (tester) async {
+  testWidgets('offers to reopen the last closed tab', (tester) async {
+    when(() => bloc.canReopenClosedTab).thenReturn(true);
     await tester.pumpWidget(_host(bloc));
-    expect(find.text('NO OPEN TABS'), findsOneWidget);
+    await tester.tap(find.text('Reopen closed tab'));
+    verify(() => bloc.add(const ReopenClosedTab())).called(1);
+  });
+
+  testWidgets('renders No open tabs headline', (tester) async {
+    await tester.pumpWidget(_host(bloc));
+    expect(find.text('No open tabs'), findsOneWidget);
   });
 
   testWidgets('renders the keyboard hint', (tester) async {
     await tester.pumpWidget(_host(bloc));
-    expect(find.text('PRESS CTRL+N TO CREATE A NEW REQUEST'), findsOneWidget);
+    expect(find.text('Press Ctrl+N to create a new request.'), findsOneWidget);
   });
 
   testWidgets('NEW REQUEST button dispatches AddTab', (tester) async {

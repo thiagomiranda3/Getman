@@ -5,11 +5,11 @@
 // SettingsBloc, CollectionsBloc.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
@@ -28,10 +28,14 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/playground_bar.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
+import 'package:getman/l10n/l10n.dart';
+import 'package:provider/provider.dart' show ChangeNotifierProvider;
 import 'package:re_editor/re_editor.dart';
 import 'package:uuid/uuid.dart';
 
@@ -43,7 +47,8 @@ int _ratioToFlex(double ratio) =>
     (ratio.clamp(_splitMin, _splitMax) * _splitFlexUnits).toInt();
 
 class RequestView extends StatefulWidget {
-  const RequestView({required this.tabId, super.key});
+  const new({required this.tabId, this.independentSections = false, super.key});
+  final bool independentSections;
   final String tabId;
 
   @override
@@ -151,9 +156,7 @@ class _RequestViewState extends State<RequestView> {
     if (tab.config.body == newText) return;
 
     tabsBloc.add(
-      UpdateTab(
-        tab.copyWith(config: tab.config.copyWith(body: newText)),
-      ),
+      UpdateTab(tab.copyWith(config: tab.config.copyWith(body: newText))),
     );
   }
 
@@ -217,9 +220,7 @@ class _RequestViewState extends State<RequestView> {
               return const Center(child: CircularProgressIndicator());
             }
             if (_bodyLoader.error != null || _graphqlLoader.error != null) {
-              return const Center(
-                child: Text('Unable to load request editor.'),
-              );
+              return Center(child: Text(context.l10n.editorFailed));
             }
             final tab = tabsState.tabs.byId(widget.tabId);
             if (tab == null) return const SizedBox.shrink();
@@ -265,6 +266,10 @@ class _RequestViewState extends State<RequestView> {
                   ),
                   child: Column(
                     children: [
+                      PlaygroundBar(
+                        tabId: widget.tabId,
+                        onSave: () => _handleSave(context),
+                      ),
                       UrlBar(
                         tabId: widget.tabId,
                         onSave: () => _handleSave(context),
@@ -275,7 +280,7 @@ class _RequestViewState extends State<RequestView> {
                           tabId: widget.tabId,
                           builder: (context, varContext) {
                             _syncBodyVarContext(varContext);
-                            return context.useUnifiedRequestTabs
+                            final editor = context.useUnifiedRequestTabs
                                 ? UnifiedRequestPanel(
                                     tabId: widget.tabId,
                                     bodyController: _bodyController,
@@ -334,6 +339,15 @@ class _RequestViewState extends State<RequestView> {
                                       );
                                     },
                                   );
+                            if (!widget.independentSections) return editor;
+                            // Keep the right editor on its own section.
+                            return ChangeNotifierProvider<RequestSectionIndex>(
+                              create: (_) => RequestSectionIndex()
+                                ..value = context
+                                    .read<RequestSectionIndex>()
+                                    .value,
+                              child: editor,
+                            );
                           },
                         ),
                       ),
@@ -392,14 +406,11 @@ class _RequestViewState extends State<RequestView> {
 
     if (savedNode != null) {
       collectionsBloc.add(
-        UpdateNodeRequest(
-          tab.collectionNodeId!,
-          tab.config.copyWith(),
-        ),
+        UpdateNodeRequest(tab.collectionNodeId!, tab.config.copyWith()),
       );
       showAppSnackBar(
         context,
-        'REQUEST UPDATED!',
+        context.l10n.requestUpdated,
         duration: const Duration(seconds: 1),
       );
       return;
@@ -409,9 +420,7 @@ class _RequestViewState extends State<RequestView> {
       // Node was deleted while the tab was open — drop the stale link
       // (copyWith's sentinel pattern lets `null` actually clear the fields).
       tabsBloc.add(
-        UpdateTab(
-          tab.copyWith(collectionNodeId: null, collectionName: null),
-        ),
+        UpdateTab(tab.copyWith(collectionNodeId: null, collectionName: null)),
       );
     }
     _showSaveDialog(context, tab);
@@ -423,9 +432,9 @@ class _RequestViewState extends State<RequestView> {
     unawaited(
       NamePromptDialog.show(
         context,
-        title: 'SAVE TO COLLECTION',
-        initialText: 'NEW REQUEST',
-        hintText: 'REQUEST NAME',
+        title: context.l10n.saveCollection,
+        initialText: context.l10n.newRequest,
+        hintText: context.l10n.requestName,
         onConfirm: (name) {
           // Generate the node id at the call site so the open tab can link to
           // the new node immediately (otherwise it stays unlinked: shows dirty,

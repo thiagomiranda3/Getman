@@ -7,16 +7,16 @@
 // reimplement picker/snackbar logic per feature. saveJsonFileWithFeedback
 // (and the underlying saveTextFileWithFeedback) take an `allowedExtensions`
 // param (default `['json']`); the response body's Save action passes
-// `['json','txt']`. On web the picker's `bytes:` already triggers the
-// download, so the redundant `File(...).writeAsString` is skipped behind a
-// `kIsWeb` guard.
+// `['json','txt']`. The picker writes the bytes on all platforms.
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Shared plumbing for the Postman-compatible JSON import/export flows
 /// (collections and environments). Both features pick `.json` files, map them
@@ -38,27 +38,53 @@ String? importSummaryMessage({
   required int importedCount,
   required List<String> failures,
   required String noun,
+  AppLocalizations? localizations,
 }) {
+  final strings = localizations ?? english;
   if (failures.isNotEmpty) {
     return importedCount == 0
-        ? 'Import failed: ${failures.join('; ')}'
-        : 'Imported $importedCount $noun(s). Skipped: ${failures.join('; ')}';
+        ? strings.importFailed(failures.join('; '))
+        : strings.importedWithFailures(
+            importedCount,
+            failures.join('; '),
+            noun,
+          );
   }
-  if (importedCount > 0) return 'Imported $importedCount $noun(s).';
+  if (importedCount > 0) return strings.imported(importedCount, noun);
   return null;
 }
 
-/// Reads a picked file's content, preferring in-memory bytes (web) over path.
+/// Read through the platform adapter, including browser blobs and content URIs.
 Future<String?> readPickedFile(PlatformFile file) async {
-  final bytes = file.bytes;
-  if (bytes != null) {
+  try {
+    final bytes = await file.readAsBytes();
     return bytes.length <= 64 * 1024
         ? utf8.decode(bytes)
-        : compute(_decodeUtf8, bytes, debugLabel: 'import.decodeText');
+        : await compute(_decodeUtf8, bytes, debugLabel: 'import.decodeText');
+    // A platform adapter can expose a selection without a byte reader.
+    // ignore: avoid_catching_errors
+  } on UnsupportedError {
+    return null;
   }
-  final path = file.path;
-  if (path != null) return File(path).readAsString();
-  return null;
+}
+
+Future<String?> _saveFile({
+  required String dialogTitle,
+  required String fileName,
+  required List<String> allowedExtensions,
+  required Uint8List bytes,
+}) async {
+  final uri = await FilePicker.saveFile(
+    dialogTitle: dialogTitle,
+    fileName: fileName,
+    bytes: bytes,
+    darwinOptions: DarwinOptions(saveExtensions: allowedExtensions),
+    windowsOptions: WindowsOptions(saveExtensions: allowedExtensions),
+    linuxOptions: LinuxOptions(saveExtensions: allowedExtensions),
+  );
+  if (uri == null) return null;
+  // A browser data URI may contain the entire export, including secrets.
+  return uri.scheme == 'file' ? uri.toFilePath() : fileName;
 }
 
 /// Prompts for a destination and writes [content] there. Shows the outcome in a
@@ -70,29 +96,28 @@ Future<void> saveTextFileWithFeedback(
   required String dialogTitle,
   List<String> allowedExtensions = const ['json'],
 }) async {
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     final text = await content;
     final bytes = text.length <= 64 * 1024
         ? utf8.encode(text)
         : await compute(_encodeUtf8, text, debugLabel: 'export.encodeText');
-    final path = await FilePicker.saveFile(
+    final path = await _saveFile(
       dialogTitle: dialogTitle,
       fileName: fileName,
-      type: FileType.custom,
       allowedExtensions: allowedExtensions,
       bytes: bytes,
     );
     if (path == null) return;
-    // On desktop saveFile only returns the chosen path; the write is ours.
-    // On web the bytes parameter already triggered the download.
-    if (!kIsWeb) {
-      await File(path).writeAsBytes(bytes);
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.exportedTo(path));
     }
-    messenger?.showSnackBar(SnackBar(content: Text('Exported to $path')));
   } on Object catch (e) {
-    debugPrint('Export failed: $e');
-    messenger?.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+    debugPrint(strings.exportFailed(e));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.exportFailed(e));
+    }
   }
 }
 
@@ -122,23 +147,24 @@ Future<void> saveBytesFileWithFeedback(
   required String dialogTitle,
   List<String> allowedExtensions = const ['bin'],
 }) async {
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    final path = await FilePicker.saveFile(
+    final path = await _saveFile(
       dialogTitle: dialogTitle,
       fileName: fileName,
-      type: FileType.custom,
       allowedExtensions: allowedExtensions,
       bytes: bytes,
     );
     if (path == null) return;
-    if (!kIsWeb) {
-      await File(path).writeAsBytes(bytes);
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.savedTo(path));
     }
-    messenger?.showSnackBar(SnackBar(content: Text('Saved to $path')));
   } on Object catch (e) {
-    debugPrint('Save failed: $e');
-    messenger?.showSnackBar(SnackBar(content: Text('Save failed: $e')));
+    debugPrint(strings.saveFailed(e));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.saveFailed(e));
+    }
   }
 }
 
@@ -152,29 +178,30 @@ Future<void> importJsonFilesWithFeedback<T>(
   required void Function(List<T> imported) onImported,
   required String noun,
 }) async {
+  final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final FilePickerResult? result;
+  final List<PlatformFile> result;
   try {
     result = await FilePicker.pickFiles(
-      allowMultiple: true,
       type: FileType.custom,
       allowedExtensions: ['json'],
-      withData: true,
     );
   } on Object catch (e) {
-    debugPrint('File picker failed: $e');
-    messenger?.showSnackBar(SnackBar(content: Text('Import failed: $e')));
+    debugPrint(strings.pickerFailed(e));
+    if (messenger != null) {
+      showAppSnackBarVia(messenger, strings.importFailed(e));
+    }
     return;
   }
-  if (result == null || result.files.isEmpty) return;
+  if (result.isEmpty) return;
 
   final imported = <T>[];
   final failures = <String>[];
-  for (final file in result.files) {
+  for (final file in result) {
     try {
       final content = await readPickedFile(file);
       if (content == null) {
-        failures.add('${file.name}: unable to read file');
+        failures.add(strings.unreadable(file.name));
         continue;
       }
       imported.addAll(
@@ -191,12 +218,13 @@ Future<void> importJsonFilesWithFeedback<T>(
     onImported(imported);
   }
   final message = importSummaryMessage(
+    localizations: strings,
     importedCount: imported.length,
     failures: failures,
     noun: noun,
   );
-  if (message != null) {
-    messenger?.showSnackBar(SnackBar(content: Text(message)));
+  if (message != null && messenger != null) {
+    showAppSnackBarVia(messenger, message);
   }
 }
 

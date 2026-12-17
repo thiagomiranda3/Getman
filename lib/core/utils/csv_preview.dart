@@ -11,7 +11,7 @@ const kCsvPreviewRows = 500;
 
 @immutable
 class CsvPreview {
-  const CsvPreview({required this.rows, required this.totalBodyRows});
+  const new({required this.rows, required this.totalBodyRows});
 
   final List<List<String>> rows;
   final int totalBodyRows;
@@ -23,12 +23,10 @@ Future<CsvPreview> loadCsvPreview(Uint8List bytes) =>
 /// Chunked parser, public for deterministic boundary regression tests.
 CsvPreview parseCsvPreview(Uint8List bytes) {
   final collector = _PreviewSink();
-  final csvSink = const CsvDecoder(
-    fieldDelimiter: ',',
-  ).startChunkedConversion(collector);
-  final utf8Sink = const Utf8Decoder(
-    allowMalformed: true,
-  ).startChunkedConversion(csvSink);
+  final csvSink = const CsvDecoder(fieldDelimiter: ',')
+      .startChunkedConversion(collector);
+  final utf8Sink = const Utf8Decoder(allowMalformed: true)
+      .startChunkedConversion(csvSink);
   const chunkSize = 16384;
   for (var start = 0; start < bytes.length; start += chunkSize) {
     final end = (start + chunkSize).clamp(0, bytes.length);

@@ -33,9 +33,8 @@ void main() {
     await sendTo($, server.url('/copyable'));
     await waitForStatus($, 200);
 
-    await $(
-      find.byTooltip('Copy response'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(find.byTooltip('Copy response'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
     // The native clipboard reply is asynchronous and need not schedule a frame
     // before pumpAndSettle returns. Wait for the user-visible acknowledgement.
     await $('Response copied').waitUntilVisible();
@@ -83,6 +82,8 @@ void main() {
     // First response: {"value": 1} → capture as an example.
     await sendTo($, server.url('/cmp'));
     await waitForStatus($, 200);
+    await $(const ValueKey('response_more_actions')).tap();
+    await $.pumpAndSettle();
     await $(const ValueKey('save_as_example_button')).tap();
     await $.pumpAndSettle();
     await enterPromptText($, 'BaseLine');
@@ -98,6 +99,8 @@ void main() {
     await pumpFrames($);
 
     // Compare current (value 2) against the BaseLine example (value 1).
+    await $(const ValueKey('response_more_actions')).tap();
+    await $.pumpAndSettle();
     await $(const ValueKey('compare_response_button')).tap();
     await $.pumpAndSettle();
     await $('BaseLine').tap();

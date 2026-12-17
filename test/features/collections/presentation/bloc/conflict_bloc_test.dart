@@ -10,7 +10,7 @@ import 'package:getman/features/collections/presentation/bloc/conflict_event.dar
 import 'package:getman/features/collections/presentation/bloc/conflict_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockService extends Mock implements ConflictService {}
+class _MockService extends Mock implements ConflictService;
 
 void main() {
   const root = '/ws';
@@ -39,9 +39,8 @@ void main() {
   blocTest<ConflictBloc, ConflictState>(
     'LoadConflicts populates the batch as ready',
     build: () {
-      when(
-        () => service.currentConflicts(root),
-      ).thenAnswer((_) async => const [conflictA, conflictB]);
+      when(() => service.currentConflicts(root))
+          .thenAnswer((_) async => const [conflictA, conflictB]);
       return ConflictBloc(service: service);
     },
     act: (b) => b.add(const LoadConflicts(root)),
@@ -122,9 +121,8 @@ void main() {
           authorEmail: any(named: 'authorEmail'),
         ),
       ).thenAnswer((_) async => RebaseStep.moreConflicts);
-      when(
-        () => service.currentConflicts(root),
-      ).thenAnswer((_) async => const [conflictB]);
+      when(() => service.currentConflicts(root))
+          .thenAnswer((_) async => const [conflictB]);
       return ConflictBloc(service: service);
     },
     act: (b) => b.add(const ResolveAndContinue(root, resolutions)),
@@ -170,42 +168,38 @@ void main() {
     ],
   );
 
-  test(
-    'ResolveAndContinue only reads the next batch after continueRebase '
-    'completes',
-    () async {
-      // Non-vacuous: gate continueRebase open so currentConflicts must not
-      // have run yet while it's pending. Removing the await-order in the
-      // handler (e.g. firing both calls concurrently) would let
-      // currentConflicts run before the gate completes, which the
-      // verifyNever below catches.
-      final gate = Completer<RebaseStep>();
-      when(() => service.resolve(root, any())).thenAnswer((_) async {});
-      when(
-        () => service.continueRebase(
-          root,
-          authorName: any(named: 'authorName'),
-          authorEmail: any(named: 'authorEmail'),
-        ),
-      ).thenAnswer((_) => gate.future);
-      when(
-        () => service.currentConflicts(root),
-      ).thenAnswer((_) async => const [conflictB]);
-      final bloc = ConflictBloc(service: service)
-        ..add(const ResolveAndContinue(root, resolutions));
-      await Future<void>.delayed(Duration.zero);
-      // continueRebase is in flight — currentConflicts must not have run.
-      verifyNever(() => service.currentConflicts(root));
+  test('ResolveAndContinue only reads the next batch after continueRebase '
+      'completes', () async {
+    // Non-vacuous: gate continueRebase open so currentConflicts must not
+    // have run yet while it's pending. Removing the await-order in the
+    // handler (e.g. firing both calls concurrently) would let
+    // currentConflicts run before the gate completes, which the
+    // verifyNever below catches.
+    final gate = Completer<RebaseStep>();
+    when(() => service.resolve(root, any())).thenAnswer((_) async {});
+    when(
+      () => service.continueRebase(
+        root,
+        authorName: any(named: 'authorName'),
+        authorEmail: any(named: 'authorEmail'),
+      ),
+    ).thenAnswer((_) => gate.future);
+    when(() => service.currentConflicts(root))
+        .thenAnswer((_) async => const [conflictB]);
+    final bloc = ConflictBloc(service: service)
+      ..add(const ResolveAndContinue(root, resolutions));
+    await Future<void>.delayed(Duration.zero);
+    // continueRebase is in flight — currentConflicts must not have run.
+    verifyNever(() => service.currentConflicts(root));
 
-      gate.complete(RebaseStep.moreConflicts);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+    gate.complete(RebaseStep.moreConflicts);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      verify(() => service.currentConflicts(root)).called(1);
-      expect(bloc.state.status, ConflictStatus.ready);
-      expect(bloc.state.batch, 1);
-      await bloc.close();
-    },
-  );
+    verify(() => service.currentConflicts(root)).called(1);
+    expect(bloc.state.status, ConflictStatus.ready);
+    expect(bloc.state.batch, 1);
+    await bloc.close();
+  });
 
   blocTest<ConflictBloc, ConflictState>(
     'AbortRebase aborts and emits done',

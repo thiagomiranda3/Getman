@@ -1,7 +1,7 @@
 // The single AppDecoration.wrapInteractive implementation shared by every
 // theme (see the class doc below) — a uniform tap-press feel across themes.
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Subtle, theme-agnostic press feedback: a quick opacity dim + tiny scale
 /// on tap.
@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 /// [GestureDetector] with no animation. All themes share this widget as their
 /// `AppDecoration.wrapInteractive` implementation.
 class SubtlePress extends StatefulWidget {
-  const SubtlePress({
+  const new({
     required this.child,
     super.key,
     this.onTap,

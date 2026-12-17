@@ -130,9 +130,7 @@ void main() {
       expect(out, contains("form.append('field', 'v');"));
       expect(
         out,
-        contains(
-          "// form.append('pic', fs.createReadStream('/tmp/pic.png'));",
-        ),
+        contains("// form.append('pic', fs.createReadStream('/tmp/pic.png'));"),
       );
       expect(out, contains('data: form,'));
       expect(out, contains('...form.getHeaders()'));

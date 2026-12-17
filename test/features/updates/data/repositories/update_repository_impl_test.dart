@@ -4,7 +4,7 @@ import 'package:getman/features/updates/data/repositories/update_repository_impl
 import 'package:getman/features/updates/domain/entities/release_info.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockDataSource extends Mock implements GithubReleaseDataSource {}
+class _MockDataSource extends Mock implements GithubReleaseDataSource;
 
 void main() {
   setUpAll(() => registerFallbackValue(UpdatePlatform.macos));

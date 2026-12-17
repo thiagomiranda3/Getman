@@ -9,7 +9,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 
 class CollectionsRepositoryImpl implements CollectionsRepository {
-  CollectionsRepositoryImpl(this.localDataSource);
+  new(this.localDataSource);
   final CollectionsLocalDataSource localDataSource;
 
   /// Snapshot of the roots last written to disk, by id. Lets [saveCollections]

@@ -6,10 +6,10 @@
 // leak its socket into a ghost session. Moves between panels (same id union)
 // stay silent. Recording fakes capture the exact events dispatched.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/tab_close_teardown_listener.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
@@ -26,7 +26,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 /// Controllable TabsBloc: tests seed an initial state and push follow-ups so
 /// the listener's prev/next comparison is driven directly.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   void push(TabsState next) => emit(next);
 
@@ -41,7 +41,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 /// exact teardown event the listener dispatches (or that none was).
 class _RecordingRealtimeBloc extends Bloc<RealtimeEvent, RealtimeState>
     implements RealtimeBloc {
-  _RecordingRealtimeBloc(super.initialState);
+  new(super._state);
 
   final added = <RealtimeEvent>[];
 
@@ -50,7 +50,7 @@ class _RecordingRealtimeBloc extends Bloc<RealtimeEvent, RealtimeState>
 }
 
 class _RecordingMcpBloc extends Bloc<McpEvent, McpState> implements McpBloc {
-  _RecordingMcpBloc(super.initialState);
+  new(super._state);
 
   final added = <McpEvent>[];
 
@@ -204,9 +204,7 @@ void main() {
       await pumpListener(tester);
 
       // Whole panel closes; nothing survives.
-      tabsBloc.push(
-        _panelsState([_panel('p1', [])]),
-      );
+      tabsBloc.push(_panelsState([_panel('p1', [])]));
       await tester.pump();
 
       expect(realtimeBloc.added, const [
@@ -230,9 +228,7 @@ void main() {
         ]),
       );
       await tester.pump();
-      tabsBloc.push(
-        _panelsState([_panel('p1', [])]),
-      );
+      tabsBloc.push(_panelsState([_panel('p1', [])]));
       await tester.pump();
 
       expect(realtimeBloc.added, const [

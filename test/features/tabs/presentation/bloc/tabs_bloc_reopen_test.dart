@@ -17,13 +17,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   late MockTabsRepository repository;
@@ -93,13 +93,53 @@ void main() {
   }) async {
     final bloc = buildBloc();
     when(() => repository.getPanels()).thenAnswer((_) async => panels);
-    when(
-      () => repository.getActivePanelId(),
-    ).thenAnswer((_) async => active ?? panels.first.id);
+    when(() => repository.getActivePanelId())
+        .thenAnswer((_) async => active ?? panels.first.id);
     bloc.add(const LoadTabs());
     await bloc.stream.firstWhere((s) => !s.isLoading && s.panels.isNotEmpty);
     return bloc;
   }
+
+  test('pins stay first across reorder, bulk closes and reopen', () async {
+    final bloc = await buildSeededBloc([
+      panel('p', [tab('a'), tab('b'), tab('c')]),
+    ]);
+    addTearDown(bloc.close);
+    bloc.add(const ToggleTabPin('c'));
+    final pinned = await bloc.stream.first;
+    expect(pinned.tabs.first.isPinned, isTrue);
+    expect(pinned.activeIndex, 1);
+    bloc
+      ..add(const ReorderTabs(0, 2))
+      ..add(const CloseOtherTabs('b'));
+    final closed = await bloc.stream.first;
+    expect(closed.tabs.map((t) => t.tabId), ['c', 'b']);
+    bloc.add(const ReopenClosedTab());
+    final restored = await bloc.stream.first;
+    expect(restored.tabs.map((t) => t.tabId), ['c', 'a', 'b']);
+    bloc.add(const CloseTabsToTheLeft('b'));
+    expect((await bloc.stream.first).tabs.map((t) => t.tabId), ['c', 'b']);
+    bloc.add(const ToggleTabPin('c'));
+    expect((await bloc.stream.first).tabs.first.isPinned, isFalse);
+  });
+
+  test('split follows the focused side and collapses on close', () async {
+    final bloc = await buildSeededBloc([
+      panel('p', [tab('a'), tab('b'), tab('c')]),
+    ]);
+    addTearDown(bloc.close);
+    bloc.add(const SetSplitView('b'));
+    expect((await bloc.stream.first).splitRightId, 'b');
+    bloc.add(const ActivateTab('b'));
+    expect((await bloc.stream.first).activeIndex, 1);
+    bloc.add(const ActivateTab('c'));
+    final split = await bloc.stream.first;
+    expect(split.splitLeftId, 'a');
+    expect(split.splitRightId, 'c');
+    bloc.add(const RemoveTab('a'));
+    expect((await bloc.stream.first).isSplit, isFalse);
+    expect(bloc.state.activePanel?.activeTabId, 'c');
+  });
 
   group('ReopenClosedTab', () {
     test(
@@ -180,11 +220,11 @@ void main() {
       bloc.add(const ReopenClosedTab()); // pops t1
       await bloc.stream.firstWhere((s) => s.tabs.length == 3);
 
-      expect(
-        bloc.state.tabs.map((t) => t.tabId).toList(),
-        ['t1', 't2', 't3'],
-        reason: 'stored strip indices restore the original order',
-      );
+      expect(bloc.state.tabs.map((t) => t.tabId).toList(), [
+        't1',
+        't2',
+        't3',
+      ], reason: 'stored strip indices restore the original order');
     });
 
     test('stack keeps at most 10 — the oldest close is evicted', () async {
@@ -254,58 +294,55 @@ void main() {
       },
     );
 
-    test(
-      'DIRTY reopen: a DISCARDed dirty snapshot restores as its own tab '
-      'instead of being silently swallowed by the clean tab reopened '
-      'meanwhile (FIX I5)',
-      () async {
-        // Closed with edited (dirty) content — this is what DISCARD pushes.
-        const dirty = HttpRequestTabEntity(
-          tabId: 'tL',
-          config: HttpRequestConfigEntity(id: 'cfgL', url: 'https://edited'),
+    test('DIRTY reopen: a DISCARDed dirty snapshot restores as its own tab '
+        'instead of being silently swallowed by the clean tab reopened '
+        'meanwhile (FIX I5)', () async {
+      // Closed with edited (dirty) content — this is what DISCARD pushes.
+      const dirty = HttpRequestTabEntity(
+        tabId: 'tL',
+        config: HttpRequestConfigEntity(id: 'cfgL', url: 'https://edited'),
+        collectionNodeId: 'node1',
+        collectionName: 'GetUsers',
+      );
+      final bloc = await buildSeededBloc([
+        panel('p1', [tab('t1'), dirty]),
+      ]);
+      addTearDown(bloc.close);
+
+      bloc.add(const RemoveTab('tL'));
+      await bloc.stream.firstWhere((s) => s.tabs.length == 1);
+
+      // The user re-opens the same node from the tree — clean, unedited
+      // config (same id, but the ORIGINAL url, not the discarded edit).
+      bloc.add(
+        const AddTab(
+          config: HttpRequestConfigEntity(id: 'cfgL'),
           collectionNodeId: 'node1',
           collectionName: 'GetUsers',
-        );
-        final bloc = await buildSeededBloc([
-          panel('p1', [tab('t1'), dirty]),
-        ]);
-        addTearDown(bloc.close);
+        ),
+      );
+      await bloc.stream.firstWhere((s) => s.tabs.length == 2);
 
-        bloc.add(const RemoveTab('tL'));
-        await bloc.stream.firstWhere((s) => s.tabs.length == 1);
+      bloc.add(const ReopenClosedTab());
+      await bloc.stream.firstWhere((s) => s.tabs.length == 3);
 
-        // The user re-opens the same node from the tree — clean, unedited
-        // config (same id, but the ORIGINAL url, not the discarded edit).
-        bloc.add(
-          const AddTab(
-            config: HttpRequestConfigEntity(id: 'cfgL'),
-            collectionNodeId: 'node1',
-            collectionName: 'GetUsers',
-          ),
-        );
-        await bloc.stream.firstWhere((s) => s.tabs.length == 2);
-
-        bloc.add(const ReopenClosedTab());
-        await bloc.stream.firstWhere((s) => s.tabs.length == 3);
-
-        final forNode = bloc.state.tabs.where(
-          (t) => t.collectionNodeId == 'node1',
-        );
-        expect(
-          forNode,
-          hasLength(2),
-          reason:
-              'the dirty snapshot must restore as ITS OWN tab, not '
-              'silently dedup into the clean one — that would destroy the '
-              'discarded edit with no way to recover it',
-        );
-        expect(
-          forNode.map((t) => t.config.url),
-          containsAll(<String>['https://edited', '']),
-          reason: 'both the dirty content and the clean tab must survive',
-        );
-      },
-    );
+      final forNode = bloc.state.tabs.where(
+        (t) => t.collectionNodeId == 'node1',
+      );
+      expect(
+        forNode,
+        hasLength(2),
+        reason:
+            'the dirty snapshot must restore as ITS OWN tab, not '
+            'silently dedup into the clean one — that would destroy the '
+            'discarded edit with no way to recover it',
+      );
+      expect(
+        forNode.map((t) => t.config.url),
+        containsAll(<String>['https://edited', '']),
+        reason: 'both the dirty content and the clean tab must survive',
+      );
+    });
   });
 
   // The stack is intentionally NOT persisted (in-memory only, lost on quit —

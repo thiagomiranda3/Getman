@@ -4,7 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 
 class ScriptSnippet extends Equatable {
-  const ScriptSnippet({
+  const new({
     required this.id,
     required this.title,
     required this.phase,
@@ -30,7 +30,7 @@ class ScriptSnippet extends Equatable {
 }
 
 class ScriptSnippets {
-  ScriptSnippets._();
+  new _();
   static const all = <ScriptSnippet>[
     ScriptSnippet(
       id: 'jwt-session',

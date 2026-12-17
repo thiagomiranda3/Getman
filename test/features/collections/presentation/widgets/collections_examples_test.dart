@@ -2,11 +2,11 @@
 // with examples shows a count + expand chevron; expanding reveals the example
 // rows; tapping one opens it as a tab with its captured response shown.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -29,22 +29,22 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
 class MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
-class MockReviewService extends Mock implements ReviewService {}
+class MockReviewService extends Mock implements ReviewService;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   late MockCollectionsRepository collectionsRepo;
@@ -67,9 +67,8 @@ void main() {
     collectionsRepo = MockCollectionsRepository();
     tabsRepo = MockTabsRepository();
     sendUseCase = MockSendRequestUseCase();
-    when(
-      () => collectionsRepo.getCollections(),
-    ).thenAnswer((_) async => const []);
+    when(() => collectionsRepo.getCollections())
+        .thenAnswer((_) async => const []);
     when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
     when(() => tabsRepo.getTabs()).thenAnswer((_) async => const []);
     when(() => tabsRepo.saveTabs(any())).thenAnswer((_) async {});
@@ -82,9 +81,7 @@ void main() {
     when(() => tabsRepo.getActivePanelId()).thenAnswer((_) async => null);
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => tabsRepo.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   final example = SavedExampleEntity(
@@ -134,9 +131,8 @@ void main() {
     addTearDown(tabsBloc.close);
 
     final settingsBloc = MockSettingsBloc();
-    when(() => settingsBloc.state).thenReturn(
-      const SettingsState(settings: SettingsEntity()),
-    );
+    when(() => settingsBloc.state)
+        .thenReturn(const SettingsState(settings: SettingsEntity()));
     when(() => settingsBloc.stream).thenAnswer((_) => const Stream.empty());
 
     await tester.pumpWidget(

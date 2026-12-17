@@ -5,7 +5,7 @@
 /// strings, nums, bools, null). Enough for OpenAPI output — not a general
 /// YAML library. Zero dependencies.
 class YamlEmitter {
-  YamlEmitter._();
+  new _();
 
   static String emit(Object? value) {
     final buf = StringBuffer();

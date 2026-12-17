@@ -2,6 +2,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
 
 void main() {
+  test('index normalizes once and preserves ties, duplicates and scopes', () {
+    const items = ['Água', 'GET', 'get', 'Água', 'GET'];
+    var reads = 0;
+    final index = FuzzyIndex(items, (s) {
+      reads++;
+      return s;
+    });
+    for (final q in ['', 'G', 'gt', 'áG', 'x', ' ']) {
+      expect(index.search(q), FuzzyMatcher.filter(q, items, (s) => s));
+      expect(
+        index.search(q, include: (s) => s != 'GET'),
+        FuzzyMatcher.filter(q, items.where((s) => s != 'GET'), (s) => s),
+      );
+    }
+    expect(reads, items.length);
+  });
+
   group('score', () {
     test('empty query matches everything with score 0', () {
       expect(FuzzyMatcher.score('', 'anything'), 0);

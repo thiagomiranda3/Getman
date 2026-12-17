@@ -33,7 +33,7 @@ Future<StorageConnection> openStorageConnection(String? settingsPath) async {
 }
 
 class _IsolateStorageConnection extends StorageConnection {
-  _IsolateStorageConnection(this.path);
+  new(this.path);
   final String path;
   final _responses = ReceivePort();
   final _ready = Completer<void>();

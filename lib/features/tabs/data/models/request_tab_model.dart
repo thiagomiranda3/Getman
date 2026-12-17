@@ -18,34 +18,37 @@ part 'request_tab_model.g.dart';
 
 @HiveType(typeId: 2)
 class HttpRequestTabModel extends HiveObject {
-  HttpRequestTabModel({
+  new({
     required this.config,
     this.responseBody,
     this.responseHeaders,
     this.statusCode,
     this.durationMs,
     this.isSending = false,
+    this.isPinned = false,
+    this.timingUs,
     this.collectionNodeId,
     this.collectionName,
     String? tabId,
     this.responseHistory,
   }) : tabId = tabId ?? const Uuid().v4();
 
-  factory HttpRequestTabModel.fromEntity(HttpRequestTabEntity entity) =>
-      HttpRequestTabModel(
-        config: HttpRequestConfig.fromEntity(entity.config),
-        responseBody: entity.response?.body,
-        responseHeaders: entity.response?.headers,
-        statusCode: entity.response?.statusCode,
-        durationMs: entity.response?.durationMs,
-        isSending: entity.isSending,
-        collectionNodeId: entity.collectionNodeId,
-        collectionName: entity.collectionName,
-        tabId: entity.tabId,
-        responseHistory: entity.responseHistory
-            .map(StoredResponseModel.fromEntity)
-            .toList(),
-      );
+  factory fromEntity(HttpRequestTabEntity entity) => HttpRequestTabModel(
+    config: HttpRequestConfig.fromEntity(entity.config),
+    responseBody: entity.response?.body,
+    responseHeaders: entity.response?.headers,
+    statusCode: entity.response?.statusCode,
+    durationMs: entity.response?.durationMs,
+    isSending: entity.isSending,
+    isPinned: entity.isPinned,
+    timingUs: entity.response?.timingUs,
+    collectionNodeId: entity.collectionNodeId,
+    collectionName: entity.collectionName,
+    tabId: entity.tabId,
+    responseHistory: entity.responseHistory
+        .map(StoredResponseModel.fromEntity)
+        .toList(),
+  );
   @HiveField(0)
   HttpRequestConfig config;
 
@@ -79,6 +82,12 @@ class HttpRequestTabModel extends HiveObject {
   @HiveField(9)
   List<StoredResponseModel>? responseHistory;
 
+  @HiveField(10, defaultValue: false)
+  bool isPinned;
+
+  @HiveField(11)
+  List<int>? timingUs;
+
   HttpRequestTabEntity toEntity() => HttpRequestTabEntity(
     config: config.toEntity(),
     // The Hive layout keeps the four response columns flat (typeId 2 is
@@ -90,8 +99,10 @@ class HttpRequestTabModel extends HiveObject {
             body: responseBody ?? '',
             headers: responseHeaders ?? const {},
             durationMs: durationMs ?? 0,
+            timingUs: timingUs ?? const [],
           ),
     isSending: isSending,
+    isPinned: isPinned,
     collectionNodeId: collectionNodeId,
     collectionName: collectionName,
     tabId: tabId,

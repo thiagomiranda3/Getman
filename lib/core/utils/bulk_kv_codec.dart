@@ -23,7 +23,7 @@ typedef BulkKvRow = ({String key, String value, bool disabled});
 /// canonical value exactly as the row editor already does, so bulk and row
 /// paths produce identical canonical values.
 class BulkKvCodec {
-  const BulkKvCodec._();
+  const new _();
 
   static const String _disabledPrefix = '//';
 

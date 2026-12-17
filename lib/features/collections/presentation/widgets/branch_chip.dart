@@ -15,9 +15,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -35,6 +35,7 @@ import 'package:getman/features/collections/presentation/widgets/review_changes_
 import 'package:getman/features/collections/presentation/widgets/stash_list_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// How often the chip auto-fetches remote-tracking refs in the background, so
 /// ahead/behind counts stay fresh without the user remembering to pull.
@@ -51,7 +52,7 @@ const Duration kAutoFetchInterval = Duration(minutes: 5);
 /// [LoadBranchStatus] in a post-frame callback and refresh it whenever the
 /// Hive → disk mirror lands (mirroring `ReviewChangesButton`).
 class BranchChip extends StatefulWidget {
-  const BranchChip({super.key});
+  const new({super.key});
 
   @override
   State<BranchChip> createState() => _BranchChipState();
@@ -181,12 +182,15 @@ class _BranchChipState extends State<BranchChip> {
 
     return PopupMenuButton<String>(
       key: const ValueKey('branch_chip'),
-      tooltip: 'Branch & sync',
+      tooltip: context.l10n.branchSync,
+      position: PopupMenuPosition.under,
+      offset: Offset(0, layout.tabSpacing),
       enabled: !state.isBusy,
       onSelected: (value) => _onSelected(context, root, branch, value),
       itemBuilder: (context) => [
         for (final b in branch.branches)
           PopupMenuItem<String>(
+            height: layout.controlHeight,
             value: 'switch:$b',
             child: Row(
               children: [
@@ -195,53 +199,57 @@ class _BranchChipState extends State<BranchChip> {
                   size: layout.smallIconSize,
                 ),
                 SizedBox(width: layout.tabSpacing),
-                Text(b),
+                Flexible(child: Text(b, overflow: TextOverflow.ellipsis)),
               ],
             ),
           ),
-        const PopupMenuDivider(),
-        const PopupMenuItem<String>(
+        PopupMenuDivider(height: layout.controlSpacing),
+        PopupMenuItem<String>(
+          height: layout.controlHeight,
           value: 'new',
-          child: Text('NEW BRANCH…'),
+          child: Text(context.l10n.newBranchMenu),
         ),
-        const PopupMenuItem<String>(
-          key: ValueKey('branch_menu_pull'),
+        PopupMenuDivider(height: layout.controlSpacing),
+        PopupMenuItem<String>(
+          height: layout.controlHeight,
+          key: const ValueKey('branch_menu_pull'),
           value: 'pull',
-          child: Text('PULL (REBASE)'),
-        ),
-        const PopupMenuItem<String>(
-          key: ValueKey('branch_menu_push'),
-          value: 'push',
-          child: Text('PUSH'),
+          child: Text(context.l10n.pull),
         ),
         PopupMenuItem<String>(
+          height: layout.controlHeight,
+          key: const ValueKey('branch_menu_push'),
+          value: 'push',
+          child: Text(context.l10n.push),
+        ),
+        PopupMenuItem<String>(
+          height: layout.controlHeight,
           value: 'stashes',
-          child: Text('STASHES (${branch.stashCount})'),
+          child: Text(context.l10n.stashCount(branch.stashCount)),
         ),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
+          height: layout.controlHeight,
           value: 'prs',
-          child: Text('PULL REQUESTS…'),
+          child: Text(context.l10n.pullRequestsMenu),
         ),
-        const PopupMenuItem<String>(
-          key: ValueKey('branch_menu_fetch'),
+        PopupMenuItem<String>(
+          height: layout.controlHeight,
+          key: const ValueKey('branch_menu_fetch'),
           value: 'fetch',
-          child: Text('FETCH'),
+          child: Text(context.l10n.fetch),
         ),
       ],
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+        padding: EdgeInsets.symmetric(
+          horizontal: layout.tabSpacing,
+          vertical: layout.inputPaddingVertical,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.call_split, size: layout.smallIconSize),
             SizedBox(width: layout.tabSpacing),
-            // Cap the name so a pathologically long branch cannot grow the
-            // chip past the panel and squeeze the (Expanded) header search
-            // field to zero — the chip is a non-flex child measured with
-            // unbounded main-axis width, so the ellipsis needs a bound to
-            // engage.
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: layout.sideMenuWidth),
+            Flexible(
               child: Text(
                 branch.current!,
                 overflow: TextOverflow.ellipsis,
@@ -296,7 +304,7 @@ class _BranchChipState extends State<BranchChip> {
         if (!_abortingViaChip) return;
         if (conflictState.status == ConflictStatus.done) {
           _abortingViaChip = false;
-          showAppSnackBar(context, 'Rebase aborted.');
+          showAppSnackBar(context, context.l10n.aborted);
           // The abort restored the pre-pull tree (which already matches
           // Hive — nothing to reload); only the branch status must be
           // re-read so this chip flips back to the normal one.
@@ -305,25 +313,25 @@ class _BranchChipState extends State<BranchChip> {
           _abortingViaChip = false;
           _showError(
             context,
-            conflictState.errorMessage ?? 'Aborting the rebase failed.',
+            conflictState.errorMessage ?? context.l10n.abortFailed,
           );
         }
       },
       child: PopupMenuButton<String>(
         key: const ValueKey('rebase_paused_chip'),
-        tooltip: 'Rebase paused on conflicts',
+        tooltip: context.l10n.pausedHint,
         enabled: !state.isBusy,
         onSelected: (value) => _onRebaseAction(context, root, value),
         itemBuilder: (context) => [
-          const PopupMenuItem<String>(
-            key: ValueKey('rebase_menu_resolve'),
+          PopupMenuItem<String>(
+            key: const ValueKey('rebase_menu_resolve'),
             value: 'resolve',
-            child: Text('RESOLVE CONFLICTS…'),
+            child: Text(context.l10n.resolveConflicts),
           ),
-          const PopupMenuItem<String>(
-            key: ValueKey('rebase_menu_abort'),
+          PopupMenuItem<String>(
+            key: const ValueKey('rebase_menu_abort'),
             value: 'abort',
-            child: Text('ABORT REBASE'),
+            child: Text(context.l10n.abortRebase),
           ),
         ],
         child: Padding(
@@ -338,7 +346,7 @@ class _BranchChipState extends State<BranchChip> {
               ),
               SizedBox(width: layout.tabSpacing),
               Text(
-                'REBASE PAUSED',
+                context.l10n.paused,
                 style: TextStyle(
                   fontSize: layout.fontSizeSmall,
                   fontWeight: context.appTypography.titleWeight,
@@ -364,11 +372,9 @@ class _BranchChipState extends State<BranchChip> {
         unawaited(
           ConfirmDialog.show(
             context,
-            title: 'ABORT REBASE',
-            message:
-                'Abort the paused rebase and restore the state from before '
-                'the pull? Conflict resolutions made so far are discarded.',
-            confirmLabel: 'ABORT REBASE',
+            title: context.l10n.abortRebase,
+            message: context.l10n.abortQuestion,
+            confirmLabel: context.l10n.abortRebase,
             onConfirm: () {
               // ConflictBloc silently DROPS events while an op is in flight
               // (_dropWhileBusy). Arming _abortingViaChip for a dropped event
@@ -376,10 +382,7 @@ class _BranchChipState extends State<BranchChip> {
               // transition would fire a phantom "Rebase aborted." — so tell
               // the user to retry instead of dispatching into the void.
               if (conflictBloc.state.isBusy) {
-                showAppSnackBar(
-                  context,
-                  'Another git operation is running — try again in a moment.',
-                );
+                showAppSnackBar(context, context.l10n.gitRunning);
                 return;
               }
               _abortingViaChip = true;
@@ -406,9 +409,9 @@ class _BranchChipState extends State<BranchChip> {
         unawaited(
           NamePromptDialog.show(
             context,
-            title: 'NEW BRANCH',
+            title: context.l10n.newBranch,
             hintText: 'feat/my-change',
-            confirmLabel: 'CREATE',
+            confirmLabel: context.l10n.create,
             onConfirm: (name) => bloc.add(CreateBranch(root, name)),
           ),
         );
@@ -480,9 +483,9 @@ class _BranchChipState extends State<BranchChip> {
   }) {
     return NamePromptDialog.show(
       context,
-      title: 'ADD REMOTE',
+      title: context.l10n.addRemote,
       hintText: 'https://github.com/you/repo.git',
-      confirmLabel: 'ADD REMOTE',
+      confirmLabel: context.l10n.addRemote,
       onConfirm: (url) {
         if (url.trim().isEmpty) return;
         onUrl(url.trim());
@@ -497,28 +500,26 @@ class _BranchChipState extends State<BranchChip> {
       showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('UNCOMMITTED CHANGES'),
-          content: const Text(
-            'Commit or stash your changes before switching branches.',
-          ),
+          title: Text(context.l10n.uncommittedTitle),
+          content: Text(context.l10n.commitFirst),
           actions: [
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
                 unawaited(ReviewChangesDialog.show(context, root: root));
               },
-              child: const Text('REVIEW CHANGES…'),
+              child: Text(context.l10n.reviewMenu),
             ),
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
                 bloc.add(StashChanges(root, 'Getman WIP'));
               },
-              child: const Text('STASH CHANGES'),
+              child: Text(context.l10n.stashChanges),
             ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('CANCEL'),
+              child: Text(context.l10n.cancel),
             ),
           ],
         ),
@@ -532,12 +533,12 @@ class _BranchChipState extends State<BranchChip> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           key: const ValueKey('branch_error_dialog'),
-          title: const Text('GIT ERROR'),
+          title: Text(context.l10n.gitError),
           content: SingleChildScrollView(child: Text(message)),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('CLOSE'),
+              child: Text(context.l10n.close),
             ),
           ],
         ),

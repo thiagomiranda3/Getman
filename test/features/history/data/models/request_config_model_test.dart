@@ -25,24 +25,21 @@ void main() {
       ]);
     });
 
-    test(
-      'MERGES legacy params after the existing URL query when both present '
-      "(regression: replace silently dropped the URL's own ?a=1)",
-      () {
-        final model = HttpRequestConfig(
-          id: 'id',
-          url: 'https://x.y/path?a=1',
-          params: {'fresh': '2'},
-        );
-        final entity = model.toEntity();
-        // The URL's own query survives, legacy map entries append after it.
-        expect(entity.url, 'https://x.y/path?a=1&fresh=2');
-        expect(entity.params, [
-          const QueryParamEntity(key: 'a', value: '1'),
-          const QueryParamEntity(key: 'fresh', value: '2'),
-        ]);
-      },
-    );
+    test('MERGES legacy params after the existing URL query when both present '
+        "(regression: replace silently dropped the URL's own ?a=1)", () {
+      final model = HttpRequestConfig(
+        id: 'id',
+        url: 'https://x.y/path?a=1',
+        params: {'fresh': '2'},
+      );
+      final entity = model.toEntity();
+      // The URL's own query survives, legacy map entries append after it.
+      expect(entity.url, 'https://x.y/path?a=1&fresh=2');
+      expect(entity.params, [
+        const QueryParamEntity(key: 'a', value: '1'),
+        const QueryParamEntity(key: 'fresh', value: '2'),
+      ]);
+    });
 
     test('passes URL through when legacy params is empty', () {
       final model = HttpRequestConfig(
@@ -95,30 +92,27 @@ void main() {
       expect(back.bodyFilePath, '/tmp/raw.bin');
     });
 
-    test(
-      'equality/dedup distinguishes body type + form fields (I2): two '
-      'requests with matching method+url+body but different body shape are '
-      'NOT deduped',
-      () {
-        final a = HttpRequestConfig(
-          id: 'a',
-          method: 'POST',
-          url: 'https://x.y',
-          body: 'b',
-        );
-        final b = HttpRequestConfig(
-          id: 'b',
-          method: 'POST',
-          url: 'https://x.y',
-          body: 'b',
-          bodyType: 'multipart',
-          formFields: [MultipartFieldModel(name: 'x')],
-        );
-        // method + url + body match, but body type + form fields differ →
-        // distinct requests, so history keeps both.
-        expect(a == b, isFalse);
-      },
-    );
+    test('equality/dedup distinguishes body type + form fields (I2): two '
+        'requests with matching method+url+body but different body shape are '
+        'NOT deduped', () {
+      final a = HttpRequestConfig(
+        id: 'a',
+        method: 'POST',
+        url: 'https://x.y',
+        body: 'b',
+      );
+      final b = HttpRequestConfig(
+        id: 'b',
+        method: 'POST',
+        url: 'https://x.y',
+        body: 'b',
+        bodyType: 'multipart',
+        formFields: [MultipartFieldModel(name: 'x')],
+      );
+      // method + url + body match, but body type + form fields differ →
+      // distinct requests, so history keeps both.
+      expect(a == b, isFalse);
+    });
   });
 
   group('request kind', () {
@@ -219,51 +213,45 @@ void main() {
       },
     );
 
-    test(
-      'bodyType alone distinguishes otherwise-identical requests',
-      () {
-        final raw = HttpRequestConfig(
-          id: 'a',
-          method: 'POST',
-          url: 'https://api.example.com/x',
-          body: '{"k":1}',
-        );
-        final gql = HttpRequestConfig(
-          id: 'b',
-          method: 'POST',
-          url: 'https://api.example.com/x',
-          body: '{"k":1}',
-          bodyType: 'graphql',
-        );
-        expect(raw == gql, isFalse);
-      },
-    );
+    test('bodyType alone distinguishes otherwise-identical requests', () {
+      final raw = HttpRequestConfig(
+        id: 'a',
+        method: 'POST',
+        url: 'https://api.example.com/x',
+        body: '{"k":1}',
+      );
+      final gql = HttpRequestConfig(
+        id: 'b',
+        method: 'POST',
+        url: 'https://api.example.com/x',
+        body: '{"k":1}',
+        bodyType: 'graphql',
+      );
+      expect(raw == gql, isFalse);
+    });
 
-    test(
-      'identical multipart requests still dedupe (value equality on the '
-      'form-field rows, not identity)',
-      () {
-        HttpRequestConfig make(String id) => HttpRequestConfig(
-          id: id,
-          method: 'POST',
-          url: 'https://api.example.com/form',
-          bodyType: 'multipart',
-          formFields: [
-            MultipartFieldModel(
-              name: 'file',
-              value: 'v',
-              isFile: true,
-              filePath: '/p',
-            ),
-            MultipartFieldModel(name: 'note', value: 'hi'),
-          ],
-        );
-        final a = make('a');
-        final b = make('b');
-        expect(a == b, isTrue);
-        expect(a.hashCode, b.hashCode);
-      },
-    );
+    test('identical multipart requests still dedupe (value equality on the '
+        'form-field rows, not identity)', () {
+      HttpRequestConfig make(String id) => HttpRequestConfig(
+        id: id,
+        method: 'POST',
+        url: 'https://api.example.com/form',
+        bodyType: 'multipart',
+        formFields: [
+          MultipartFieldModel(
+            name: 'file',
+            value: 'v',
+            isFile: true,
+            filePath: '/p',
+          ),
+          MultipartFieldModel(name: 'note', value: 'hi'),
+        ],
+      );
+      final a = make('a');
+      final b = make('b');
+      expect(a == b, isTrue);
+      expect(a.hashCode, b.hashCode);
+    });
 
     test('plain raw requests with an identical signature still dedupe', () {
       final a = HttpRequestConfig(

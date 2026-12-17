@@ -13,7 +13,7 @@ import 'package:getman/features/environments/presentation/bloc/environments_even
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
 
 class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
-  EnvironmentsBloc({
+  new({
     required this._getEnvironmentsUseCase,
     required this._saveEnvironmentsUseCase,
     required this._putEnvironmentUseCase,
@@ -49,7 +49,7 @@ class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
   @override
   Future<void> close() async {
     await _subscription?.cancel();
-    return super.close();
+    return await super.close();
   }
 
   final GetEnvironmentsUseCase _getEnvironmentsUseCase;
@@ -84,10 +84,7 @@ class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
   ) async {
     emit(
       state.copyWith(
-        environments: _sortedByName([
-          ...state.environments,
-          event.environment,
-        ]),
+        environments: _sortedByName([...state.environments, event.environment]),
       ),
     );
     await _persist(() => _putEnvironmentUseCase(event.environment));
@@ -105,10 +102,7 @@ class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
     next[index] = event.environment;
     emit(state.copyWith(environments: _sortedByName(next)));
     await _persist(
-      () => _putEnvironmentUseCase(
-        event.environment,
-        previous: event.previous,
-      ),
+      () => _putEnvironmentUseCase(event.environment, previous: event.previous),
     );
   }
 

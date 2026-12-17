@@ -9,23 +9,24 @@
 // widens that gate.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/cookie_parser.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_row_filter_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// COOKIES tab: parses the response's `set-cookie` header into name/value
 /// rows with a magnifier-toggled name+value row filter and a COPY ALL
 /// toolbar button.
 class ResponseCookiesView extends StatefulWidget {
-  const ResponseCookiesView({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -49,9 +50,10 @@ class _ResponseCookiesViewState extends State<ResponseCookiesView> {
     List<ParsedCookie> cookies,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
     final text = [for (final c in cookies) _cookieLine(c)].join('\n');
     await Clipboard.setData(ClipboardData(text: text));
-    showAppSnackBarVia(messenger, 'Cookies copied');
+    showAppSnackBarVia(messenger, strings.cookiesCopied);
   }
 
   @override
@@ -84,7 +86,7 @@ class _ResponseCookiesViewState extends State<ResponseCookiesView> {
         if (cookies.isEmpty) {
           return Center(
             child: Text(
-              'NO COOKIES',
+              context.l10n.noCookies,
               style: TextStyle(
                 fontSize: layout.fontSizeTitle,
                 fontWeight: context.appTypography.displayWeight,
@@ -124,7 +126,7 @@ class _ResponseCookiesViewState extends State<ResponseCookiesView> {
                       size: layout.smallIconSize,
                     ),
                     label: Text(
-                      'COPY ALL',
+                      context.l10n.copyAll,
                       style: TextStyle(
                         fontSize: layout.fontSizeSmall,
                         fontWeight: context.appTypography.titleWeight,
@@ -138,7 +140,7 @@ class _ResponseCookiesViewState extends State<ResponseCookiesView> {
               child: visible.isEmpty
                   ? Center(
                       child: Text(
-                        'NO MATCHES',
+                        context.l10n.noMatches,
                         key: const ValueKey('row_filter_no_matches'),
                         style: TextStyle(
                           fontSize: layout.fontSizeNormal,

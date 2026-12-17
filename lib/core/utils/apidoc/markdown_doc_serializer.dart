@@ -9,7 +9,7 @@ import 'package:getman/core/utils/apidoc/api_doc.dart';
 
 /// Renders an [ApiDoc] as a human-readable Markdown API reference.
 class MarkdownDocSerializer {
-  MarkdownDocSerializer._();
+  new _();
 
   static const _encoder = JsonEncoder.withIndent('  ');
 
@@ -103,6 +103,8 @@ class MarkdownDocSerializer {
       case AuthType.none:
       case AuthType.inherit:
         return null;
+      case AuthType.oauth2:
+        return 'OAuth 2.0';
       case AuthType.bearer:
         return '**Auth:** Bearer';
       case AuthType.basic:

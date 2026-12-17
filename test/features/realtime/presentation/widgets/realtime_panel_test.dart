@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
@@ -14,11 +14,11 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends Mock implements TabsBloc {}
+class MockTabsBloc extends Mock implements TabsBloc;
 
-class MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class MockRealtimeBloc extends Mock implements RealtimeBloc;
 
-class _FakeRealtimeEvent extends Fake implements RealtimeEvent {}
+class _FakeRealtimeEvent extends Fake implements RealtimeEvent;
 
 void main() {
   setUpAll(() => registerFallbackValue(_FakeRealtimeEvent()));
@@ -28,9 +28,8 @@ void main() {
 
   void stubRealtime(RealtimeState state) {
     when(() => realtimeBloc.state).thenReturn(state);
-    when(
-      () => realtimeBloc.stream,
-    ).thenAnswer((_) => const Stream<RealtimeState>.empty());
+    when(() => realtimeBloc.stream)
+        .thenAnswer((_) => const Stream<RealtimeState>.empty());
   }
 
   setUp(() {
@@ -121,10 +120,7 @@ void main() {
 
     expect(find.text('CONNECT TO STREAM EVENTS'), findsOneWidget);
     // SSE is receive-only: no message input, no SEND button.
-    expect(
-      find.byKey(const ValueKey('realtime_message_input')),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('realtime_message_input')), findsNothing);
     expect(find.byKey(const ValueKey('realtime_send_button')), findsNothing);
   });
 
@@ -158,9 +154,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('realtime_send_button')));
     await tester.pump();
 
-    verify(
-      () => realtimeBloc.add(const SendRealtimeMessage('t1', 'hello')),
-    ).called(1);
+    verify(() => realtimeBloc.add(const SendRealtimeMessage('t1', 'hello')))
+        .called(1);
     // The composer is cleared after sending.
     expect(find.text('hello'), findsNothing);
   });
@@ -180,14 +175,11 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
 
-    verify(
-      () => realtimeBloc.add(const SendRealtimeMessage('t1', 'ping')),
-    ).called(1);
+    verify(() => realtimeBloc.add(const SendRealtimeMessage('t1', 'ping')))
+        .called(1);
   });
 
-  testWidgets('SEND with an empty composer dispatches nothing', (
-    tester,
-  ) async {
+  testWidgets('SEND with an empty composer dispatches nothing', (tester) async {
     stubRealtime(
       const RealtimeState(sessions: {'t1': RealtimeSession(connected: true)}),
     );

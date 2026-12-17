@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -18,7 +18,7 @@ import 'package:re_editor/re_editor.dart';
 /// the just-deactivated old editor is still subscribed, and re_editor then does
 /// an unsafe ancestor lookup on a deactivated element.
 class _Harness extends StatefulWidget {
-  const _Harness();
+  const new();
 
   @override
   State<_Harness> createState() => _HarnessState();

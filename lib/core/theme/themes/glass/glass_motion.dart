@@ -5,10 +5,8 @@
 // `glassMotion` returns identity (const AppMotion()) when reduceEffects is
 // true, per THEME_AUTHORING's mandatory degradation rule.
 
-import 'dart:async';
-
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_motion.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Liquid Glass motion: tree drag/drop/expand juice only. Identity when
 /// [reduceEffects].
@@ -30,7 +28,7 @@ AppMotion glassMotion({required bool reduceEffects}) {
 
 /// Frosted chip shown under the cursor while dragging a tree node.
 class _GlassTreeDragFeedback extends StatelessWidget {
-  const _GlassTreeDragFeedback({required this.child});
+  const new({required this.child});
   final Widget child;
 
   @override
@@ -55,10 +53,7 @@ class _GlassTreeDragFeedback extends StatelessWidget {
 
 /// Animated glow border around drop targets while [active].
 class _GlassTreeDropHighlight extends StatefulWidget {
-  const _GlassTreeDropHighlight({
-    required this.active,
-    required this.child,
-  });
+  const new({required this.active, required this.child});
   final bool active;
   final Widget child;
 
@@ -84,9 +79,9 @@ class _GlassTreeDropHighlightState extends State<_GlassTreeDropHighlight>
   void didUpdateWidget(_GlassTreeDropHighlight old) {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) {
-      unawaited(_c.forward(from: 0));
+      _c.forward(from: 0);
     } else if (!widget.active && old.active) {
-      unawaited(_c.reverse());
+      _c.reverse();
     }
   }
 
@@ -130,10 +125,7 @@ class _GlassTreeDropHighlightState extends State<_GlassTreeDropHighlight>
 
 /// A brief circular glow around the expand icon on expand/collapse.
 class _GlassTreeExpandFlourish extends StatelessWidget {
-  const _GlassTreeExpandFlourish({
-    required this.expanded,
-    required this.child,
-  });
+  const new({required this.expanded, required this.child});
   final bool expanded;
   final Widget child;
 

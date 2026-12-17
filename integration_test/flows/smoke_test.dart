@@ -11,9 +11,7 @@ import '../support/app_harness.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  patrolWidgetTest('boots to the tabs view with the seeded request', (
-    $,
-  ) async {
+  patrolWidgetTest('boots to the tabs view with the seeded request', ($) async {
     await bootGetman($);
 
     expect($(const ValueKey('tabs')), findsOneWidget);

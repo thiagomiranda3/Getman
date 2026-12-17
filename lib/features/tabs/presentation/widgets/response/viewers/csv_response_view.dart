@@ -3,13 +3,14 @@
 // Header + 500 body rows are retained, with an exact total-row count.
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/csv_preview.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Renders a CSV response as a scrollable table (first row = header).
 class CsvResponseView extends StatefulWidget {
-  const CsvResponseView({required this.bytes, super.key});
+  const new({required this.bytes, super.key});
   final Uint8List bytes;
 
   @override
@@ -40,10 +41,10 @@ class _CsvResponseViewState extends State<CsvResponseView> {
       builder: (context, snapshot) {
         // FutureBuilder can keep old data while waiting for a new future.
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: Text('Loading CSV…'));
+          return Center(child: Text(context.l10n.loadingCsv));
         }
         if (snapshot.hasError) {
-          return const Center(child: Text('Unable to preview CSV'));
+          return Center(child: Text(context.l10n.failedCsv));
         }
         return _table(context, snapshot.requireData);
       },
@@ -54,7 +55,7 @@ class _CsvResponseViewState extends State<CsvResponseView> {
     final layout = context.appLayout;
     final rows = preview.rows;
     if (rows.isEmpty) {
-      return const Center(child: Text('Empty CSV'));
+      return Center(child: Text(context.l10n.emptyCsv));
     }
     final header = rows.first;
     final body = rows.skip(1);
@@ -66,7 +67,7 @@ class _CsvResponseViewState extends State<CsvResponseView> {
           Padding(
             padding: EdgeInsets.all(layout.tabSpacing),
             child: Text(
-              'Showing first $kCsvPreviewRows of ${preview.totalBodyRows} rows',
+              context.l10n.csvRows(kCsvPreviewRows, preview.totalBodyRows),
             ),
           ),
         Expanded(
@@ -74,9 +75,7 @@ class _CsvResponseViewState extends State<CsvResponseView> {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                columns: [
-                  for (final h in header) DataColumn(label: Text(h)),
-                ],
+                columns: [for (final h in header) DataColumn(label: Text(h))],
                 rows: [
                   for (final r in body)
                     DataRow(

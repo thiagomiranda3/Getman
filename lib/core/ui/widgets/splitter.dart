@@ -2,27 +2,30 @@
 // delta via onUpdate and commits via onEnd, which also fires on a
 // contested-drag cancel so the caller's local split-ratio override doesn't
 // shadow the persisted value for the rest of the session.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 class Splitter extends StatelessWidget {
-  const Splitter({
+  const new({
     required this.isVertical,
     required this.onUpdate,
     super.key,
     this.onEnd,
+    this.onDoubleTap,
   });
   final bool isVertical;
   final ValueChanged<double> onUpdate;
   final VoidCallback? onEnd;
+  final VoidCallback? onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final splitterSize = layout.isCompact ? 12.0 : 16.0;
+    final splitterSize = layout.splitterThickness;
 
     return GestureDetector(
+      onDoubleTap: onDoubleTap,
       onPanUpdate: (details) {
         onUpdate(isVertical ? details.delta.dy : details.delta.dx);
       },

@@ -7,11 +7,7 @@ void main() {
   test('AmbientSignals holds its listenables + pulse', () {
     final pointer = ValueNotifier<Offset>(Offset.zero);
     final pulse = WorkspacePulseController();
-    final s = AmbientSignals(
-      pointer: pointer,
-      pulse: pulse,
-      isDark: true,
-    );
+    final s = AmbientSignals(pointer: pointer, pulse: pulse, isDark: true);
     expect(s.pointer, same(pointer));
     expect(s.pulse, same(pulse));
     expect(s.isDark, isTrue);

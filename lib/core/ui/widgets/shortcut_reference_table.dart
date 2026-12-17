@@ -5,16 +5,17 @@
 // Cmd/Ctrl+/ KEYBOARD SHORTCUTS dialog — change rendering here, never fork
 // it.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Renders every [shortcutCatalog] entry, grouped by section, as a row:
 /// title + description on the left, the key combo as bordered key caps on
 /// the right. [useMeta] overrides the platform convention (for
 /// tests/previews); null follows the app-wide [useMetaShortcuts] predicate.
 class ShortcutReferenceTable extends StatelessWidget {
-  const ShortcutReferenceTable({this.useMeta, super.key});
+  const new({this.useMeta, super.key});
 
   final bool? useMeta;
 
@@ -22,7 +23,10 @@ class ShortcutReferenceTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     String? section;
-    for (final entry in shortcutCatalog(useMeta: useMeta ?? useMetaShortcuts)) {
+    for (final entry in shortcutCatalog(
+      localizations: context.l10n,
+      useMeta: useMeta ?? useMetaShortcuts,
+    )) {
       if (entry.section != section) {
         section = entry.section;
         children.add(_ShortcutSection(label: section));
@@ -43,7 +47,7 @@ class ShortcutReferenceTable extends StatelessWidget {
 }
 
 class _ShortcutSection extends StatelessWidget {
-  const _ShortcutSection({required this.label});
+  const new({required this.label});
 
   final String label;
 
@@ -70,7 +74,7 @@ class _ShortcutSection extends StatelessWidget {
 }
 
 class _ShortcutRow extends StatelessWidget {
-  const _ShortcutRow({
+  const new({
     required this.title,
     required this.description,
     required this.keys,
@@ -110,7 +114,7 @@ class _ShortcutRow extends StatelessWidget {
             ),
           ),
           SizedBox(width: layout.tabSpacing),
-          _KeyCombo(keys: keys),
+          ShortcutKeyCombo(keys: keys),
         ],
       ),
     );
@@ -119,8 +123,8 @@ class _ShortcutRow extends StatelessWidget {
 
 /// Renders a keyboard combo as a row of individual [_KeyCap]s (right-aligned,
 /// wrapping on narrow widths).
-class _KeyCombo extends StatelessWidget {
-  const _KeyCombo({required this.keys});
+class ShortcutKeyCombo extends StatelessWidget {
+  const new({required this.keys, super.key});
 
   final List<String> keys;
 
@@ -138,7 +142,7 @@ class _KeyCombo extends StatelessWidget {
 
 /// A single bordered "key cap" glyph (e.g. `⌘`, `Ctrl`, `N`).
 class _KeyCap extends StatelessWidget {
-  const _KeyCap({required this.label});
+  const new({required this.label});
 
   final String label;
 
@@ -154,7 +158,10 @@ class _KeyCap extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(context.appShape.inputRadius),
-        border: Border.all(color: scheme.outline, width: layout.borderThin),
+        border: Border.all(
+          color: Theme.of(context).dividerColor,
+          width: layout.borderThin,
+        ),
       ),
       child: Text(
         label,

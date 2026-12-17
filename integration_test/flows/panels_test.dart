@@ -83,33 +83,28 @@ void main() {
   // Step 1 — Creating & switching (flows 1-4)
   // -------------------------------------------------------------------------
 
-  patrolWidgetTest(
-    '(1) new panel via footer becomes active and empty',
-    ($) async {
-      await bootGetman($);
-      expect(_panels($).length, 1);
-      expect(_activePanelName($), 'Panel 1');
+  patrolWidgetTest('(1) new panel via footer becomes active and empty', (
+    $,
+  ) async {
+    await bootGetman($);
+    expect(_panels($).length, 1);
+    expect(_activePanelName($), 'Panel 1');
 
-      await _addPanelViaMenu($);
+    await _addPanelViaMenu($);
 
-      expect(_panels($).length, 2, reason: 'footer + adds a second panel');
-      expect(
-        _activePanelName($),
-        'Panel 2',
-        reason: 'a freshly-added panel becomes active',
-      );
-      expect(
-        tabCount($),
-        0,
-        reason: 'a new panel starts empty (no seeded tab)',
-      );
-      expect(
-        $('NO OPEN TABS'),
-        findsWidgets,
-        reason: 'the empty panel shows the placeholder',
-      );
-    },
-  );
+    expect(_panels($).length, 2, reason: 'footer + adds a second panel');
+    expect(
+      _activePanelName($),
+      'Panel 2',
+      reason: 'a freshly-added panel becomes active',
+    );
+    expect(tabCount($), 0, reason: 'a new panel starts empty (no seeded tab)');
+    expect(
+      $('No open tabs'),
+      findsWidgets,
+      reason: 'the empty panel shows the placeholder',
+    );
+  });
 
   patrolWidgetTest('(2) new panel via Cmd+Shift+N', ($) async {
     await bootGetman($);
@@ -123,34 +118,33 @@ void main() {
     expect(tabCount($), 0, reason: 'a new panel starts empty');
   });
 
-  patrolWidgetTest(
-    '(3) switching panels restores the remembered active tab',
-    ($) async {
-      await bootGetman($);
+  patrolWidgetTest('(3) switching panels restores the remembered active tab', (
+    $,
+  ) async {
+    await bootGetman($);
 
-      // Panel 1: open a 2nd tab, give each a distinct URL, leave tab #2 active.
-      await enterUrl($, 'https://p1.example.com/first');
-      await newTab($);
-      await enterUrl($, 'https://p1.example.com/second');
-      expect(activeUrl($), 'https://p1.example.com/second');
+    // Panel 1: open a 2nd tab, give each a distinct URL, leave tab #2 active.
+    await enterUrl($, 'https://p1.example.com/first');
+    await newTab($);
+    await enterUrl($, 'https://p1.example.com/second');
+    expect(activeUrl($), 'https://p1.example.com/second');
 
-      // New panel starts empty → add a tab, then type a URL to recognise it.
-      await _addPanelViaMenu($);
-      await newTab($);
-      await enterUrl($, 'https://p2.example.com/only');
-      expect(_activePanelName($), 'Panel 2');
+    // New panel starts empty → add a tab, then type a URL to recognise it.
+    await _addPanelViaMenu($);
+    await newTab($);
+    await enterUrl($, 'https://p2.example.com/only');
+    expect(_activePanelName($), 'Panel 2');
 
-      // Back to Panel 1 → its remembered active tab (the 2nd) is restored.
-      await _switchToPanel($, 'Panel 1');
-      expect(activeUrl($), 'https://p1.example.com/second');
-      expect(tabCount($), 2);
+    // Back to Panel 1 → its remembered active tab (the 2nd) is restored.
+    await _switchToPanel($, 'Panel 1');
+    expect(activeUrl($), 'https://p1.example.com/second');
+    expect(tabCount($), 2);
 
-      // Back to Panel 2 → its single tab restored.
-      await _switchToPanel($, 'Panel 2');
-      expect(activeUrl($), 'https://p2.example.com/only');
-      expect(tabCount($), 1);
-    },
-  );
+    // Back to Panel 2 → its single tab restored.
+    await _switchToPanel($, 'Panel 2');
+    expect(activeUrl($), 'https://p2.example.com/only');
+    expect(tabCount($), 1);
+  });
 
   patrolWidgetTest('(4) next/prev/jump-to-panel shortcuts switch panels', (
     $,
@@ -253,10 +247,7 @@ void main() {
     await $('SAVE').tap();
     await $.pumpAndSettle();
 
-    expect(
-      _panels($).any((p) => p.name == 'Renamed Inactive'),
-      isTrue,
-    );
+    expect(_panels($).any((p) => p.name == 'Renamed Inactive'), isTrue);
     // The active panel is unchanged by renaming a different row.
     expect(_activePanelName($), 'Panel 2');
   });
@@ -318,37 +309,37 @@ void main() {
   // Step 4 — Moving tabs (flows 10-14)
   // -------------------------------------------------------------------------
 
-  patrolWidgetTest(
-    '(10) MOVE TO PANEL submenu moves a tab between panels',
-    ($) async {
-      await bootGetman($);
-      await enterUrl($, 'https://mover.example.com/tab');
-      await _addPanelViaMenu($); // Panel 2 (active, empty)
-      await _switchToPanel($, 'Panel 1');
-      expect(tabCount($), 1);
+  patrolWidgetTest('(10) MOVE TO PANEL submenu moves a tab between panels', (
+    $,
+  ) async {
+    await bootGetman($);
+    await enterUrl($, 'https://mover.example.com/tab');
+    await _addPanelViaMenu($); // Panel 2 (active, empty)
+    await _switchToPanel($, 'Panel 1');
+    expect(tabCount($), 1);
 
-      final targetId = _panelIdByName($, 'Panel 2');
+    final targetId = _panelIdByName($, 'Panel 2');
 
-      // Right-click the tab → MOVE TO PANEL → Panel 2.
-      await openTabMenu($, 0);
-      await $(const ValueKey('tab_context_move_to_panel')).tap();
-      await $.pumpAndSettle();
-      await $(ValueKey('tab_move_to_panel_$targetId')).tap();
-      await $.pumpAndSettle();
+    // Right-click the tab → MOVE TO PANEL → Panel 2.
+    await openTabMenu($, 0);
+    await $(const ValueKey('tab_context_move_to_panel')).tap();
+    await $.pumpAndSettle();
+    await $(ValueKey('tab_move_to_panel_$targetId')).tap();
+    await $.pumpAndSettle();
 
-      // Source goes empty (no re-seed); the moved tab is gone from it.
-      expect(_panels($).firstWhere((p) => p.name == 'Panel 1').tabs, isEmpty);
-      expect(tabCount($), 0);
-      expect($('NO OPEN TABS'), findsWidgets);
+    // Source goes empty (no re-seed); the moved tab is gone from it.
+    expect(_panels($).firstWhere((p) => p.name == 'Panel 1').tabs, isEmpty);
+    expect(tabCount($), 0);
+    expect($('No open tabs'), findsWidgets);
 
-      // It now lives in Panel 2.
-      await _switchToPanel($, 'Panel 2');
-      final p2Urls = _panels(
-        $,
-      ).firstWhere((p) => p.name == 'Panel 2').tabs.map((t) => t.config.url);
-      expect(p2Urls, contains('https://mover.example.com/tab'));
-    },
-  );
+    // It now lives in Panel 2.
+    await _switchToPanel($, 'Panel 2');
+    final p2Urls = _panels($)
+        .firstWhere((p) => p.name == 'Panel 2')
+        .tabs
+        .map((t) => t.config.url);
+    expect(p2Urls, contains('https://mover.example.com/tab'));
+  });
 
   patrolWidgetTest(
     '(11) MOVE TO PANEL > NEW PANEL creates a panel with only that tab',
@@ -375,9 +366,8 @@ void main() {
       expect(_panels($).length, 3);
       expect(_activePanelName($), 'Panel 1');
       final created = _panels($).firstWhere(
-        (p) => p.tabs.any(
-          (t) => t.config.url == 'https://newpanel.example.com/y',
-        ),
+        (p) =>
+            p.tabs.any((t) => t.config.url == 'https://newpanel.example.com/y'),
       );
       expect(created.name, isNot('Panel 1'));
       expect(created.tabs.length, 1);
@@ -421,44 +411,44 @@ void main() {
 
       // The tab moved to Panel 2.
       await _switchToPanel($, 'Panel 2');
-      final p2Urls = _panels(
-        $,
-      ).firstWhere((p) => p.name == 'Panel 2').tabs.map((t) => t.config.url);
+      final p2Urls = _panels($)
+          .firstWhere((p) => p.name == 'Panel 2')
+          .tabs
+          .map((t) => t.config.url);
       expect(p2Urls, contains('https://drag.example.com/tab'));
     },
   );
 
-  patrolWidgetTest(
-    '(13) drag a tab onto the selector then pick + New panel',
-    ($) async {
-      await bootGetman($);
-      await enterUrl($, 'https://drag2.example.com/tab');
-      await newTab($); // 2nd tab so Panel 1 keeps a tab after the move
-      await enterUrl($, 'https://drag2.example.com/moved');
-      expect(tabCount($), 2);
+  patrolWidgetTest('(13) drag a tab onto the selector then pick + New panel', (
+    $,
+  ) async {
+    await bootGetman($);
+    await enterUrl($, 'https://drag2.example.com/tab');
+    await newTab($); // 2nd tab so Panel 1 keeps a tab after the move
+    await enterUrl($, 'https://drag2.example.com/moved');
+    expect(tabCount($), 2);
 
-      final from = $.tester.getCenter(allTabs().at(1));
-      final to = $.tester.getCenter(
-        find.byKey(const ValueKey('panel_selector_button')),
-      );
-      final gesture = await $.tester.startGesture(from);
-      await $.tester.pump(const Duration(milliseconds: 700));
-      for (var i = 1; i <= 6; i++) {
-        await gesture.moveTo(Offset.lerp(from, to, i / 6)!);
-        await $.tester.pump(const Duration(milliseconds: 30));
-      }
-      await gesture.up();
-      await $.pumpAndSettle();
+    final from = $.tester.getCenter(allTabs().at(1));
+    final to = $.tester.getCenter(
+      find.byKey(const ValueKey('panel_selector_button')),
+    );
+    final gesture = await $.tester.startGesture(from);
+    await $.tester.pump(const Duration(milliseconds: 700));
+    for (var i = 1; i <= 6; i++) {
+      await gesture.moveTo(Offset.lerp(from, to, i / 6)!);
+      await $.tester.pump(const Duration(milliseconds: 30));
+    }
+    await gesture.up();
+    await $.pumpAndSettle();
 
-      // Move-mode menu → footer dispatches MoveTabToNewPanel.
-      await $(const ValueKey('panel_add_button')).tap();
-      await $.pumpAndSettle();
+    // Move-mode menu → footer dispatches MoveTabToNewPanel.
+    await $(const ValueKey('panel_add_button')).tap();
+    await $.pumpAndSettle();
 
-      expect(_panels($).length, 2);
-      final created = _panels($).firstWhere((p) => p.name != 'Panel 1');
-      expect(created.tabs.single.config.url, 'https://drag2.example.com/moved');
-    },
-  );
+    expect(_panels($).length, 2);
+    final created = _panels($).firstWhere((p) => p.name != 'Panel 1');
+    expect(created.tabs.single.config.url, 'https://drag2.example.com/moved');
+  });
 
   patrolWidgetTest('(14) moving the last tab out leaves the source empty', (
     $,
@@ -481,7 +471,7 @@ void main() {
     expect(_panels($).firstWhere((p) => p.name == 'Panel 1').tabs, isEmpty);
     expect(tabCount($), 0);
     expect(
-      $('NO OPEN TABS'),
+      $('No open tabs'),
       findsWidgets,
       reason: 'the emptied panel shows the placeholder',
     );
@@ -614,36 +604,35 @@ void main() {
   // Step 6 — Empty workspace & active-tab memory (flows 20-21)
   // -------------------------------------------------------------------------
 
-  patrolWidgetTest(
-    "(20) closing a panel's last tab leaves it empty",
-    ($) async {
-      await bootGetman($);
-      await enterUrl($, 'https://seed.example.com/only');
-      expect(tabCount($), 1);
+  patrolWidgetTest("(20) closing a panel's last tab leaves it empty", (
+    $,
+  ) async {
+    await bootGetman($);
+    await enterUrl($, 'https://seed.example.com/only');
+    expect(tabCount($), 1);
 
-      // Close the only tab (the URL makes it diverge from the default config,
-      // so the dirty checker may prompt; either way the panel goes empty rather
-      // than re-seeding a blank).
-      final closeButtons = find.byWidgetPredicate((w) {
-        final k = w.key;
-        return k is ValueKey<String> && k.value.startsWith('tab_close_');
-      });
-      await $(closeButtons).first.tap();
+    // Close the only tab (the URL makes it diverge from the default config,
+    // so the dirty checker may prompt; either way the panel goes empty rather
+    // than re-seeding a blank).
+    final closeButtons = find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> && k.value.startsWith('tab_close_');
+    });
+    await $(closeButtons).first.tap();
+    await $.pumpAndSettle();
+    // The tab diverges from the default config → "UNSAVED CHANGES" prompt;
+    // confirm it so the tab actually closes.
+    if ($('CLOSE ANYWAY').exists) {
+      await $('CLOSE ANYWAY').tap();
       await $.pumpAndSettle();
-      // The tab diverges from the default config → "UNSAVED CHANGES" prompt;
-      // confirm it so the tab actually closes.
-      if ($('CLOSE ANYWAY').exists) {
-        await $('CLOSE ANYWAY').tap();
-        await $.pumpAndSettle();
-      }
+    }
 
-      // The panel is now empty and shows the placeholder (the old zero-tabs
-      // state) — it is NOT re-seeded with a blank tab.
-      expect(_panels($).single.tabs, isEmpty);
-      expect(tabCount($), 0);
-      expect($('NO OPEN TABS'), findsWidgets);
-    },
-  );
+    // The panel is now empty and shows the placeholder (the old zero-tabs
+    // state) — it is NOT re-seeded with a blank tab.
+    expect(_panels($).single.tabs, isEmpty);
+    expect(tabCount($), 0);
+    expect($('No open tabs'), findsWidgets);
+  });
 
   patrolWidgetTest('(21) per-panel active tab is remembered across switches', (
     $,
@@ -716,164 +705,157 @@ void main() {
   // Step 8 — Persistence across restart (flow 23)
   // -------------------------------------------------------------------------
 
-  patrolWidgetTest(
-    '(23) full panel state survives an app restart',
-    ($) async {
-      GoogleFonts.config.allowRuntimeFetching = false;
+  patrolWidgetTest('(23) full panel state survives an app restart', ($) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
 
-      // Manage the Hive temp dir manually so we can boot TWICE against it.
-      final dir = await Directory.systemTemp.createTemp(
-        'getman_panels_restart',
-      );
-      addTearDown(() async {
-        await di.reset();
-        if (dir.existsSync()) await dir.delete(recursive: true);
-      });
-
-      // ---- First launch: build a rich panel state -------------------------
-      var settings = await di.init(storageDirectoryOverride: dir.path);
-      await disableStartupUpdateCheck();
-      await $.pumpWidgetAndSettle(MyApp(initialSettings: settings));
-      await resizeWindow($, kE2eWindowSize);
-
-      // Panel 1 (renamed "Alpha"): 2 tabs, custom active = 2nd.
-      await _openPanelMenu($);
-      final p1Id = _panelIdByName($, 'Panel 1');
-      await $(ValueKey('panel_rename_$p1Id')).tap();
-      await $.pumpAndSettle();
-      await enterPromptText($, 'Alpha');
-      await $('SAVE').tap();
-      await $.pumpAndSettle();
-      await enterUrl($, 'https://alpha.example.com/one');
-      await newTab($);
-      await enterUrl($, 'https://alpha.example.com/two');
-      expect(activeUrl($), 'https://alpha.example.com/two');
-
-      // Second panel ("Beta"): a single DIRTY tab (linked + edited). The new
-      // panel becomes active; its name is the lowest free "Panel N" slot
-      // (which is "Panel 1" now that the first is renamed), so identify it by
-      // the active id rather than an assumed name.
-      await _addPanelViaMenu($);
-      final p2Id = _tabsBloc($).state.activePanelId;
-      await _openPanelMenu($);
-      await $(ValueKey('panel_rename_$p2Id')).tap();
-      await $.pumpAndSettle();
-      await enterPromptText($, 'Beta');
-      await $('SAVE').tap();
-      await $.pumpAndSettle();
-      // New panels start empty — add Beta's single tab, then save it so it
-      // links to a node, then edit → dirty (*).
-      await newTab($);
-      await enterUrl($, 'https://beta.example.com/saved');
-      await $(const ValueKey('save_request_button')).tap();
-      await enterPromptText($, 'Beta Req');
-      await $('SAVE').tap();
-      await $.pumpAndSettle();
-      expect($('*'), findsNothing);
-      await enterUrl($, 'https://beta.example.com/edited');
-      await $.pumpAndSettle();
-      expect($('*'), findsWidgets, reason: 'edited linked tab is dirty');
-
-      // Reorder so Beta comes first, then leave Alpha the active panel.
-      _tabsBloc($).add(const ReorderPanels(1, 0)); // Beta, Alpha
-      await $.pumpAndSettle();
-      await _switchToPanel($, 'Alpha');
-      expect(_panels($).map((p) => p.name), ['Beta', 'Alpha']);
-      expect(_activePanelName($), 'Alpha');
-
-      // Flush all pending writes by closing the bloc (close() flushes dirty
-      // tabs + persists panels + meta — the same path a real quit takes), then
-      // tear the first widget tree down to a placeholder so its (now-closed)
-      // BlocProvider is disposed and won't be reused by the second pump. Then
-      // reset DI to simulate the process ending.
-      await _tabsBloc($).close();
-      await $.pumpWidgetAndSettle(const SizedBox.shrink());
+    // Manage the Hive temp dir manually so we can boot TWICE against it.
+    final dir = await Directory.systemTemp.createTemp('getman_panels_restart');
+    addTearDown(() async {
       await di.reset();
+      if (dir.existsSync()) await dir.delete(recursive: true);
+    });
 
-      // ---- Second launch: same Hive dir → state restored ------------------
-      settings = await di.init(storageDirectoryOverride: dir.path);
-      await disableStartupUpdateCheck();
-      await $.pumpWidgetAndSettle(MyApp(initialSettings: settings));
-      await resizeWindow($, kE2eWindowSize);
+    // ---- First launch: build a rich panel state -------------------------
+    var settings = await di.init(storageDirectoryOverride: dir.path);
+    await disableStartupUpdateCheck();
+    await $.pumpWidgetAndSettle(MyApp(initialSettings: settings));
+    await resizeWindow($, kE2eWindowSize);
 
-      // Panel order, names, and active panel restored.
-      expect(_panels($).map((p) => p.name), ['Beta', 'Alpha']);
-      expect(_activePanelName($), 'Alpha');
+    // Panel 1 (renamed "Alpha"): 2 tabs, custom active = 2nd.
+    await _openPanelMenu($);
+    final p1Id = _panelIdByName($, 'Panel 1');
+    await $(ValueKey('panel_rename_$p1Id')).tap();
+    await $.pumpAndSettle();
+    await enterPromptText($, 'Alpha');
+    await $('SAVE').tap();
+    await $.pumpAndSettle();
+    await enterUrl($, 'https://alpha.example.com/one');
+    await newTab($);
+    await enterUrl($, 'https://alpha.example.com/two');
+    expect(activeUrl($), 'https://alpha.example.com/two');
 
-      // Alpha's per-panel active tab (the 2nd) restored.
-      expect(activeUrl($), 'https://alpha.example.com/two');
-      expect(_panels($).firstWhere((p) => p.name == 'Alpha').tabs.length, 2);
+    // Second panel ("Beta"): a single DIRTY tab (linked + edited). The new
+    // panel becomes active; its name is the lowest free "Panel N" slot
+    // (which is "Panel 1" now that the first is renamed), so identify it by
+    // the active id rather than an assumed name.
+    await _addPanelViaMenu($);
+    final p2Id = _tabsBloc($).state.activePanelId;
+    await _openPanelMenu($);
+    await $(ValueKey('panel_rename_$p2Id')).tap();
+    await $.pumpAndSettle();
+    await enterPromptText($, 'Beta');
+    await $('SAVE').tap();
+    await $.pumpAndSettle();
+    // New panels start empty — add Beta's single tab, then save it so it
+    // links to a node, then edit → dirty (*).
+    await newTab($);
+    await enterUrl($, 'https://beta.example.com/saved');
+    await $(const ValueKey('save_request_button')).tap();
+    await enterPromptText($, 'Beta Req');
+    await $('SAVE').tap();
+    await $.pumpAndSettle();
+    expect($('*'), findsNothing);
+    await enterUrl($, 'https://beta.example.com/edited');
+    await $.pumpAndSettle();
+    expect($('*'), findsWidgets, reason: 'edited linked tab is dirty');
 
-      // Beta restored with its single edited tab.
-      final beta = _panels($).firstWhere((p) => p.name == 'Beta');
-      expect(beta.tabs.length, 1);
-      expect(beta.tabs.single.config.url, 'https://beta.example.com/edited');
+    // Reorder so Beta comes first, then leave Alpha the active panel.
+    _tabsBloc($).add(const ReorderPanels(1, 0)); // Beta, Alpha
+    await $.pumpAndSettle();
+    await _switchToPanel($, 'Alpha');
+    expect(_panels($).map((p) => p.name), ['Beta', 'Alpha']);
+    expect(_activePanelName($), 'Alpha');
 
-      // The Beta tab is still DIRTY after restart (switch to it and look).
-      await _switchToPanel($, 'Beta');
-      expect(
-        $('*'),
-        findsWidgets,
-        reason: 'the dirty tab is still dirty after a restart',
-      );
-    },
-  );
+    // Flush all pending writes by closing the bloc (close() flushes dirty
+    // tabs + persists panels + meta — the same path a real quit takes), then
+    // tear the first widget tree down to a placeholder so its (now-closed)
+    // BlocProvider is disposed and won't be reused by the second pump. Then
+    // reset DI to simulate the process ending.
+    await _tabsBloc($).close();
+    await $.pumpWidgetAndSettle(const SizedBox.shrink());
+    await di.reset();
+
+    // ---- Second launch: same Hive dir → state restored ------------------
+    settings = await di.init(storageDirectoryOverride: dir.path);
+    await disableStartupUpdateCheck();
+    await $.pumpWidgetAndSettle(MyApp(initialSettings: settings));
+    await resizeWindow($, kE2eWindowSize);
+
+    // Panel order, names, and active panel restored.
+    expect(_panels($).map((p) => p.name), ['Beta', 'Alpha']);
+    expect(_activePanelName($), 'Alpha');
+
+    // Alpha's per-panel active tab (the 2nd) restored.
+    expect(activeUrl($), 'https://alpha.example.com/two');
+    expect(_panels($).firstWhere((p) => p.name == 'Alpha').tabs.length, 2);
+
+    // Beta restored with its single edited tab.
+    final beta = _panels($).firstWhere((p) => p.name == 'Beta');
+    expect(beta.tabs.length, 1);
+    expect(beta.tabs.single.config.url, 'https://beta.example.com/edited');
+
+    // The Beta tab is still DIRTY after restart (switch to it and look).
+    await _switchToPanel($, 'Beta');
+    expect(
+      $('*'),
+      findsWidgets,
+      reason: 'the dirty tab is still dirty after a restart',
+    );
+  });
 
   // -------------------------------------------------------------------------
   // Step 9 — Responsiveness: compactPhone TabSwitcherSheet (flow 24)
   // -------------------------------------------------------------------------
 
-  patrolWidgetTest(
-    '(24) compact-phone tab-switcher sheet drives panels',
-    ($) async {
-      await bootGetman($); // desktop
-      await enterUrl($, 'https://compact.example.com/p1');
+  patrolWidgetTest('(24) compact-phone tab-switcher sheet drives panels', (
+    $,
+  ) async {
+    await bootGetman($); // desktop
+    await enterUrl($, 'https://compact.example.com/p1');
 
-      // Shrink to compact phone (<= 500): the horizontal tab strip collapses
-      // into the TabChip (its label embeds the active panel name + "i/n ▾").
-      await resizeWindow($, const Size(460, 880));
-      expect(
-        $(find.textContaining('Panel 1 ·')),
-        findsWidgets,
-        reason: 'compact phone shows the TabChip with the active panel name',
-      );
+    // Shrink to compact phone (<= 500): the horizontal tab strip collapses
+    // into the TabChip (its label embeds the active panel name + "i/n ▾").
+    await resizeWindow($, const Size(460, 880));
+    expect(
+      $(find.textContaining('Panel 1 ·')),
+      findsWidgets,
+      reason: 'compact phone shows the TabChip with the active panel name',
+    );
 
-      // Open the tab-switcher sheet via the TabChip.
-      await $.tester.tap(find.textContaining('Panel 1 ·').first);
-      await $.pumpAndSettle();
-      expect($('OPEN TABS · 1'), findsWidgets);
+    // Open the tab-switcher sheet via the TabChip.
+    await $.tester.tap(find.textContaining('Panel 1 ·').first);
+    await $.pumpAndSettle();
+    expect($('OPEN TABS · 1'), findsWidgets);
 
-      // Create a panel from the sheet's "+ New panel" chip (the sheet stays
-      // open and rebuilds with the new chip). The new panel becomes active.
-      await $(const ValueKey('sheet_add_panel')).tap();
-      await $.pumpAndSettle();
-      expect(_panels($).length, 2);
-      final newActive = _activePanelName($);
-      expect(newActive, isNot('Panel 1'));
+    // Create a panel from the sheet's "+ New panel" chip (the sheet stays
+    // open and rebuilds with the new chip). The new panel becomes active.
+    await $(const ValueKey('sheet_add_panel')).tap();
+    await $.pumpAndSettle();
+    expect(_panels($).length, 2);
+    final newActive = _activePanelName($);
+    expect(newActive, isNot('Panel 1'));
 
-      // Switch back to Panel 1 via its chip in the sheet. The chip's InkWell
-      // carries BOTH onTap (switch) and onDoubleTap (rename), so a single tap
-      // is deferred by the framework until the double-tap window closes — pump
-      // real time past kDoubleTapTimeout so the deferred onTap actually fires.
-      final p1Id = _panelIdByName($, 'Panel 1');
-      await $(ValueKey('panel_chip_$p1Id')).tap(
-        settlePolicy: SettlePolicy.noSettle,
-      );
-      await $.tester.pump(const Duration(milliseconds: 400));
-      await $.pumpAndSettle();
-      expect(
-        _activePanelName($),
-        'Panel 1',
-        reason: 'tapping a panel chip in the sheet switches the active panel',
-      );
+    // Switch back to Panel 1 via its chip in the sheet. The chip's InkWell
+    // carries BOTH onTap (switch) and onDoubleTap (rename), so a single tap
+    // is deferred by the framework until the double-tap window closes — pump
+    // real time past kDoubleTapTimeout so the deferred onTap actually fires.
+    final p1Id = _panelIdByName($, 'Panel 1');
+    await $(ValueKey('panel_chip_$p1Id'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
+    await $.tester.pump(const Duration(milliseconds: 400));
+    await $.pumpAndSettle();
+    expect(
+      _activePanelName($),
+      'Panel 1',
+      reason: 'tapping a panel chip in the sheet switches the active panel',
+    );
 
-      // Close the sheet, then resize back to desktop → the inline strip +
-      // selector return.
-      await $('CLOSE').tap();
-      await $.pumpAndSettle();
-      await resizeWindow($, kE2eWindowSize);
-      expect($(const ValueKey('panel_selector_button')), findsWidgets);
-      expect(_panels($).length, 2);
-    },
-  );
+    // Close the sheet, then resize back to desktop → the inline strip +
+    // selector return.
+    await $('CLOSE').tap();
+    await $.pumpAndSettle();
+    await resizeWindow($, kE2eWindowSize);
+    expect($(const ValueKey('panel_selector_button')), findsWidgets);
+    expect(_panels($).length, 2);
+  });
 }

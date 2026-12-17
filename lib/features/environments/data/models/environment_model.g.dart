@@ -13,14 +13,26 @@ class EnvironmentModelAdapter extends TypeAdapter<EnvironmentModel> {
   @override
   EnvironmentModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    final fields = <int, dynamic>{
-      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
-    };
+    dynamic field0, field1, field2, field3;
+    for (var i = 0; i < numOfFields; i++) {
+      switch (reader.readByte()) {
+        case 0:
+          field0 = reader.read();
+        case 1:
+          field1 = reader.read();
+        case 2:
+          field2 = reader.read();
+        case 3:
+          field3 = reader.read();
+        default:
+          reader.read();
+      }
+    }
     return EnvironmentModel(
-      name: fields[1] as String,
-      id: fields[0] as String?,
-      variables: (fields[2] as Map?)?.cast<String, String>(),
-      secretKeys: fields[3] == null ? [] : (fields[3] as List?)?.cast<String>(),
+      name: field1 as String,
+      id: field0 as String?,
+      variables: (field2 as Map?)?.cast<String, String>(),
+      secretKeys: field3 == null ? [] : (field3 as List?)?.cast<String>(),
     );
   }
 

@@ -8,11 +8,13 @@
 // Rules: no data/GetIt/BLoC imports; theme palette constants allowed
 // (file is under lib/core/theme/, exempt from avoid_hardcoded_brand_colors).
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents editorialComponents() {
   return defaultAppComponents().copyWith(
@@ -25,16 +27,10 @@ AppComponents editorialComponents() {
     statusBadge: (context, {required statusCode}) => TypographicTag(
       text: '$statusCode',
       color: context.appPalette.statusColor(statusCode),
-      label: 'STATUS',
+      label: context.l10n.status,
     ),
     metric: (context, {required label, required value, unit, delta}) =>
-        FootnoteMetric(
-          label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
-        ),
+        FootnoteMetric(label: label, value: metricText(value, unit, delta)),
     toggle: (context, {required value, required onChanged, label}) =>
         OutlinedSwitch(value: value, onChanged: onChanged, label: label),
     logView: (context, {required lines, title, controller}) =>
@@ -42,7 +38,7 @@ AppComponents editorialComponents() {
     dataRow: (context, {required label, required value, highlight = false}) =>
         ReferenceRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) =>
-        GalleyProof(label: label ?? 'SETTING TYPE…'),
+        GalleyProof(label: label ?? context.l10n.settingType),
     statusBanner: (context, {required state, required message}) =>
         EditorialNoteBar(state: state, message: message),
   );
@@ -64,7 +60,7 @@ Widget _surface(
 // No-title → the framed child fills the whole slot.
 
 class ArticlePanel extends StatelessWidget {
-  const ArticlePanel({required this.child, this.title, super.key});
+  const new({required this.child, this.title, super.key});
   final Widget child;
   final String? title;
 
@@ -99,7 +95,7 @@ class ArticlePanel extends StatelessWidget {
 }
 
 class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({required this.title});
+  const new({required this.title});
   final String title;
 
   @override
@@ -129,11 +125,10 @@ class _SectionHeading extends StatelessWidget {
 }
 
 // --- typographic tag (method + status) -------------------------------------
-// A quiet hairline box with small-caps colored text. No shadow, no fill (or a
-// whisper-low tint), letting the type carry the meaning.
+// A hairline box with small caps. The tint and outline carry the hue.
 
 class TypographicTag extends StatelessWidget {
-  const TypographicTag({
+  const new({
     required this.text,
     required this.color,
     this.label,
@@ -179,7 +174,7 @@ class TypographicTag extends StatelessWidget {
             text,
             style: TextStyle(
               fontFamily: context.appTypography.codeFontFamily,
-              color: color,
+              color: theme.colorScheme.onSurface,
               fontSize: small ? layout.fontSizeSmall : layout.fontSizeNormal,
               fontWeight: context.appTypography.titleWeight,
               letterSpacing: 1.5,
@@ -196,11 +191,7 @@ class TypographicTag extends StatelessWidget {
 // vertical rule. No box fill — reads like a typeset footnote entry.
 
 class FootnoteMetric extends StatelessWidget {
-  const FootnoteMetric({
-    required this.label,
-    required this.value,
-    super.key,
-  });
+  const new({required this.label, required this.value, super.key});
   final String label;
   final String value;
 
@@ -250,7 +241,7 @@ class FootnoteMetric extends StatelessWidget {
 // AnimatedAlign — the one piece of allowed motion (motion-light, no glow).
 
 class OutlinedSwitch extends StatelessWidget {
-  const OutlinedSwitch({
+  const new({
     required this.value,
     required this.onChanged,
     this.label,
@@ -291,22 +282,7 @@ class OutlinedSwitch extends StatelessWidget {
       ),
     );
 
-    if (label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: label, track: track);
   }
 }
 
@@ -316,7 +292,7 @@ class OutlinedSwitch extends StatelessWidget {
 // Fills its bounded Expanded.
 
 class DispatchLog extends StatelessWidget {
-  const DispatchLog({required this.lines, this.controller, super.key});
+  const new({required this.lines, this.controller, super.key});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -333,7 +309,7 @@ class DispatchLog extends StatelessWidget {
 }
 
 class _DispatchRow extends StatelessWidget {
-  const _DispatchRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -345,9 +321,12 @@ class _DispatchRow extends StatelessWidget {
     final (label, color) = switch (line.kind) {
       AppLogLineKind.outgoing => ('OUT', theme.colorScheme.secondary),
       AppLogLineKind.incoming => ('IN', theme.colorScheme.onSurface),
-      AppLogLineKind.open => ('OPEN', palette.statusSuccess),
-      AppLogLineKind.close => ('CLOSE', theme.colorScheme.secondary),
-      AppLogLineKind.error => ('ERROR', palette.statusError),
+      AppLogLineKind.open => (context.l10n.logOpen, palette.statusSuccess),
+      AppLogLineKind.close => (
+        context.l10n.logClose,
+        theme.colorScheme.secondary,
+      ),
+      AppLogLineKind.error => (context.l10n.logError, palette.statusError),
     };
 
     return Container(
@@ -378,16 +357,7 @@ class _DispatchRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
-          ),
+          Expanded(child: LogPayload(line.text)),
         ],
       ),
     );
@@ -398,7 +368,7 @@ class _DispatchRow extends StatelessWidget {
 // A small-caps key + readable value, with a hairline rule between rows.
 
 class ReferenceRow extends StatelessWidget {
-  const ReferenceRow({
+  const new({
     required this.label,
     required this.value,
     this.highlight = false,
@@ -466,7 +436,7 @@ class ReferenceRow extends StatelessWidget {
 // the press.
 
 class GalleyProof extends StatelessWidget {
-  const GalleyProof({required this.label, super.key});
+  const new({required this.label, super.key});
   final String label;
 
   @override
@@ -523,11 +493,7 @@ class GalleyProof extends StatelessWidget {
 // glow — a left accent rule carries the state color.
 
 class EditorialNoteBar extends StatelessWidget {
-  const EditorialNoteBar({
-    required this.state,
-    required this.message,
-    super.key,
-  });
+  const new({required this.state, required this.message, super.key});
   final AppBannerState state;
   final String message;
 

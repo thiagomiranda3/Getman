@@ -4,11 +4,11 @@
 // eviction, and ExcludeFocus logic (the production [RequestView] path is
 // covered by integration/smoke tests elsewhere).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -28,7 +28,7 @@ final ThemeData _testTheme = resolveThemeData(
 // ---------------------------------------------------------------------------
 
 class _FakeTabsBloc extends Cubit<TabsState> implements TabsBloc {
-  _FakeTabsBloc() : super(const TabsState());
+  new() : super(const TabsState());
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
@@ -48,7 +48,7 @@ List<HttpRequestTabEntity> _tabs(List<String> ids) => ids.map(_tab).toList();
 /// A counter widget whose int state persists across rebuilds as long as the
 /// widget's State is alive (same element in the tree).
 class _CounterWidget extends StatefulWidget {
-  const _CounterWidget({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -68,7 +68,7 @@ class _CounterWidgetState extends State<_CounterWidget> {
 
 /// A widget that records its own disposal via a callback.
 class _DisposeSpy extends StatefulWidget {
-  const _DisposeSpy({required this.tabId, required this.onDisposed, super.key});
+  const new({required this.tabId, required this.onDisposed, super.key});
   final String tabId;
   final VoidCallback onDisposed;
 
@@ -93,7 +93,7 @@ class _DisposeSpyState extends State<_DisposeSpy> {
 
 /// Mutable harness that lets us pump [TabContentStack] and change tabs/list.
 class _Harness extends StatefulWidget {
-  const _Harness({
+  const new({
     required this.initialTabs,
     required this.initialIndex,
     required this.builder,
@@ -163,6 +163,105 @@ Future<_HarnessState> _pumpHarness(
 // ---------------------------------------------------------------------------
 
 void main() {
+  testWidgets('emptying the stack disposes the last scope after detaching', (
+    tester,
+  ) async {
+    final harness = await _pumpHarness(
+      tester,
+      tabs: _tabs(['one']),
+      activeIndex: 0,
+      builder: Text.new,
+    );
+    final scope = FocusScope.of(tester.element(find.text('one')));
+    harness.update(newTabs: []);
+    await tester.pump();
+    expect(() => scope.addListener(() {}), throwsFlutterError);
+    harness.update(newTabs: _tabs(['one']));
+    await tester.pump();
+    expect(FocusScope.of(tester.element(find.text('one'))), isNot(same(scope)));
+    await tester.pump();
+  });
+
+  testWidgets('resizing clamps to usable panes and preserves state', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ratio = ValueNotifier(0.6);
+    addTearDown(ratio.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: _testTheme,
+        home: Scaffold(
+          body: ValueListenableBuilder<double>(
+            valueListenable: ratio,
+            builder: (context, value, _) => TabContentStack(
+              tabs: _tabs(['a', 'b']),
+              activeIndex: 0,
+              splitLeftId: 'a',
+              splitRightId: 'b',
+              tabSplitRatio: value,
+              onSplitResize: (v) => ratio.value = v,
+              childBuilder: (id) =>
+                  _CounterWidget(key: ValueKey('view_$id'), tabId: id),
+            ),
+          ),
+        ),
+      ),
+    );
+    final divider = find.byKey(const ValueKey('tab_splitter'));
+    final left = find.byKey(const ValueKey('view_a'));
+    final state = tester.state<_CounterWidgetState>(left);
+    expect(tester.getCenter(divider).dx, closeTo(718, 1));
+    state.increment();
+    await tester.drag(divider, const Offset(-1000, 0));
+    await tester.pump();
+    expect(tester.getCenter(divider).dx, closeTo(350, 1));
+    expect(ratio.value, lessThan(0.5));
+    expect(tester.state<_CounterWidgetState>(left), same(state));
+    expect(find.text('a:1'), findsOneWidget);
+    tester.view.physicalSize = const Size(640, 800);
+    await tester.pump();
+    expect(divider, findsNothing);
+    expect(find.text('b:0'), findsNothing);
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pump();
+    expect(tester.getCenter(divider).dx, closeTo(350, 1));
+    expect(find.text('a:1'), findsOneWidget);
+    // Allow the double-tap recognizer's minimum interval to expire.
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets(
+    'split shows two independent editors and focuses the clicked side',
+    (tester) async {
+      String? active;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _testTheme,
+          home: Scaffold(
+            body: TabContentStack(
+              tabs: _tabs(['a', 'b', 'c']),
+              activeIndex: 0,
+              splitLeftId: 'a',
+              splitRightId: 'b',
+              onActivate: (id) => active = id,
+              childBuilder: (id) => Center(child: Text(id)),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getCenter(find.text('a')).dx,
+        lessThan(tester.getCenter(find.text('b')).dx),
+      );
+      await tester.tap(find.text('b'));
+      expect(active, 'b');
+      expect(find.text('c'), findsNothing);
+    },
+  );
+
   // Test 1: Switching away and back preserves child State.
   testWidgets(
     'switching tabs preserves the State of a previously visited tab',

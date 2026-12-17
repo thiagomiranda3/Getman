@@ -2,23 +2,24 @@
 // the press-time variable-resolution gotcha (activeVars is a provider, not a
 // snapshot).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// CONNECT / DISCONNECT button for MCP requests, driven by the MCP connection
 /// status for this tab. Resolves `{{var}}` in the endpoint URL + headers at
 /// press time (the URL bar does not rebuild on URL edits, so read the live
 /// config from TabsBloc).
 class McpConnectButton extends StatelessWidget {
-  const McpConnectButton({
+  const new({
     required this.tabId,
     required this.config,
     required this.isNarrow,
@@ -89,16 +90,19 @@ class McpConnectButton extends StatelessWidget {
               backgroundColor: connected ? theme.colorScheme.error : null,
               foregroundColor: connected ? theme.colorScheme.onError : null,
               padding: EdgeInsets.symmetric(
-                horizontal: isNarrow ? 12 : layout.buttonPaddingHorizontal,
-                vertical: isNarrow ? 10 : layout.buttonPaddingVertical,
+                horizontal: isNarrow
+                    ? layout.controlSpacing
+                    : layout.buttonPaddingHorizontal,
+                vertical: layout.inputPaddingVertical,
               ),
-              minimumSize: Size.zero,
+              visualDensity: VisualDensity.standard,
+              minimumSize: Size(0, layout.controlHeight),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: Text(
               connected
-                  ? (isNarrow ? 'STOP' : 'DISCONNECT')
-                  : (connecting ? '...' : 'CONNECT'),
+                  ? (isNarrow ? context.l10n.stop : context.l10n.disconnect)
+                  : (connecting ? '...' : context.l10n.connect),
               style: TextStyle(
                 fontSize: layout.fontSizeTitle,
                 fontWeight: context.appTypography.displayWeight,

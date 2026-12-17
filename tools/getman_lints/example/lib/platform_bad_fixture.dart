@@ -4,6 +4,7 @@
 
 // expect_lint: platform_io_outside_io_files
 import 'dart:io';
+
 // expect_lint: platform_io_outside_io_files
 import 'package:updat/updat.dart';
 // expect_lint: platform_io_outside_io_files

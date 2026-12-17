@@ -2,7 +2,7 @@
 import 'package:equatable/equatable.dart';
 
 class ScriptLimits extends Equatable {
-  const ScriptLimits({
+  const new({
     this.timeout = const Duration(seconds: 1),
     this.memoryBytes = 32 * 1024 * 1024,
     this.sourceBytes = 256 * 1024,

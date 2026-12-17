@@ -82,10 +82,10 @@ Uint8List _decodeBounded(
   return output.builder.takeBytes();
 }
 
-class _OutputLimitExceeded implements Exception {}
+class _OutputLimitExceeded implements Exception;
 
 class _BoundedOutputSink extends ByteConversionSinkBase {
-  _BoundedOutputSink(this.maxBytes);
+  new(this.maxBytes);
 
   final int maxBytes;
   final BytesBuilder builder = BytesBuilder(copy: false);

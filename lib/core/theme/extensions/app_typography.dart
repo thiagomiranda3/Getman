@@ -1,10 +1,10 @@
 // The AppTypography theme extension: the TextTheme, code editor font
 // family, and the three display/title/body FontWeights widgets pull instead
 // of hardcoding font weights.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class AppTypography extends ThemeExtension<AppTypography> {
-  const AppTypography({
+  const new({
     required this.base,
     required this.codeFontFamily,
     required this.displayWeight,

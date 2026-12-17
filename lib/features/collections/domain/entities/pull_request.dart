@@ -13,7 +13,7 @@ enum PrChecks { none, pending, passing, failing }
 enum GhAvailability { available, notInstalled, notAuthenticated }
 
 class PullRequestEntity extends Equatable {
-  const PullRequestEntity({
+  const new({
     required this.number,
     required this.title,
     required this.state,
@@ -35,7 +35,7 @@ class PullRequestEntity extends Equatable {
 
 /// The just-created PR — its number (parsed from the url) and url.
 class PullRequestRef extends Equatable {
-  const PullRequestRef({required this.number, required this.url});
+  const new({required this.number, required this.url});
 
   final int number;
   final String url;

@@ -1,0 +1,158 @@
+// One asynchronous SEND. A late progress callback or result cannot modify
+// a closed tab or a newer run. The bloc applies each edit to the live tab,
+// which may have moved to a different panel during the request.
+import 'dart:async';
+import 'dart:developer';
+
+import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/network/cancel_handle.dart';
+import 'package:getman/core/network/http_response.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/response_history.dart';
+import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
+import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
+import 'package:getman/features/tabs/presentation/bloc/request_manager.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:uuid/uuid.dart';
+
+typedef TabEdit = HttpRequestTabEntity Function(HttpRequestTabEntity);
+
+class TabRequestRun {
+  new({
+    required this.event,
+    required this.requests,
+    required this.isDone,
+    required this.apply,
+    required this.send,
+    required this.execute,
+  });
+  final SendRequest event;
+  final RequestManager requests;
+  final bool Function() isDone;
+  final void Function(TabEdit) apply;
+  final SendRequestUseCase send;
+  final ExecuteRequestUseCase? execute;
+  late final NetworkCancelHandle _handle;
+  final String _executionId = const Uuid().v4();
+  String get _id => event.tabId;
+  bool get _current =>
+      !isDone() && requests.isCurrent(_id, _handle) && !_handle.isCancelled;
+
+  /// Returns true only if the run recorded a persistable response.
+  Future<bool> start(HttpRequestTabEntity tab) async {
+    _handle = requests.start(_id);
+    try {
+      apply(
+        (live) => live.copyWith(
+          isSending: true,
+          inspection: null,
+          networkFailure: null,
+          executionId: _executionId,
+          scriptExecutionResult: null,
+          scriptSecretValues: const {},
+          scriptExecutionPhase: ScriptExecutionPhase.preRequest,
+        ),
+      );
+      final pipeline = execute;
+      if (pipeline != null) return await _runScripts(pipeline, tab);
+      if (tab.config.scripts.hasEnabledScripts) {
+        throw StateError('Script pipeline is unavailable');
+      }
+      final response = await send(
+        config: tab.config,
+        canRecordHistory: tab.playground == null ? null : () => false,
+        envVars: event.envVars,
+        cancelHandle: _handle,
+      );
+      if (!_current) return false;
+      apply((live) => _record(live, response));
+      return true;
+    } on NetworkFailure catch (f) {
+      if (!_current) return false;
+      if (f.type == NetworkFailureType.cancelled) {
+        _stop();
+        return false;
+      }
+      final error = HttpResponseEntity(
+        statusCode: f.statusCode ?? 0,
+        body: f.message,
+        headers: const {},
+        durationMs: 0,
+      );
+      apply((live) => _record(live.copyWith(networkFailure: f.type), error));
+      return true;
+    } on Object catch (error) {
+      if (_current) {
+        log('SendRequest failed unexpectedly: $error', name: 'TabsBloc');
+        _stop();
+      }
+      return false;
+    } finally {
+      requests.finish(_id, handle: _handle);
+    }
+  }
+
+  void _stop() => apply(
+    (live) => live.copyWith(
+      isSending: false,
+      scriptExecutionPhase: ScriptExecutionPhase.idle,
+    ),
+  );
+
+  HttpRequestTabEntity _record(
+    HttpRequestTabEntity live,
+    HttpResponseEntity response,
+  ) => recordResponse(
+    live.copyWith(inspection: _handle.inspection),
+    response,
+    event.responseHistoryLimit,
+    saveLarge: event.saveLargeResponsesInHistory,
+  );
+
+  Future<bool> _runScripts(
+    ExecuteRequestUseCase pipeline,
+    HttpRequestTabEntity tab,
+  ) async {
+    final result = await pipeline(
+      executionId: _executionId,
+      tabId: _id,
+      recordHistory: tab.playground == null,
+      config: tab.config,
+      variables:
+          event.variables ??
+          ScriptVariableSnapshot(environmentVariables: event.envVars),
+      cancellation: requests.cancellationFor(_id),
+      cancelHandle: _handle,
+      onProgress: (progress) {
+        if (_current) {
+          apply(
+            (live) => live.copyWith(
+              scriptExecutionResult: progress,
+              scriptSecretValues: progress.secretValues,
+            ),
+          );
+        }
+      },
+      onPhase: (phase) {
+        if (_current) {
+          apply((live) => live.copyWith(scriptExecutionPhase: phase));
+        }
+      },
+    );
+    if (!_current) return false;
+    final response = result.response;
+    apply((live) {
+      final updated = response == null ? live : _record(live, response);
+      return updated.copyWith(
+        isSending: false,
+        scriptExecutionPhase: ScriptExecutionPhase.idle,
+        scriptExecutionResult: result,
+        inspection: _handle.inspection,
+        scriptSecretValues: result.secretValues,
+      );
+    });
+    return response != null;
+  }
+}

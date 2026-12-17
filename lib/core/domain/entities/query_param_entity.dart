@@ -4,7 +4,7 @@
 import 'package:equatable/equatable.dart';
 
 class QueryParamEntity extends Equatable {
-  const QueryParamEntity({required this.key, required this.value});
+  const new({required this.key, required this.value});
   final String key;
   final String value;
 

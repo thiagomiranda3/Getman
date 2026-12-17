@@ -15,7 +15,7 @@ import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.da
 /// active environment (environment wins). Pure Dart — lives in core/utils
 /// beside the Postman mappers, which likewise bridge feature entities.
 class RequestVariableResolver {
-  const RequestVariableResolver._();
+  const new _();
 
   static ScriptVariableSnapshot snapshotFor({
     required List<EnvironmentEntity> environments,

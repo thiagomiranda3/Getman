@@ -1,9 +1,9 @@
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/presentation/widgets/example_row.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
@@ -12,9 +12,9 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 const _savedConfigId = 'saved-req-1';
 
@@ -72,9 +72,8 @@ void main() {
       await tester.tap(find.text('Example One'));
       await tester.pumpAndSettle();
 
-      final captured = verify(
-        () => bloc.add(captureAny(that: isA<AddTab>())),
-      ).captured;
+      final captured = verify(() => bloc.add(captureAny(that: isA<AddTab>())))
+          .captured;
       expect(captured, hasLength(1));
       final event = captured.first as AddTab;
       expect(event.config, isNotNull);

@@ -6,15 +6,16 @@
 // Rules: no data/GetIt/BLoC imports; RpgPalette constants are allowed
 // (file is under lib/core/theme/, exempt from avoid_hardcoded_brand_colors).
 
-import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/l10n/l10n.dart';
 
 AppComponents rpgComponents({bool reduceEffects = false}) {
   return defaultAppComponents().copyWith(
@@ -24,13 +25,7 @@ AppComponents rpgComponents({bool reduceEffects = false}) {
     statusBadge: (context, {required statusCode}) =>
         GemBadge(statusCode: statusCode),
     metric: (context, {required label, required value, unit, delta}) =>
-        RunestoneChip(
-          label: label,
-          value: [
-            if (unit != null) '$value $unit' else value,
-            ?delta,
-          ].join('  '),
-        ),
+        RunestoneChip(label: label, value: metricText(value, unit, delta)),
     toggle: (context, {required value, required onChanged, label}) =>
         EnchantedLever(
           value: value,
@@ -43,7 +38,7 @@ AppComponents rpgComponents({bool reduceEffects = false}) {
     dataRow: (context, {required label, required value, highlight = false}) =>
         QuestLedgerRow(label: label, value: value, highlight: highlight),
     pendingIndicator: (context, {label}) => SummoningRing(
-      label: label ?? 'SUMMONING…',
+      label: label ?? context.l10n.summoning,
       animate: !reduceEffects,
     ),
     statusBanner: (context, {required state, required message}) =>
@@ -64,7 +59,7 @@ Widget _surface(
 // --- surface: runic parchment panel ----------------------------------------
 
 class RunicPanel extends StatelessWidget {
-  const RunicPanel({required this.child, this.title, super.key});
+  const new({required this.child, this.title, super.key});
   final Widget child;
   final String? title;
 
@@ -78,10 +73,7 @@ class RunicPanel extends StatelessWidget {
 
     final panel = CustomPaint(
       painter: _RunicBorderPainter(borderColor: borderColor),
-      child: ColoredBox(
-        color: bg,
-        child: child,
-      ),
+      child: ColoredBox(color: bg, child: child),
     );
 
     if (title == null) return panel;
@@ -98,7 +90,7 @@ class RunicPanel extends StatelessWidget {
 }
 
 class _RunicBorderPainter extends CustomPainter {
-  _RunicBorderPainter({required this.borderColor})
+  new({required this.borderColor})
     : _paint = Paint()
         ..color = borderColor
         ..strokeWidth = 1.5
@@ -132,16 +124,8 @@ class _RunicBorderPainter extends CustomPainter {
       final dx = cx == 0 ? flourish : -flourish;
       final dy = cy == 0 ? flourish : -flourish;
       canvas
-        ..drawLine(
-          Offset(cx + dx / 2, cy),
-          Offset(cx + dx, cy),
-          _paint,
-        )
-        ..drawLine(
-          Offset(cx, cy + dy / 2),
-          Offset(cx, cy + dy),
-          _paint,
-        );
+        ..drawLine(Offset(cx + dx / 2, cy), Offset(cx + dx, cy), _paint)
+        ..drawLine(Offset(cx, cy + dy / 2), Offset(cx, cy + dy), _paint);
     }
 
     drawCorner(0, 0);
@@ -155,7 +139,7 @@ class _RunicBorderPainter extends CustomPainter {
 }
 
 class _EngravedHeader extends StatelessWidget {
-  const _EngravedHeader({required this.title, required this.isDark});
+  const new({required this.title, required this.isDark});
   final String title;
   final bool isDark;
 
@@ -191,7 +175,7 @@ class _EngravedHeader extends StatelessWidget {
 // --- method badge: heraldic rune plate -------------------------------------
 
 class RunePlateBadge extends StatelessWidget {
-  const RunePlateBadge({required this.method, super.key});
+  const new({required this.method, super.key});
   final String method;
 
   @override
@@ -227,18 +211,14 @@ class RunePlateBadge extends StatelessWidget {
 // --- status badge: faceted gem ---------------------------------------------
 
 class GemBadge extends StatelessWidget {
-  const GemBadge({required this.statusCode, super.key});
+  const new({required this.statusCode, super.key});
   final int statusCode;
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final color = context.appPalette.statusColor(statusCode);
-    // Deliberate contrast on a variable-colored gem badge
-    // (docs/architecture/theming.md exception): status text is always white
-    // for legibility on jewel tones.
-    // ignore: avoid_hardcoded_brand_colors
-    const on = Colors.white;
+    final on = context.appPalette.onColor(color);
     return Container(
       height: 36,
       margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
@@ -254,7 +234,7 @@ class GemBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'STATUS: ',
+            '${context.l10n.status}: ',
             style: TextStyle(
               color: on,
               fontSize: layout.fontSizeSmall,
@@ -276,7 +256,7 @@ class GemBadge extends StatelessWidget {
 }
 
 class _GemShape extends ShapeBorder {
-  const _GemShape({required this.borderColor});
+  const new({required this.borderColor});
   final Color borderColor;
 
   @override
@@ -332,7 +312,7 @@ class _GemShape extends ShapeBorder {
 // --- metric: runestone chip (inline-safe, no offset shadow) ----------------
 
 class RunestoneChip extends StatelessWidget {
-  const RunestoneChip({required this.label, required this.value, super.key});
+  const new({required this.label, required this.value, super.key});
   final String label;
   final String value;
 
@@ -381,7 +361,7 @@ class RunestoneChip extends StatelessWidget {
 // --- toggle: enchanted lever -----------------------------------------------
 
 class EnchantedLever extends StatelessWidget {
-  const EnchantedLever({
+  const new({
     required this.value,
     required this.onChanged,
     this.label,
@@ -456,29 +436,14 @@ class EnchantedLever extends StatelessWidget {
       ),
     );
 
-    if (label == null) return track;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.bodyWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
-        track,
-      ],
-    );
+    return ToggleLabel(label: label, track: track);
   }
 }
 
 // --- logView: grimoire scroll log ------------------------------------------
 
 class GrimoireLog extends StatelessWidget {
-  const GrimoireLog({required this.lines, this.controller, super.key});
+  const new({required this.lines, this.controller, super.key});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -493,7 +458,7 @@ class GrimoireLog extends StatelessWidget {
 }
 
 class _GrimoireRow extends StatelessWidget {
-  const _GrimoireRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -519,22 +484,10 @@ class _GrimoireRow extends StatelessWidget {
         children: [
           Text(
             rune,
-            style: TextStyle(
-              fontSize: layout.fontSizeNormal + 2,
-              color: color,
-            ),
+            style: TextStyle(fontSize: layout.fontSizeNormal + 2, color: color),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
-          ),
+          Expanded(child: LogPayload(line.text)),
         ],
       ),
     );
@@ -544,7 +497,7 @@ class _GrimoireRow extends StatelessWidget {
 // --- dataRow: quest ledger row (wrapped in HoverCopyRow for C3 copy) -------
 
 class QuestLedgerRow extends StatelessWidget {
-  const QuestLedgerRow({
+  const new({
     required this.label,
     required this.value,
     this.highlight = false,
@@ -615,11 +568,7 @@ class QuestLedgerRow extends StatelessWidget {
 // --- pendingIndicator: summoning ring --------------------------------------
 
 class SummoningRing extends StatefulWidget {
-  const SummoningRing({
-    required this.label,
-    this.animate = true,
-    super.key,
-  });
+  const new({required this.label, this.animate = true, super.key});
   final String label;
   final bool animate;
 
@@ -627,43 +576,14 @@ class SummoningRing extends StatefulWidget {
   State<SummoningRing> createState() => _SummoningRingState();
 }
 
-class _SummoningRingState extends State<SummoningRing>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _c;
-
+class _SummoningRingState extends PendingIndicatorState<SummoningRing> {
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) {
-      _c = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 2400),
-      );
-      unawaited(_c!.repeat());
-    }
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
-  // Painter is constructed once per build (not per frame). When animating,
-  // it reads angle from the controller directly inside paint() and uses _c as
-  // its repaint notifier — no AnimatedBuilder rebuild needed.
-  late _SummoningRingPainter _painter;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Rebuild the painter when dependencies (e.g. theme brightness) change;
-    // at 60fps the animation itself does NOT trigger a build — only repaint.
-    _painter = _SummoningRingPainter(animation: _c);
-  }
-
+  Duration get period => const Duration(milliseconds: 2400);
   @override
   Widget build(BuildContext context) {
+    final painter = _SummoningRingPainter(animation: animation);
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
@@ -690,12 +610,12 @@ class _SummoningRingState extends State<SummoningRing>
                 child: SizedBox(
                   width: 96,
                   height: 96,
-                  child: CustomPaint(painter: _painter),
+                  child: CustomPaint(painter: painter),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'CASTING SPELL…',
+                context.l10n.castingSpell,
                 style: TextStyle(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                   fontSize: layout.fontSizeSmall,
@@ -719,7 +639,7 @@ class _SummoningRingState extends State<SummoningRing>
 ///   `animation.value` inside [paint]. No [AnimatedBuilder] wrapper needed.
 /// - When [animation] is null (static / reduceEffects mode) angle stays 0.
 class _SummoningRingPainter extends CustomPainter {
-  _SummoningRingPainter({this.animation})
+  new({this.animation})
     : _arcPaint = Paint()
         ..color = RpgPalette.gold
         ..strokeWidth = 2
@@ -786,11 +706,7 @@ class _SummoningRingPainter extends CustomPainter {
 // --- statusBanner: heraldic ribbon banner ----------------------------------
 
 class HeraldicBanner extends StatelessWidget {
-  const HeraldicBanner({
-    required this.state,
-    required this.message,
-    super.key,
-  });
+  const new({required this.state, required this.message, super.key});
   final AppBannerState state;
   final String message;
 
@@ -833,10 +749,7 @@ class HeraldicBanner extends StatelessWidget {
           children: [
             Text(
               sigil,
-              style: TextStyle(
-                color: on,
-                fontSize: layout.fontSizeNormal + 2,
-              ),
+              style: TextStyle(color: on, fontSize: layout.fontSizeNormal + 2),
             ),
             const SizedBox(width: 8),
             Flexible(
@@ -853,10 +766,7 @@ class HeraldicBanner extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               sigil,
-              style: TextStyle(
-                color: on,
-                fontSize: layout.fontSizeNormal + 2,
-              ),
+              style: TextStyle(color: on, fontSize: layout.fontSizeNormal + 2),
             ),
           ],
         ),
@@ -866,7 +776,7 @@ class HeraldicBanner extends StatelessWidget {
 }
 
 class _RibbonPainter extends CustomPainter {
-  const _RibbonPainter({required this.color});
+  const new({required this.color});
   final Color color;
 
   @override

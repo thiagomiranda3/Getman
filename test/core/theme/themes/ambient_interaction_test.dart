@@ -15,7 +15,6 @@
 // pumpAndSettle. Each animated test provides the controller via Provider, since
 // the widgets resolve it with Provider.of(listen: false).
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/theme_ids.dart';
@@ -24,6 +23,7 @@ import 'package:getman/core/theme/themes/auris/auris_ambient.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_ambient.dart';
 import 'package:getman/core/theme/themes/glass/glass_decorations.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_decorations.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 

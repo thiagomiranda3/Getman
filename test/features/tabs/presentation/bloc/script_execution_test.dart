@@ -16,10 +16,10 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../support/script_execution_harness.dart';
 
-class _Repository extends Mock implements TabsRepository {}
+class _Repository extends Mock implements TabsRepository;
 
 class _Bloc extends TabsBloc {
-  _Bloc({
+  new({
     required super.repository,
     required super.sendRequestUseCase,
     required super.executeRequestUseCase,
@@ -176,7 +176,7 @@ void main() {
           started.complete();
           return oldOutput.future;
         }
-        return Future.value(ScriptOutput());
+        return Future.syncValue(ScriptOutput());
       };
       final firstDone = Completer<void>();
       final secondDone = Completer<void>();

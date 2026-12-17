@@ -1,0 +1,60 @@
+// Compute large conversions from immutable input. Never send a widget,
+// bloc, resolver closure or cached response into a worker.
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/utils/code_gen_service.dart';
+import 'package:getman/core/utils/curl_utils.dart';
+import 'package:getman/core/utils/environment_resolver.dart';
+
+const int _workerThreshold = 64 * 1024;
+
+typedef _Snippet = ({
+  HttpRequestConfigEntity config,
+  CodeGenTarget target,
+  Map<String, String>? variables,
+});
+
+String _generate(_Snippet input) {
+  final vars = input.variables;
+  if (vars == null) return CodeGenService.generate(input.config, input.target);
+  return CodeGenService.generate(
+    input.config,
+    input.target,
+    resolve: (s) => EnvironmentResolver.resolve(s, vars),
+  );
+}
+
+/// Preserve the synchronous first frame for ordinary requests. Null disables
+/// substitution including dynamic built-ins, as requested by the MCP caller.
+FutureOr<String> generateRequestSnippet(
+  HttpRequestConfigEntity config,
+  CodeGenTarget target, {
+  Map<String, String>? variables,
+}) {
+  final size =
+      config.url.length +
+      config.body.length +
+      config.graphqlVariables.length +
+      config.formFields.fold<int>(
+        0,
+        (total, f) => total + f.name.length + f.value.length,
+      );
+  if (size < _workerThreshold) {
+    return _generate((config: config, target: target, variables: variables));
+  }
+  return compute(_generate, (
+    config: config.copyWith(responseBody: null, responseHeaders: null),
+    target: target,
+    variables: variables,
+  ), debugLabel: 'request.snippet');
+}
+
+HttpRequestConfigEntity? _parseCurl((String, String) input) =>
+    CurlUtils.parse(input.$1, id: input.$2);
+
+Future<HttpRequestConfigEntity?> importCurl(String text, String id) async {
+  if (text.length < _workerThreshold) return CurlUtils.parse(text, id: id);
+  return await compute(_parseCurl, (text, id), debugLabel: 'request.curl');
+}

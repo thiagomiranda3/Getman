@@ -4,7 +4,7 @@
 import 'package:getman/core/domain/entities/request_scripts.dart';
 
 class RequestScriptsJson {
-  RequestScriptsJson._();
+  new _();
   static Map<String, dynamic> toJson(RequestScripts scripts) => {
     'apiVersion': scripts.apiVersion,
     'preRequest': scripts.preRequest,

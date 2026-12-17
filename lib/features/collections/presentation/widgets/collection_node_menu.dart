@@ -9,9 +9,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
@@ -20,11 +21,13 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Shows the node's actions menu at [globalPosition] — the right-click path.
 /// Same items and actions as the row's trailing [CollectionNodeMenu] button.
@@ -54,7 +57,7 @@ Future<void> showCollectionNodeMenuAt(
 /// The trailing more-actions menu on a collection node row
 /// (rename / describe / delete / favorite / add-subfolder / export).
 class CollectionNodeMenu extends StatelessWidget {
-  const CollectionNodeMenu({required this.node, super.key});
+  const new({required this.node, super.key});
   final CollectionNodeEntity node;
 
   @override
@@ -91,92 +94,58 @@ List<PopupMenuEntry<String>> _menuItems(
   BuildContext context,
   CollectionNodeEntity node,
 ) {
-  final theme = Theme.of(context);
   final layout = context.appLayout;
+  final strings = context.l10n;
   return [
     if (node.isFolder && node.config == null)
-      PopupMenuItem(
-        value: 'favorite',
-        child: Text(
-          node.isFavorite ? 'UNFAVORITE' : 'FAVORITE',
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+      actionMenuItem(
+        context,
+        'favorite',
+        node.isFavorite ? strings.unfavorite : strings.favorite,
+        node.isFavorite ? Icons.star : Icons.star_outline,
       ),
-    PopupMenuItem(
-      value: 'rename',
-      child: Text(
-        'RENAME',
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+    actionMenuItem(context, 'rename', strings.rename, Icons.edit_outlined),
+    actionMenuItem(
+      context,
+      'describe',
+      strings.editDescription,
+      Icons.description_outlined,
     ),
-    PopupMenuItem(
-      value: 'describe',
-      child: Text(
-        'EDIT DESCRIPTION',
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
+    if (node.isFolder) ...[
+      actionMenuItem(
+        context,
+        'variables',
+        strings.variables,
+        Icons.data_object,
       ),
+      actionMenuItem(
+        context,
+        'add_subfolder',
+        strings.addSubfolder,
+        Icons.create_new_folder_outlined,
+      ),
+    ],
+    actionMenuItem(context, 'tags', strings.workTags, Icons.label_outline),
+    PopupMenuDivider(height: layout.controlSpacing),
+    actionMenuItem(
+      context,
+      'export',
+      strings.exportPostman,
+      Icons.file_download_outlined,
     ),
-    if (node.isFolder)
-      PopupMenuItem(
-        value: 'variables',
-        child: Text(
-          'VARIABLES',
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-    if (node.isFolder)
-      PopupMenuItem(
-        value: 'add_subfolder',
-        child: Text(
-          'ADD SUBFOLDER',
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-    PopupMenuItem(
-      value: 'export',
-      child: Text(
-        'EXPORT TO POSTMAN',
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+    actionMenuItem(
+      context,
+      'export_docs',
+      strings.exportDocsMenu,
+      Icons.article_outlined,
     ),
-    PopupMenuItem(
-      value: 'export_docs',
-      child: Text(
-        'EXPORT AS API DOCS…',
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    ),
-    PopupMenuItem(
-      value: 'delete',
-      child: Text(
-        'DELETE',
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: FontWeight.bold,
-          color: theme.colorScheme.error,
-        ),
-      ),
+    PopupMenuDivider(height: layout.controlSpacing),
+    actionMenuItem(
+      context,
+      'delete',
+      strings.delete,
+      Icons.delete_outline,
+      destructive: true,
     ),
   ];
 }
@@ -187,6 +156,8 @@ void _handleSelection(
   String value,
 ) {
   switch (value) {
+    case 'tags':
+      unawaited(editTags(context, node.id));
     case 'rename':
       _showRenameDialog(context, node);
     case 'describe':
@@ -199,7 +170,9 @@ void _handleSelection(
       context.read<CollectionsBloc>().add(ToggleFavorite(node.id));
       showAppSnackBar(
         context,
-        node.isFavorite ? 'Removed from favorites' : 'Added to favorites',
+        node.isFavorite
+            ? context.l10n.removedFavorite
+            : context.l10n.addedFavorite,
       );
     case 'add_subfolder':
       _showAddSubfolderDialog(context, node);
@@ -228,15 +201,16 @@ void _showRenameDialog(BuildContext context, CollectionNodeEntity node) {
   final bloc = context.read<CollectionsBloc>();
   final tabsBloc = context.read<TabsBloc>();
   final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
       context,
-      title: 'RENAME',
+      title: context.l10n.rename,
       initialText: node.name,
       onConfirm: (name) {
         bloc.add(RenameNode(node.id, name));
         renameOpenTabsForNode(tabsBloc, node.id, name);
-        showAppSnackBarVia(messenger, 'Renamed to "$name"');
+        showAppSnackBarVia(messenger, strings.renamed(name));
       },
     ),
   );
@@ -260,17 +234,20 @@ void renameOpenTabsForNode(TabsBloc tabsBloc, String nodeId, String name) {
 void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
   final bloc = context.read<CollectionsBloc>();
   final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
       context,
-      title: 'DESCRIPTION',
+      title: context.l10n.description,
       initialText: node.description ?? '',
-      hintText: 'Notes for this ${node.isFolder ? 'folder' : 'request'}',
+      hintText: context.l10n.notes(
+        node.isFolder ? context.l10n.folder : context.l10n.requestNoun,
+      ),
       allowEmpty: true,
       multiline: true,
       onConfirm: (text) {
         bloc.add(UpdateNodeDescription(node.id, text.trim()));
-        showAppSnackBarVia(messenger, 'Description updated');
+        showAppSnackBarVia(messenger, strings.descriptionUpdated);
       },
     ),
   );
@@ -279,14 +256,15 @@ void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
 void _showAddSubfolderDialog(BuildContext context, CollectionNodeEntity node) {
   final bloc = context.read<CollectionsBloc>();
   final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
       context,
-      title: 'ADD SUBFOLDER',
-      confirmLabel: 'ADD',
+      title: context.l10n.addSubfolder,
+      confirmLabel: context.l10n.add,
       onConfirm: (name) {
         bloc.add(AddFolder(name, parentId: node.id));
-        showAppSnackBarVia(messenger, 'Folder "$name" created');
+        showAppSnackBarVia(messenger, strings.folderCreated(name));
       },
     ),
   );
@@ -302,6 +280,6 @@ Future<void> _exportNode(BuildContext context, CollectionNodeEntity node) {
       debugLabel: 'export.postmanCollection',
     ),
     fileName: '${slugFilename(node.name)}.postman_collection.json',
-    dialogTitle: 'EXPORT COLLECTION',
+    dialogTitle: context.l10n.exportCollection,
   );
 }

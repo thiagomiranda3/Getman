@@ -19,7 +19,7 @@ export 'git_service_stub.dart'
 /// `' '` unmodified, `'M'` modified, `'A'` added, `'D'` deleted, `'R'` renamed,
 /// `'?'` untracked (both columns `'?'`).
 class GitStatusEntry {
-  const GitStatusEntry({
+  const new({
     required this.indexStatus,
     required this.worktreeStatus,
     required this.path,
@@ -36,7 +36,7 @@ class GitStatusEntry {
 
 /// A git command failure (non-zero exit, or git missing).
 class GitException implements Exception {
-  GitException(this.message, {this.exitCode});
+  new(this.message, {this.exitCode});
   final String message;
   final int? exitCode;
   @override
@@ -59,7 +59,7 @@ class GitException implements Exception {
 /// when the branch has no upstream (a brand-new local branch is normal, not
 /// an error).
 class AheadBehind {
-  const AheadBehind({required this.ahead, required this.behind});
+  const new({required this.ahead, required this.behind});
   final int ahead;
   final int behind;
 
@@ -68,7 +68,7 @@ class AheadBehind {
 
 /// One entry of `git stash list`. [index] is its position (`stash@{index}`).
 class StashEntry {
-  const StashEntry({required this.index, required this.message});
+  const new({required this.index, required this.message});
   final int index;
   final String message;
 }

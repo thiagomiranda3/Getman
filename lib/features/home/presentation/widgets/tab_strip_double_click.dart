@@ -16,13 +16,13 @@ import 'package:flutter/widgets.dart';
 /// Hit-test marker carried by [TabChipHitTarget]'s [MetaData] so
 /// [TabStripDoubleClickDetector] can tell "on a chip" from "empty strip".
 class TabChipHitMarker {
-  const TabChipHitMarker();
+  const new();
 }
 
 /// Wraps one tab chip so pointer downs on it are excluded from the strip's
 /// double-click-to-new-tab detection.
 class TabChipHitTarget extends StatelessWidget {
-  const TabChipHitTarget({required this.child, super.key});
+  const new({required this.child, super.key});
   final Widget child;
 
   @override
@@ -34,11 +34,7 @@ class TabChipHitTarget extends StatelessWidget {
 /// [child] that is not covered by a [TabChipHitTarget]) and calls [onNewTab] —
 /// the same action as the "+" button.
 class TabStripDoubleClickDetector extends StatefulWidget {
-  const TabStripDoubleClickDetector({
-    required this.onNewTab,
-    required this.child,
-    super.key,
-  });
+  const new({required this.onNewTab, required this.child, super.key});
   final VoidCallback onNewTab;
   final Widget child;
 

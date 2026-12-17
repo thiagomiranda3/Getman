@@ -1,77 +1,93 @@
 name: getman
 description: "A fast and nice http program"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.13.0+2
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.14.0
 
 dependencies:
   auris: ^0.2.0
-  collection: ^1.18.0
-  crypto: ^3.0.7
-  csv: ^8.0.0
-  cupertino_icons: ^1.0.8
-  dio: ^5.8.0+1
-  equatable: ^2.0.8
-  file_picker: ^11.0.2
+  collection: ^1.19.1
+  crypto: ^3.0.8
+  cryptography: ^2.9.0
+  csv: ^8.1.0
+  dio: ^5.11.1
+  equatable: ^3.0.0
+  file_picker: ^13.6.3
   flutter:
     sdk: flutter
-  flutter_bloc: ^9.1.1
-  get_it: ^9.2.1
+  flutter_bloc: ^9.1.4
+  flutter_localizations:
+    sdk: flutter
+  get_it: ^9.3.0
   getman_quickjs:
     path: packages/getman_quickjs
-  go_router: ^17.3.0
-  google_fonts: ^8.1.0
-  hive_ce: ^2.19.3
-  hive_ce_flutter: ^2.3.4
+  # Stay on the SDK MaterialApp/TextTheme APIs until Auris and re_editor
+  # can migrate with us to the standalone material_ui package.
+  go_router: ^17.5.0
+  google_fonts: ^8.2.1
+  hive_ce: ^2.25.0
+  hive_ce_flutter: ^2.6.2
+  intl: ^0.20.3
   media_kit: ^1.2.6
   media_kit_libs_video: ^1.0.7
-  media_kit_video: ^2.0.1
-  package_info_plus: ^9.0.1
-  path_provider: ^2.1.5
-  pdfx: ^2.9.2
-  provider: ^6.1.2
-  re_editor: ^0.9.0
+  # Pin both Apple plugins to the same upstream revision until pub.dev
+  # ships their SwiftPM manifests. Keep media_kit itself on its stable API.
+  media_kit_video:
+    git:
+      url: https://github.com/media-kit/media-kit.git
+      ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
+      path: media_kit_video
+  package_info_plus: ^10.2.2
+  path_provider: ^2.1.6
+  pdfx: ^2.11.1
+  provider: ^6.1.6
+  re_editor: ^0.10.0
   re_highlight: ^0.0.3
-  shimmer: ^3.0.0
-  two_dimensional_scrollables: ^0.5.2
+  shimmer: ^4.0.0
+  two_dimensional_scrollables: ^0.5.9
   updat: ^1.4.0
-  url_launcher: ^6.3.2
-  uuid: ^4.5.1
-  web: ^1.1.1
-  web_socket_channel: ^3.0.0
-  yaml: ^3.1.3
+  url_launcher: ^6.3.3
+  uuid: ^4.7.0
+  web: ^1.1.2
+  web_socket_channel: ^3.0.3
+  yaml: ^3.1.4
+
+dependency_overrides:
+  # Transitive through media_kit_libs_video. Leave other platforms on pub.dev.
+  media_kit_libs_macos_video:
+    git:
+      url: https://github.com/media-kit/media-kit.git
+      ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
+      path: libs/macos/media_kit_libs_macos_video
 
 dev_dependencies:
-  bloc_lint: ">=0.3.0 <1.0.0"
-  bloc_test: ^10.0.0
-  bloc_tools: ">=0.1.0-dev.8 <1.0.0"
-  build_runner: ^2.4.13
-  custom_lint: ^0.8.0
+  bloc_lint: ^0.4.5
+  bloc_test: ^10.0.2
+  bloc_tools: 0.1.0-dev.28
+  build_runner: ^2.17.2
   fake_async: ^1.3.3
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
-  getman_lints:
-    path: tools/getman_lints
-  hive_ce_generator: ">=1.4.0 <2.0.0"
+  hive_ce_generator: ^1.12.2
   integration_test:
     sdk: flutter
   mocktail: ^1.0.5
-  path_provider_platform_interface: ^2.1.2
+  path_provider_platform_interface: ^2.1.3
   # E2E: patrol's finder API (the `$` PatrolTester) running on top of Flutter's
   # integration_test, driving the real app on macOS via
   # `fvm flutter test integration_test -d macos`. We depend on patrol_finders
   # (not the full `patrol` package) because patrol's native automation does not
   # support macOS desktop (alpha, no native support); the finder API is all we
   # need and runs under integration_test without a native test harness.
-  patrol_finders: ^3.5.0
+  patrol_finders: ^3.7.1
   plugin_platform_interface: ^2.1.8
-  solid_lints: ^0.3.0
-  very_good_analysis: ^10.3.0
+  very_good_analysis: ^11.1.0
 
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     # Pre-bundled Google Fonts (named per google_fonts' asset convention) so

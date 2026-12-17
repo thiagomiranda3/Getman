@@ -10,33 +10,27 @@
 
 import 'dart:async';
 
-import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
-import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
+import 'package:getman/features/home/presentation/widgets/request_tab_menu.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Delay before the hover tooltip appears, so a quick pass across the tab
 /// strip doesn't flash it. Durations aren't part of the theme extensions; this
 /// matches the other hardcoded Durations already in this file.
 const Duration _tabTooltipDelay = Duration(milliseconds: 500);
 
-/// Max width of the hover tooltip card (mirrors variable_hover_popover's 320 +
-/// a little extra room for URLs). Long URLs wrap to 2 lines then ellipsis.
-const double _tabTooltipMaxWidth = 360;
-
 class RequestTabChip extends StatefulWidget {
-  const RequestTabChip({
+  const new({
     required this.tabId,
     required this.index,
     required this.isActive,
@@ -55,9 +49,9 @@ class RequestTabChip extends StatefulWidget {
 }
 
 class _RequestTabChipState extends State<RequestTabChip>
-    with TickerProviderStateMixin {
-  late AnimationController _sizeController;
-  late Animation<double> _sizeAnimation;
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _sizeController;
+  late final Animation<double> _sizeAnimation;
   bool _isClosing = false;
   bool _isHovered = false;
   Timer? _tooltipTimer;
@@ -74,7 +68,7 @@ class _RequestTabChipState extends State<RequestTabChip>
       parent: _sizeController,
       curve: Curves.easeOutCubic,
     );
-    unawaited(_sizeController.forward());
+    _sizeController.forward();
   }
 
   @override
@@ -95,7 +89,7 @@ class _RequestTabChipState extends State<RequestTabChip>
     try {
       final confirmed = await widget.onClose();
       if (!confirmed || !mounted) return;
-      setState(() => _isClosing = true);
+      _isClosing = true;
     } finally {
       _closeRequestInFlight = false;
     }
@@ -124,12 +118,13 @@ class _RequestTabChipState extends State<RequestTabChip>
     final tabBox = context.findRenderObject() as RenderBox?;
     if (overlayBox == null || tabBox == null) return;
 
-    const gap = 4.0;
+    final gap = context.appLayout.tabTooltipGap;
     final tabTopLeft = tabBox.localToGlobal(Offset.zero, ancestor: overlayBox);
-    final maxLeft = (overlayBox.size.width - _tabTooltipMaxWidth - gap).clamp(
-      0.0,
-      double.infinity,
-    );
+    final maxLeft =
+        (overlayBox.size.width - context.appLayout.tabTooltipWidth - gap).clamp(
+          0.0,
+          double.infinity,
+        );
     final left = tabTopLeft.dx.clamp(0.0, maxLeft);
     final top = tabTopLeft.dy + tabBox.size.height + gap;
 
@@ -152,602 +147,208 @@ class _RequestTabChipState extends State<RequestTabChip>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
+    final tabs = context.read<TabsBloc>();
+    final collections = context.read<CollectionsBloc>();
+    final checker = context.read<TabDirtyChecker>();
+    bool dirty(HttpRequestTabEntity tab) =>
+        checker(tab: tab, savedConfigs: collections.state.configById);
 
     return BlocBuilder<TabsBloc, TabsState>(
-      // The chrome only shows the title (collectionName / config.url) and the
-      // dirty marker (config vs saved). Rebuild on those, but NOT on response
-      // arrival / isSending / extraction results — otherwise every body
-      // keystroke or a multi-MB response would drag the whole entity (incl. the
-      // response body) through `==` and rebuild the chrome of every open tab.
       buildWhen: (prev, next) {
-        final p = prev.tabs.byId(widget.tabId);
-        final n = next.tabs.byId(widget.tabId);
-        if (identical(p, n)) return false;
-        if (p == null || n == null) return p != n;
-        return p.config != n.config ||
-            p.collectionName != n.collectionName ||
-            p.collectionNodeId != n.collectionNodeId;
+        final before = prev.tabs.byId(widget.tabId);
+        final after = next.tabs.byId(widget.tabId);
+        if (identical(before, after)) return false;
+        if (before == null || after == null) return true;
+        return before.playground != after.playground ||
+            before.isPinned != after.isPinned ||
+            before.config.url != after.config.url ||
+            before.collectionName != after.collectionName ||
+            before.collectionNodeId != after.collectionNodeId ||
+            (!identical(before.config, after.config) &&
+                dirty(before) != dirty(after));
       },
       builder: (context, state) {
         final tab = state.tabs.byId(widget.tabId);
         if (tab == null) return const SizedBox.shrink();
-
-        final dirtyChecker = context.read<TabDirtyChecker>();
         return BlocSelector<CollectionsBloc, CollectionsState, bool>(
-          selector: (collState) =>
-              dirtyChecker(tab: tab, savedConfigs: collState.configById),
-          builder: (context, isDirty) {
-            final title = tab.displayTitle;
-            final displayTitle = title.length > layout.tabTitleMaxLength
-                ? '${title.substring(0, layout.tabTitleMaxLength)}...'
-                : title;
-
-            return SizeTransition(
-              sizeFactor: _sizeAnimation,
-              axis: Axis.horizontal,
-              alignment: Alignment.topLeft,
-              child: ReorderableDragStartListener(
-                index: widget.index,
-                // Typed to TabDragData (not a bare String) so a dragged
-                // collection-tree NODE neither highlights nor gets accepted by
-                // targets meant for tabs, e.g. the panel selector (D4).
-                child: LongPressDraggable<TabDragData>(
-                  data: TabDragData(widget.tabId),
-                  feedback: _TabDragFeedback(title: displayTitle),
-                  childWhenDragging: Opacity(
-                    opacity: 0.4,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: () {
-                          _hideTooltip();
-                          widget.onTap();
-                        },
-                        onTertiaryTapUp: (_) => _handleClose(),
-                        onSecondaryTapDown: (details) => _showContextMenu(
-                          context,
-                          details.globalPosition,
-                          tab,
-                        ),
-                        child: Semantics(
-                          tooltip: tab.config.url.isEmpty
-                              ? tab.displayTitle
-                              : '${tab.displayTitle}\n${tab.config.url}',
-                          child: AnimatedContainer(
-                            key: ValueKey(context.appDecoration.tabShape),
-                            duration: const Duration(milliseconds: 200),
-                            height: layout.tabBarHeight,
-                            constraints: BoxConstraints(
-                              minWidth: layout.isCompact ? 80 : 120,
-                              maxWidth: layout.isCompact ? 150 : 250,
-                            ),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: layout.tabPaddingHorizontal,
-                            ),
-                            decoration: context.appDecoration.tabShape(
-                              context,
-                              active: widget.isActive,
-                              hovered: _isHovered,
-                              isFirst: widget.index == 0,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    displayTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: layout.tabFontSize,
-                                      color: widget.isActive
-                                          ? (theme.tabBarTheme.labelColor ??
-                                                theme.colorScheme.onSurface)
-                                          : (theme
-                                                    .tabBarTheme
-                                                    .unselectedLabelColor ??
-                                                theme.colorScheme.onSurface),
-                                      fontWeight: isDirty
-                                          ? context.appTypography.displayWeight
-                                          : (widget.isActive
-                                                ? context
-                                                      .appTypography
-                                                      .displayWeight
-                                                : context
-                                                      .appTypography
-                                                      .bodyWeight),
-                                    ),
-                                  ),
-                                ),
-                                if (isDirty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(left: 6),
-                                    child: Text(
-                                      '*',
-                                      style: TextStyle(
-                                        color: theme.colorScheme.secondary,
-                                        fontSize: layout.dirtyStarSize,
-                                        fontWeight:
-                                            context.appTypography.displayWeight,
-                                      ),
-                                    ),
-                                  ),
-                                SizedBox(width: layout.tabSpacing),
-                                IconButton(
-                                  key: ValueKey('tab_close_${tab.tabId}'),
-                                  icon: Icon(
-                                    Icons.close,
-                                    size: layout.tabCloseIconSize,
-                                    color: theme.dividerColor,
-                                  ),
-                                  onPressed: _handleClose,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 24,
-                                    minHeight: 24,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    onEnter: (_) {
-                      setState(() => _isHovered = true);
-                      _scheduleTooltip(tab);
-                    },
-                    onExit: (_) {
-                      setState(() => _isHovered = false);
-                      _hideTooltip();
-                    },
-                    child: GestureDetector(
-                      onTap: () {
-                        _hideTooltip();
-                        widget.onTap();
-                      },
-                      onTertiaryTapUp: (_) => _handleClose(),
-                      onSecondaryTapDown: (details) => _showContextMenu(
-                        context,
-                        details.globalPosition,
-                        tab,
-                      ),
-                      child: Semantics(
-                        tooltip: tab.config.url.isEmpty
-                            ? tab.displayTitle
-                            : '${tab.displayTitle}\n${tab.config.url}',
-                        child: AnimatedContainer(
-                          // Re-key per theme so a theme switch REPLACES this
-                          // container instead of tweening into the new shape.
-                          // Flat themes use an asymmetric border + no radius;
-                          // glass uses a uniform border + radius. A mid-tween
-                          // frame between the two families would carry a
-                          // non-uniform border AND a borderRadius, which
-                          // Border.paint rejects. The builder ref changes
-                          // exactly when the shape family does, so
-                          // hover/active/brightness changes within a theme
-                          // still animate.
-                          key: ValueKey(context.appDecoration.tabShape),
-                          duration: const Duration(milliseconds: 200),
-                          height: layout.tabBarHeight,
-                          constraints: BoxConstraints(
-                            minWidth: layout.isCompact ? 80 : 120,
-                            maxWidth: layout.isCompact ? 150 : 250,
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: layout.tabPaddingHorizontal,
-                          ),
-                          decoration: context.appDecoration.tabShape(
-                            context,
-                            active: widget.isActive,
-                            hovered: _isHovered,
-                            isFirst: widget.index == 0,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  displayTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: layout.tabFontSize,
-                                    color: widget.isActive
-                                        ? (theme.tabBarTheme.labelColor ??
-                                              theme.colorScheme.onSurface)
-                                        : (theme
-                                                  .tabBarTheme
-                                                  .unselectedLabelColor ??
-                                              theme.colorScheme.onSurface),
-                                    fontWeight: isDirty
-                                        ? context.appTypography.displayWeight
-                                        : (widget.isActive
-                                              ? context
-                                                    .appTypography
-                                                    .displayWeight
-                                              : context
-                                                    .appTypography
-                                                    .bodyWeight),
-                                  ),
-                                ),
-                              ),
-                              if (isDirty)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 6),
-                                  child: Text(
-                                    '*',
-                                    style: TextStyle(
-                                      color: theme.colorScheme.secondary,
-                                      fontSize: layout.dirtyStarSize,
-                                      fontWeight:
-                                          context.appTypography.displayWeight,
-                                    ),
-                                  ),
-                                ),
-                              SizedBox(width: layout.tabSpacing),
-                              IconButton(
-                                key: ValueKey('tab_close_${tab.tabId}'),
-                                icon: Icon(
-                                  Icons.close,
-                                  size: layout.tabCloseIconSize,
-                                  color: theme.dividerColor,
-                                ),
-                                onPressed: _handleClose,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
+          selector: (saved) {
+            // Body edits that leave the star unchanged skip the build above.
+            // Compare a new baseline with the latest edit, never that snapshot.
+            final live = tabs.state.tabs.byId(widget.tabId);
+            return live != null &&
+                checker(tab: live, savedConfigs: saved.configById);
           },
+          builder: (context, isDirty) => _chip(context, tab, isDirty),
         );
       },
     );
   }
 
-  /// The tabs a bulk-close action would remove, mirroring the exact bloc
-  /// semantics in `TabsBloc._onCloseOtherTabs` / `_onCloseTabsToTheRight` /
-  /// `_onCloseTabsToTheLeft` — used only to decide whether to gate the
-  /// dispatch behind an unsaved-changes confirm (D6).
-  List<HttpRequestTabEntity> _bulkCloseTargets(
-    List<HttpRequestTabEntity> tabs,
-    String tabId,
-    _BulkCloseKind kind,
-  ) {
-    final index = tabs.indexWhere((t) => t.tabId == tabId);
-    if (index == -1) return const [];
-    switch (kind) {
-      case _BulkCloseKind.others:
-        if (tabs.length <= 1) return const [];
-        return [
-          for (final t in tabs)
-            if (t.tabId != tabId) t,
-        ];
-      case _BulkCloseKind.toTheRight:
-        if (index >= tabs.length - 1) return const [];
-        return tabs.sublist(index + 1);
-      case _BulkCloseKind.toTheLeft:
-        if (index <= 0) return const [];
-        return tabs.sublist(0, index);
-    }
-  }
+  Widget _chip(BuildContext context, HttpRequestTabEntity tab, bool isDirty) {
+    final layout = context.appLayout;
+    final title = tab.playground == null
+        ? tab.titleWithFallback(context.l10n.newRequest)
+        : context.l10n.playground;
+    final displayTitle = title.length > layout.tabTitleMaxLength
+        ? '${title.substring(0, layout.tabTitleMaxLength)}...'
+        : title;
 
-  /// Dispatches a bulk-close event, gated behind an unsaved-changes confirm
-  /// when any affected tab is dirty — mirrors the single-tab close confirm in
-  /// `MainScreen._requestCloseConfirmation` and the panel-close confirm in
-  /// `closePanelWithSavePrompt` (D6): bulk closes must not silently destroy
-  /// unsaved work just because they weren't the single-tab path.
-  void _bulkClose(
-    BuildContext context,
-    String tabId,
-    _BulkCloseKind kind,
-    TabsEvent Function() buildEvent,
-  ) {
-    final tabsBloc = context.read<TabsBloc>();
-    final collectionsBloc = context.read<CollectionsBloc>();
-    final dirtyChecker = context.read<TabDirtyChecker>();
-    final targets = _bulkCloseTargets(tabsBloc.state.tabs, tabId, kind);
-    final savedConfigs = collectionsBloc.state.configById;
-    final dirtyCount = targets
-        .where((t) => dirtyChecker(tab: t, savedConfigs: savedConfigs))
-        .length;
-    if (dirtyCount == 0) {
-      tabsBloc.add(buildEvent());
-      return;
-    }
-    // showMenu closes this menu's route before onTap returns; defer to the
-    // next frame so the dialog opens after the menu route is fully dismissed
-    // (same pattern as the MOVE TO PANEL submenu below).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(
-        ConfirmDialog.show(
+    final face = GestureDetector(
+      onTap: () {
+        _hideTooltip();
+        widget.onTap();
+      },
+      onTertiaryTapUp: (_) => _handleClose(),
+      onSecondaryTapDown: (details) {
+        _hideTooltip();
+        showRequestTabMenu(
           context,
-          title: 'UNSAVED CHANGES',
-          message: dirtyCount == 1
-              ? '1 TAB HAS UNSAVED CHANGES. ARE YOU SURE YOU WANT TO CLOSE IT?'
-              : '$dirtyCount TABS HAVE UNSAVED CHANGES. ARE YOU SURE YOU '
-                    'WANT TO CLOSE THEM?',
-          confirmLabel: 'CLOSE ANYWAY',
-          onConfirm: () => tabsBloc.add(buildEvent()),
+          details.globalPosition,
+          tab.tabId,
+          _handleClose,
+        );
+      },
+      child: Semantics(
+        tooltip: tab.config.url.isEmpty ? title : '$title\n${tab.config.url}',
+        child: _TabFace(
+          title: displayTitle,
+          tabId: tab.tabId,
+          pinned: tab.isPinned,
+          active: widget.isActive,
+          first: widget.index == 0,
+          dirty: isDirty,
+          hovered: _isHovered,
+          onClose: _handleClose,
         ),
-      );
-    });
+      ),
+    );
+    return SizeTransition(
+      sizeFactor: _sizeAnimation,
+      axis: Axis.horizontal,
+      alignment: Alignment.topLeft,
+      child: ReorderableDragStartListener(
+        index: widget.index,
+        // Typed to TabDragData (not a bare String) so a dragged
+        // collection-tree NODE neither highlights nor gets accepted by
+        // targets meant for tabs, e.g. the panel selector (D4).
+        child: LongPressDraggable<TabDragData>(
+          data: TabDragData(widget.tabId),
+          feedback: _TabDragFeedback(title: displayTitle),
+
+          childWhenDragging: Opacity(
+            opacity: 0.4,
+            child: MouseRegion(cursor: SystemMouseCursors.click, child: face),
+          ),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) {
+              setState(() => _isHovered = true);
+              _scheduleTooltip(tab);
+            },
+            onExit: (_) {
+              setState(() => _isHovered = false);
+              _hideTooltip();
+            },
+            child: face,
+          ),
+        ),
+      ),
+    );
   }
+}
 
-  void _showContextMenu(
-    BuildContext context,
-    Offset position,
-    HttpRequestTabEntity tab,
-  ) {
-    _hideTooltip();
-    final theme = Theme.of(context);
+class _TabFace extends StatelessWidget {
+  const new({
+    required this.title,
+    required this.tabId,
+    required this.pinned,
+    required this.active,
+    required this.first,
+    required this.dirty,
+    required this.hovered,
+    required this.onClose,
+  });
+  final String title;
+  final String tabId;
+  final bool pinned;
+  final bool active;
+  final bool first;
+  final bool dirty;
+  final bool hovered;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
     final layout = context.appLayout;
-    final tabsBloc = context.read<TabsBloc>();
-    final savedConfig = tab.collectionNodeId == null
-        ? null
-        : context
-              .read<CollectionsBloc>()
-              .state
-              .configById[tab.collectionNodeId];
-    final canRevert = savedConfig != null && tab.config != savedConfig;
-
-    unawaited(
-      showMenu<void>(
-        context: context,
-        position: RelativeRect.fromLTRB(
-          position.dx,
-          position.dy,
-          position.dx + 1,
-          position.dy + 1,
-        ),
-        color: theme.colorScheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          side: BorderSide(
-            color: theme.dividerColor,
-            width: layout.borderThick,
-          ),
-        ),
-        elevation: 0,
-        items: <PopupMenuEntry<void>>[
-          PopupMenuItem(
-            onTap: _handleClose,
-            child: _buildMenuItem(context, Icons.close, 'CLOSE'),
-          ),
-          PopupMenuItem(
-            onTap: () => _bulkClose(
-              context,
-              tab.tabId,
-              _BulkCloseKind.others,
-              () => CloseOtherTabs(tab.tabId),
-            ),
-            child: _buildMenuItem(
-              context,
-              Icons.tab_unselected,
-              'CLOSE OTHERS',
+    final theme = Theme.of(context);
+    final labelColor = active
+        ? theme.tabBarTheme.labelColor
+        : theme.tabBarTheme.unselectedLabelColor;
+    return AnimatedContainer(
+      // Avoid tweening a rounded shape into an asymmetric border.
+      key: ValueKey(context.appDecoration.tabShape),
+      duration: const Duration(milliseconds: 200),
+      height: layout.tabBarHeight,
+      constraints: BoxConstraints(
+        minWidth: layout.tabMinWidth,
+        maxWidth: layout.tabMaxWidth,
+      ),
+      padding: EdgeInsets.symmetric(horizontal: layout.tabPaddingHorizontal),
+      decoration: context.appDecoration.tabShape(
+        context,
+        active: active,
+        hovered: hovered,
+        isFirst: first,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: layout.tabFontSize,
+                color: labelColor ?? theme.colorScheme.onSurface,
+                fontWeight: dirty || active
+                    ? context.appTypography.displayWeight
+                    : context.appTypography.bodyWeight,
+              ),
             ),
           ),
-          PopupMenuItem(
-            onTap: () => _bulkClose(
-              context,
-              tab.tabId,
-              _BulkCloseKind.toTheLeft,
-              () => CloseTabsToTheLeft(tab.tabId),
-            ),
-            child: _buildMenuItem(
-              context,
-              Icons.keyboard_double_arrow_left,
-              'CLOSE TO THE LEFT',
-            ),
-          ),
-          PopupMenuItem(
-            onTap: () => _bulkClose(
-              context,
-              tab.tabId,
-              _BulkCloseKind.toTheRight,
-              () => CloseTabsToTheRight(tab.tabId),
-            ),
-            child: _buildMenuItem(
-              context,
-              Icons.keyboard_double_arrow_right,
-              'CLOSE TO THE RIGHT',
-            ),
-          ),
-          PopupMenuItem(
-            key: const ValueKey('tab_context_close_saved'),
-            onTap: () {
-              final savedConfigs = context
-                  .read<CollectionsBloc>()
-                  .state
-                  .configById;
-              tabsBloc.add(
-                CloseSavedTabs(
-                  panelId: tabsBloc.state.activePanelId,
-                  savedConfigs: savedConfigs,
+          if (dirty)
+            Padding(
+              padding: EdgeInsets.only(left: layout.dirtyStarGap),
+              child: Text(
+                '*',
+                style: TextStyle(
+                  color: theme.colorScheme.secondary,
+                  fontSize: layout.dirtyStarSize,
+                  fontWeight: context.appTypography.displayWeight,
                 ),
-              );
-            },
-            child: _buildMenuItem(
-              context,
-              Icons.done_all,
-              'CLOSE SAVED TABS',
-            ),
-          ),
-          PopupMenuItem(
-            key: const ValueKey('tab_context_reopen_closed'),
-            enabled: tabsBloc.canReopenClosedTab,
-            onTap: () => tabsBloc.add(const ReopenClosedTab()),
-            child: _buildMenuItem(
-              context,
-              Icons.restore_page_outlined,
-              'REOPEN CLOSED TAB',
-              enabled: tabsBloc.canReopenClosedTab,
-            ),
-          ),
-          const PopupMenuDivider(),
-          PopupMenuItem(
-            onTap: () {
-              tabsBloc.add(DuplicateTab(tab.tabId));
-              showAppSnackBar(context, 'Tab duplicated');
-            },
-            child: _buildMenuItem(context, Icons.copy, 'DUPLICATE'),
-          ),
-          PopupMenuItem(
-            onTap: () {
-              unawaited(Clipboard.setData(ClipboardData(text: tab.config.url)));
-              showAppSnackBar(context, 'URL copied');
-            },
-            child: _buildMenuItem(context, Icons.link, 'COPY URL'),
-          ),
-          if (canRevert)
-            PopupMenuItem(
-              key: const ValueKey('tab_context_revert'),
-              onTap: () {
-                // showMenu closes this menu's route before onTap returns;
-                // defer so the dialog opens after dismissal (same pattern as
-                // _bulkClose / MOVE TO PANEL).
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-                  unawaited(
-                    ConfirmDialog.show(
-                      context,
-                      title: 'REVERT CHANGES?',
-                      message: 'Discard unsaved changes to this request?',
-                      confirmLabel: 'REVERT',
-                      onConfirm: () => tabsBloc.add(
-                        RevertTab(tabId: tab.tabId, savedConfig: savedConfig),
-                      ),
-                    ),
-                  );
-                });
-              },
-              child: _buildMenuItem(
-                context,
-                Icons.settings_backup_restore,
-                'REVERT CHANGES',
               ),
             ),
-          if (tabsBloc.state.panels.length > 1)
-            PopupMenuItem(
-              key: const ValueKey('tab_context_move_to_panel'),
-              onTap: () {
-                // showMenu closes the first menu before onTap returns; we need
-                // to defer the second menu to the next frame so the first
-                // menu's route is fully dismissed before a new route is pushed.
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  _showMoveToPanelMenu(context, position, tab, tabsBloc);
-                });
-              },
-              child: _buildMenuItem(
-                context,
-                Icons.drive_file_move_outline,
-                'MOVE TO PANEL',
-              ),
+          SizedBox(width: layout.tabSpacing),
+          IconButton(
+            key: ValueKey('tab_close_$tabId'),
+            icon: Icon(
+              pinned ? Icons.push_pin : Icons.close,
+              size: layout.tabCloseIconSize,
+              color: labelColor ?? theme.colorScheme.onSurface,
             ),
-        ],
-      ),
-    );
-  }
+            tooltip: pinned ? context.l10n.unpinTab : context.l10n.close,
+            onPressed: pinned
+                ? () => context.read<TabsBloc>().add(ToggleTabPin(tabId))
+                : onClose,
+            padding: EdgeInsets.zero,
 
-  void _showMoveToPanelMenu(
-    BuildContext context,
-    Offset position,
-    HttpRequestTabEntity tab,
-    TabsBloc tabsBloc,
-  ) {
-    if (!mounted) return;
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final state = tabsBloc.state;
-
-    // Find the panel that currently owns this tab.
-    final ownerPanel = state.panels.firstWhereOrNull(
-      (p) => p.tabs.any((t) => t.tabId == widget.tabId),
-    );
-
-    // Show only the panels this tab can be moved TO (i.e. not its current one).
-    final otherPanels = state.panels
-        .where((p) => p.id != ownerPanel?.id)
-        .toList();
-
-    unawaited(
-      showMenu<void>(
-        context: context,
-        position: RelativeRect.fromLTRB(
-          position.dx,
-          position.dy,
-          position.dx + 1,
-          position.dy + 1,
-        ),
-        color: theme.colorScheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          side: BorderSide(
-            color: theme.dividerColor,
-            width: layout.borderThick,
-          ),
-        ),
-        elevation: 0,
-        items: <PopupMenuEntry<void>>[
-          for (final panel in otherPanels)
-            PopupMenuItem(
-              key: ValueKey('tab_move_to_panel_${panel.id}'),
-              onTap: () => tabsBloc.add(MoveTabToPanel(widget.tabId, panel.id)),
-              child: _buildMenuItem(
-                context,
-                Icons.dashboard_customize_outlined,
-                panel.name.toUpperCase(),
-              ),
-            ),
-          PopupMenuItem(
-            key: const ValueKey('tab_move_to_new_panel'),
-            onTap: () => tabsBloc.add(MoveTabToNewPanel(widget.tabId)),
-            child: _buildMenuItem(
-              context,
-              Icons.add,
-              'NEW PANEL…',
+            constraints: BoxConstraints(
+              minWidth: layout.tabActionSize,
+              minHeight: layout.tabActionSize,
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildMenuItem(
-    BuildContext context,
-    IconData icon,
-    String text, {
-    bool enabled = true,
-  }) {
-    final theme = Theme.of(context);
-    final color = enabled ? theme.colorScheme.onSurface : theme.disabledColor;
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 12),
-        Text(
-          text,
-          style: TextStyle(
-            color: color,
-            fontWeight: context.appTypography.displayWeight,
-            fontSize: context.appLayout.fontSizeNormal,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -756,7 +357,7 @@ class _RequestTabChipState extends State<RequestTabChip>
 /// dragged toward the panel selector. Uses theme colors so it reads correctly
 /// over any background.
 class _TabDragFeedback extends StatelessWidget {
-  const _TabDragFeedback({required this.title});
+  const new({required this.title});
 
   final String title;
 
@@ -793,7 +394,7 @@ class _TabDragFeedback extends StatelessWidget {
 /// URL edited while the pointer rests on the chip would keep showing the
 /// pre-edit URL.
 class _TabTooltipCard extends StatelessWidget {
-  const _TabTooltipCard({required this.tabsBloc, required this.snapshot});
+  const new({required this.tabsBloc, required this.snapshot});
 
   /// Passed explicitly: the overlay's context sits outside the chip's
   /// providers, so a `context.read` lookup here would fail.
@@ -818,7 +419,8 @@ class _TabTooltipCard extends StatelessWidget {
         final n = next.tabs.byId(snapshot.tabId);
         if (identical(p, n)) return false;
         if (p == null || n == null) return p != n;
-        return p.config != n.config || p.collectionName != n.collectionName;
+        return p.config.url != n.config.url ||
+            p.collectionName != n.collectionName;
       },
       builder: (context, state) {
         final tab = state.tabs.byId(snapshot.tabId) ?? snapshot;
@@ -830,15 +432,15 @@ class _TabTooltipCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(context.appShape.panelRadius),
             child: Container(
               key: ValueKey('tab_tooltip_${tab.tabId}'),
-              constraints: const BoxConstraints(maxWidth: _tabTooltipMaxWidth),
-              padding: EdgeInsets.all(layout.isCompact ? 8 : 12),
+              constraints: BoxConstraints(maxWidth: layout.tabTooltipWidth),
+              padding: EdgeInsets.all(layout.controlSpacing),
               decoration: context.appDecoration.panelBox(context),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tab.displayTitle,
+                    tab.titleWithFallback(context.l10n.newRequest),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -870,7 +472,3 @@ class _TabTooltipCard extends StatelessWidget {
     );
   }
 }
-
-/// Which bulk tab-close context-menu action is being confirmed — drives how
-/// [_RequestTabChipState._bulkCloseTargets] computes the affected tab set.
-enum _BulkCloseKind { others, toTheLeft, toTheRight }

@@ -22,12 +22,10 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 const int _historyLimitMin = 1;
 
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
-  SettingsBloc({
-    required this._saveSettingsUseCase,
-    SettingsEntity? initialSettings,
-  }) : super(
-         SettingsState(settings: initialSettings ?? const SettingsEntity()),
-       ) {
+  new({required this._saveSettingsUseCase, SettingsEntity? initialSettings})
+    : super(
+        SettingsState(settings: initialSettings ?? const SettingsEntity()),
+      ) {
     on<UpdateDarkMode>(
       (e, emit) => _apply(emit, (s) => s.copyWith(isDarkMode: e.isDarkMode)),
     );
@@ -69,11 +67,18 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       (e, emit) =>
           _apply(emit, (s) => s.copyWith(saveLargeResponsesInHistory: e.value)),
     );
+    on<UpdateTabSplitRatio>(
+      (e, emit) => _apply(emit, (s) => s.copyWith(tabSplitRatio: e.ratio)),
+    );
     on<UpdateSplitRatio>(
       (e, emit) => _apply(emit, (s) => s.copyWith(splitRatio: e.ratio)),
     );
     on<UpdateSideMenuWidth>(
       (e, emit) => _apply(emit, (s) => s.copyWith(sideMenuWidth: e.width)),
+    );
+    on<UpdateLanguageCode>(
+      (e, emit) =>
+          _apply(emit, (s) => s.copyWith(languageCode: e.languageCode)),
     );
     on<UpdateThemeId>(
       (e, emit) => _apply(emit, (s) => s.copyWith(themeId: e.themeId)),

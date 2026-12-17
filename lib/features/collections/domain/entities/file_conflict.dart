@@ -14,9 +14,9 @@ enum ConflictKind { request, folder, addAdd, deleteModify, structural }
 /// One conflicted file surfaced by `ConflictService.currentConflicts`.
 /// `node` is deliberately excluded from props — it's compared by identity,
 /// not value; only path + kind determine conflict identity/equality.
-// ignore: equatable_props_complete
+// ignore: getman_lints/equatable_props_complete
 class FileConflict extends Equatable {
-  const FileConflict({
+  const new({
     required this.path,
     required this.kind,
     this.node,
@@ -50,11 +50,7 @@ enum FileSide { incoming, yours }
 /// a map of field-label → chosen value (an edited string, or the picked
 /// incoming/yours value). For coarse conflicts: a whole-file side.
 class FileResolution extends Equatable {
-  const FileResolution({
-    required this.path,
-    this.fieldChoices = const {},
-    this.wholeFile,
-  });
+  const new({required this.path, this.fieldChoices = const {}, this.wholeFile});
 
   final String path;
 

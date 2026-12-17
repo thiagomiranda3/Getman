@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -25,7 +25,7 @@ import 'package:re_editor/re_editor.dart';
 // Lightweight fake blocs that only expose `state` — the widget reads state via
 // context.read<...>() / BlocBuilder and never dispatches events here.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -36,7 +36,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc(super.initialState);
+  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -44,12 +44,12 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 }
 
 void main() {
@@ -86,9 +86,7 @@ void main() {
             create: (_) =>
                 _FakeCollectionsBloc(collections ?? CollectionsState()),
           ),
-          BlocProvider<HistoryBloc>(
-            create: (_) => _FakeHistoryBloc(history),
-          ),
+          BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc(history)),
           BlocProvider<SettingsBloc>(
             create: (_) => _FakeSettingsBloc(settings),
           ),
@@ -114,7 +112,7 @@ void main() {
 
   testWidgets('compare button hidden when no response', (tester) async {
     await pump(tester, tab: tabWith(), settings: defaultSettings);
-    expect(find.byKey(const ValueKey('compare_response_button')), findsNothing);
+    expect(find.byKey(const ValueKey('response_more_actions')), findsNothing);
   });
 
   testWidgets('compare button disabled when a response but no targets', (
@@ -132,10 +130,17 @@ void main() {
       ),
       settings: defaultSettings,
     );
-    final btn = tester.widget<IconButton>(
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
+    final btn = tester.widget<PopupMenuItem<dynamic>>(
       find.byKey(const ValueKey('compare_response_button')),
     );
-    expect(btn.onPressed, isNull, reason: 'no targets -> disabled');
+    expect(btn.enabled, isFalse, reason: 'no targets -> disabled');
+    expect(find.text('Compare response'), findsOneWidget);
+    expect(
+      find.byTooltip('No saved examples or matching history to compare'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('compare button enabled + opens picker with a history match', (
@@ -165,6 +170,8 @@ void main() {
       ),
       settings: defaultSettings,
     );
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('compare_response_button')));
     await tester.pumpAndSettle();
     expect(find.text('COMPARE WITH'), findsOneWidget);

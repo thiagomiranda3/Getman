@@ -11,7 +11,7 @@ import 'dart:async';
 ///
 /// Owners must call [dispose] to cancel any pending action when torn down.
 class Debouncer {
-  Debouncer({this.duration = const Duration(milliseconds: 220)});
+  new({this.duration = const Duration(milliseconds: 220)});
 
   final Duration duration;
   Timer? _timer;

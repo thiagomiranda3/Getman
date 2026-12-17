@@ -6,6 +6,18 @@ import 'package:getman/core/storage/storage_connection_stub.dart'
     as platform;
 
 enum StorageOperation {
+  collectionLibraryGet,
+  collectionLibraryPut,
+  libraryGet,
+  libraryPut,
+  backupExport,
+  backupValidate,
+  backupApply,
+  revisions,
+  checkpoint,
+  clearRevisions,
+  baseline,
+  setBaseline,
   tabsGet,
   tabsSave,
   tabPut,

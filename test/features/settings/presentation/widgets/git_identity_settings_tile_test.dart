@@ -6,17 +6,17 @@
 // - blanking a field clears it to null (an explicit clear, not "unchanged");
 // - values are trimmed before dispatch.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/widgets/git_identity_settings_tile.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockSaveSettings extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettings extends Mock implements SaveSettingsUseCase;
 
 const ValueKey<String> _nameField = ValueKey('git_identity_name_field');
 const ValueKey<String> _emailField = ValueKey('git_identity_email_field');

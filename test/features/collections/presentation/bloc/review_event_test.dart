@@ -117,14 +117,8 @@ void main() {
           ),
         ),
       );
-      expect(
-        base,
-        isNot(const Commit('/ws', 'msg', authorEmail: 'me@x.dev')),
-      );
-      expect(
-        base,
-        isNot(const Commit('/ws', 'msg', authorName: 'Me')),
-      );
+      expect(base, isNot(const Commit('/ws', 'msg', authorEmail: 'me@x.dev')));
+      expect(base, isNot(const Commit('/ws', 'msg', authorName: 'Me')));
     });
   });
 

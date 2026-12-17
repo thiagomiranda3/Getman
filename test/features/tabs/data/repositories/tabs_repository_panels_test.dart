@@ -8,9 +8,9 @@ import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:getman/features/tabs/data/repositories/tabs_repository_impl.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockDs extends Mock implements TabsLocalDataSource {}
+class _MockDs extends Mock implements TabsLocalDataSource;
 
-class _MockNet extends Mock implements NetworkService {}
+class _MockNet extends Mock implements NetworkService;
 
 void main() {
   late _MockDs ds;
@@ -18,10 +18,7 @@ void main() {
 
   setUp(() {
     ds = _MockDs();
-    repo = TabsRepositoryImpl(
-      localDataSource: ds,
-      networkService: _MockNet(),
-    );
+    repo = TabsRepositoryImpl(localDataSource: ds, networkService: _MockNet());
   });
 
   test('getPanels migrates existing tabs into one "Panel 1" '

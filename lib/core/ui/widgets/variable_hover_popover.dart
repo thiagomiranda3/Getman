@@ -5,14 +5,15 @@
 // into the card.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// The hover card. Not a stock Tooltip — secrets need an interactive reveal
 /// toggle and the card must stay open while the pointer is over it.
 class VariableHoverPopover extends StatefulWidget {
-  const VariableHoverPopover({required this.data, super.key});
+  const new({required this.data, super.key});
 
   final ResolvedVariable data;
 
@@ -86,7 +87,10 @@ class _VariableHoverPopoverState extends State<VariableHoverPopover> {
           SelectableText(data.value ?? '', style: valueStyle),
           if (data.environmentName != null) ...[
             SizedBox(height: context.appLayout.tabSpacing),
-            Text('from ${data.environmentName}', style: sourceStyle),
+            Text(
+              context.l10n.fromEnv(data.environmentName!),
+              style: sourceStyle,
+            ),
           ],
         ];
       case VariableValueKind.secret:
@@ -96,7 +100,7 @@ class _VariableHoverPopoverState extends State<VariableHoverPopover> {
               Flexible(
                 child: _revealed
                     ? SelectableText(data.value ?? '', style: valueStyle)
-                    : Text('•••••• (secret)', style: valueStyle),
+                    : Text(context.l10n.secret, style: valueStyle),
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
@@ -104,19 +108,24 @@ class _VariableHoverPopoverState extends State<VariableHoverPopover> {
                   _revealed ? Icons.visibility_off : Icons.visibility,
                   size: context.appLayout.isCompact ? 18 : 20,
                 ),
-                tooltip: _revealed ? 'Hide value' : 'Reveal value',
+                tooltip: _revealed
+                    ? context.l10n.hideValue
+                    : context.l10n.revealValue,
                 onPressed: () => setState(() => _revealed = !_revealed),
               ),
             ],
           ),
           if (data.environmentName != null) ...[
             SizedBox(height: context.appLayout.tabSpacing),
-            Text('from ${data.environmentName}', style: sourceStyle),
+            Text(
+              context.l10n.fromEnv(data.environmentName!),
+              style: sourceStyle,
+            ),
           ],
         ];
       case VariableValueKind.dynamicValue:
         return [
-          Text('Generated per request', style: sourceStyle),
+          Text(context.l10n.generatedPerRequest, style: sourceStyle),
           SizedBox(height: context.appLayout.tabSpacing),
           SelectableText(data.value ?? '', style: valueStyle),
         ];
@@ -124,8 +133,8 @@ class _VariableHoverPopoverState extends State<VariableHoverPopover> {
         return [
           Text(
             data.environmentName == null
-                ? 'No active environment'
-                : 'Not defined in ${data.environmentName}',
+                ? context.l10n.noActiveEnvironment
+                : context.l10n.undefinedIn(data.environmentName!),
             style: TextStyle(
               fontSize: context.appLayout.fontSizeSmall,
               color: context.appPalette.variableUnresolved,

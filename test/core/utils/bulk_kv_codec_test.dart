@@ -44,10 +44,9 @@ void main() {
     test(
       'value containing a colon keeps everything after the first one (D2)',
       () {
-        expect(
-          BulkKvCodec.parse('Authorization: Bearer a:b'),
-          const [('Authorization', 'Bearer a:b')],
-        );
+        expect(BulkKvCodec.parse('Authorization: Bearer a:b'), const [
+          ('Authorization', 'Bearer a:b'),
+        ]);
       },
     );
 
@@ -56,10 +55,10 @@ void main() {
     });
 
     test('blank lines between pairs are dropped (D4)', () {
-      expect(
-        BulkKvCodec.parse('A: 1\n\n   \nB: 2'),
-        const [('A', '1'), ('B', '2')],
-      );
+      expect(BulkKvCodec.parse('A: 1\n\n   \nB: 2'), const [
+        ('A', '1'),
+        ('B', '2'),
+      ]);
     });
 
     test('a line whose key trims to empty is dropped (D5)', () {
@@ -72,10 +71,10 @@ void main() {
     });
 
     test('duplicate keys are preserved in order', () {
-      expect(
-        BulkKvCodec.parse('tag: a\ntag: b'),
-        const [('tag', 'a'), ('tag', 'b')],
-      );
+      expect(BulkKvCodec.parse('tag: a\ntag: b'), const [
+        ('tag', 'a'),
+        ('tag', 'b'),
+      ]);
     });
   });
 
@@ -132,10 +131,7 @@ void main() {
         (key: 'tag', value: 'x', disabled: true),
         (key: 'tag', value: 'y', disabled: false),
       ];
-      expect(
-        BulkKvCodec.parseRows(BulkKvCodec.serializeRows(rows)),
-        rows,
-      );
+      expect(BulkKvCodec.parseRows(BulkKvCodec.serializeRows(rows)), rows);
     });
 
     test('legacy parse strips // and keeps the row (enabled-only view)', () {
@@ -189,9 +185,7 @@ void main() {
       expect(BulkKvCodec.parseRows(r'K2: raw\'), const [
         (key: 'K2', value: r'raw\', disabled: false),
       ]);
-      expect(BulkKvCodec.parse('A: plain value'), const [
-        ('A', 'plain value'),
-      ]);
+      expect(BulkKvCodec.parse('A: plain value'), const [('A', 'plain value')]);
     });
 
     test(r'a typed \n in bulk text is the documented newline escape', () {

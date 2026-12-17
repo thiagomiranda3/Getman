@@ -7,9 +7,9 @@ import 'package:getman/features/collections/domain/branch_service.dart';
 import 'package:getman/features/collections/domain/entities/pull_request.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockGh extends Mock implements GhService {}
+class _MockGh extends Mock implements GhService;
 
-class _MockBranch extends Mock implements BranchService {}
+class _MockBranch extends Mock implements BranchService;
 
 void main() {
   const root = '/ws';

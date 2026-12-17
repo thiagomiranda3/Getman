@@ -3,11 +3,11 @@
 // map), re-checking removes it, renaming a disabled row's key renames the
 // set entry, and deleting a disabled row prunes the set.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -27,31 +27,29 @@ import 'package:getman/features/tabs/presentation/widgets/auto_generated_headers
 import 'package:getman/features/tabs/presentation/widgets/headers_tab_view.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+class MockGetEnvironmentsUseCase extends Mock implements GetEnvironmentsUseCase;
 
 class MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase {}
+class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase {}
+class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase;
 
-class MockSaveCollectionsUseCase extends Mock
-    implements SaveCollectionsUseCase {}
+class MockSaveCollectionsUseCase extends Mock implements SaveCollectionsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 SettingsBloc _settingsBloc(SettingsEntity settings) {
   final saveUseCase = MockSaveSettingsUseCase();
@@ -129,9 +127,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   Future<TabsBloc> pumpHeadersTab(
@@ -187,11 +183,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(configOf(bloc).disabledHeaderKeys, {'X-Auth'});
-    expect(
-      configOf(bloc).headers,
-      {'Accept': '*/*', 'X-Auth': 'token'},
-      reason: 'a disabled header stays in the map, order preserved',
-    );
+    expect(configOf(bloc).headers, {
+      'Accept': '*/*',
+      'X-Auth': 'token',
+    }, reason: 'a disabled header stays in the map, order preserved');
     await tester.pump(const Duration(seconds: 11)); // flush debounced save
   });
 

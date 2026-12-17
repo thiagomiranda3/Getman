@@ -6,9 +6,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/review_event.dart';
@@ -17,6 +17,7 @@ import 'package:getman/features/collections/presentation/widgets/review_changes_
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// Header action that opens the Review Changes dialog, badged with the number
 /// of uncommitted workspace changes.
@@ -26,7 +27,7 @@ import 'package:getman/features/settings/presentation/widgets/settings_dialog.da
 /// disabled control. Absent on web, where there is no workspace folder and no
 /// git.
 class ReviewChangesButton extends StatefulWidget {
-  const ReviewChangesButton({super.key});
+  const new({super.key});
 
   @override
   State<ReviewChangesButton> createState() => _ReviewChangesButtonState();
@@ -88,8 +89,8 @@ class _ReviewChangesButtonState extends State<ReviewChangesButton> {
                   child: IconButton(
                     key: const ValueKey('review_changes_button'),
                     tooltip: connected
-                        ? 'Review changes'
-                        : 'Connect a workspace folder to review changes',
+                        ? context.l10n.reviewChanges
+                        : context.l10n.connectWorkspace,
                     icon: Icon(
                       Icons.rule,
                       size: context.appLayout.iconSize,

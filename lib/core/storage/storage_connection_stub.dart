@@ -11,7 +11,7 @@ Future<StorageConnection> openStorageConnection(String? settingsPath) async {
 }
 
 class _LocalStorageConnection extends StorageConnection {
-  _LocalStorageConnection(this.backend);
+  new(this.backend);
   final StorageBackend backend;
   Future<void> _tail = Future<void>.value();
   bool _closed = false;

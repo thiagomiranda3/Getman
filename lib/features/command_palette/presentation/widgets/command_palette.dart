@@ -1,50 +1,69 @@
 // Cmd/Ctrl+K command palette: fuzzy jump to a saved request, history entry,
-// environment, or theme. Reads bloc state at open time and dispatches through
+// environment, theme or open tab. A > prefix filters to executable actions.
+// Reads bloc state at open time and dispatches through
 // existing events (see CommandPalette class doc below for wiring details).
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
+import 'package:getman/core/utils/request_conversion.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
+import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_time_machine.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
+
+part 'package:getman/features/command_palette/presentation/widgets/command_catalog.dart';
 
 /// Cmd/Ctrl+K palette: fuzzy-jump to a saved request, switch environment, or
 /// change theme. Reads bloc state at open time (passed in by [show]) and
 /// dispatches through the same events the rest of the app uses — no new bloc.
 class CommandPalette extends StatefulWidget {
-  const CommandPalette({
+  const new({
     required this.tabsBloc,
     required this.collectionsBloc,
     required this.environmentsBloc,
     required this.settingsBloc,
     required this.historyBloc,
+    this.shell,
     super.key,
   });
+  final BuildContext? shell;
   final TabsBloc tabsBloc;
   final CollectionsBloc collectionsBloc;
   final EnvironmentsBloc environmentsBloc;
   final SettingsBloc settingsBloc;
   final HistoryBloc historyBloc;
 
-  static Future<void> show(BuildContext context) {
-    return showResponsiveDialog(
+  static Future<void> show(BuildContext context) async {
+    final action = await showResponsiveDialog<VoidCallback>(
       context,
       builder: (_) => CommandPalette(
+        shell: context,
         tabsBloc: context.read<TabsBloc>(),
         collectionsBloc: context.read<CollectionsBloc>(),
         environmentsBloc: context.read<EnvironmentsBloc>(),
@@ -52,6 +71,7 @@ class CommandPalette extends StatefulWidget {
         historyBloc: context.read<HistoryBloc>(),
       ),
     );
+    if (context.mounted) action?.call();
   }
 
   @override
@@ -67,9 +87,20 @@ class _CommandPaletteState extends State<CommandPalette> {
   // changes (results reorder).
   final ValueNotifier<int> _selected = ValueNotifier<int>(0);
   final Debouncer _debouncer = Debouncer();
-  late final List<_Command> _all = _buildCommands();
+  late FuzzyIndex<_Command> _index;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _index = FuzzyIndex(
+      _CommandCatalog(widget, context).build(),
+      (c) => c.searchText,
+    );
+  }
+
   // Latest results, cached from the list builder so the key handlers can move
   // the selection / run a row without recomputing on every event.
+  String? _renderedQuery;
   List<_Command> _currentResults = const [];
 
   // Keeps the keyboard-highlighted row scrolled into view. Rows may be
@@ -100,12 +131,9 @@ class _CommandPaletteState extends State<CommandPalette> {
     super.dispose();
   }
 
-  static String _matchString(_Command c) => c.matchExtra.isEmpty
-      ? '${c.label} ${c.subtitle}'
-      : '${c.label} ${c.subtitle} ${c.matchExtra}';
-
-  List<_Command> _resultsFor(String query) =>
-      FuzzyMatcher.filter(query, _all, _matchString);
+  List<_Command> _resultsFor(String query) => query.startsWith('>')
+      ? _index.search(query.substring(1).trimLeft(), include: (c) => c.action)
+      : _index.search(query);
 
   void _onQueryChanged(String v) {
     _debouncer.run(() {
@@ -149,124 +177,33 @@ class _CommandPaletteState extends State<CommandPalette> {
       target = bottom - position.viewportDimension;
     }
     if (target == null) return;
-    unawaited(
-      _resultsScrollController.animateTo(
-        target.clamp(0, position.maxScrollExtent),
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
-      ),
+
+    _resultsScrollController.animateTo(
+      target.clamp(0, position.maxScrollExtent),
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
     );
   }
 
   void _runSelected() {
-    // Recompute against the live text so Enter works before the debounce fires.
-    final results = _resultsFor(_query.text);
+    // The visible snapshot is valid unless Enter beats the debouncer.
+    final visible = _query.text == _renderedQuery;
+    final results = visible ? _currentResults : _resultsFor(_query.text);
     if (results.isEmpty) return;
     // The arrow-key index belongs to the DEBOUNCED result list; against a
     // fresh query it can point at a different row than the visible highlight
     // (the debounce handler resets it to 0 — mirror that here).
-    final index = _query.text == _queryText.value ? _selected.value : 0;
+    final index = visible ? _selected.value : 0;
     _invoke(results[index.clamp(0, results.length - 1)]);
   }
 
-  List<_Command> _buildCommands() {
-    final cmds = <_Command>[];
-    _collectRequests(widget.collectionsBloc.state.collections, '', cmds);
-
-    cmds.add(
-      _Command(
-        label: 'No Environment',
-        subtitle: 'Environment',
-        icon: Icons.layers_clear_outlined,
-        run: () =>
-            widget.settingsBloc.add(const UpdateActiveEnvironmentId(null)),
-      ),
-    );
-    for (final env in widget.environmentsBloc.state.environments) {
-      cmds.add(
-        _Command(
-          label: env.name,
-          subtitle: 'Environment',
-          icon: Icons.layers_outlined,
-          run: () => widget.settingsBloc.add(UpdateActiveEnvironmentId(env.id)),
-        ),
-      );
-    }
-
-    for (final t in appThemes.values) {
-      cmds.add(
-        _Command(
-          label: t.displayName,
-          subtitle: 'Theme',
-          icon: Icons.palette_outlined,
-          run: () => widget.settingsBloc.add(UpdateThemeId(t.id)),
-        ),
-      );
-    }
-
-    // History source: newest-first (the repository already reverses insertion
-    // order). Opens an UNLINKED tab from the stored, templated config —
-    // matching history_list.dart verbatim (no collectionNodeId/Name) so a
-    // re-send never compares against / overwrites a collection node, and the
-    // {{var}} placeholders stay unresolved for re-sending under another env.
-    // Fresh config id per open (copyWith would PIN the stored id): local script
-    // approvals are keyed by config id, so tabs opened from the same history
-    // entry must not inherit another request's approval — same reason
-    // TabsBloc._onDuplicateTab mints withId(uuid). matchExtra folds in the
-    // status code so the palette finds history by '404' etc., matching the
-    // HISTORY tab's own search (URL/method/status code).
-    for (final config in widget.historyBloc.state.history) {
-      cmds.add(
-        _Command(
-          label: config.url.isEmpty ? '(NO URL)' : config.url,
-          subtitle: 'History',
-          icon: Icons.history,
-          matchExtra: '${config.method} ${config.statusCode ?? ''}',
-          run: () => widget.tabsBloc.add(
-            AddTab(config: config.withId(const Uuid().v4())),
-          ),
-        ),
-      );
-    }
-    return cmds;
-  }
-
-  void _collectRequests(
-    List<CollectionNodeEntity> nodes,
-    String path,
-    List<_Command> out,
-  ) {
-    for (final node in nodes) {
-      if (node.isFolder) {
-        _collectRequests(
-          node.children,
-          path.isEmpty ? node.name : '$path / ${node.name}',
-          out,
-        );
-      } else {
-        final config = node.config;
-        out.add(
-          _Command(
-            label: node.name,
-            subtitle: path.isEmpty ? 'Request' : path,
-            icon: Icons.http,
-            matchExtra: config == null ? '' : '${config.method} ${config.url}',
-            run: () => widget.tabsBloc.add(
-              AddTab(
-                config: config,
-                collectionNodeId: node.id,
-                collectionName: node.name,
-              ),
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   void _invoke(_Command command) {
+    if (command.action && widget.shell != null) {
+      Navigator.of(context).pop(command.run);
+      return;
+    }
     command.run();
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 
   @override
@@ -310,7 +247,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: const Text('COMMAND PALETTE'),
+      title: DialogHeading(Icons.keyboard_command_key, context.l10n.palette),
       content: SizedBox(
         width: context.isDialogFullscreen ? double.maxFinite : 520,
         child: Column(
@@ -322,11 +259,9 @@ class _CommandPaletteState extends State<CommandPalette> {
               autofocus: true,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(
-                hintText:
-                    'Jump to a request, history entry, environment, '
-                    'or theme…',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: context.l10n.paletteSearch,
+                prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),
               onChanged: _onQueryChanged,
@@ -336,79 +271,10 @@ class _CommandPaletteState extends State<CommandPalette> {
             ),
             SizedBox(height: layout.sectionSpacing),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
+              constraints: BoxConstraints(maxHeight: layout.quickListMaxHeight),
               child: ValueListenableBuilder<String>(
                 valueListenable: _queryText,
-                builder: (context, query, _) {
-                  final results = _resultsFor(query);
-                  _currentResults = results;
-                  if (results.isEmpty) {
-                    return Padding(
-                      padding: EdgeInsets.all(layout.pagePadding),
-                      child: Text(
-                        'NO MATCHES',
-                        style: TextStyle(
-                          fontWeight: context.appTypography.titleWeight,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    );
-                  }
-                  return ValueListenableBuilder<int>(
-                    valueListenable: _selected,
-                    builder: (context, selected, _) {
-                      final highlight = Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: 0.14);
-                      return ListView.builder(
-                        controller: _resultsScrollController,
-                        shrinkWrap: true,
-                        itemExtent: _rowExtent,
-                        itemCount: results.length,
-                        itemBuilder: (context, i) {
-                          final c = results[i];
-                          // Material (not ColoredBox) is the ListTile's
-                          // nearest background/ink ancestor — Flutter 3.44
-                          // asserts against a colored ColoredBox between a
-                          // ListTile and its Material, which would hide the
-                          // row background/splash.
-                          return Material(
-                            key: ValueKey('palette_result_$i'),
-                            color: i == selected
-                                ? highlight
-                                : Colors.transparent,
-                            child: ListTile(
-                              // Only row 0 carries the measuring key — used
-                              // once to read the real rendered row height
-                              // (see `_measureRowExtentIfNeeded`) so arrow-key
-                              // scrolling has an accurate extent without a
-                              // hardcoded pixel literal.
-                              key: i == 0 ? _measuredRowKey : null,
-                              dense: true,
-                              leading: Icon(c.icon, size: layout.iconSize),
-                              title: Text(
-                                c.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: context.appTypography.titleWeight,
-                                ),
-                              ),
-                              subtitle: Text(
-                                c.subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => _invoke(c),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  );
-                },
+                builder: (context, query, _) => _results(context, query),
               ),
             ),
           ],
@@ -416,33 +282,89 @@ class _CommandPaletteState extends State<CommandPalette> {
       ),
     );
   }
-}
 
-class _Command {
-  const _Command({
-    required this.label,
-    required this.subtitle,
-    required this.icon,
-    required this.run,
-    this.matchExtra = '',
-  });
-  final String label;
-  final String subtitle;
-  final IconData icon;
-  final VoidCallback run;
+  Widget _results(BuildContext context, String query) {
+    final layout = context.appLayout;
+    final results = _resultsFor(query);
+    _currentResults = results;
+    _renderedQuery = query;
+    if (results.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.all(layout.pagePadding),
+        child: Text(
+          context.l10n.noMatches,
+          style: TextStyle(
+            fontWeight: context.appTypography.titleWeight,
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.6),
+          ),
+        ),
+      );
+    }
 
-  /// Extra text folded into the fuzzy-match string but NOT displayed — lets a
-  /// saved request match by method + URL (and a history entry by method +
-  /// status code) without changing the visible label/subtitle. Default `''`
-  /// keeps environment/theme commands matching on label + subtitle only.
-  final String matchExtra;
+    return ListView.builder(
+      controller: _resultsScrollController,
+      shrinkWrap: true,
+      itemExtent: _rowExtent,
+      itemCount: results.length,
+      itemBuilder: (context, i) => _result(context, i, results[i]),
+    );
+  }
+
+  Widget _result(BuildContext context, int i, _Command c) {
+    final layout = context.appLayout;
+    return ValueListenableBuilder<int>(
+      valueListenable: _selected,
+      child: ListTile(
+        // Only row 0 carries the measuring key — used
+        // once to read the real rendered row height
+        // (see `_measureRowExtentIfNeeded`) so arrow-key
+        // scrolling has an accurate extent without a
+        // hardcoded pixel literal.
+        key: i == 0 ? _measuredRowKey : null,
+        dense: true,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.appShape.inputRadius),
+        ),
+        horizontalTitleGap: layout.controlSpacing,
+        minLeadingWidth: layout.iconSize,
+        contentPadding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
+        leading: Icon(
+          c.icon,
+          size: layout.iconSize,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        title: Text(
+          c.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontWeight: context.appTypography.titleWeight),
+        ),
+        subtitle: Text(
+          c.subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () => _invoke(c),
+      ),
+
+      builder: (context, selected, child) => Material(
+        key: ValueKey('palette_result_$i'),
+        borderRadius: BorderRadius.circular(context.appShape.inputRadius),
+        color: i == selected
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
+            : Colors.transparent,
+        child: child,
+      ),
+    );
+  }
 }
 
 class _MoveSelectionIntent extends Intent {
-  const _MoveSelectionIntent(this.delta);
+  const new(this.delta);
   final int delta;
 }
 
 class _RunSelectionIntent extends Intent {
-  const _RunSelectionIntent();
+  const new();
 }

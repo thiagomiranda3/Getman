@@ -22,11 +22,11 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
@@ -39,17 +39,16 @@ import 'package:getman/features/settings/domain/usecases/settings_usecases.dart'
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockEnvironmentsRepository extends Mock
-    implements EnvironmentsRepository {}
+import '../../../../support/test_file_picker.dart';
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockEnvironmentsRepository extends Mock implements EnvironmentsRepository;
+
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 /// file_picker's default platform implementation talks over this channel;
 /// mocking it lets the dialog's real import/export flows run end-to-end
 /// without any implementation imports.
-const _pickerChannel = MethodChannel(
-  'miguelruivo.flutter.plugins.filepicker',
-);
+const _pickerChannel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
 
 /// Answers `pickFiles` (method name = FileType name, `custom` here) with
 /// [importBytes] (or a cancellation when null) and `saveFile` (`save`) with a
@@ -151,6 +150,7 @@ Future<void> _pumpAndOpen(
 }
 
 void main() {
+  installTestFilePicker();
   late MockEnvironmentsRepository repo;
   late MockSaveSettingsUseCase settingsUc;
 
@@ -166,9 +166,8 @@ void main() {
   setUp(() {
     repo = MockEnvironmentsRepository();
     when(() => repo.putEnvironment(any())).thenAnswer((_) async {});
-    when(
-      () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
-    ).thenAnswer((_) async {});
+    when(() => repo.updateEnvironment(any(), previous: any(named: 'previous')))
+        .thenAnswer((_) async {});
     when(() => repo.deleteEnvironment(any())).thenAnswer((_) async {});
     when(() => repo.saveEnvironments(any())).thenAnswer((_) async {});
     when(() => repo.importEnvironments(any())).thenAnswer((_) async {});
@@ -183,11 +182,7 @@ void main() {
     addTearDown(envsBloc.close);
     addTearDown(settingsBloc.close);
 
-    await _pumpAndOpen(
-      tester,
-      envsBloc: envsBloc,
-      settingsBloc: settingsBloc,
-    );
+    await _pumpAndOpen(tester, envsBloc: envsBloc, settingsBloc: settingsBloc);
 
     // The wide layout auto-selects the first env, so 'Production' appears in
     // both the list tile AND the editor pane's name field.
@@ -202,11 +197,7 @@ void main() {
     addTearDown(envsBloc.close);
     addTearDown(settingsBloc.close);
 
-    await _pumpAndOpen(
-      tester,
-      envsBloc: envsBloc,
-      settingsBloc: settingsBloc,
-    );
+    await _pumpAndOpen(tester, envsBloc: envsBloc, settingsBloc: settingsBloc);
 
     expect(find.textContaining('No environments'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -254,43 +245,36 @@ void main() {
     },
   );
 
-  testWidgets(
-    'deleting the active env confirms via ConfirmDialog then '
-    'clears activeEnvironmentId',
-    (tester) async {
-      final envsBloc = _makeEnvsBloc(repo, [env1]);
-      // env1 is active.
-      final settingsBloc = _makeSettingsBloc(settingsUc, activeEnvId: 'e1');
-      addTearDown(envsBloc.close);
-      addTearDown(settingsBloc.close);
+  testWidgets('deleting the active env confirms via ConfirmDialog then '
+      'clears activeEnvironmentId', (tester) async {
+    final envsBloc = _makeEnvsBloc(repo, [env1]);
+    // env1 is active.
+    final settingsBloc = _makeSettingsBloc(settingsUc, activeEnvId: 'e1');
+    addTearDown(envsBloc.close);
+    addTearDown(settingsBloc.close);
 
-      await _pumpAndOpen(
-        tester,
-        envsBloc: envsBloc,
-        settingsBloc: settingsBloc,
-      );
+    await _pumpAndOpen(tester, envsBloc: envsBloc, settingsBloc: settingsBloc);
 
-      // Tap the delete icon for the single (active) environment.
-      await tester.tap(find.byTooltip('Delete environment'));
-      await tester.pumpAndSettle();
+    // Tap the delete icon for the single (active) environment.
+    await tester.tap(find.byTooltip('Delete environment'));
+    await tester.pumpAndSettle();
 
-      // ConfirmDialog should be visible.
-      expect(find.text('Delete environment?'), findsOneWidget);
+    // ConfirmDialog should be visible.
+    expect(find.text('Delete environment?'), findsOneWidget);
 
-      // Confirm the deletion.
-      await tester.tap(find.text('DELETE'));
-      await tester.pumpAndSettle();
+    // Confirm the deletion.
+    await tester.tap(find.text('DELETE'));
+    await tester.pumpAndSettle();
 
-      // DeleteEnvironment fired.
-      await untilCalled(() => repo.deleteEnvironment(any()));
+    // DeleteEnvironment fired.
+    await untilCalled(() => repo.deleteEnvironment(any()));
 
-      // The active env id must have been cleared
-      // (UpdateActiveEnvironmentId(null)).
-      await untilCalled(() => settingsUc(any()));
-      expect(settingsBloc.state.settings.activeEnvironmentId, isNull);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    // The active env id must have been cleared
+    // (UpdateActiveEnvironmentId(null)).
+    await untilCalled(() => settingsUc(any()));
+    expect(settingsBloc.state.settings.activeEnvironmentId, isNull);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'deleting a non-active env does NOT touch the active environment id',
@@ -584,79 +568,69 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-      'per-environment export suggests a slugged Postman file name',
-      (tester) async {
-        final envsBloc = _makeEnvsBloc(repo, [env1]);
-        final settingsBloc = _makeSettingsBloc(settingsUc);
-        addTearDown(envsBloc.close);
-        addTearDown(settingsBloc.close);
+    testWidgets('per-environment export suggests a slugged Postman file name', (
+      tester,
+    ) async {
+      final envsBloc = _makeEnvsBloc(repo, [env1]);
+      final settingsBloc = _makeSettingsBloc(settingsUc);
+      addTearDown(envsBloc.close);
+      addTearDown(settingsBloc.close);
 
-        final savedNames = <String?>[];
-        final pickerReached = Completer<void>();
-        _mockPicker(
-          tester,
-          savedNames: savedNames,
-          pickerReached: pickerReached,
+      final savedNames = <String?>[];
+      final pickerReached = Completer<void>();
+      _mockPicker(tester, savedNames: savedNames, pickerReached: pickerReached);
+      await _pumpAndOpen(
+        tester,
+        envsBloc: envsBloc,
+        settingsBloc: settingsBloc,
+      );
+
+      await tester.tap(find.byTooltip('Export environment'));
+      // Alternate real worker I/O with the fake-clock widget callbacks.
+      for (var i = 0; i < 1000 && !pickerReached.isCompleted; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
-        await _pumpAndOpen(
-          tester,
-          envsBloc: envsBloc,
-          settingsBloc: settingsBloc,
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(pickerReached.isCompleted, isTrue);
+      await tester.pumpAndSettle();
+
+      expect(savedNames, ['production.postman_environment.json']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('EXPORT ALL suggests the multi-environment Postman file name', (
+      tester,
+    ) async {
+      final envsBloc = _makeEnvsBloc(repo, [env1, env2]);
+      final settingsBloc = _makeSettingsBloc(settingsUc);
+      addTearDown(envsBloc.close);
+      addTearDown(settingsBloc.close);
+
+      final savedNames = <String?>[];
+      final pickerReached = Completer<void>();
+      _mockPicker(tester, savedNames: savedNames, pickerReached: pickerReached);
+      await _pumpAndOpen(
+        tester,
+        envsBloc: envsBloc,
+        settingsBloc: settingsBloc,
+      );
+
+      await tester.tap(find.byTooltip('EXPORT ALL ENVIRONMENTS'));
+      // Alternate real worker I/O with the fake-clock widget callbacks.
+      for (var i = 0; i < 1000 && !pickerReached.isCompleted; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(pickerReached.isCompleted, isTrue);
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byTooltip('Export environment'));
-        // Alternate real worker I/O with the fake-clock widget callbacks.
-        for (var i = 0; i < 1000 && !pickerReached.isCompleted; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump(const Duration(milliseconds: 1));
-        }
-        expect(pickerReached.isCompleted, isTrue);
-        await tester.pumpAndSettle();
-
-        expect(savedNames, ['production.postman_environment.json']);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets(
-      'EXPORT ALL suggests the multi-environment Postman file name',
-      (tester) async {
-        final envsBloc = _makeEnvsBloc(repo, [env1, env2]);
-        final settingsBloc = _makeSettingsBloc(settingsUc);
-        addTearDown(envsBloc.close);
-        addTearDown(settingsBloc.close);
-
-        final savedNames = <String?>[];
-        final pickerReached = Completer<void>();
-        _mockPicker(
-          tester,
-          savedNames: savedNames,
-          pickerReached: pickerReached,
-        );
-        await _pumpAndOpen(
-          tester,
-          envsBloc: envsBloc,
-          settingsBloc: settingsBloc,
-        );
-
-        await tester.tap(find.byTooltip('EXPORT ALL ENVIRONMENTS'));
-        // Alternate real worker I/O with the fake-clock widget callbacks.
-        for (var i = 0; i < 1000 && !pickerReached.isCompleted; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump(const Duration(milliseconds: 1));
-        }
-        expect(pickerReached.isCompleted, isTrue);
-        await tester.pumpAndSettle();
-
-        expect(savedNames, ['environments.postman_environments.json']);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(savedNames, ['environments.postman_environments.json']);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('EXPORT ALL is disabled when there are no environments', (
       tester,

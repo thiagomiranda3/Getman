@@ -14,7 +14,6 @@
 // focused widgets inside every modal dialog (dialogs push onto the same
 // root Navigator) — that's how Cmd/Ctrl+N used to stack invisible tabs
 // behind an open dialog.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
@@ -32,6 +31,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/motion/theme_switch_transition.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/perf_trace.dart';
 import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
@@ -43,6 +43,7 @@ import 'package:getman/features/collections/presentation/bloc/pull_requests_bloc
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
 import 'package:getman/features/collections/presentation/widgets/branch_sync_listener.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
+import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -50,19 +51,28 @@ import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/home/presentation/widgets/startup_gate.dart';
 import 'package:getman/features/home/presentation/widgets/tab_close_teardown_listener.dart';
+import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_cursor.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/network_settings_listener.dart';
+import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
+import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
@@ -198,7 +208,7 @@ final Map<ShortcutActivator, Intent> appShortcuts = buildAppShortcuts(
 );
 
 class MyApp extends StatelessWidget {
-  const MyApp({required this.initialSettings, super.key});
+  const new({required this.initialSettings, super.key});
 
   // Part of the public constructor consumed by widget tests; the boot settings
   // are applied via SettingsBloc seeding in di.init(), so the field itself is
@@ -209,6 +219,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
+        RepositoryProvider<BackupRepository>.value(
+          value: di.sl<BackupRepository>(),
+        ),
         RepositoryProvider<ScriptTrustRepository>.value(
           value: di.sl<ScriptTrustRepository>(),
         ),
@@ -220,6 +233,18 @@ class MyApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<RequestSectionIndex>.value(
           value: di.sl<RequestSectionIndex>(),
+        ),
+        RepositoryProvider<TabsRepository>.value(
+          value: di.sl<TabsRepository>(),
+        ),
+        RepositoryProvider<RequestJournal>.value(
+          value: di.sl<RequestJournal>(),
+        ),
+        RepositoryProvider<RunDeveloperTool>.value(
+          value: di.sl<RunDeveloperTool>(),
+        ),
+        RepositoryProvider<OAuth2Repository>.value(
+          value: di.sl<OAuth2Repository>(),
         ),
         RepositoryProvider<NetworkService>.value(
           value: di.sl<NetworkService>(),
@@ -241,6 +266,7 @@ class MyApp extends StatelessWidget {
       ],
       child: MultiBlocProvider(
         providers: [
+          BlocProvider(create: (_) => di.sl<EditorLibraryCubit>()),
           BlocProvider(create: (_) => di.sl<SettingsBloc>()),
           // HistoryBloc loads itself by subscribing to watchHistory().
           BlocProvider(create: (_) => di.sl<HistoryBloc>()),
@@ -256,6 +282,7 @@ class MyApp extends StatelessWidget {
           ),
           BlocProvider(create: (_) => di.sl<RealtimeBloc>()),
           BlocProvider(create: (_) => di.sl<McpBloc>()),
+          BlocProvider(create: (_) => di.sl<AgentServerCubit>()),
           BlocProvider(create: (_) => di.sl<ReviewBloc>()),
           BlocProvider(create: (_) => di.sl<GitSyncBloc>()),
           BlocProvider(create: (_) => di.sl<PullRequestsBloc>()),
@@ -269,9 +296,11 @@ class MyApp extends StatelessWidget {
                 child: BranchSyncListener(
                   child: BlocBuilder<SettingsBloc, SettingsState>(
                     // Rebuilding here re-runs the theme builder and rebuilds
-                    // the entire MaterialApp — gate it to the three settings
+                    // the entire MaterialApp — gate it to the settings
                     // that actually feed it.
                     buildWhen: (prev, next) =>
+                        prev.settings.languageCode !=
+                            next.settings.languageCode ||
                         prev.settings.themeId != next.settings.themeId ||
                         prev.settings.isDarkMode != next.settings.isDarkMode ||
                         prev.settings.isCompactMode !=
@@ -295,6 +324,11 @@ class MyApp extends StatelessWidget {
                         shortcuts: appShortcuts,
                         child: MaterialApp.router(
                           title: 'GETMAN',
+                          locale: languageOverride(settings.languageCode),
+                          supportedLocales: AppLocalizations.supportedLocales,
+                          localizationsDelegates:
+                              AppLocalizations.localizationsDelegates,
+                          localeListResolutionCallback: resolveLanguage,
                           debugShowCheckedModeBanner: false,
                           // Lets coordinators mounted ABOVE this MaterialApp
                           // (BranchSyncListener, WorkspaceSyncListener) reach
@@ -328,7 +362,16 @@ class MyApp extends StatelessWidget {
                                 reduceEffects: false,
                                 child: context.appDecoration.scaffoldBackground(
                                   context,
-                                  child: child ?? const SizedBox.shrink(),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      RepaintBoundary(
+                                        key: agentSurfaceKey,
+                                        child: child ?? const SizedBox.shrink(),
+                                      ),
+                                      AgentCursor(key: agentCursorKey),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
