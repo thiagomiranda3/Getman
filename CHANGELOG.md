@@ -5,6 +5,60 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-12-17
+
+Getman now speaks English, Portuguese and Spanish. You can work on two
+requests side by side, inspect a call, compare responses and let a trusted
+local agent help diagnose a problem.
+
+### Added
+
+- On first launch, Getman follows the system language and falls back to
+  English. Choose a language in Settings or switch back to the system default.
+- Pin, group and reopen tabs, resize a split view, switch across panels
+  with the Quick switcher or hide navigation in Zen mode.
+- Search requests and responses with Universal search. Tag requests, save
+  filters as Smart collections and recover deleted requests and folders
+  from Trash.
+- Smart Paste previews changes from copied input. Reuse recent values and
+  snippets, trace variable references and run Developer Toolbox actions on
+  selected text.
+- OAuth 2.0 supports client credentials and, on desktop, authorization
+  code with PKCE. Request preflight checks URLs, headers, variables and
+  body inputs before sending.
+- Explore GraphQL schemas, import requests from HAR archives and import
+  or export HTTP requests in `.http` and `.rest` files.
+- Inspect requests and timing waterfalls, follow pagination, chart
+  response metrics and compare results against saved baselines.
+- Browse earlier request versions in Time Machine. Try changes in a
+  Playground tab and merge selected edits back into the original request.
+- Create and restore password-protected workspace backups, including
+  collections, environments, secrets, history and editor data.
+- The desktop MCP server lets you share diagnostics for selected tabs,
+  approve individual sends or pair a trusted agent across launches.
+  Sharing is off by default. **Full access** includes secrets and allows
+  workspace edits and sends without individual approval.
+
+### Changed
+
+- HTTP requests accept URLs without a scheme. Getman selects HTTP for
+  local destinations and HTTPS for most public hosts. An explicit scheme
+  always takes precedence.
+- The command palette now offers actions for the active request and panel.
+  Open it from either sidebar tab or press Cmd/Ctrl + K.
+- Updated the request toolbar, sidebar and response controls across
+  themes, compact windows and dark mode. Find **Compare response**,
+  **Save as example** and **Copy as bug report** under **More actions**.
+- Updated to Flutter 3.50.3 and migrated macOS plugins to Swift Package
+  Manager. Expanded desktop and browser test coverage.
+
+### Fixed
+
+- Connection failures now show **No HTTP response** with the diagnostic
+  message instead of reporting status zero and misleading HTTP metrics.
+- Improved focus visibility and selected-row contrast. The Send button
+  stays in place when it changes to Cancel.
+
 ## [1.12.2] - 2026-11-04
 
 ### Fixed
@@ -714,6 +768,8 @@ workflow. Runs on macOS, Windows, and Linux.
   machine.
 - Ships for **macOS**, **Windows**, and **Linux** desktop.
 
+[1.13.0]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.13.0
+[1.12.2]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.2
 [1.12.1]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.1
 [1.12.0]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.0
 [1.11.1]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.11.1
