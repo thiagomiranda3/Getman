@@ -46,14 +46,14 @@ void main() {
     verify(() => bloc.add(const ReopenClosedTab())).called(1);
   });
 
-  testWidgets('renders NO OPEN TABS headline', (tester) async {
+  testWidgets('renders No open tabs headline', (tester) async {
     await tester.pumpWidget(_host(bloc));
-    expect(find.text('NO OPEN TABS'), findsOneWidget);
+    expect(find.text('No open tabs'), findsOneWidget);
   });
 
   testWidgets('renders the keyboard hint', (tester) async {
     await tester.pumpWidget(_host(bloc));
-    expect(find.text('PRESS CTRL+N TO CREATE A NEW REQUEST'), findsOneWidget);
+    expect(find.text('Press Ctrl+N to create a new request.'), findsOneWidget);
   });
 
   testWidgets('NEW REQUEST button dispatches AddTab', (tester) async {

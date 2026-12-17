@@ -1,8 +1,11 @@
 // HTTP-only action. In-flight updates switch this button without rebuilding
 // the URL field, method selector, save or export controls.
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -26,13 +29,28 @@ class HttpSendButton extends StatelessWidget {
       AppShortcutAction.send,
       useMeta: useMetaShortcuts,
     );
+    final buttonText = theme.elevatedButtonTheme.style?.textStyle?.resolve({});
     final style = TextStyle(
       fontFamily:
-          theme.elevatedButtonTheme.style?.textStyle?.resolve({})?.fontFamily ??
-          theme.textTheme.labelLarge?.fontFamily,
+          buttonText?.fontFamily ?? theme.textTheme.labelLarge?.fontFamily,
+      letterSpacing:
+          buttonText?.letterSpacing ??
+          theme.textTheme.labelLarge?.letterSpacing,
       fontSize: layout.fontSizeTitle,
       fontWeight: context.appTypography.displayWeight,
     );
+    final strings = context.l10n;
+    final cancel = isNarrow ? strings.stop : strings.cancel;
+    final gap = isNarrow ? layout.tabSpacing / 2 : layout.tabSpacing;
+    final inset = isNarrow ? layout.tabSpacing : layout.controlSpacing;
+    // Reserve the longer translated label without mounting an invisible
+    // control. A second click during a request must hit the same target.
+    double widthOf(String label) => TextPainter.computeWidth(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    ).ceilToDouble();
+    final labelWidth = math.max(widthOf(strings.send), widthOf(cancel));
     return Tooltip(
       message: sending
           ? context.l10n.cancelRequest
@@ -46,45 +64,39 @@ class HttpSendButton extends StatelessWidget {
             backgroundColor: sending ? theme.colorScheme.error : null,
             foregroundColor: sending ? theme.colorScheme.onError : null,
             padding: EdgeInsets.symmetric(
-              horizontal: isNarrow
-                  ? layout.controlSpacing
-                  : layout.buttonPaddingHorizontal,
+              horizontal: inset,
               vertical: layout.inputPaddingVertical,
             ),
             visualDensity: VisualDensity.standard,
-            minimumSize: Size(0, layout.controlHeight),
+            minimumSize: Size(
+              labelWidth + layout.smallIconSize + gap + 2 * inset,
+              math.max(context.touchTargetMin, layout.controlHeight),
+            ),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           // The visible action must match onPressed on the first frame.
-          child: sending
-              ? Row(
-                  key: const ValueKey('cancel'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox.square(
-                      dimension: layout.smallIconSize,
-                      child: CircularProgressIndicator(
-                        strokeWidth: layout.sendSpinnerStroke,
-                        color: theme.colorScheme.onError,
-                        backgroundColor: Colors.transparent,
-                      ),
-                    ),
-                    SizedBox(
-                      width: isNarrow
-                          ? layout.tabSpacing / 2
-                          : layout.tabSpacing,
-                    ),
-                    Text(
-                      isNarrow ? context.l10n.stop : context.l10n.cancel,
-                      style: style,
-                    ),
-                  ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            key: sending ? const ValueKey('cancel') : const ValueKey('send'),
+            children: [
+              if (sending && !MediaQuery.disableAnimationsOf(context))
+                SizedBox.square(
+                  dimension: layout.smallIconSize,
+                  child: CircularProgressIndicator(
+                    strokeWidth: layout.sendSpinnerStroke,
+                    color: theme.colorScheme.onError,
+                    backgroundColor: Colors.transparent,
+                  ),
                 )
-              : Text(
-                  context.l10n.send,
-                  key: const ValueKey('send'),
-                  style: style,
+              else
+                Icon(
+                  sending ? Icons.stop_rounded : Icons.send_rounded,
+                  size: layout.smallIconSize,
                 ),
+              SizedBox(width: gap),
+              Text(sending ? cancel : strings.send, style: style),
+            ],
+          ),
         ),
       ),
     );

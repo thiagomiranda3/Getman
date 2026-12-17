@@ -84,6 +84,14 @@ class AppPalette extends ThemeExtension<AppPalette> {
     return statusAccentWarning;
   }
 
+  /// Non-text focus indicators need contrast against the actual panel.
+  /// Light accents (e.g. yellow on white) fall back to the surface ink.
+  static Color focusInk(ColorScheme colors) {
+    final a = colors.primary.computeLuminance() + 0.05;
+    final b = colors.surface.computeLuminance() + 0.05;
+    return a >= 3 * b || b >= 3 * a ? colors.primary : colors.onSurface;
+  }
+
   /// Black or white — whichever yields the higher WCAG contrast on
   /// [background].
   /// (Flutter's estimateBrightnessForColor is threshold-based and picks the

@@ -165,6 +165,13 @@ class _UrlFieldState extends State<UrlField> {
   }
 
   Widget _editor(BuildContext context, AppLayout layout, ThemeData theme) {
+    final outline = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(context.appShape.inputRadius),
+      borderSide: BorderSide(
+        color: AppPalette.focusInk(theme.colorScheme),
+        width: layout.borderThick,
+      ),
+    );
     return VariableAutocomplete(
       controller: _urlController,
       focusNode: _urlFocusNode,
@@ -208,11 +215,17 @@ class _UrlFieldState extends State<UrlField> {
           ),
           decoration: InputDecoration(
             hintText: context.l10n.urlHint,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
+            border: outline,
+            enabledBorder: outline.copyWith(borderSide: BorderSide.none),
+            focusedBorder: outline,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: layout.controlSpacing,
+              vertical: layout.inputPaddingVertical,
+            ),
             isDense: true,
-            filled: false,
+            filled: true,
+            fillColor: Colors.transparent,
+            hoverColor: theme.colorScheme.onSurface.withValues(alpha: .05),
           ),
           keyboardType: TextInputType.url,
           autocorrect: false,

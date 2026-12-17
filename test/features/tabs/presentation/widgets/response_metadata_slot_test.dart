@@ -287,6 +287,27 @@ void main() {
       // Status code value.
       expect(find.text('201'), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      bloc.add(
+        UpdateTab(
+          tab.copyWith(
+            response: const HttpResponseEntity(
+              statusCode: 0,
+              body: 'Connection refused',
+              headers: {},
+              durationMs: 0,
+            ),
+          ),
+        ),
+      );
+      await tester.idle(); // Deliver the bloc event before the first frame.
+      await tester.pump();
+      expect(find.text('No HTTP response').hitTestable(), findsOneWidget);
+      expect(find.text('STATUS: '), findsNothing);
+      expect(find.text('TIME: '), findsNothing);
+      expect(find.text('SIZE: '), findsNothing);
+      expect(find.byTooltip('Copy response'), findsOneWidget);
+      await tester.pumpAndSettle();
     });
   });
 }

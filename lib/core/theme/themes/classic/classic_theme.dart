@@ -322,10 +322,8 @@ ThemeData classicTheme(
       decoration,
       calmMotion(reduceEffects: reduceEffects),
       AppCopy(emptyResponse: (strings) => strings.noResponse),
-      defaultAppComponents().copyWith(
-        methodBadge: classicMethodBadge,
-        surface: classicSurface,
-      ),
+      defaultAppComponents(reduceEffects: reduceEffects)
+          .copyWith(methodBadge: classicMethodBadge, surface: classicSurface),
     ],
   );
 }

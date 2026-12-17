@@ -117,8 +117,9 @@ class _Toolbar extends StatelessWidget {
                     child: FittedBox(fit: BoxFit.scaleDown, child: selector),
                   ),
                   SizedBox(width: gap),
-                  _primaryAction(context, tab),
                   actions,
+                  SizedBox(width: gap),
+                  _primaryAction(context, tab),
                 ],
               ),
               Divider(height: layout.tabSpacing, thickness: layout.borderThin),
@@ -137,25 +138,20 @@ class _Toolbar extends StatelessWidget {
             SizedBox(width: gap),
             Expanded(child: field),
             SizedBox(width: gap),
+            UnresolvedVarsChip(tabId: tabId),
             if (!isNarrow) ...[
               context.appDecoration.wrapInteractive(
                 child: IconButton(
                   key: const ValueKey('code_export_button'),
-                  icon: Icon(
-                    Icons.code,
-                    color: Theme.of(context).colorScheme.secondary,
-                    size: layout.iconSize,
-                  ),
+                  icon: Icon(Icons.code, size: layout.iconSize),
                   tooltip: context.l10n.generateCodeLabel,
                   onPressed: () => _export(context),
                 ),
               ),
-              SizedBox(width: smallGap),
             ],
-            UnresolvedVarsChip(tabId: tabId),
-            _primaryAction(context, tab),
-            SizedBox(width: isNarrow ? smallGap : gap),
             actions,
+            SizedBox(width: isNarrow ? smallGap : gap),
+            _primaryAction(context, tab),
           ],
         );
       },
@@ -203,7 +199,6 @@ class _SaveActions extends StatelessWidget {
     final vertical = context.select<SettingsBloc, bool>(
       (b) => b.state.settings.isVerticalLayout,
     );
-    final theme = Theme.of(context);
     final iconSize = context.appLayout.iconSize;
     void toggle() => context.read<SettingsBloc>().add(
       UpdateVerticalLayout(isVerticalLayout: !vertical),
@@ -231,8 +226,7 @@ class _SaveActions extends StatelessWidget {
           child: IconButton(
             key: const ValueKey('save_request_button'),
             icon: Icon(
-              saved ? Icons.save : Icons.save_as,
-              color: theme.colorScheme.secondary,
+              saved ? Icons.save_outlined : Icons.save_as_outlined,
               size: iconSize,
             ),
             tooltip: saved
@@ -241,12 +235,12 @@ class _SaveActions extends StatelessWidget {
             onPressed: onSave,
           ),
         ),
-        SizedBox(width: smallGap),
         context.appDecoration.wrapInteractive(
           child: IconButton(
             icon: Icon(
-              vertical ? Icons.view_column_rounded : Icons.view_agenda_rounded,
-              color: theme.colorScheme.onSurface,
+              vertical
+                  ? Icons.view_column_outlined
+                  : Icons.view_agenda_outlined,
               size: iconSize,
             ),
             tooltip: vertical ? context.l10n.horizontal : context.l10n.vertical,

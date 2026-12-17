@@ -17,6 +17,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_cookies_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_headers_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
@@ -71,20 +72,26 @@ class ResponseSection extends StatelessWidget {
         if (tab.isSending &&
             response == null &&
             tab.scriptExecutionResult == null) {
-          return Column(
-            children: [
-              Text(switch (tab.scriptExecutionPhase) {
-                ScriptExecutionPhase.preRequest => context.l10n.runningPre,
-                ScriptExecutionPhase.postResponse => context.l10n.runningPost,
-                _ => context.l10n.sending,
-              }),
-              Expanded(child: context.appComponents.pendingIndicator(context)),
-            ],
+          return context.appComponents.surface(
+            context,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (showMetadata)
+                  Padding(
+                    padding: EdgeInsets.all(context.appLayout.controlSpacing),
+                    child: ResponseFeedback.pending(tab.scriptExecutionPhase),
+                  ),
+                Expanded(
+                  child: context.appComponents.pendingIndicator(context),
+                ),
+              ],
+            ),
           );
         }
         if (response == null && tab.scriptExecutionResult == null) {
           return PaneEmptyState(
-            icon: Icons.bolt,
+            icon: Icons.bolt_outlined,
             title: context.appCopy.emptyResponse(context.l10n),
             footer: context.isPhone ? null : const _SendHint(),
           );
@@ -93,12 +100,11 @@ class ResponseSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (tab.isSending)
-              Text(switch (tab.scriptExecutionPhase) {
-                ScriptExecutionPhase.preRequest => context.l10n.runningPre,
-                ScriptExecutionPhase.postResponse => context.l10n.runningPost,
-                _ => context.l10n.sending,
-              }),
+            if (tab.isSending && showMetadata)
+              Padding(
+                padding: EdgeInsets.only(bottom: context.appLayout.tabSpacing),
+                child: ResponseFeedback.pending(tab.scriptExecutionPhase),
+              ),
             Expanded(
               child: DefaultTabController(
                 // Preserve the selected tab on ordinary sends; a new script
@@ -248,23 +254,27 @@ class _ResponseSummary extends StatelessWidget {
         spacing: layout.tabSpacing,
         runSpacing: layout.tabSpacing,
         children: [
-          context.appComponents.statusBadge(
-            context,
-            statusCode: response.statusCode,
-          ),
-          TimingWaterfall(
-            response: response,
-            child: context.appComponents.metric(
+          if (response.statusCode == 0)
+            const ResponseFeedback.failure()
+          else ...[
+            context.appComponents.statusBadge(
               context,
-              label: context.l10n.time,
-              value: '${response.durationMs} ms',
+              statusCode: response.statusCode,
             ),
-          ),
-          context.appComponents.metric(
-            context,
-            label: context.l10n.size,
-            value: formatBytes(responseSizeBytes(response)),
-          ),
+            TimingWaterfall(
+              response: response,
+              child: context.appComponents.metric(
+                context,
+                label: context.l10n.time,
+                value: '${response.durationMs} ms',
+              ),
+            ),
+            context.appComponents.metric(
+              context,
+              label: context.l10n.size,
+              value: formatBytes(responseSizeBytes(response)),
+            ),
+          ],
           ResponseTools(tab: tab),
           ResponseHistoryTimeline(
             tabId: tab.tabId,

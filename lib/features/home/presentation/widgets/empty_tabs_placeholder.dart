@@ -17,16 +17,18 @@ class EmptyTabsPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PaneEmptyState(
-      icon: Icons.bolt,
+      icon: Icons.tab_outlined,
       title: context.l10n.noOpenTabs,
       hint: Theme.of(context).platform == TargetPlatform.macOS
           ? context.l10n.newRequestMac
           : context.l10n.newRequestCtrl,
       footer: Column(
         mainAxisSize: MainAxisSize.min,
+        spacing: context.appLayout.tabSpacing,
         children: [
           context.appDecoration.wrapInteractive(
-            child: ElevatedButton(
+            child: ElevatedButton.icon(
+              icon: Icon(Icons.add, size: context.appLayout.smallIconSize),
               onPressed: () => context.read<TabsBloc>().add(const AddTab()),
               style: ElevatedButton.styleFrom(
                 padding: EdgeInsets.symmetric(
@@ -34,12 +36,12 @@ class EmptyTabsPlaceholder extends StatelessWidget {
                   vertical: context.appLayout.buttonPaddingVertical,
                 ),
               ),
-              child: Text(context.l10n.newRequest),
+              label: Text(context.l10n.newRequest),
             ),
           ),
           if (context.read<TabsBloc>().canReopenClosedTab)
             TextButton.icon(
-              icon: const Icon(Icons.restore),
+              icon: Icon(Icons.restore, size: context.appLayout.smallIconSize),
               label: Text(context.l10n.reopenTab),
               onPressed: () =>
                   context.read<TabsBloc>().add(const ReopenClosedTab()),

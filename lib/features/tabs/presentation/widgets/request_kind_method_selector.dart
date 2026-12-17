@@ -23,7 +23,7 @@ class RequestKindMethodSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final smallGap = isNarrow ? 2.0 : (layout.isCompact ? 4.0 : 8.0);
+    final smallGap = isNarrow ? layout.tabSpacing / 2 : layout.tabSpacing;
     // Imported requests can carry methods beyond HttpMethods.all (the Postman
     // mapper keeps arbitrary methods verbatim; the curl parser passes
     // HEAD/OPTIONS/PURGE/PROPFIND/... through its clamp). DropdownButton
@@ -36,13 +36,13 @@ class RequestKindMethodSelector extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isNarrow ? 6 : (layout.isCompact ? 8 : 12),
+        horizontal: isNarrow ? layout.controlSpacing / 2 : layout.tabSpacing,
       ),
       decoration: BoxDecoration(
         border: Border(
           right: BorderSide(
             color: theme.dividerColor,
-            width: layout.borderThick,
+            width: layout.borderThin,
           ),
         ),
       ),

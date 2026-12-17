@@ -18,6 +18,7 @@ import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart'
     show RequestConfigSection;
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
@@ -208,6 +209,7 @@ class _StatusRibbon extends StatelessWidget {
             p?.playground != n?.playground ||
             p?.config.id != n?.config.id ||
             p?.isSending != n?.isSending ||
+            p?.scriptExecutionPhase != n?.scriptExecutionPhase ||
             p?.responseHistory.length != n?.responseHistory.length ||
             // Time-travel between value-equal responses only moves the
             // viewed-entry id — without this the timeline badge never flips.
@@ -221,32 +223,34 @@ class _StatusRibbon extends StatelessWidget {
         if (response == null && !tab.isSending) return const SizedBox.shrink();
 
         return Padding(
-          padding: EdgeInsets.only(bottom: layout.isCompact ? 6 : 10),
+          padding: EdgeInsets.only(bottom: layout.tabSpacing),
           child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: layout.tabSpacing,
+            runSpacing: layout.tabSpacing,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (tab.isSending)
-                _Pill(
-                  label: context.l10n.sending,
-                  color: theme.colorScheme.secondary,
-                )
+                ResponseFeedback.pending(tab.scriptExecutionPhase)
               else if (response != null) ...[
-                _Pill(
-                  label: response.statusCode.toString(),
-                  color: context.appPalette.statusAccent(response.statusCode),
-                ),
-                TimingWaterfall(
-                  response: response,
-                  child: _Pill(
-                    label: '${response.durationMs} ms',
+                if (response.statusCode == 0)
+                  const ResponseFeedback.failure()
+                else ...[
+                  _Pill(
+                    label: response.statusCode.toString(),
+                    color: context.appPalette.statusAccent(response.statusCode),
+                  ),
+                  TimingWaterfall(
+                    response: response,
+                    child: _Pill(
+                      label: '${response.durationMs} ms',
+                      color: theme.colorScheme.secondary,
+                    ),
+                  ),
+                  _Pill(
+                    label: formatBytes(responseSizeBytes(response)),
                     color: theme.colorScheme.secondary,
                   ),
-                ),
-                _Pill(
-                  label: formatBytes(responseSizeBytes(response)),
-                  color: theme.colorScheme.secondary,
-                ),
+                ],
                 ResponseTools(tab: tab),
                 ResponseHistoryTimeline(
                   tabId: tabId,

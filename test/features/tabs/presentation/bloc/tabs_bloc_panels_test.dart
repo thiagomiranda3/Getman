@@ -383,7 +383,7 @@ void main() {
       expect(bloc.state.panels.single.tabs, isEmpty);
       expect(bloc.state.panels.single.activeTabId, '');
       // The derived active-panel view is empty too — the UI shows the
-      // "NO OPEN TABS" placeholder.
+      // "No open tabs" placeholder.
       expect(bloc.state.tabs, isEmpty);
     });
   });

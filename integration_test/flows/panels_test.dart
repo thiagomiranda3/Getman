@@ -100,7 +100,7 @@ void main() {
     );
     expect(tabCount($), 0, reason: 'a new panel starts empty (no seeded tab)');
     expect(
-      $('NO OPEN TABS'),
+      $('No open tabs'),
       findsWidgets,
       reason: 'the empty panel shows the placeholder',
     );
@@ -330,7 +330,7 @@ void main() {
     // Source goes empty (no re-seed); the moved tab is gone from it.
     expect(_panels($).firstWhere((p) => p.name == 'Panel 1').tabs, isEmpty);
     expect(tabCount($), 0);
-    expect($('NO OPEN TABS'), findsWidgets);
+    expect($('No open tabs'), findsWidgets);
 
     // It now lives in Panel 2.
     await _switchToPanel($, 'Panel 2');
@@ -471,7 +471,7 @@ void main() {
     expect(_panels($).firstWhere((p) => p.name == 'Panel 1').tabs, isEmpty);
     expect(tabCount($), 0);
     expect(
-      $('NO OPEN TABS'),
+      $('No open tabs'),
       findsWidgets,
       reason: 'the emptied panel shows the placeholder',
     );
@@ -631,7 +631,7 @@ void main() {
     // state) — it is NOT re-seeded with a blank tab.
     expect(_panels($).single.tabs, isEmpty);
     expect(tabCount($), 0);
-    expect($('NO OPEN TABS'), findsWidgets);
+    expect($('No open tabs'), findsWidgets);
   });
 
   patrolWidgetTest('(21) per-panel active tab is remembered across switches', (

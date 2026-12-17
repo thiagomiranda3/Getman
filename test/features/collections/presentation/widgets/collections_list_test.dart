@@ -519,7 +519,7 @@ void main() {
     },
   );
 
-  testWidgets('empty tree shows the NO COLLECTIONS YET empty state', (
+  testWidgets('empty tree shows the No collections yet empty state', (
     tester,
   ) async {
     final bloc = build();
@@ -530,7 +530,7 @@ void main() {
     await tester.pumpWidget(host(bloc, tabs));
     await tester.pumpAndSettle();
 
-    expect(find.text('NO COLLECTIONS YET'), findsOneWidget);
+    expect(find.text('No collections yet'), findsOneWidget);
     expect(
       find.text('Save a request or import from Postman to get started.'),
       findsOneWidget,

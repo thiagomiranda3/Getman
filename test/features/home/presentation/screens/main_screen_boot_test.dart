@@ -1186,7 +1186,7 @@ void main() {
 
       expect(find.byType(RequestTabChip), findsNothing);
       expect(find.byType(EmptyTabsPlaceholder), findsOneWidget);
-      expect(find.text('NO OPEN TABS'), findsOneWidget);
+      expect(find.text('No open tabs'), findsOneWidget);
 
       // The placeholder's NEW REQUEST button opens a fresh tab.
       await tester.tap(find.text('NEW REQUEST'));

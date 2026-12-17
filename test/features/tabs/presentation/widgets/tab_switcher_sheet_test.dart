@@ -277,13 +277,13 @@ void main() {
       expect(find.byKey(const ValueKey('switcher_t1')), findsOneWidget);
     });
 
-    testWidgets('shows NO OPEN TABS when tab list is empty', (tester) async {
+    testWidgets('shows No open tabs when tab list is empty', (tester) async {
       final p1 = _panel('p1', 'Panel 1', ['t1']);
       // Override tabs to empty (bloc serves a state with no active-panel tabs)
       final emptyState = TabsState(panels: [p1], activePanelId: 'p1');
       await _pumpSheet(tester, bloc, state: emptyState);
 
-      expect(find.text('NO OPEN TABS'), findsOneWidget);
+      expect(find.text('No open tabs'), findsOneWidget);
     });
 
     testWidgets(

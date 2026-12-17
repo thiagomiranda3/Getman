@@ -71,6 +71,7 @@ void main() {
     // error response pane finish building.
     await $('SEND').waitUntilVisible(timeout: const Duration(seconds: 25));
     await pumpFrames($, frames: 16);
+    expect($('No HTTP response'), findsOneWidget);
     expect($('SEND'), findsWidgets);
     expect($('CANCEL'), findsNothing);
   });

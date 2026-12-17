@@ -29,31 +29,14 @@ class PaneEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ExcludeSemantics(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: .1),
-                  borderRadius: BorderRadius.circular(
-                    context.appShape.dialogRadius,
-                  ),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.all(layout.controlSpacing),
-                  child: Icon(
-                    icon,
-                    size: layout.iconSize + layout.tabSpacing,
-                    color: colors.onSurface,
-                  ),
-                ),
-              ),
-            ),
+            ExcludeSemantics(child: _EmptyIllustration(icon: icon)),
             SizedBox(height: layout.sectionSpacing),
             Text(
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: layout.fontSizeTitle,
-                fontWeight: typography.titleWeight,
+                fontWeight: typography.displayWeight,
                 color: colors.onSurface,
               ),
             ),
@@ -75,6 +58,63 @@ class PaneEmptyState extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A small stack of documents keeps the empty pane recognizable even
+/// when the copy wraps. Use the theme's own paper, outline and ink.
+class _EmptyIllustration extends StatelessWidget {
+  const new({required this.icon});
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final colors = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(context.appShape.panelRadius);
+    final size = layout.controlHeight + layout.controlSpacing;
+    return SizedBox(
+      width: size + layout.sectionSpacing,
+      height: size + layout.tabSpacing,
+      child: Stack(
+        children: [
+          Align(
+            alignment: AlignmentDirectional.topStart,
+            child: Transform.rotate(
+              angle: -.15,
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: .14),
+                  borderRadius: radius,
+                ),
+              ),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.bottomEnd,
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: radius,
+                border: Border.all(
+                  color: Theme.of(context).dividerColor,
+                  width: layout.borderThin,
+                ),
+              ),
+              child: Icon(
+                icon,
+                size: layout.iconSize + layout.tabSpacing,
+                color: AppPalette.focusInk(colors),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

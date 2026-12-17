@@ -975,9 +975,21 @@ void main() {
 
     await _pump(tester, bloc, 'c1');
 
+    final anchor = find.byType(ElevatedButton);
+    final url = find.byKey(const ValueKey('url_field'));
+    final before = tester.getRect(anchor);
+    final field = tester.getRect(url);
+    expect(
+      before.left,
+      greaterThan(
+        tester.getRect(find.byKey(const ValueKey('save_request_button'))).right,
+      ),
+    );
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump();
     expect(bloc.state.tabs.byId('c1')!.isSending, isTrue);
+    expect(tester.getRect(anchor), before);
+    expect(tester.getRect(url), field);
     expect(capturedHandle, isNotNull);
     expect(capturedHandle!.isCancelled, isFalse);
 

@@ -180,7 +180,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('RUNNING POST-RESPONSE'), findsOneWidget);
+      expect(find.text('Running post-response script'), findsOneWidget);
       expect(find.text('CONSOLE'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 200));

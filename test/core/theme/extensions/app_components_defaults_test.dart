@@ -2,11 +2,68 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 
 void main() {
+  testWidgets('focus outlines contrast with every theme surface', (
+    tester,
+  ) async {
+    for (final id in appThemes.keys) {
+      for (final brightness in Brightness.values) {
+        final scheme = resolveThemeData(
+          id,
+          brightness,
+          isCompact: false,
+        ).colorScheme;
+        final ink = AppPalette.focusInk(scheme).computeLuminance() + .05;
+        final bg = scheme.surface.computeLuminance() + .05;
+        expect(
+          ink > bg ? ink / bg : bg / ink,
+          greaterThanOrEqualTo(3),
+          reason: '$id $brightness',
+        );
+      }
+    }
+  });
+
+  testWidgets('reduced motion leaves a static preview in a narrow pane', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: resolveThemeData(
+          'classic',
+          Brightness.light,
+          isCompact: false,
+          reduceEffects: true,
+        ),
+        home: Scaffold(
+          body: SizedBox(
+            width: 150,
+            height: 50,
+            child: Builder(
+              builder: (context) =>
+                  context.appComponents.pendingIndicator(context),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('response_pending_indicator')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 2),
+    );
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('metadata stays readable throughout the fade in $brightness', (
       tester,

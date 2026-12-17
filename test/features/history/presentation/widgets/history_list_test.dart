@@ -5,7 +5,7 @@
 // delete + UNDO tap-through (restores the captured record via
 // RestoreHistoryEntries), CLEAR ALL confirm + UNDO tap-through (restores the
 // captured list), and the two distinct empty states — first-run guidance
-// ('NO REQUESTS SENT YET') vs. a search miss ('NO RESULTS FOUND').
+// ('No requests sent yet') vs. a search miss ('NO RESULTS FOUND').
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
@@ -197,7 +197,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('NO REQUESTS SENT YET'), findsOneWidget);
+    expect(find.text('No requests sent yet'), findsOneWidget);
     expect(
       find.text('Sent requests appear here automatically.'),
       findsOneWidget,
@@ -235,7 +235,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('NO RESULTS FOUND'), findsOneWidget);
-    expect(find.text('NO REQUESTS SENT YET'), findsNothing);
+    expect(find.text('No requests sent yet'), findsNothing);
   });
 
   testWidgets('rows group under TODAY / YESTERDAY day headers', (tester) async {

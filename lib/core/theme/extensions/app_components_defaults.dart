@@ -17,8 +17,8 @@ import 'package:shimmer/shimmer.dart';
 
 /// Returns an [AppComponents] whose every slot reproduces today's rendering.
 /// Call this in theme builders that have no custom overrides.
-AppComponents defaultAppComponents() {
-  return const AppComponents(
+AppComponents defaultAppComponents({bool reduceEffects = false}) {
+  return AppComponents(
     surface: _defaultSurface,
     methodBadge: _defaultMethodBadge,
     statusBadge: _defaultStatusBadge,
@@ -27,7 +27,8 @@ AppComponents defaultAppComponents() {
     logView: _defaultLogView,
     dataRow: _defaultDataRow,
     select: _defaultSelect,
-    pendingIndicator: _defaultPendingIndicator,
+    pendingIndicator: (context, {label}) =>
+        _DefaultPendingIndicator(label: label, reduceEffects: reduceEffects),
     statusBanner: _defaultStatusBanner,
   );
 }
@@ -464,74 +465,64 @@ class _DefaultSelect extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// pendingIndicator  — mirrors the Shimmer skeleton in response_section.dart
+// Pending response preview. Fractional widths fit narrow split panes.
 // ---------------------------------------------------------------------------
 
-Widget _defaultPendingIndicator(BuildContext context, {String? label}) {
-  return _DefaultPendingIndicator(label: label);
-}
-
 class _DefaultPendingIndicator extends StatelessWidget {
-  const new({this.label});
+  const new({required this.label, required this.reduceEffects});
   final String? label;
+  final bool reduceEffects;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final shimmerFill = theme.colorScheme.onSurface.withValues(alpha: 0.08);
-
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final still = reduceEffects || MediaQuery.disableAnimationsOf(context);
     return Semantics(
       key: const ValueKey('response_pending_indicator'),
       label: label ?? context.l10n.loadingResponse,
-      liveRegion: true,
-      child: Shimmer.fromColors(
-        baseColor: theme.dividerColor.withValues(alpha: 0.1),
-        highlightColor: theme.dividerColor.withValues(alpha: 0.3),
+      child: ExcludeSemantics(
+        child: still
+            ? _PendingLines(ink.withValues(alpha: .1))
+            : Shimmer.fromColors(
+                baseColor: ink.withValues(alpha: .08),
+                highlightColor: ink.withValues(alpha: .16),
+                child: _PendingLines(ink),
+              ),
+      ),
+    );
+  }
+}
+
+class _PendingLines extends StatelessWidget {
+  const new(this.ink);
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        primary: false,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: layout.controlSpacing,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 100,
-                  height: 32,
+            for (final width in const [.32, .70, .51, .82, .62, .38])
+              FractionallySizedBox(
+                widthFactor: width,
+                child: Container(
+                  height: layout.fontSizeCode,
                   decoration: BoxDecoration(
-                    color: shimmerFill,
-                    border: Border.all(
-                      color: theme.dividerColor,
-                      width: layout.borderThin,
+                    color: ink,
+                    borderRadius: BorderRadius.circular(
+                      context.appShape.inputRadius,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Container(
-                  width: 100,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: shimmerFill,
-                    border: Border.all(
-                      color: theme.dividerColor,
-                      width: layout.borderThin,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Expanded(
-              child: ListView.builder(
-                itemCount: 15,
-                itemBuilder: (context, _) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Container(
-                    width: double.infinity,
-                    height: 20,
-                    color: shimmerFill,
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),

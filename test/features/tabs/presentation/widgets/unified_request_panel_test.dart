@@ -172,6 +172,41 @@ void main() {
     return tabsBloc;
   }
 
+  testWidgets('the phone ribbon replaces sending with a local failure', (
+    tester,
+  ) async {
+    final tabsBloc = _FakeTabsBloc(
+      TabsState(tabs: [tabWith(isSending: false)]),
+    );
+    addTearDown(tabsBloc.close);
+    await pumpPanel(tester, tabsBloc);
+    tabsBloc.push(TabsState(tabs: [tabWith(isSending: true)]));
+    await tester.idle(); // Deliver the bloc event before the first frame.
+    await tester.pump();
+    expect(find.text('Sending request…').hitTestable(), findsOneWidget);
+    tabsBloc.push(
+      TabsState(
+        tabs: [
+          tabWith(
+            isSending: false,
+            response: const HttpResponseEntity(
+              statusCode: 0,
+              body: 'Connection refused',
+              headers: {},
+              durationMs: 0,
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.idle(); // Deliver the bloc event before the first frame.
+    await tester.pump();
+    expect(find.text('No HTTP response').hitTestable(), findsOneWidget);
+    expect(find.text('0 ms'), findsNothing);
+    expect(find.text('Sending request…'), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
   // Nested tab strips exist inside RESPONSE (ResponseSection has its own
   // TabBarView) — the outer one (this panel's PARAMS/AUTH/.../RESPONSE
   // strip) is the first in the tree.

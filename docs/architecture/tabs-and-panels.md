@@ -84,6 +84,12 @@ The metadata-row timeline is `ResponseHistoryTimeline` (hidden under 2 entries);
 
 ## URL bar, Smart Paste, request editor tabs
 
+`HttpSendButton` reserves space for both localized labels so that cancellation
+stays under the pointer. The desktop summary and phone ribbon share
+`ResponseFeedback` for in-flight phases and the status-zero diagnostic.
+A local failure keeps its body and tools, but has no HTTP status, size or
+duration to display. Ordinary HTTP errors still use the theme's metric slots.
+
 - `RequestRows<T>` shares row editing, bulk mode, variable context and recent
   values. The host editors own header ordering, repeated query keys and
   the parked values of disabled parameters.

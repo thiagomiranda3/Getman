@@ -354,6 +354,7 @@ class _HoverFrame extends StatefulWidget {
 
 class _HoverFrameState extends State<_HoverFrame> {
   bool _isHovered = false;
+  bool _hasFocus = false;
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
@@ -362,28 +363,40 @@ class _HoverFrameState extends State<_HoverFrame> {
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-
-        margin: EdgeInsets.only(
-          bottom: isPhone ? layout.controlSpacing : layout.tabSpacing,
-        ),
-        padding: layout.kvRowInsets(phone: isPhone),
-        decoration: BoxDecoration(
-          color: _isHovered
-              ? theme.hoverColor
-              : (isPhone ? theme.colorScheme.surface : Colors.transparent),
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          border: Border.all(
-            color: isPhone
-                ? theme.dividerColor.withValues(alpha: 0.6)
-                : (_isHovered
-                      ? theme.dividerColor.withValues(alpha: 0.5)
-                      : Colors.transparent),
-            width: layout.borderThin,
+      child: Focus(
+        canRequestFocus: false,
+        includeSemantics: false,
+        onFocusChange: (focused) => setState(() => _hasFocus = focused),
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : kThemeChangeDuration,
+          curve: Curves.easeOut,
+          margin: EdgeInsets.only(
+            bottom: isPhone ? layout.controlSpacing : layout.tabSpacing,
           ),
+          padding: layout.kvRowInsets(phone: isPhone),
+          decoration: BoxDecoration(
+            color: _hasFocus
+                ? theme.colorScheme.primary.withValues(alpha: .06)
+                : _isHovered
+                ? theme.hoverColor
+                : (isPhone ? theme.colorScheme.surface : Colors.transparent),
+            borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+            border: Border.all(
+              color: _hasFocus
+                  ? AppPalette.focusInk(theme.colorScheme)
+                        .withValues(alpha: .32)
+                  : isPhone
+                  ? theme.dividerColor.withValues(alpha: 0.6)
+                  : (_isHovered
+                        ? theme.dividerColor.withValues(alpha: 0.5)
+                        : Colors.transparent),
+              width: layout.borderThin,
+            ),
+          ),
+          child: widget.child,
         ),
-        child: widget.child,
       ),
     );
   }
