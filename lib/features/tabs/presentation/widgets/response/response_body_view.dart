@@ -27,6 +27,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
@@ -554,20 +555,25 @@ class _BodyModeToggle extends StatelessWidget {
     final layout = context.appLayout;
     return Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: layout.pagePadding,
-        vertical: layout.isCompact ? 4 : 6,
+        horizontal: layout.controlSpacing,
+        vertical: layout.inputPaddingVertical,
       ),
-      // Wrap (not Row) so the segments reflow onto a second line in an
-      // extremely narrow pane instead of overflowing their fixed-width
-      // segments.
-      child: Wrap(
-        spacing: layout.tabSpacing,
-        runSpacing: layout.tabSpacing,
-        children: [
-          _seg(context, _BodyMode.pretty, context.l10n.pretty),
-          _seg(context, _BodyMode.raw, context.l10n.raw),
-          _seg(context, _BodyMode.tree, context.l10n.tree),
-        ],
+      child: Material(
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .06),
+        borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
+        child: Padding(
+          padding: EdgeInsets.all(layout.tabSpacing / 2),
+          // Segments reflow when the response pane is very narrow.
+          child: Wrap(
+            spacing: layout.tabSpacing / 2,
+            runSpacing: layout.tabSpacing / 2,
+            children: [
+              _seg(context, _BodyMode.pretty, context.l10n.pretty),
+              _seg(context, _BodyMode.raw, context.l10n.raw),
+              _seg(context, _BodyMode.tree, context.l10n.tree),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -575,37 +581,36 @@ class _BodyModeToggle extends StatelessWidget {
   Widget _seg(BuildContext context, _BodyMode target, String label) {
     final active = target == mode;
     final enabled = target != _BodyMode.tree || treeEnabled;
-    void onTap() => onChanged(target);
-    final theme = Theme.of(context);
+    final colors = Theme.of(context).colorScheme;
     final layout = context.appLayout;
-    final activeBg = context.appPalette.selectorActive;
-    final onActive = context.appPalette.onColor(activeBg);
-    final disabledColor = theme.colorScheme.onSurface.withValues(alpha: 0.35);
-    final seg = Container(
-      key: ValueKey('body_toggle_${target.name.toUpperCase()}'),
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.badgePaddingHorizontal + 4,
-        vertical: layout.badgePaddingVertical + 2,
-      ),
-      decoration: BoxDecoration(
-        color: active ? activeBg : Colors.transparent,
-        border: Border.all(color: theme.dividerColor, width: layout.borderThin),
-        borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: layout.fontSizeSmall,
-          fontWeight: context.appTypography.displayWeight,
-          color: !enabled
-              ? disabledColor
-              : (active ? onActive : theme.colorScheme.onSurface),
+    final segment = Semantics(
+      selected: active,
+      child: TextButton(
+        key: ValueKey('body_toggle_${target.name.toUpperCase()}'),
+        onPressed: enabled ? () => onChanged(target) : null,
+        style: TextButton.styleFrom(
+          textStyle: Theme.of(context).textTheme.bodyMedium,
+          minimumSize: Size.square(context.touchTargetMin),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+          backgroundColor: active ? colors.primary : Colors.transparent,
+          foregroundColor: active ? colors.onPrimary : colors.onSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
+          ),
+          padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: layout.fontSizeSmall,
+            fontWeight: context.appTypography.titleWeight,
+          ),
         ),
       ),
     );
-    if (!enabled) {
-      return Tooltip(message: context.l10n.treeHint, child: seg);
-    }
-    return context.appDecoration.wrapInteractive(onTap: onTap, child: seg);
+    return enabled
+        ? segment
+        : Tooltip(message: context.l10n.treeHint, child: segment);
   }
 }

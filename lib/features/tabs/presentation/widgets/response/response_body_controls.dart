@@ -6,12 +6,15 @@
 // examples, matching history, and this tab's own response time-travel;
 // Save-as-example only appears once the tab is linked to a collection node
 // and a response exists to capture.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/compare_target_picker.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -24,25 +27,23 @@ import 'package:getman/features/collections/domain/entities/saved_example_entity
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/environments/domain/logic/active_environment_helper.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
-import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
+
+enum _ResponseAction { compare, saveExample, report }
 
 /// The action-button cluster shown in both the small and large response-body
 /// views: find (optional), copy, copy-as-bug-report, save-to-file, compare,
 /// and save-as-example.
 ///
-/// Each conditional button keeps its existing `BlocBuilder` + `buildWhen` gate
-/// — these gates are load-bearing for performance and must not be widened or
-/// removed.
+/// More actions reads comparison targets when the menu opens. No history
+/// scan or tree lookup is needed on a normal workspace rebuild.
 ///
 /// [getCopyableText] is a callback into the parent state that returns the
 /// verbatim body text (the large-body cache when in plain-text mode, otherwise
@@ -152,32 +153,6 @@ class ResponseBodyControls extends StatelessWidget {
   // Copy as bug report (C5)
   // ---------------------------------------------------------------------------
 
-  /// Rendered only when a response exists; the payload is composed at click
-  /// time from live bloc state (config, response, and the active environment
-  /// chain — env overlays collection, same layering as url_bar).
-  Widget _bugReportButton(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) =>
-          (prev.tabs.byId(tabId)?.response == null) !=
-          (next.tabs.byId(tabId)?.response == null),
-      builder: (context, state) {
-        if (state.tabs.byId(tabId)?.response == null) {
-          return const SizedBox.shrink();
-        }
-        return IconButton(
-          key: const ValueKey('copy_bug_report_button'),
-          tooltip: context.l10n.copyBug,
-          visualDensity: VisualDensity.compact,
-          icon: Icon(
-            Icons.bug_report_outlined,
-            size: context.appLayout.iconSize,
-          ),
-          onPressed: () => _copyBugReport(context),
-        );
-      },
-    );
-  }
-
   Future<void> _copyBugReport(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final strings = context.l10n;
@@ -247,38 +222,6 @@ class ResponseBodyControls extends StatelessWidget {
   // ---------------------------------------------------------------------------
   // Save as example
   // ---------------------------------------------------------------------------
-
-  /// "Save as example" — captures the live request+response as a named snapshot
-  /// under the linked collection node. Only shown when the tab is linked to a
-  /// saved request (collectionNodeId) and a response exists to capture.
-  Widget _saveAsExampleButton(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) {
-        final p = prev.tabs.byId(tabId);
-        final n = next.tabs.byId(tabId);
-        return p?.collectionNodeId != n?.collectionNodeId ||
-            (p?.response == null) != (n?.response == null);
-      },
-      builder: (context, state) {
-        final tab = state.tabs.byId(tabId);
-        if (tab == null ||
-            tab.collectionNodeId == null ||
-            tab.response == null) {
-          return const SizedBox.shrink();
-        }
-        return IconButton(
-          key: const ValueKey('save_as_example_button'),
-          tooltip: context.l10n.saveExample,
-          visualDensity: VisualDensity.compact,
-          icon: Icon(
-            Icons.bookmark_add_outlined,
-            size: context.appLayout.iconSize,
-          ),
-          onPressed: () => _saveAsExample(context),
-        );
-      },
-    );
-  }
 
   Future<void> _saveAsExample(BuildContext context) async {
     // Re-read at press time so we capture the response currently on screen.
@@ -401,54 +344,6 @@ class ResponseBodyControls extends StatelessWidget {
     return out;
   }
 
-  Widget _compareButton(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) {
-        final p = prev.tabs.byId(tabId);
-        final n = next.tabs.byId(tabId);
-        return (p?.response == null) != (n?.response == null) ||
-            p?.collectionNodeId != n?.collectionNodeId ||
-            p?.config.method != n?.config.method ||
-            p?.config.url != n?.config.url ||
-            p?.responseHistory.length != n?.responseHistory.length;
-      },
-      builder: (context, state) {
-        final tab = state.tabs.byId(tabId);
-        if (tab == null || tab.response == null) {
-          return const SizedBox.shrink();
-        }
-        // hasTargets reads CollectionsBloc/HistoryBloc — subscribe to both,
-        // or "Save as example" leaves the button disabled until an unrelated
-        // TabsBloc change happens to rebuild it.
-        return BlocBuilder<CollectionsBloc, CollectionsState>(
-          buildWhen: (prev, next) => prev.collections != next.collections,
-          builder: (context, _) => BlocBuilder<HistoryBloc, HistoryState>(
-            buildWhen: (prev, next) =>
-                prev.history.length != next.history.length,
-            builder: (context, _) {
-              final hasTargets =
-                  _exampleTargets(context, tab.collectionNodeId).isNotEmpty ||
-                  _historyTargets(context, tab.config).isNotEmpty ||
-                  _timelineTargets(context, tab).isNotEmpty;
-              return IconButton(
-                key: const ValueKey('compare_response_button'),
-                tooltip: hasTargets
-                    ? context.l10n.compareResponse
-                    : context.l10n.noComparison,
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Icons.difference_outlined,
-                  size: context.appLayout.iconSize,
-                ),
-                onPressed: hasTargets ? () => _compareResponse(context) : null,
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-
   Future<void> _compareResponse(BuildContext context) async {
     final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
     final current = tab?.response;
@@ -483,23 +378,70 @@ class ResponseBodyControls extends StatelessWidget {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // build
-  // ---------------------------------------------------------------------------
+  List<PopupMenuEntry<_ResponseAction>> _items(BuildContext context) {
+    final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
+    if (tab == null || tab.response == null) return const [];
+    final strings = context.l10n;
+    final canCompare =
+        _exampleTargets(context, tab.collectionNodeId).isNotEmpty ||
+        _historyTargets(context, tab.config).isNotEmpty ||
+        _timelineTargets(context, tab).isNotEmpty;
+    return [
+      actionMenuItem(
+        context,
+        _ResponseAction.compare,
+        strings.compareResponse,
+        Icons.difference_outlined,
+        key: const ValueKey('compare_response_button'),
+        enabled: canCompare,
+        tooltip: canCompare ? null : strings.noComparison,
+      ),
+      if (tab.collectionNodeId != null)
+        actionMenuItem(
+          context,
+          _ResponseAction.saveExample,
+          strings.saveExample,
+          Icons.bookmark_add_outlined,
+          key: const ValueKey('save_as_example_button'),
+        ),
+      actionMenuItem(
+        context,
+        _ResponseAction.report,
+        strings.copyBug,
+        Icons.bug_report_outlined,
+        key: const ValueKey('copy_bug_report_button'),
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Wrap (not Row) so the icons reflow onto a second line rather than
-    // overflowing when the response pane is dragged very narrow.
+    final hasResponse = context.select<TabsBloc, bool>(
+      (bloc) => bloc.state.tabs.byId(tabId)?.response != null,
+    );
+    final layout = context.appLayout;
     return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (onFind != null) _findButton(context),
         if (onToggleWordWrap != null) _wrapToggleButton(context),
         _copyButton(context),
-        _bugReportButton(context),
         _saveButton(context),
-        _compareButton(context),
-        _saveAsExampleButton(context),
+        if (hasResponse)
+          PopupMenuButton<_ResponseAction>(
+            key: const ValueKey('response_more_actions'),
+            tooltip: context.l10n.moreActions,
+            icon: Icon(Icons.more_horiz, size: layout.iconSize),
+            position: PopupMenuPosition.under,
+            offset: Offset(0, layout.tabSpacing),
+            menuPadding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
+            itemBuilder: _items,
+            onSelected: (action) => unawaited(switch (action) {
+              _ResponseAction.compare => _compareResponse(context),
+              _ResponseAction.saveExample => _saveAsExample(context),
+              _ResponseAction.report => _copyBugReport(context),
+            }),
+          ),
       ],
     );
   }

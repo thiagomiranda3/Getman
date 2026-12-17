@@ -112,7 +112,7 @@ void main() {
 
   testWidgets('compare button hidden when no response', (tester) async {
     await pump(tester, tab: tabWith(), settings: defaultSettings);
-    expect(find.byKey(const ValueKey('compare_response_button')), findsNothing);
+    expect(find.byKey(const ValueKey('response_more_actions')), findsNothing);
   });
 
   testWidgets('compare button disabled when a response but no targets', (
@@ -130,10 +130,17 @@ void main() {
       ),
       settings: defaultSettings,
     );
-    final btn = tester.widget<IconButton>(
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
+    final btn = tester.widget<PopupMenuItem<dynamic>>(
       find.byKey(const ValueKey('compare_response_button')),
     );
-    expect(btn.onPressed, isNull, reason: 'no targets -> disabled');
+    expect(btn.enabled, isFalse, reason: 'no targets -> disabled');
+    expect(find.text('Compare response'), findsOneWidget);
+    expect(
+      find.byTooltip('No saved examples or matching history to compare'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('compare button enabled + opens picker with a history match', (
@@ -163,6 +170,8 @@ void main() {
       ),
       settings: defaultSettings,
     );
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('compare_response_button')));
     await tester.pumpAndSettle();
     expect(find.text('COMPARE WITH'), findsOneWidget);

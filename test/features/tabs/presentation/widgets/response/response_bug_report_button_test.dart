@@ -152,7 +152,7 @@ void main() {
 
   testWidgets('hidden while the tab has no response', (tester) async {
     await _pump(tester, tab: _tabWith());
-    expect(buttonFinder, findsNothing);
+    expect(find.byKey(const ValueKey('response_more_actions')), findsNothing);
   });
 
   testWidgets('composes the bundle with secrets masked and confirms', (
@@ -171,11 +171,10 @@ void main() {
       ),
     );
 
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
     expect(buttonFinder, findsOneWidget);
-    expect(
-      tester.widget<IconButton>(buttonFinder).tooltip,
-      'Copy as bug report',
-    );
+    expect(find.text('Copy as bug report').hitTestable(), findsOneWidget);
 
     await tester.tap(buttonFinder);
     await tester.pump();
@@ -236,6 +235,8 @@ void main() {
         ],
       );
 
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
       expect(buttonFinder, findsOneWidget);
       await tester.tap(buttonFinder);
       await tester.pump();

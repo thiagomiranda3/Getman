@@ -112,6 +112,8 @@ class AppLayout extends ThemeExtension<AppLayout> {
   double get tabTooltipWidth => 360;
   double get tabTooltipGap => 4;
   double get tabScrollThickness => 4;
+  double get newFolderLabelWidth => isCompact ? 112 : 136;
+  double get brandInset => isCompact ? 3 : 5;
   double get sidebarMinWidth => 200;
   double get sidebarMaxWidth => 600;
   double get sendSpinnerStroke => 2;

@@ -178,6 +178,8 @@ void main() {
       tester,
     ) async {
       await _pump(tester, tab: _tabWith(response: _currentResponse));
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('save_as_example_button')),
         findsNothing,
@@ -191,6 +193,8 @@ void main() {
         tab: _tabWith(response: _currentResponse, nodeId: 'node-1'),
       );
 
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('save_as_example_button')));
       await tester.pumpAndSettle();
 
@@ -245,6 +249,8 @@ void main() {
           ),
         );
 
+        await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('compare_response_button')));
         await tester.pumpAndSettle();
         expect(find.text('COMPARE WITH'), findsOneWidget);
@@ -338,6 +344,8 @@ void main() {
           ),
         );
 
+        await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('compare_response_button')));
         await tester.pumpAndSettle();
 

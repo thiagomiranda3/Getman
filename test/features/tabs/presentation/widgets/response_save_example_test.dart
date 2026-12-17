@@ -178,6 +178,8 @@ void main() {
     tester,
   ) async {
     await pump(tester, _tab());
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
     expect(find.byIcon(Icons.bookmark_add_outlined), findsNothing);
   });
 
@@ -186,6 +188,8 @@ void main() {
   ) async {
     final blocs = await pump(tester, _tab(collectionNodeId: 'node1'));
 
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
     expect(find.byIcon(Icons.bookmark_add_outlined), findsOneWidget);
     await tester.tap(find.byIcon(Icons.bookmark_add_outlined));
     await tester.pumpAndSettle();

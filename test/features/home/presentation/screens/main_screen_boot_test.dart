@@ -1195,20 +1195,7 @@ void main() {
       expect(find.byType(EmptyTabsPlaceholder), findsNothing);
     });
 
-    testWidgets('below the tablet breakpoint the shell switches to drawer '
-        'navigation', (tester) async {
-      await _bootGetman(tester, window: _drawerSize);
-
-      // Drawer shell: menu button in the strip, side menu NOT inline.
-      final menuButton = find.byTooltip('OPEN MENU');
-      expect(menuButton, findsOneWidget);
-      expect(find.byType(SideMenu), findsNothing);
-
-      await tester.tap(menuButton);
-      await _pumpBounded(tester, rounds: 4);
-      expect(find.byType(SideMenu), findsOneWidget);
-      expect(find.byKey(const ValueKey('new_folder_button')), findsOneWidget);
-    });
+    _drawerTests();
 
     testWidgets('Ctrl+N opens a new tab and Ctrl+W closes it again '
         '(root Shortcuts → MainScreen Actions)', (tester) async {
@@ -1254,4 +1241,43 @@ void main() {
       expect(find.text('Nothing to reopen'), findsNothing);
     });
   });
+}
+
+void _drawerTests() {
+  testWidgets('below the tablet breakpoint the shell switches to drawer '
+      'navigation', (tester) async {
+    await _bootGetman(tester, window: _drawerSize);
+
+    // Drawer shell: menu button in the strip, side menu NOT inline.
+    final menuButton = find.byTooltip('OPEN MENU');
+    expect(menuButton, findsOneWidget);
+    expect(find.byType(SideMenu), findsNothing);
+
+    await tester.tap(menuButton);
+    await _pumpBounded(tester, rounds: 4);
+    expect(find.byType(SideMenu), findsOneWidget);
+    expect(find.byKey(const ValueKey('new_folder_button')), findsOneWidget);
+  });
+
+  testWidgets(
+    'the palette stays accessible from history and closes the drawer',
+    (tester) async {
+      await _bootGetman(tester, window: _drawerSize);
+      await tester.tap(find.byTooltip('OPEN MENU'));
+      await _pumpBounded(tester);
+      await tester.tap(find.byKey(const ValueKey('menutab_tab_HISTORY')));
+      await _pumpBounded(tester);
+      expect(
+        find.byKey(const ValueKey('settings_button')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('sidebar_palette')));
+      await _pumpBounded(tester);
+      expect(find.byType(SideMenu), findsNothing);
+      expect(
+        find.byKey(const ValueKey('palette_search_field')).hitTestable(),
+        findsOneWidget,
+      );
+    },
+  );
 }

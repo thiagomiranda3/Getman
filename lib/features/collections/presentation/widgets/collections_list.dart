@@ -22,6 +22,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/json_file_io.dart';

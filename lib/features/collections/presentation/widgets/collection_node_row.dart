@@ -75,14 +75,14 @@ class CollectionNodeRow extends StatelessWidget {
             ),
             decoration: context.appDecoration.panelBox(
               context,
-              color: theme.primaryColor,
+              color: theme.colorScheme.primary,
             ),
             child: Text(
               node.name,
               style: TextStyle(
                 fontSize: layout.fontSizeNormal,
                 fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface,
+                color: theme.colorScheme.onPrimary,
               ),
             ),
           ),
@@ -195,21 +195,23 @@ class _NodeInteractionState extends State<_NodeInteraction> {
     final base = _isHovered ? theme.hoverColor : Colors.transparent;
     if (node.isFolder) {
       return BoxDecoration(
-        color: _isDragOver ? theme.primaryColor.withValues(alpha: 0.3) : base,
+        color: _isDragOver
+            ? theme.colorScheme.primary.withValues(alpha: 0.3)
+            : base,
         border: Border.all(
-          color: _isDragOver ? theme.primaryColor : Colors.transparent,
+          color: _isDragOver ? theme.colorScheme.primary : Colors.transparent,
           width: layout.borderThin,
         ),
       );
     }
     return BoxDecoration(
       color: widget.row.isSelected
-          ? theme.primaryColor.withValues(alpha: 0.12)
+          ? theme.colorScheme.primary.withValues(alpha: 0.12)
           : base,
       border: widget.row.isSelected
           ? Border(
               left: BorderSide(
-                color: theme.primaryColor,
+                color: theme.colorScheme.primary,
                 width: layout.borderThick,
               ),
             )
@@ -270,17 +272,7 @@ class _NodeLabel extends StatelessWidget {
             ),
 
           SizedBox(width: layout.treeLabelGap),
-          Expanded(
-            child: Text(
-              node.name,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: node.isFolder
-                    ? context.appTypography.displayWeight
-                    : context.appTypography.titleWeight,
-              ),
-            ),
-          ),
+          Expanded(child: _name(context)),
           if (!node.isFolder && node.examples.isNotEmpty)
             Text(
               '${node.examples.length}',
@@ -294,6 +286,28 @@ class _NodeLabel extends StatelessWidget {
           CollectionNodeMenu(node: node),
         ],
       ),
+    );
+  }
+
+  Widget _name(BuildContext context) {
+    final node = row.node;
+    final label = Text(
+      node.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: context.appLayout.fontSizeNormal,
+        fontWeight: node.isFolder
+            ? context.appTypography.displayWeight
+            : context.appTypography.titleWeight,
+      ),
+    );
+    // Leave long press to the row's action sheet.
+    if (context.isPhone) return label;
+    return Tooltip(
+      message: node.name,
+      excludeFromSemantics: true,
+      child: label,
     );
   }
 

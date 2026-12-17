@@ -57,7 +57,7 @@ void main() {
     isFavorite: true,
   );
 
-  Widget host({required bool isSelected}) {
+  Widget host({required bool isSelected, ThemeData? theme}) {
     final bloc = buildBloc();
     // TabsBloc above the MaterialApp, mirroring main.dart: the context
     // menu's RENAME carries the new name to open linked tabs
@@ -71,7 +71,9 @@ void main() {
     return BlocProvider<TabsBloc>.value(
       value: tabs,
       child: MaterialApp(
-        theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
+        theme:
+            theme ??
+            resolveTheme('brutalist')(Brightness.light, isCompact: false),
         home: Scaffold(
           body: BlocProvider<CollectionsBloc>.value(
             value: bloc,
@@ -144,6 +146,19 @@ void main() {
 
     expect(selectedDecoration(tester), isNull);
   });
+
+  testWidgets(
+    'AURIS dark highlights the selected request in the brand accent',
+    (tester) async {
+      final theme = resolveTheme('auris')(Brightness.dark, isCompact: false);
+      await tester.pumpWidget(host(isSelected: true, theme: theme));
+      await tester.pumpAndSettle();
+
+      final border = selectedDecoration(tester)!.border! as Border;
+      expect(border.left.color, theme.colorScheme.primary);
+      expect(border.left.color, isNot(theme.colorScheme.surface));
+    },
+  );
 
   // Regression: the favorite-folder star used `theme.primaryColor`, which AURIS
   // leaves unset so Material defaults it to `colorScheme.surface` in dark mode

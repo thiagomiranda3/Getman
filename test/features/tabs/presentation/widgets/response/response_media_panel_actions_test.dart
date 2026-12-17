@@ -164,6 +164,8 @@ void main() {
         _buttonByTooltip(tester, 'Save response to file').onPressed,
         isNotNull,
       );
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('compare_response_button')),
         findsOneWidget,

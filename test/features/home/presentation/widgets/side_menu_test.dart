@@ -146,7 +146,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     // NamePromptDialog appears with a NEW FOLDER title
-    expect(find.text('NEW FOLDER'), findsWidgets);
+    expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
   });
 
   testWidgets('tapping HISTORY tab switches to the history section', (

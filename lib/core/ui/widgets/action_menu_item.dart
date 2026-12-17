@@ -12,13 +12,27 @@ PopupMenuItem<T> actionMenuItem<T>(
   String label,
   IconData icon, {
   bool destructive = false,
+  bool enabled = true,
+  Key? key,
+  String? tooltip,
 }) {
   final layout = context.appLayout;
+  final content = actionMenuLabel(
+    context,
+    label,
+    icon,
+    destructive: destructive,
+    enabled: enabled,
+  );
   return PopupMenuItem<T>(
+    key: key,
+    enabled: enabled,
     value: value,
     height: math.max(layout.controlHeight, context.touchTargetMin),
     padding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
-    child: actionMenuLabel(context, label, icon, destructive: destructive),
+    child: tooltip == null
+        ? content
+        : Tooltip(message: tooltip, child: content),
   );
 }
 

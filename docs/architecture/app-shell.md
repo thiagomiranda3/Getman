@@ -103,6 +103,10 @@ an inferred tool and stays available when switching tools.
 
 ## Request tools and focus
 
+The `SideMenu` header and footer sit outside its tab view. The footer
+invokes `CommandPaletteIntent` after closing the drawer. Collection
+actions, including **NEW FOLDER**, live in `collection_toolbar.dart`.
+
 The sidebar and command palette share toolCommands. Resolve the target tab
 when opening the menu. QuickSwitcher freezes a cross-panel snapshot from
 TabsBloc.recentTabs while Ctrl is down. Shift reverses direction. Escape

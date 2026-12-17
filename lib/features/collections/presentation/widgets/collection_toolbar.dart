@@ -22,6 +22,10 @@ class _CollectionToolbar extends StatelessWidget {
           _searchRow(context),
           SizedBox(height: layout.tabSpacing / 2),
           const _WorkspaceActions(),
+          const Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: BranchChip(),
+          ),
         ],
       ),
     );
@@ -107,12 +111,7 @@ class _WorkspaceActions extends StatelessWidget {
     final layout = context.appLayout;
     return Row(
       children: [
-        const Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: BranchChip(),
-          ),
-        ),
+        const Expanded(child: _NewFolderButton()),
         context.appDecoration.wrapInteractive(
           child: PopupMenuButton<String>(
             position: PopupMenuPosition.under,
@@ -159,6 +158,68 @@ class _WorkspaceActions extends StatelessWidget {
         SizedBox(width: layout.tabSpacing),
         const ReviewChangesButton(),
       ],
+    );
+  }
+}
+
+class _NewFolderButton extends StatelessWidget {
+  const new();
+
+  void _create(BuildContext context) {
+    final bloc = context.read<CollectionsBloc>();
+    unawaited(
+      NamePromptDialog.show(
+        context,
+        title: context.l10n.newFolder,
+        hintText: context.l10n.folderName,
+        confirmLabel: context.l10n.create,
+        onConfirm: (name) => bloc.add(AddFolder(name)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final icon = Icon(
+          Icons.create_new_folder_outlined,
+          size: layout.iconSize,
+        );
+        const key = ValueKey('new_folder_button');
+        if (constraints.maxWidth < layout.newFolderLabelWidth) {
+          return Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: IconButton(
+              key: key,
+              tooltip: context.l10n.newFolder,
+              icon: icon,
+              onPressed: () => _create(context),
+            ),
+          );
+        }
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: key,
+            style: TextButton.styleFrom(
+              textStyle: Theme.of(context).textTheme.bodyMedium,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
+            ),
+            icon: icon,
+            label: Text(
+              context.l10n.newFolder,
+              style: TextStyle(
+                fontSize: layout.fontSizeSmall,
+                fontWeight: context.appTypography.titleWeight,
+              ),
+            ),
+            onPressed: () => _create(context),
+          ),
+        );
+      },
     );
   }
 }

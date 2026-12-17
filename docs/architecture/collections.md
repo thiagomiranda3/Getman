@@ -26,7 +26,7 @@ Both node deletion (`delete_node_with_undo.dart`, shared by the desktop node men
 
 ## Saved examples (M10)
 
-A leaf node carries a `List<SavedExampleEntity> examples` (separate from `children`). Captured from the response panel's "Save as example" button (`SaveExampleToNode`); each is a `{id, name, capturedAt, config}` where `config` carries the response snapshot. In the tree they render as inline expandable sub-rows (the `TreeView` content is a `_TreeItem` union — node vs example); tapping one opens it via `AddTab(response: …)` as an **unlinked** tab (so re-sending never overwrites the saved request). Rename/delete via the per-example menu (`RenameExample`/`DeleteExample`). Examples are local-only — excluded from Postman export and the git workspace mirror.
+A leaf node carries a `List<SavedExampleEntity> examples` (separate from `children`). Captured from the response panel via "More actions → Save as example" (`SaveExampleToNode`); each is a `{id, name, capturedAt, config}` where `config` carries the response snapshot. In the tree they render as inline expandable sub-rows (the `TreeView` content is a `_TreeItem` union — node vs example); tapping one opens it via `AddTab(response: …)` as an **unlinked** tab (so re-sending never overwrites the saved request). Rename/delete via the per-example menu (`RenameExample`/`DeleteExample`). Examples are local-only — excluded from Postman export and the git workspace mirror.
 
 ## Tree UI (`two_dimensional_scrollables`)
 
