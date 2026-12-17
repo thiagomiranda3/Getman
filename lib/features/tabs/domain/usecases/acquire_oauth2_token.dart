@@ -7,7 +7,7 @@ import 'package:getman/core/utils/http_url.dart';
 import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
 
 class AcquireOAuth2Token {
-  const AcquireOAuth2Token(this.repository);
+  const new(this.repository);
   final OAuth2Repository repository;
   Future<String> call(
     HttpRequestConfigEntity request,

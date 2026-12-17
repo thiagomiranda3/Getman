@@ -1,6 +1,6 @@
 // Raw Color constants for the Dracula theme (see class doc below).
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Dracula (dark) + Alucard (the official Dracula light companion) palettes.
 ///
@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 /// (<https://draculatheme.com/spec>): "Dracula Classic" for dark and
 /// "Alucard Classic" for light.
 class DraculaPalette {
-  DraculaPalette._();
+  new _();
 
   // ── Dracula (dark) ────────────────────────────────────────────────────────
   static const Color backgroundDark = Color(0xFF282A36); // Background

@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/compare_target_picker.dart';
 
 HttpResponseEntity _resp(int status) => HttpResponseEntity(

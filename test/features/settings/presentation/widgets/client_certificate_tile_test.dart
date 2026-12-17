@@ -8,25 +8,25 @@
 // - a cancelled pick dispatches nothing;
 // - CLEAR wipes the whole trio and empties the passphrase field.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/widgets/client_certificate_tile.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockSaveSettings extends Mock implements SaveSettingsUseCase {}
+import '../../../../support/test_file_picker.dart';
+
+class _MockSaveSettings extends Mock implements SaveSettingsUseCase;
 
 /// file_picker's default platform implementation talks over this channel;
 /// mocking it lets the tile's real `FilePicker.pickFiles` call run end-to-end
 /// without any implementation imports.
-const _pickerChannel = MethodChannel(
-  'miguelruivo.flutter.plugins.filepicker',
-);
+const _pickerChannel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
 
 /// Installs a picker mock that answers every pick with [path] (or a
 /// cancellation when [path] is null).
@@ -36,11 +36,7 @@ void _mockPicker(WidgetTester tester, {String? path}) {
     (call) async {
       if (path == null) return null; // user cancelled the dialog
       return <Map<dynamic, dynamic>>[
-        {
-          'name': path.split(RegExp(r'[/\\]')).last,
-          'path': path,
-          'size': 0,
-        },
+        {'name': path.split(RegExp(r'[/\\]')).last, 'path': path, 'size': 0},
       ];
     },
   );
@@ -76,6 +72,7 @@ Future<void> _pump(WidgetTester tester, SettingsBloc bloc) async {
 }
 
 void main() {
+  installTestFilePicker();
   setUpAll(() {
     registerFallbackValue(const SettingsEntity());
   });

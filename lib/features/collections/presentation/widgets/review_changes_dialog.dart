@@ -11,9 +11,9 @@
 // checked again at dispatch time so the "Pushing..." snackbar can't lie.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -30,7 +30,7 @@ import 'package:getman/l10n/l10n.dart';
 
 /// Opens the Review Changes dialog and dispatches the initial [LoadReview].
 class ReviewChangesDialog {
-  const ReviewChangesDialog._();
+  const new _();
 
   static Future<void> show(BuildContext context, {required String root}) {
     final reviewBloc = context.read<ReviewBloc>()..add(LoadReview(root));
@@ -58,7 +58,7 @@ class ReviewChangesDialog {
 
 /// The dialog content (public for widget testing).
 class ReviewChangesBody extends StatefulWidget {
-  const ReviewChangesBody({required this.root, super.key});
+  const new({required this.root, super.key});
   final String root;
 
   @override
@@ -135,7 +135,7 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
     }
     gitSyncBloc.add(PushChanges(widget.root, addRemoteUrl: addRemoteUrl));
     showAppSnackBar(context, context.l10n.pushing);
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 
   /// A commit failed because neither Getman nor the OS git has a configured
@@ -332,11 +332,7 @@ class _ReviewChangesBodyState extends State<ReviewChangesBody> {
 /// hands the trimmed name/email back to the caller, which persists it and
 /// retries the commit.
 class _GitIdentityDialog extends StatefulWidget {
-  const _GitIdentityDialog({
-    required this.onSave,
-    this.initialName,
-    this.initialEmail,
-  });
+  const new({required this.onSave, this.initialName, this.initialEmail});
   final String? initialName;
   final String? initialEmail;
   final void Function(String name, String email) onSave;
@@ -379,9 +375,7 @@ class _GitIdentityDialogState extends State<_GitIdentityDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            context.l10n.identityHint,
-          ),
+          Text(context.l10n.identityHint),
           SizedBox(height: layout.inputPadding),
           TextField(
             key: const ValueKey('git_identity_name_field'),
@@ -417,7 +411,7 @@ class _GitIdentityDialogState extends State<_GitIdentityDialog> {
 /// Inline error banner surfaced above the commit row when a review load or
 /// commit attempt fails (e.g. missing git identity on first run).
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message});
+  const new({required this.message});
   final String message;
 
   @override
@@ -447,11 +441,7 @@ class _ErrorBanner extends StatelessWidget {
 /// is staged, dashed when some are, empty when none — tapping stages all, or
 /// clears the selection when everything is already staged.
 class _SelectAllRow extends StatelessWidget {
-  const _SelectAllRow({
-    required this.root,
-    required this.total,
-    required this.staged,
-  });
+  const new({required this.root, required this.total, required this.staged});
   final String root;
   final int total;
   final int staged;
@@ -490,7 +480,7 @@ class _SelectAllRow extends StatelessWidget {
 }
 
 class _NodeList extends StatelessWidget {
-  const _NodeList({
+  const new({
     required this.entries,
     required this.selectedPath,
     required this.root,

@@ -1,14 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 void main() {
   const fallback = Colors.grey;
   const palette = AppPalette(
-    methodColors: {
-      'GET': Color(0xFF4ADE80),
-      'POST': Color(0xFF60A5FA),
-    },
+    methodColors: {'GET': Color(0xFF4ADE80), 'POST': Color(0xFF60A5FA)},
     methodFallback: fallback,
     statusSuccess: Colors.green,
     statusWarning: Colors.orange,

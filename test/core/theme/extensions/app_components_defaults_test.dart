@@ -1,10 +1,10 @@
 // Layout and contrast of the standard component slots.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 
 void main() {
   for (final brightness in Brightness.values) {
@@ -107,9 +107,7 @@ void main() {
                   SizedBox(
                     height: 300,
                     child: Column(
-                      children: [
-                        Expanded(child: c.pendingIndicator(context)),
-                      ],
+                      children: [Expanded(child: c.pendingIndicator(context))],
                     ),
                   ),
                   c.statusBanner(

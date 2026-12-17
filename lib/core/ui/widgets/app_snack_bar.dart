@@ -5,8 +5,8 @@
 // optional actionLabel + onAction pair that renders a themed SnackBarAction
 // (used by the undo-on-delete flows). Always use these instead of
 // constructing a SnackBar inline.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Theme-consistent floating snackbar. Use this instead of constructing
 /// `SnackBar`s inline so every feature gets the same chrome (panel border,

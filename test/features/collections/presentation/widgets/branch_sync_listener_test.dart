@@ -12,10 +12,10 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -40,22 +40,20 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockGitSyncBloc extends MockBloc<GitSyncEvent, GitSyncState>
-    implements GitSyncBloc {}
+    implements GitSyncBloc;
 
 class _MockCollectionsBloc extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
-class _MockTabsBloc extends MockBloc<TabsEvent, TabsState>
-    implements TabsBloc {}
+class _MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource {}
+class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource;
 
-class _MockCollectionsRepository extends Mock
-    implements CollectionsRepository {}
+class _MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
 void main() {
   const root = '/ws';
@@ -151,9 +149,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final captured = verify(
-      () => collections.add(captureAny()),
-    ).captured.whereType<ReplaceCollections>().toList();
+    final captured = verify(() => collections.add(captureAny())).captured
+        .whereType<ReplaceCollections>()
+        .toList();
     expect(captured, hasLength(1));
     expect(captured.single.rootNodes.single.name, 'From disk');
   });

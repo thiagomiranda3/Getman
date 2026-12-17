@@ -20,13 +20,13 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -50,29 +50,28 @@ import 'package:mocktail/mocktail.dart';
 
 // ── mocks ────────────────────────────────────────────────────────────────────
 
-class _MockTabsBloc extends MockBloc<TabsEvent, TabsState>
-    implements TabsBloc {}
+class _MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 class _MockSettingsBloc extends MockBloc<SettingsEvent, SettingsState>
-    implements SettingsBloc {}
+    implements SettingsBloc;
 
 class _MockEnvironmentsBloc
     extends MockBloc<EnvironmentsEvent, EnvironmentsState>
-    implements EnvironmentsBloc {}
+    implements EnvironmentsBloc;
 
 class _MockCollectionsBloc extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
 // Fake fallbacks for registerFallbackValue.
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
-class _FakeSettingsEvent extends Fake implements SettingsEvent {}
+class _FakeSettingsEvent extends Fake implements SettingsEvent;
 
-class _FakeEnvironmentsEvent extends Fake implements EnvironmentsEvent {}
+class _FakeEnvironmentsEvent extends Fake implements EnvironmentsEvent;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 // ── harness ──────────────────────────────────────────────────────────────────
 
@@ -378,9 +377,8 @@ void main() {
     when(() => tabsBloc.state).thenReturn(_tabsState());
     when(() => tabsBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => tabsBloc.add(any())).thenReturn(null);
-    when(
-      () => settingsBloc.state,
-    ).thenReturn(const SettingsState(settings: SettingsEntity()));
+    when(() => settingsBloc.state)
+        .thenReturn(const SettingsState(settings: SettingsEntity()));
     when(() => settingsBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => environmentsBloc.state).thenReturn(const EnvironmentsState());
     when(() => environmentsBloc.stream).thenAnswer((_) => const Stream.empty());
@@ -543,43 +541,39 @@ void main() {
             tabs: [tab], // explicit — mock state doesn't derive
           ),
         );
-        when(() => collectionsBloc.state).thenReturn(
-          CollectionsState(collections: [?savedNode]),
-        );
+        when(() => collectionsBloc.state)
+            .thenReturn(CollectionsState(collections: [?savedNode]));
       }
 
-      testWidgets(
-        'dirty LINKED tab: dispatches UpdateNodeRequest and shows '
-        "'Saved 1 request'",
-        (tester) async {
-          stubTab(
-            const HttpRequestTabEntity(
-              tabId: 'ms-tab-1',
-              config: dirtyConfig,
-              collectionNodeId: 'node-1',
-            ),
-            savedNode: const CollectionNodeEntity(
-              id: 'node-1',
-              name: 'REQ',
-              isFolder: false,
-              config: savedConfig,
-            ),
-          );
-          await pump(tester);
-          Actions.invoke(
-            tester.element(find.byKey(const ValueKey('ms_actions_focus'))),
-            const SaveRequestIntent(),
-          );
-          await tester.pump();
-          verify(
-            () => collectionsBloc.add(
-              const UpdateNodeRequest('node-1', dirtyConfig),
-            ),
-          ).called(1);
-          expect(find.text('Saved 1 request'), findsOneWidget);
-          await tester.pumpAndSettle(); // drain the snackbar timer
-        },
-      );
+      testWidgets('dirty LINKED tab: dispatches UpdateNodeRequest and shows '
+          "'Saved 1 request'", (tester) async {
+        stubTab(
+          const HttpRequestTabEntity(
+            tabId: 'ms-tab-1',
+            config: dirtyConfig,
+            collectionNodeId: 'node-1',
+          ),
+          savedNode: const CollectionNodeEntity(
+            id: 'node-1',
+            name: 'REQ',
+            isFolder: false,
+            config: savedConfig,
+          ),
+        );
+        await pump(tester);
+        Actions.invoke(
+          tester.element(find.byKey(const ValueKey('ms_actions_focus'))),
+          const SaveRequestIntent(),
+        );
+        await tester.pump();
+        verify(
+          () => collectionsBloc.add(
+            const UpdateNodeRequest('node-1', dirtyConfig),
+          ),
+        ).called(1);
+        expect(find.text('Saved 1 request'), findsOneWidget);
+        await tester.pumpAndSettle(); // drain the snackbar timer
+      });
 
       testWidgets(
         'dirty UNLINKED tab: no dispatch, informational snackbar (the save '
@@ -831,9 +825,9 @@ void main() {
       testWidgets('NextPanelIntent is a no-op with a single panel', (
         tester,
       ) async {
-        when(() => tabsBloc.state).thenReturn(
-          TabsState(panels: [_kPanel], activePanelId: _kPanel.id),
-        );
+        when(
+          () => tabsBloc.state,
+        ).thenReturn(TabsState(panels: [_kPanel], activePanelId: _kPanel.id));
         await pump(tester);
         Actions.invoke(
           tester.element(find.byKey(const ValueKey('ms_actions_focus'))),

@@ -158,20 +158,17 @@ void main() {
     },
   );
 
-  test(
-    'delete admitted before a patch rejects it '
-    'without recreating the environment',
-    () async {
-      final deletion = repository.deleteEnvironment('env');
-      final patch = repository.applyVariablePatch(
-        'env',
-        ScriptPatch(sets: const {'a': '1'}),
-      );
-      await expectLater(patch, throwsA(isA<PersistenceFailure>()));
-      await deletion;
-      expect(await repository.getEnvironments(), isEmpty);
-    },
-  );
+  test('delete admitted before a patch rejects it '
+      'without recreating the environment', () async {
+    final deletion = repository.deleteEnvironment('env');
+    final patch = repository.applyVariablePatch(
+      'env',
+      ScriptPatch(sets: const {'a': '1'}),
+    );
+    await expectLater(patch, throwsA(isA<PersistenceFailure>()));
+    await deletion;
+    expect(await repository.getEnvironments(), isEmpty);
+  });
 
   test('delete admitted after patch wins and missing patch fails', () async {
     await Future.wait([
@@ -227,10 +224,7 @@ void main() {
     final previous = EnvironmentEntity(
       id: 'env',
       name: 'Env',
-      variables: const {
-        'secret': 'old',
-        'deleted': 'value',
-      },
+      variables: const {'secret': 'old', 'deleted': 'value'},
       secretKeys: const {'deleted'},
     );
     await repository.putEnvironment(previous);
@@ -239,10 +233,7 @@ void main() {
       ScriptPatch(sets: const {'secret': 'new', 'extra': 'script'}),
     );
     await repository.updateEnvironment(
-      previous.copyWith(
-        variables: {'secret': 'old'},
-        secretKeys: {'secret'},
-      ),
+      previous.copyWith(variables: {'secret': 'old'}, secretKeys: {'secret'}),
       previous: previous,
     );
     final current = (await repository.getEnvironments()).single;

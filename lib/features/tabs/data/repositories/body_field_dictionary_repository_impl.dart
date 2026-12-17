@@ -12,7 +12,7 @@ import 'package:hive_ce/hive.dart';
 
 class BodyFieldDictionaryRepositoryImpl
     implements BodyFieldDictionaryRepository {
-  BodyFieldDictionaryRepositoryImpl(this._box) {
+  new(this._box) {
     _counts = {
       for (final entry in _box.toMap().entries)
         if (entry.key is String &&
@@ -64,9 +64,7 @@ class BodyFieldDictionaryRepositoryImpl
     }
     if (!changed) return;
     final ranked = _rank(next);
-    final retained = {
-      for (final entry in ranked) entry.name: entry.usageCount,
-    };
+    final retained = {for (final entry in ranked) entry.name: entry.usageCount};
     try {
       await _box.putAll(retained);
       final removed = _box.keys

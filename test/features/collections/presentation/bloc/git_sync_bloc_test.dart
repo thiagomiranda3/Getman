@@ -10,7 +10,7 @@ import 'package:getman/features/collections/presentation/bloc/git_sync_event.dar
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockService extends Mock implements BranchService {}
+class _MockService extends Mock implements BranchService;
 
 void main() {
   const root = '/ws';
@@ -53,9 +53,7 @@ void main() {
     when(() => service.popStash(root, any())).thenAnswer((_) async {});
     when(() => service.dropStash(root, any())).thenAnswer((_) async {});
     when(() => service.fetch(root)).thenAnswer((_) async {});
-    when(
-      () => service.addRemote(root, any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => service.addRemote(root, any(), any())).thenAnswer((_) async {});
   });
 
   blocTest<GitSyncBloc, GitSyncState>(
@@ -533,9 +531,8 @@ void main() {
   blocTest<GitSyncBloc, GitSyncState>(
     'DropStash surfaces the git error',
     build: () {
-      when(() => service.dropStash(root, any())).thenThrow(
-        GitException('no stash entries'),
-      );
+      when(() => service.dropStash(root, any()))
+          .thenThrow(GitException('no stash entries'));
       return GitSyncBloc(service: service);
     },
     act: (b) => b.add(const DropStash(root, 3)),

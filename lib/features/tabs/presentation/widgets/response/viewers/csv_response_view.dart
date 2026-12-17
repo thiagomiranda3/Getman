@@ -3,14 +3,14 @@
 // Header + 500 body rows are retained, with an exact total-row count.
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/csv_preview.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Renders a CSV response as a scrollable table (first row = header).
 class CsvResponseView extends StatefulWidget {
-  const CsvResponseView({required this.bytes, super.key});
+  const new({required this.bytes, super.key});
   final Uint8List bytes;
 
   @override
@@ -75,9 +75,7 @@ class _CsvResponseViewState extends State<CsvResponseView> {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                columns: [
-                  for (final h in header) DataColumn(label: Text(h)),
-                ],
+                columns: [for (final h in header) DataColumn(label: Text(h))],
                 rows: [
                   for (final r in body)
                     DataRow(

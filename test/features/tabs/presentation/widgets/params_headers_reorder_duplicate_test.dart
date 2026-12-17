@@ -11,12 +11,12 @@
 // a parked row's display slot must reorder only the enabled/URL sequence
 // and leave the parked row's remembered rowIndex anchor untouched.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/param_row_composer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -38,31 +38,29 @@ import 'package:getman/features/tabs/presentation/widgets/headers_tab_view.dart'
 import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+class MockGetEnvironmentsUseCase extends Mock implements GetEnvironmentsUseCase;
 
 class MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase {}
+class MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase {}
+class MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase;
 
-class MockSaveCollectionsUseCase extends Mock
-    implements SaveCollectionsUseCase {}
+class MockSaveCollectionsUseCase extends Mock implements SaveCollectionsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 SettingsBloc _settingsBloc() {
   final save = MockSaveSettingsUseCase();
@@ -182,9 +180,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   group('ParamsTabView (URL is the single source of truth)', () {
@@ -436,12 +432,8 @@ void main() {
       addTearDown(bloc.close);
       await _pump(tester, bloc, const HeadersTabView(tabId: 'h'));
 
-      final row0 = tester.getCenter(
-        find.byKey(const ValueKey('header_key_0')),
-      );
-      final row1 = tester.getCenter(
-        find.byKey(const ValueKey('header_key_1')),
-      );
+      final row0 = tester.getCenter(find.byKey(const ValueKey('header_key_0')));
+      final row1 = tester.getCenter(find.byKey(const ValueKey('header_key_1')));
       await _dragHandleBy(
         tester,
         find.byIcon(Icons.drag_indicator).first,

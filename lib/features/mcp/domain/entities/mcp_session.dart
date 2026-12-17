@@ -7,7 +7,7 @@ import 'package:equatable/equatable.dart';
 /// self-reported identity, and the transport session id (from the
 /// `Mcp-Session-Id` response header). Pure data — no transport concerns.
 class McpSession extends Equatable {
-  const McpSession({
+  const new({
     required this.sessionId,
     required this.protocolVersion,
     required this.serverName,
@@ -17,7 +17,7 @@ class McpSession extends Equatable {
   /// Builds a session from an `initialize` JSON-RPC result, with the transport
   /// [sessionId] supplied separately (it rides on the HTTP response header, not
   /// the JSON-RPC body). Missing fields default to empty strings.
-  factory McpSession.fromInitializeResult(
+  factory fromInitializeResult(
     Map<String, dynamic> result, {
     String? sessionId,
   }) {

@@ -7,7 +7,7 @@ import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _FailingBox extends Mock implements Box<int> {}
+class _FailingBox extends Mock implements Box<int>;
 
 void main() {
   late Directory directory;

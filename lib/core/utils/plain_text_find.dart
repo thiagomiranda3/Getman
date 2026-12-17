@@ -14,7 +14,7 @@ const int kPlainTextFindWindowChars = 4 * 1024;
 /// Argument object for [findMatchOffsets] — a single value so the scan can
 /// run off the UI isolate via `compute()` (one-argument entry point).
 class PlainTextFindArgs extends Equatable {
-  const PlainTextFindArgs({required this.haystack, required this.query});
+  const new({required this.haystack, required this.query});
 
   /// The full verbatim body text to scan.
   final String haystack;
@@ -49,7 +49,7 @@ List<int> findMatchOffsets(PlainTextFindArgs args) {
 /// match ranges rebased to the window text — everything a highlight-span
 /// renderer needs without touching the full body again.
 class PlainTextFindWindow extends Equatable {
-  const PlainTextFindWindow({
+  const new({
     required this.text,
     required this.windowStart,
     required this.highlights,

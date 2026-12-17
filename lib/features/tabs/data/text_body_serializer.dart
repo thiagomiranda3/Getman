@@ -29,7 +29,7 @@ Future<String> serializeTextBody({
   if (body.length + variables.length >= 64 * 1024) {
     return compute(_serialize, input);
   }
-  return Future.value(_serialize(input));
+  return Future.syncValue(_serialize(input));
 }
 
 String _serialize(_TextBody input) {

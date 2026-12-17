@@ -12,11 +12,11 @@
 // the real AURIS theme and removing AurisScheme, then asserting nothing throws.
 
 import 'package:auris/auris.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// The real AURIS theme with [AurisScheme] stripped — exactly the transitional
@@ -59,86 +59,70 @@ void main() {
   testWidgets('all auris component slots render without throwing when '
       'AurisScheme is absent', (tester) async {
     final theme = _aurisWithoutScheme();
-    await _pump(
-      tester,
-      theme,
-      (context) {
-        final c = context.appComponents;
-        return ListView(
-          children: [
-            c.methodBadge(context, method: 'GET'),
-            c.statusBadge(context, statusCode: 200),
-            c.metric(context, label: 'TIME', value: '42', unit: 'ms'),
-            c.toggle(context, value: true, onChanged: (_) {}),
-            c.dataRow(
+    await _pump(tester, theme, (context) {
+      final c = context.appComponents;
+      return ListView(
+        children: [
+          c.methodBadge(context, method: 'GET'),
+          c.statusBadge(context, statusCode: 200),
+          c.metric(context, label: 'TIME', value: '42', unit: 'ms'),
+          c.toggle(context, value: true, onChanged: (_) {}),
+          c.dataRow(context, label: 'content-type', value: 'application/json'),
+          c.statusBanner(context, state: AppBannerState.success, message: 'OK'),
+          SizedBox(
+            height: 60,
+            child: c.surface(context, child: const Text('S')),
+          ),
+          SizedBox(
+            height: 60,
+            child: c.logView(
               context,
-              label: 'content-type',
-              value: 'application/json',
+              lines: const [
+                AppLogLine(text: 'ping', kind: AppLogLineKind.outgoing),
+              ],
             ),
-            c.statusBanner(
-              context,
-              state: AppBannerState.success,
-              message: 'OK',
+          ),
+          SizedBox(height: 60, child: c.pendingIndicator(context)),
+          c.select(
+            context,
+            AppSelectSpec(
+              items: const [AppSelectItem(label: 'ONE')],
+              selectedIndex: 0,
+              onSelected: (_) {},
             ),
-            SizedBox(
-              height: 60,
-              child: c.surface(context, child: const Text('S')),
-            ),
-            SizedBox(
-              height: 60,
-              child: c.logView(
-                context,
-                lines: const [
-                  AppLogLine(text: 'ping', kind: AppLogLineKind.outgoing),
-                ],
-              ),
-            ),
-            SizedBox(height: 60, child: c.pendingIndicator(context)),
-            c.select(
-              context,
-              AppSelectSpec(
-                items: const [AppSelectItem(label: 'ONE')],
-                selectedIndex: 0,
-                onSelected: (_) {},
-              ),
-            ),
-          ],
-        );
-      },
-    );
+          ),
+        ],
+      );
+    });
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('auris decorations render without throwing when AurisScheme is '
       'absent', (tester) async {
     final theme = _aurisWithoutScheme();
-    await _pump(
-      tester,
-      theme,
-      (context) {
-        final d = context.appDecoration;
-        return d.scaffoldBackground(
-          context,
-          child: Column(
-            children: [
-              DecoratedBox(
-                decoration: d.panelBox(context),
-                child: const SizedBox(width: 80, height: 30),
+    await _pump(tester, theme, (context) {
+      final d = context.appDecoration;
+      return d.scaffoldBackground(
+        context,
+        child: Column(
+          children: [
+            DecoratedBox(
+              decoration: d.panelBox(context),
+              child: const SizedBox(width: 80, height: 30),
+            ),
+            DecoratedBox(
+              decoration: d.tabShape(
+                context,
+                active: true,
+                hovered: false,
+                isFirst: true,
               ),
-              DecoratedBox(
-                decoration: d.tabShape(
-                  context,
-                  active: true,
-                  hovered: false,
-                  isFirst: true,
-                ),
-                child: const SizedBox(width: 80, height: 30),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+              child: const SizedBox(width: 80, height: 30),
+            ),
+          ],
+        ),
+      );
+    });
     expect(tester.takeException(), isNull);
   });
 }

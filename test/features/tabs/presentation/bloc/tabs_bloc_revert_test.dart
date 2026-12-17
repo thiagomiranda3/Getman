@@ -14,13 +14,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   late MockTabsRepository repository;

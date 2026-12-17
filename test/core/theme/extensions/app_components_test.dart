@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/ui/material.dart';
 
 void main() {
   test('AppComponents.lerp returns this (closures do not interpolate)', () {
@@ -10,30 +10,14 @@ void main() {
       methodBadge: (context, {required method, small = false}) =>
           const SizedBox(),
       statusBadge: (context, {required statusCode}) => const SizedBox(),
-      metric:
-          (
-            context, {
-            required label,
-            required value,
-            unit,
-            delta,
-          }) => const SizedBox(),
-      toggle:
-          (
-            context, {
-            required value,
-            required onChanged,
-            label,
-          }) => const SizedBox(),
+      metric: (context, {required label, required value, unit, delta}) =>
+          const SizedBox(),
+      toggle: (context, {required value, required onChanged, label}) =>
+          const SizedBox(),
       logView: (context, {required lines, title, controller}) =>
           const SizedBox(),
-      dataRow:
-          (
-            context, {
-            required label,
-            required value,
-            highlight = false,
-          }) => const SizedBox(),
+      dataRow: (context, {required label, required value, highlight = false}) =>
+          const SizedBox(),
       select: (context, spec) => const SizedBox(),
       pendingIndicator: (context, {label}) => const SizedBox(),
       statusBanner: (context, {required state, required message}) =>

@@ -6,12 +6,12 @@
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
@@ -31,16 +31,18 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+import '../../../../support/test_file_picker.dart';
+
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 class MockEnvironmentsBloc
     extends MockBloc<EnvironmentsEvent, EnvironmentsState>
-    implements EnvironmentsBloc {}
+    implements EnvironmentsBloc;
 
 class MockSettingsBloc extends MockBloc<SettingsEvent, SettingsState>
-    implements SettingsBloc {}
+    implements SettingsBloc;
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 const _folderNode = CollectionNodeEntity(id: 'f1', name: 'My Folder');
 
@@ -135,6 +137,7 @@ Future<CollectionsBloc> openSheet(
 }
 
 void main() {
+  installTestFilePicker();
   late MockCollectionsRepository repo;
 
   setUpAll(() {
@@ -226,10 +229,7 @@ void main() {
       // Sheet is dismissed; NamePromptDialog with the RENAME title opens.
       // The text field is the distinguishing element of the dialog.
       expect(find.text('RENAME'), findsWidgets);
-      expect(
-        find.byKey(const ValueKey('name_prompt_field')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
     });
 
     testWidgets(
@@ -242,16 +242,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         // The NamePromptDialog with "ADD SUBFOLDER" title opens.
-        expect(
-          find.byKey(const ValueKey('name_prompt_field')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
       },
     );
 
-    testWidgets('tapping DELETE opens the confirmation dialog', (
-      tester,
-    ) async {
+    testWidgets('tapping DELETE opens the confirmation dialog', (tester) async {
       final bloc = await openSheet(tester, _folderNode, repo: repo);
       addTearDown(bloc.close);
 
@@ -262,23 +257,22 @@ void main() {
       expect(find.text('Delete folder?'), findsOneWidget);
     });
 
-    testWidgets(
-      'confirming DELETE dispatches DeleteNode and shows snackbar',
-      (tester) async {
-        final bloc = await openSheet(tester, _folderNode, repo: repo);
-        addTearDown(bloc.close);
+    testWidgets('confirming DELETE dispatches DeleteNode and shows snackbar', (
+      tester,
+    ) async {
+      final bloc = await openSheet(tester, _folderNode, repo: repo);
+      addTearDown(bloc.close);
 
-        await tester.tap(find.text('DELETE'));
-        await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('DELETE'));
+      await tester.pump(const Duration(milliseconds: 200));
 
-        // Tap the DELETE confirm button
-        await tester.tap(find.text('DELETE').last);
-        await tester.pump(const Duration(milliseconds: 100));
+      // Tap the DELETE confirm button
+      await tester.tap(find.text('DELETE').last);
+      await tester.pump(const Duration(milliseconds: 100));
 
-        // The snackbar text contains the node name
-        expect(find.textContaining('My Folder'), findsWidgets);
-      },
-    );
+      // The snackbar text contains the node name
+      expect(find.textContaining('My Folder'), findsWidgets);
+    });
 
     testWidgets('folder DELETE keeps the confirm and then offers UNDO', (
       tester,
@@ -449,9 +443,7 @@ void main() {
 
     testWidgets(
       'tapping MOVE TO... closes sheet and opens move sheet for leaf',
-      (
-        tester,
-      ) async {
+      (tester) async {
         final bloc = await openSheet(tester, _leafNode, repo: repo);
         addTearDown(bloc.close);
 

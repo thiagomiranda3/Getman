@@ -31,7 +31,7 @@ EventTransformer<E> _sequential<E>() =>
 /// is the source of truth, so stage/unstage/commit re-run the review.
 /// Mutations are serialized, loads are latest-wins — see the file header.
 class ReviewBloc extends Bloc<ReviewEvent, ReviewState> {
-  ReviewBloc({required this._service}) : super(const ReviewState()) {
+  new({required this._service}) : super(const ReviewState()) {
     on<LoadReview>(_onLoad);
     on<ReviewMutation>(_onMutation, transformer: _sequential());
     on<SelectEntry>(_onSelect);
@@ -72,17 +72,15 @@ class ReviewBloc extends Bloc<ReviewEvent, ReviewState> {
 
   /// Single sequential entry point for every repo-writing event — see the
   /// file header for why these queue instead of dropping or racing.
-  Future<void> _onMutation(
-    ReviewMutation event,
-    Emitter<ReviewState> emit,
-  ) => switch (event) {
-    StageNode() => _onStage(event, emit),
-    UnstageNode() => _onUnstage(event, emit),
-    StageAll() => _onStageAll(event, emit),
-    UnstageAll() => _onUnstageAll(event, emit),
-    Commit() => _onCommit(event, emit),
-    InitRepo() => _onInit(event, emit),
-  };
+  Future<void> _onMutation(ReviewMutation event, Emitter<ReviewState> emit) =>
+      switch (event) {
+        StageNode() => _onStage(event, emit),
+        UnstageNode() => _onUnstage(event, emit),
+        StageAll() => _onStageAll(event, emit),
+        UnstageAll() => _onUnstageAll(event, emit),
+        Commit() => _onCommit(event, emit),
+        InitRepo() => _onInit(event, emit),
+      };
 
   Future<void> _onStage(StageNode event, Emitter<ReviewState> emit) async {
     try {

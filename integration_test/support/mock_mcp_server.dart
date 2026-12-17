@@ -18,7 +18,7 @@ import 'dart:io';
 /// expect(server.receivedMethods, contains('tools/call'));
 /// ```
 class MockMcpServer {
-  MockMcpServer._(this._server, this._tools) {
+  new _(this._server, this._tools) {
     _server.listen(_handle);
   }
 

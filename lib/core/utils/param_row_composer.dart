@@ -21,11 +21,7 @@ import 'package:getman/core/domain/entities/query_param_entity.dart';
 /// One display row of the params editor: a key/value pair plus whether it is
 /// live in the URL (`enabled`) or parked in `disabledParams` (`!enabled`).
 class ParamRow extends Equatable {
-  const ParamRow({
-    required this.key,
-    required this.value,
-    required this.enabled,
-  });
+  const new({required this.key, required this.value, required this.enabled});
   final String key;
   final String value;
   final bool enabled;
@@ -41,13 +37,11 @@ typedef ComposedParams = ({
 });
 
 class ParamRowComposer {
-  ParamRowComposer._();
+  new _();
 
   /// Parked entities in deterministic order: ascending rowIndex with the
   /// original list position as tie-break (List.sort alone is not stable).
-  static List<ParkedParamEntity> _sortedParked(
-    List<ParkedParamEntity> parked,
-  ) {
+  static List<ParkedParamEntity> _sortedParked(List<ParkedParamEntity> parked) {
     final decorated = parked.indexed.toList()
       ..sort((a, b) {
         final byRow = a.$2.rowIndex.compareTo(b.$2.rowIndex);

@@ -1,6 +1,6 @@
 // Single-line (or multiline) name/text prompt dialog used across
 // collections/tabs for rename, new-folder, and save-to-collection flows.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -9,7 +9,7 @@ import 'package:getman/l10n/l10n.dart';
 /// [onConfirm] — pressing confirm closes the dialog first, so the caller can
 /// safely trigger navigation or bloc events without a deactivated context.
 class NamePromptDialog extends StatefulWidget {
-  const NamePromptDialog({
+  const new({
     required this.title,
     required this.onConfirm,
     super.key,

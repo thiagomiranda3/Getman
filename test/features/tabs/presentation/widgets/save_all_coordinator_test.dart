@@ -6,11 +6,11 @@
 // saveAllTabs end-to-end against mocked TabsBloc/CollectionsBloc, verifying
 // one UpdateNodeRequest per dirty linked tab and the resulting snackbar text.
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -24,13 +24,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_all_coordinator.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockTabsBloc extends MockBloc<TabsEvent, TabsState>
-    implements TabsBloc {}
+class _MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 class _MockCollectionsBloc extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
 void main() {
   const savedA = HttpRequestConfigEntity(id: 'ca', url: 'https://a.dev');
@@ -90,11 +89,10 @@ void main() {
 
       final plan = planSaveAllTabs(panels: panels, savedConfigs: savedConfigs);
 
-      expect(
-        plan.toSave.map((e) => e.nodeId).toList(),
-        ['na', 'nb'],
-        reason: 'one save per dirty linked tab, panel order',
-      );
+      expect(plan.toSave.map((e) => e.nodeId).toList(), [
+        'na',
+        'nb',
+      ], reason: 'one save per dirty linked tab, panel order');
       expect(plan.toSave.first.config.url, 'https://a.dev/EDIT');
       expect(plan.skippedCount, 2, reason: 'unlinkedDirty + staleLinked');
     });

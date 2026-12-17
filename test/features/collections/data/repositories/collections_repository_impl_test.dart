@@ -7,7 +7,7 @@ import 'package:getman/features/collections/data/repositories/collections_reposi
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 
 class _FakeCollectionsDataSource implements CollectionsLocalDataSource {
-  _FakeCollectionsDataSource([this.stored = const []]);
+  new([this.stored = const []]);
   List<CollectionNode> stored;
   List<CollectionNode>? savedList;
   List<CollectionNode>? putList;

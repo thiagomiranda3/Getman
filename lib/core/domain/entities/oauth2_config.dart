@@ -2,7 +2,7 @@
 import 'package:equatable/equatable.dart';
 
 class OAuth2Config extends Equatable {
-  const OAuth2Config({
+  const new({
     this.pkce = false,
     this.basic = true,
     this.clientId = '',
@@ -12,7 +12,7 @@ class OAuth2Config extends Equatable {
     this.redirectUri = defaultCallback,
     this.scope = '',
   });
-  factory OAuth2Config.fromMap(Map<String, String> map) => OAuth2Config(
+  factory fromMap(Map<String, String> map) => OAuth2Config(
     pkce:
         map['grant_type'] == 'authorization_code_with_pkce' ||
         map['grant_type'] == 'authorization_code',

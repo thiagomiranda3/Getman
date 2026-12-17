@@ -32,10 +32,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 /// mutation mirrors Hive → disk ([scheduleMirror], debounced, best-effort).
 /// No file watcher — manual git edits are picked up on an explicit reload.
 class WorkspaceSyncService {
-  WorkspaceSyncService(
-    this.dataSource, {
-    this.debounce = const Duration(seconds: 1),
-  });
+  new(this.dataSource, {this.debounce = const Duration(seconds: 1)});
   final WorkspaceCollectionsDataSource dataSource;
   final Duration debounce;
   Timer? _timer;
@@ -231,10 +228,7 @@ class WorkspaceSyncService {
   /// overlapping debounce cycles safe: the second write cannot start until the
   /// first has landed, and the tail stays a valid handle on *all* outstanding
   /// work. `_mirror` never throws, so the chain can never break.
-  Future<void> _startMirror(
-    String root,
-    List<CollectionNodeEntity> forest,
-  ) {
+  Future<void> _startMirror(String root, List<CollectionNodeEntity> forest) {
     final previous = _inFlight;
     final future = previous == null
         ? _mirror(root, forest)

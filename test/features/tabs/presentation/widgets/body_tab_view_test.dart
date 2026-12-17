@@ -4,7 +4,6 @@
 // button (both format and no-op outcomes).
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +12,7 @@ import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
@@ -34,33 +34,33 @@ import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart'
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+import '../../../../support/test_file_picker.dart';
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
+
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class _MockGetCollectionsUseCase extends Mock
-    implements GetCollectionsUseCase {}
+class _MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase;
 
 class _MockSaveCollectionsUseCase extends Mock
-    implements SaveCollectionsUseCase {}
+    implements SaveCollectionsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 // Minimal SettingsBloc with no active environment (no env/collection vars;
 // dynamic built-ins remain suggestable, so fields still wire autocomplete).
@@ -159,6 +159,7 @@ Future<CodeLineEditingController> _pump(
 }
 
 void main() {
+  installTestFilePicker();
   late MockTabsRepository repository;
   late MockSendRequestUseCase sendRequestUseCase;
 
@@ -185,9 +186,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   HttpRequestTabEntity tab(
@@ -321,10 +320,7 @@ void main() {
     await tester.pump();
     queryController
       ..text = '{{'
-      ..selection = const CodeLineSelection.collapsed(
-        index: 0,
-        offset: 2,
-      );
+      ..selection = const CodeLineSelection.collapsed(index: 0, offset: 2);
     await tester.pump();
     await tester.pump();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -379,10 +375,9 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'b');
     await tester.pump();
 
-    expect(
-      bloc.state.tabs.byId('t')!.config.formFields,
-      const [MultipartFieldEntity(name: 'a', value: 'b')],
-    );
+    expect(bloc.state.tabs.byId('t')!.config.formFields, const [
+      MultipartFieldEntity(name: 'a', value: 'b'),
+    ]);
 
     await tester.pump(const Duration(seconds: 11));
   });

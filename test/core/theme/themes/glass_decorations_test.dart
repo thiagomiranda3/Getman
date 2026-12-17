@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_decorations.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 void main() {
@@ -15,9 +15,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: glassTheme(Brightness.dark),
-        home: Builder(
-          builder: (ctx) => glassFrost(ctx, child: child),
-        ),
+        home: Builder(builder: (ctx) => glassFrost(ctx, child: child)),
       ),
     );
     expect(find.byType(BackdropFilter), findsOneWidget);

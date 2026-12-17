@@ -13,9 +13,9 @@
 // user able to retry instead of stuck with a wedged rebase and no UI.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/collections/domain/entities/file_conflict.dart';
@@ -36,7 +36,7 @@ import 'package:re_editor/re_editor.dart';
 /// commit's worth of files; RESOLVE & CONTINUE may surface another batch
 /// before the rebase finishes.
 class ConflictResolutionDialog {
-  const ConflictResolutionDialog._();
+  const new _();
 
   static Future<void> show(BuildContext context, {required String root}) {
     // Capture both blocs before the dialog's own subtree: the conflict list
@@ -68,7 +68,7 @@ class ConflictResolutionDialog {
 /// in-progress picks for the current batch — the bloc only knows resolved
 /// choices once RESOLVE & CONTINUE is dispatched.
 class ConflictResolutionBody extends StatefulWidget {
-  const ConflictResolutionBody({required this.root, super.key});
+  const new({required this.root, super.key});
   final String root;
 
   @override
@@ -204,14 +204,14 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
             // current == null), which hides the branch chip until some
             // unrelated refresh happens.
             context.read<GitSyncBloc>().add(LoadBranchStatus(widget.root));
-            unawaited(Navigator.of(context).maybePop());
+            Navigator.of(context).maybePop();
             return;
           }
           // Capture before popping: the dialog's own context is about to be
           // deactivated, so the snackbar goes through the captured messenger.
           final messenger = ScaffoldMessenger.of(context);
           final gitBloc = context.read<GitSyncBloc>();
-          unawaited(Navigator.of(context).maybePop());
+          Navigator.of(context).maybePop();
           showAppSnackBarVia(
             messenger,
             state.editsStashed
@@ -308,13 +308,13 @@ class _ConflictResolutionBodyState extends State<ConflictResolutionBody> {
 /// user-edited) resolved value. For opaque/list conflicts [value] is always
 /// the literal marker `'incoming'`/`'yours'` — never a real value.
 class FieldPick {
-  const FieldPick({required this.side, required this.value});
+  const new({required this.side, required this.value});
   final FileSide side;
   final String value;
 }
 
 class _FieldLevelTile extends StatelessWidget {
-  const _FieldLevelTile({
+  const new({
     required this.conflict,
     required this.picks,
     required this.onPick,
@@ -370,7 +370,7 @@ class _FieldLevelTile extends StatelessWidget {
 }
 
 class _FieldConflictRow extends StatefulWidget {
-  const _FieldConflictRow({
+  const new({
     required this.path,
     required this.fieldConflict,
     required this.pick,
@@ -519,7 +519,7 @@ class _FieldConflictRowState extends State<_FieldConflictRow> {
 }
 
 class _CoarseTile extends StatelessWidget {
-  const _CoarseTile({
+  const new({
     required this.conflict,
     required this.picked,
     required this.onPick,
@@ -599,7 +599,7 @@ class _CoarseTile extends StatelessWidget {
 
 /// A single two-state pick button: filled when selected, outlined otherwise.
 class _SideButton extends StatelessWidget {
-  const _SideButton({
+  const new({
     required this.label,
     required this.selected,
     required this.onTap,

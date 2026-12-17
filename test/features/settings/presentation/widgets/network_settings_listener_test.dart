@@ -12,13 +12,13 @@ import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/widgets/network_settings_listener.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockNetworkService extends Mock implements NetworkService {}
+class MockNetworkService extends Mock implements NetworkService;
 
-class MockRealtimeService extends Mock implements RealtimeService {}
+class MockRealtimeService extends Mock implements RealtimeService;
 
-class MockMcpService extends Mock implements McpService {}
+class MockMcpService extends Mock implements McpService;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 void main() {
   setUpAll(() {

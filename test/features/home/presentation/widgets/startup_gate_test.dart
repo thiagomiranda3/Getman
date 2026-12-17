@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/startup_gate.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:google_fonts/google_fonts.dart';

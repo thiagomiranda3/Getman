@@ -1,8 +1,8 @@
 // Timing control reports actual elapsed phases, including redirects.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
 
 void main() {

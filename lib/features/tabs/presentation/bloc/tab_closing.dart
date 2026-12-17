@@ -118,7 +118,7 @@ extension _TabClosing on TabsBloc {
       record.tab.collectionNodeId,
       matching: record.tab.config,
     );
-    if (existing != null) return _activateLinked(existing, emit);
+    if (existing != null) return await _activateLinked(existing, emit);
 
     final target = state.panels.byId(record.panelId) ?? _activePanel;
     final boundary = _pinCount(target.tabs);

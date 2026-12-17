@@ -11,8 +11,8 @@
 // would otherwise leave the (dark) onPrimary label unreadable.
 
 import 'package:auris/auris_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Plain panel box: [AurisScheme.surfacePanel] fill +
 /// [AurisScheme.borderResting] hairline + theme panel radius.

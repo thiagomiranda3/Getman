@@ -23,7 +23,7 @@ const String kEarlierGroupLabel = 'EARLIER';
 
 /// One rendered section of the HISTORY list: a day label plus its entries.
 class HistoryDayGroup extends Equatable {
-  const HistoryDayGroup({required this.label, required this.entries});
+  const new({required this.label, required this.entries});
   final String label;
   final List<HttpRequestConfigEntity> entries;
 

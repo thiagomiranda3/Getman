@@ -19,9 +19,7 @@ String _fetch(_Effective e) {
         opts.write('  body: ${_jsString(e.rawBody)},\n');
       }
     case BodyType.urlencoded:
-      opts.write(
-        '  body: new URLSearchParams(${_jsObject(e.formFields)}),\n',
-      );
+      opts.write('  body: new URLSearchParams(${_jsObject(e.formFields)}),\n');
     case BodyType.multipart:
       b.write(
         '// Content-Type (with the multipart boundary) is set by fetch.\n'

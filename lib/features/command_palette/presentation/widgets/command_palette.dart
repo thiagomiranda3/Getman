@@ -5,13 +5,13 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -43,7 +43,7 @@ part 'package:getman/features/command_palette/presentation/widgets/command_catal
 /// change theme. Reads bloc state at open time (passed in by [show]) and
 /// dispatches through the same events the rest of the app uses — no new bloc.
 class CommandPalette extends StatefulWidget {
-  const CommandPalette({
+  const new({
     required this.tabsBloc,
     required this.collectionsBloc,
     required this.environmentsBloc,
@@ -177,12 +177,11 @@ class _CommandPaletteState extends State<CommandPalette> {
       target = bottom - position.viewportDimension;
     }
     if (target == null) return;
-    unawaited(
-      _resultsScrollController.animateTo(
-        target.clamp(0, position.maxScrollExtent),
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
-      ),
+
+    _resultsScrollController.animateTo(
+      target.clamp(0, position.maxScrollExtent),
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
     );
   }
 
@@ -204,7 +203,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       return;
     }
     command.run();
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 
   @override
@@ -272,7 +271,7 @@ class _CommandPaletteState extends State<CommandPalette> {
             ),
             SizedBox(height: layout.sectionSpacing),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
+              constraints: BoxConstraints(maxHeight: layout.quickListMaxHeight),
               child: ValueListenableBuilder<String>(
                 valueListenable: _queryText,
                 builder: (context, query, _) => _results(context, query),
@@ -296,9 +295,8 @@ class _CommandPaletteState extends State<CommandPalette> {
           context.l10n.noMatches,
           style: TextStyle(
             fontWeight: context.appTypography.titleWeight,
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withValues(alpha: 0.6),
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.6),
           ),
         ),
       );
@@ -325,14 +323,22 @@ class _CommandPaletteState extends State<CommandPalette> {
         // hardcoded pixel literal.
         key: i == 0 ? _measuredRowKey : null,
         dense: true,
-        leading: Icon(c.icon, size: layout.iconSize),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.appShape.inputRadius),
+        ),
+        horizontalTitleGap: layout.controlSpacing,
+        minLeadingWidth: layout.iconSize,
+        contentPadding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
+        leading: Icon(
+          c.icon,
+          size: layout.iconSize,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
         title: Text(
           c.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: context.appTypography.titleWeight,
-          ),
+          style: TextStyle(fontWeight: context.appTypography.titleWeight),
         ),
         subtitle: Text(
           c.subtitle,
@@ -344,8 +350,9 @@ class _CommandPaletteState extends State<CommandPalette> {
 
       builder: (context, selected, child) => Material(
         key: ValueKey('palette_result_$i'),
+        borderRadius: BorderRadius.circular(context.appShape.inputRadius),
         color: i == selected
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
             : Colors.transparent,
         child: child,
       ),
@@ -354,10 +361,10 @@ class _CommandPaletteState extends State<CommandPalette> {
 }
 
 class _MoveSelectionIntent extends Intent {
-  const _MoveSelectionIntent(this.delta);
+  const new(this.delta);
   final int delta;
 }
 
 class _RunSelectionIntent extends Intent {
-  const _RunSelectionIntent();
+  const new();
 }

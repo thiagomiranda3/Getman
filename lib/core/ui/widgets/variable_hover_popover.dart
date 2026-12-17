@@ -5,15 +5,15 @@
 // into the card.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// The hover card. Not a stock Tooltip — secrets need an interactive reveal
 /// toggle and the card must stay open while the pointer is over it.
 class VariableHoverPopover extends StatefulWidget {
-  const VariableHoverPopover({required this.data, super.key});
+  const new({required this.data, super.key});
 
   final ResolvedVariable data;
 

@@ -4,10 +4,10 @@
 //  - with no workspace connected it routes to the WORKSPACE settings pane
 //    instead of dead-ending as a disabled control.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -21,12 +21,12 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockReviewService extends Mock implements ReviewService {}
+class MockReviewService extends Mock implements ReviewService;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
 class MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
 ReviewEntry _entry(String path) => ReviewEntry(
   path: path,
@@ -65,9 +65,9 @@ void main() {
     addTearDown(review.close);
 
     final settings = MockSettingsBloc();
-    when(() => settings.state).thenReturn(
-      SettingsState(settings: SettingsEntity(workspacePath: path)),
-    );
+    when(
+      () => settings.state,
+    ).thenReturn(SettingsState(settings: SettingsEntity(workspacePath: path)));
     when(() => settings.stream).thenAnswer((_) => const Stream.empty());
 
     return MaterialApp(
@@ -89,9 +89,8 @@ void main() {
 
   testWidgets('badges the number of uncommitted changes', (tester) async {
     final app = host(path: root);
-    when(
-      () => service.review(root),
-    ).thenAnswer((_) async => _result(['a.req.json', 'b.req.json']));
+    when(() => service.review(root))
+        .thenAnswer((_) async => _result(['a.req.json', 'b.req.json']));
 
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();
@@ -121,9 +120,8 @@ void main() {
 
     // A mutation mirrored to disk is the only moment the on-disk diff can have
     // changed, so that is what re-runs the review.
-    when(
-      () => service.review(root),
-    ).thenAnswer((_) async => _result(['a.req.json']));
+    when(() => service.review(root))
+        .thenAnswer((_) async => _result(['a.req.json']));
     sync.scheduleMirror(root, const <CollectionNodeEntity>[]);
     await tester.pumpAndSettle();
 

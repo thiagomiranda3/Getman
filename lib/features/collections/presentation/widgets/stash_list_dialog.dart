@@ -9,9 +9,9 @@
 // stale index.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
@@ -22,7 +22,7 @@ import 'package:getman/l10n/l10n.dart';
 /// Lists `git stash` entries with pop/drop. Without this, a stash Getman
 /// creates would be invisible work the user cannot get back to.
 class StashListDialog {
-  const StashListDialog._();
+  const new _();
 
   static Future<void> show(BuildContext context, {required String root}) {
     final bloc = context.read<GitSyncBloc>();
@@ -44,7 +44,7 @@ class StashListDialog {
 /// dropping any event received while busy, no action can ever run against a
 /// stale index captured from an earlier snapshot.
 class StashListBody extends StatelessWidget {
-  const StashListBody({required this.root, super.key});
+  const new({required this.root, super.key});
   final String root;
 
   @override

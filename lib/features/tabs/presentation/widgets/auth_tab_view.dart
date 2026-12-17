@@ -5,7 +5,6 @@
 // mirroring the env editor's reveal affordance.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/oauth2_config.dart';
@@ -14,6 +13,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart'
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
@@ -34,7 +34,7 @@ import 'package:getman/l10n/l10n.dart';
 /// round-trip. Field values may contain `{{env vars}}`; they resolve at send
 /// time.
 class AuthTabView extends StatefulWidget {
-  const AuthTabView({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -243,12 +243,7 @@ class _AuthTabViewState extends State<AuthTabView> {
         // inherit — saying "inherits from the parent" here caused silent
         // 401s. Keep the option (Postman-compat on import/export) but tell
         // the truth about what it does today.
-        return [
-          _hint(
-            context,
-            context.l10n.inheritHint,
-          ),
-        ];
+        return [_hint(context, context.l10n.inheritHint)];
       case AuthType.oauth2:
         return _oauthFields(context, varContext);
       case AuthType.bearer:

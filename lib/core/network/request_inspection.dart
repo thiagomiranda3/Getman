@@ -12,7 +12,7 @@ typedef RequestHop = ({
 });
 
 class RequestInspection {
-  RequestInspection({this.apiKey = '', this.oauth = false});
+  new({this.apiKey = '', this.oauth = false});
   final String apiKey;
   final bool oauth;
   final hops = <RequestHop>[];

@@ -5,8 +5,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/response_media.dart';
@@ -16,7 +16,7 @@ import 'package:getman/l10n/l10n.dart';
 /// response): content-type, size, and Save-to-file. Save is hidden when the
 /// live bytes are gone.
 class BinaryResponseView extends StatelessWidget {
-  const BinaryResponseView({
+  const new({
     required this.bytes,
     required this.contentType,
     required this.url,

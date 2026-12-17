@@ -19,7 +19,7 @@ import 'package:getman/core/utils/environment_resolver.dart';
 /// values, body, graphqlVariables, form fields (name then value per row),
 /// auth values.
 class UnresolvedVariableCollector {
-  const UnresolvedVariableCollector._();
+  const new _();
 
   /// Body types whose `body` text field can carry `{{var}}` tokens: raw (any
   /// text/JSON) and graphql (query text; `graphqlVariables` is scanned

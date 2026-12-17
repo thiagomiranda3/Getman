@@ -5,12 +5,11 @@ import 'package:getman/core/network/http_methods.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/features/mcp/domain/agent_server.dart';
 
-typedef AgentDesktop =
-    Future<AgentJson> Function(
-      AgentCommand command,
-      AgentJson args,
-      bool Function() active,
-    );
+typedef AgentDesktop = Future<AgentJson> Function(
+  AgentCommand command,
+  AgentJson args,
+  bool Function() active,
+);
 
 enum AgentCommand {
   workspace(
@@ -285,7 +284,7 @@ enum AgentCommand {
     ],
   );
 
-  const AgentCommand(
+  new(
     this.suffix,
     this.description, {
     this.fields = const [],

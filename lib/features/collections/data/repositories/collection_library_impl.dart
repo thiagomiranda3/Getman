@@ -4,7 +4,7 @@ import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
 
 class BackgroundCollectionLibrary implements CollectionLibraryRepository {
-  const BackgroundCollectionLibrary(this.storage);
+  const new(this.storage);
   final StorageConnection storage;
   @override
   Future<CollectionLibrary> load() =>

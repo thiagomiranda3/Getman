@@ -22,12 +22,10 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 const int _historyLimitMin = 1;
 
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
-  SettingsBloc({
-    required this._saveSettingsUseCase,
-    SettingsEntity? initialSettings,
-  }) : super(
-         SettingsState(settings: initialSettings ?? const SettingsEntity()),
-       ) {
+  new({required this._saveSettingsUseCase, SettingsEntity? initialSettings})
+    : super(
+        SettingsState(settings: initialSettings ?? const SettingsEntity()),
+      ) {
     on<UpdateDarkMode>(
       (e, emit) => _apply(emit, (s) => s.copyWith(isDarkMode: e.isDarkMode)),
     );

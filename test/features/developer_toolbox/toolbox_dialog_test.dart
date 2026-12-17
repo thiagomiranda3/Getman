@@ -1,8 +1,8 @@
 // Verify narrow layout and clipboard behavior in the toolbox.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/data/local_toolbox_repository.dart';
 import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';

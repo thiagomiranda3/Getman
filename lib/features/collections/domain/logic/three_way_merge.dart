@@ -32,7 +32,7 @@ const String kFieldDeletedMarker = '\u0000<deleted>';
 /// "header 'X'", "authentication", "variable 'Y'", "child order") so the
 /// resolver UI and the diff viewer read the same names.
 class FieldConflict extends Equatable {
-  const FieldConflict({
+  const new({
     required this.field,
     required this.kind,
     this.incoming,
@@ -56,7 +56,7 @@ class FieldConflict extends Equatable {
 /// `incoming` value) plus the [conflicts] that still need a user decision.
 /// An empty [conflicts] list means the node fully auto-merged.
 class NodeMergeResult {
-  const NodeMergeResult({required this.merged, required this.conflicts});
+  const new({required this.merged, required this.conflicts});
 
   final CollectionNodeEntity merged;
   final List<FieldConflict> conflicts;
@@ -72,7 +72,7 @@ const _parkedParamsEq = ListEquality<ParkedParamEntity>();
 /// your replayed commit) versions. No IO, no Flutter — pure Dart +
 /// equatable + collection only (`domain_no_infrastructure_imports`).
 class ThreeWayMerge {
-  const ThreeWayMerge._();
+  const new _();
 
   /// Merges a request leaf. [base]/[incoming]/[yours] may each be null (e.g.
   /// [base] is null for an add/add conflict).
@@ -95,7 +95,7 @@ class ThreeWayMerge {
       base?.name,
       incoming?.name,
       yours?.name,
-      (v) => v ?? '',
+      _displayString,
     );
     final isFavorite = _pick(
       conflicts,
@@ -111,7 +111,7 @@ class ThreeWayMerge {
       base?.description,
       incoming?.description,
       yours?.description,
-      (v) => v ?? '',
+      _displayString,
     );
     final mergedConfig = _mergeConfig(
       conflicts,
@@ -159,7 +159,7 @@ class ThreeWayMerge {
       base?.name,
       incoming?.name,
       yours?.name,
-      (v) => v ?? '',
+      _displayString,
     );
     final isFavorite = _pick(
       conflicts,
@@ -175,7 +175,7 @@ class ThreeWayMerge {
       base?.description,
       incoming?.description,
       yours?.description,
-      (v) => v ?? '',
+      _displayString,
     );
     final variables = _mergeMap(
       conflicts,
@@ -213,6 +213,56 @@ class ThreeWayMerge {
     return NodeMergeResult(merged: merged, conflicts: conflicts);
   }
 
+  static RequestScripts _mergeScripts(
+    List<FieldConflict> conflicts,
+    RequestScripts base,
+    RequestScripts incoming,
+    RequestScripts yours,
+  ) => RequestScripts(
+    apiVersion: _pick(
+      conflicts,
+      'scripts.apiVersion',
+      base.apiVersion,
+      incoming.apiVersion,
+      yours.apiVersion,
+      (v) => '$v',
+    ),
+    preRequest: _pick(
+      conflicts,
+      'scripts.preRequest',
+      base.preRequest,
+      incoming.preRequest,
+      yours.preRequest,
+      (v) => v,
+    ),
+    postResponse: _pick(
+      conflicts,
+      'scripts.postResponse',
+      base.postResponse,
+      incoming.postResponse,
+      yours.postResponse,
+      (v) => v,
+    ),
+    preRequestEnabled: _pick(
+      conflicts,
+      'scripts.preRequestEnabled',
+      base.preRequestEnabled,
+      incoming.preRequestEnabled,
+      yours.preRequestEnabled,
+      (v) => '$v',
+    ),
+    postResponseEnabled: _pick(
+      conflicts,
+      'scripts.postResponseEnabled',
+      base.postResponseEnabled,
+      incoming.postResponseEnabled,
+      yours.postResponseEnabled,
+      (v) => '$v',
+    ),
+  );
+
+  static String _displayString(String? value) => value ?? '';
+
   static HttpRequestConfigEntity? _mergeConfig(
     List<FieldConflict> conflicts,
     HttpRequestConfigEntity? base,
@@ -222,64 +272,36 @@ class ThreeWayMerge {
     final skeleton = incoming ?? yours ?? base;
     if (skeleton == null) return null;
 
-    final method = _pick(
+    String? pickText(
+      String field,
+      String? Function(HttpRequestConfigEntity) read,
+    ) => _pick(
       conflicts,
-      'method',
-      base?.method,
-      incoming?.method,
-      yours?.method,
-      (v) => v ?? '',
+      field,
+      base == null ? null : read(base),
+      incoming == null ? null : read(incoming),
+      yours == null ? null : read(yours),
+      _displayString,
     );
-    final url = _pick(
-      conflicts,
-      'url',
-      base?.url,
-      incoming?.url,
-      yours?.url,
-      (v) => v ?? '',
-    );
+
+    final method = pickText('method', (config) => config.method);
+    final url = pickText('url', (config) => config.url);
     // `kind` is persisted as the enum's NAME (the serializer's git-friendly
     // wire form, omitted when http), so it merges as a scalar over that name
     // — the same shape as bodyType over its wire string.
-    final kindName = _pick(
-      conflicts,
-      'kind',
-      base?.kind.name,
-      incoming?.kind.name,
-      yours?.kind.name,
-      (v) => v ?? '',
-    );
-    final bodyTypeWire = _pick(
-      conflicts,
+    final kindName = pickText('kind', (config) => config.kind.name);
+    final bodyTypeWire = pickText(
       'body type',
-      base?.bodyType.wire,
-      incoming?.bodyType.wire,
-      yours?.bodyType.wire,
-      (v) => v ?? '',
+      (config) => config.bodyType.wire,
     );
-    final body = _pick(
-      conflicts,
-      'body',
-      base?.body,
-      incoming?.body,
-      yours?.body,
-      (v) => v ?? '',
-    );
-    final graphqlVariables = _pick(
-      conflicts,
+    final body = pickText('body', (config) => config.body);
+    final graphqlVariables = pickText(
       'GraphQL variables',
-      base?.graphqlVariables,
-      incoming?.graphqlVariables,
-      yours?.graphqlVariables,
-      (v) => v ?? '',
+      (config) => config.graphqlVariables,
     );
-    final bodyFilePath = _pick(
-      conflicts,
+    final bodyFilePath = pickText(
       'binary file',
-      base?.bodyFilePath,
-      incoming?.bodyFilePath,
-      yours?.bodyFilePath,
-      (v) => v ?? '',
+      (config) => config.bodyFilePath,
     );
     final headers = _mergeMap(
       conflicts,
@@ -314,47 +336,11 @@ class ThreeWayMerge {
     );
 
     return skeleton.copyWith(
-      scripts: RequestScripts(
-        apiVersion: _pick(
-          conflicts,
-          'scripts.apiVersion',
-          (base?.scripts ?? const RequestScripts()).apiVersion,
-          (incoming?.scripts ?? const RequestScripts()).apiVersion,
-          (yours?.scripts ?? const RequestScripts()).apiVersion,
-          (v) => '$v',
-        ),
-        preRequest: _pick(
-          conflicts,
-          'scripts.preRequest',
-          (base?.scripts ?? const RequestScripts()).preRequest,
-          (incoming?.scripts ?? const RequestScripts()).preRequest,
-          (yours?.scripts ?? const RequestScripts()).preRequest,
-          (v) => v,
-        ),
-        postResponse: _pick(
-          conflicts,
-          'scripts.postResponse',
-          (base?.scripts ?? const RequestScripts()).postResponse,
-          (incoming?.scripts ?? const RequestScripts()).postResponse,
-          (yours?.scripts ?? const RequestScripts()).postResponse,
-          (v) => v,
-        ),
-        preRequestEnabled: _pick(
-          conflicts,
-          'scripts.preRequestEnabled',
-          (base?.scripts ?? const RequestScripts()).preRequestEnabled,
-          (incoming?.scripts ?? const RequestScripts()).preRequestEnabled,
-          (yours?.scripts ?? const RequestScripts()).preRequestEnabled,
-          (v) => '$v',
-        ),
-        postResponseEnabled: _pick(
-          conflicts,
-          'scripts.postResponseEnabled',
-          (base?.scripts ?? const RequestScripts()).postResponseEnabled,
-          (incoming?.scripts ?? const RequestScripts()).postResponseEnabled,
-          (yours?.scripts ?? const RequestScripts()).postResponseEnabled,
-          (v) => '$v',
-        ),
+      scripts: _mergeScripts(
+        conflicts,
+        base?.scripts ?? const RequestScripts(),
+        incoming?.scripts ?? const RequestScripts(),
+        yours?.scripts ?? const RequestScripts(),
       ),
       method: method,
       url: url,

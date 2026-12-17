@@ -2,12 +2,12 @@
 import 'dart:math';
 
 import 'package:auris/auris_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/http_methods.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/glass/glass_palette.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:google_fonts/google_fonts.dart';

@@ -12,8 +12,7 @@ import 'package:getman/features/collections/presentation/bloc/pull_requests_even
 import 'package:getman/features/collections/presentation/bloc/pull_requests_state.dart';
 
 class PullRequestsBloc extends Bloc<PullRequestsEvent, PullRequestsState> {
-  PullRequestsBloc({required this._service})
-    : super(const PullRequestsState()) {
+  new({required this._service}) : super(const PullRequestsState()) {
     on<LoadPullRequests>(_onLoad);
     on<CreatePullRequest>(_onCreate);
   }

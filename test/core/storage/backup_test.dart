@@ -196,9 +196,9 @@ void main() {
         isFalse,
       );
       expect(
-        (await after.invoke<List<NetworkCookie>>(
-          StorageOperation.cookiesGet,
-        )).single.value,
+        (await after.invoke<List<NetworkCookie>>(StorageOperation.cookiesGet))
+            .single
+            .value,
         cookie.value,
       );
       expect(

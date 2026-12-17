@@ -4,9 +4,9 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -29,7 +29,7 @@ import 'package:provider/provider.dart';
 /// widget tolerates a missing [UpdateController] in the tree (render-only
 /// tests): controller callbacks become no-ops.
 class UpdateDialog extends StatelessWidget {
-  const UpdateDialog({
+  const new({
     required this.latestVersion,
     required this.currentVersion,
     required this.changelog,
@@ -150,7 +150,7 @@ class UpdateDialog extends StatelessWidget {
 
 /// Stateless body content for [UpdateDialog].
 class _DialogBody extends StatelessWidget {
-  const _DialogBody({
+  const new({
     required this.latestVersion,
     required this.currentVersion,
     required this.changelog,

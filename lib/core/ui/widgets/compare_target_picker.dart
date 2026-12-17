@@ -3,9 +3,9 @@
 // time-travel timeline); CompareTargetPicker is a pure presentational
 // dialog listing them in three sections and popping the chosen target.
 import 'package:equatable/equatable.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -15,7 +15,7 @@ enum CompareTargetSource { example, history, timeline }
 /// A selectable response to diff the current tab against. Carries the
 /// reconstructed [response] so the caller does no rebuild work after a pick.
 class CompareTarget extends Equatable {
-  const CompareTarget({
+  const new({
     required this.id,
     required this.source,
     required this.label,
@@ -37,7 +37,7 @@ class CompareTarget extends Equatable {
 /// A pure presentational atom — passed its data, never reads blocs. Pops the
 /// chosen [CompareTarget] (or null on cancel) via the dialog Navigator.
 class CompareTargetPicker extends StatelessWidget {
-  const CompareTargetPicker({
+  const new({
     required this.examples,
     required this.history,
     this.timeline = const [],

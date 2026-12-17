@@ -46,14 +46,17 @@ jobs:
           sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/getman-cores/core.%e.%p"
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: '3.44.4'
+          flutter-version: '3.50.3'
           channel: stable
           cache: true
       # Bootstrap FVM using the action's Dart SDK; project commands use FVM.
       - run: dart pub global activate fvm
-      - run: fvm use 3.44.4 --force
+      - run: fvm use 3.50.3 --force
       - run: fvm flutter config --enable-${{ matrix.platform }}-desktop
       - run: fvm flutter pub get
+      - name: Verify macOS Intel linker inputs
+        if: runner.os == 'macOS'
+        run: python3 macos/Flutter/link_media_kit_intel_test.py
       - name: Verify native allocator alignment and quotas
         if: runner.os != 'Windows'
         run: bash packages/getman_quickjs/test/run_allocator_tests.sh
@@ -85,6 +88,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           app=build/macos/Build/Products/Release/getman.app
+          codesign --verify --deep --strict "$app"
           for binary in \
             "$app/Contents/MacOS/getman" \
             "$app/Contents/Frameworks/FlutterMacOS.framework/Versions/A/FlutterMacOS" \

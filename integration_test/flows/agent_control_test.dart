@@ -2,10 +2,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/mcp_service.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/mcp/domain/agent_server.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/widgets/agent_cursor.dart';

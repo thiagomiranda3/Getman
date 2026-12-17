@@ -89,20 +89,19 @@ void main() {
 
   group('BodyTypeUtils.syncContentType (body-type switch)', () {
     test('inserts the default as the FIRST row when absent', () {
-      final out = BodyTypeUtils.syncContentType(
-        {'Accept': '*/*'},
-        BodyType.urlencoded,
-      );
+      final out = BodyTypeUtils.syncContentType({
+        'Accept': '*/*',
+      }, BodyType.urlencoded);
       expect(out.keys.toList(), ['Content-Type', 'Accept']);
       expect(out['Content-Type'], 'application/x-www-form-urlencoded');
     });
     test(
       'replaces an auto value in place, keeping key spelling + position',
       () {
-        final out = BodyTypeUtils.syncContentType(
-          {'Accept': '*/*', 'content-type': 'application/json'},
-          BodyType.binary,
-        );
+        final out = BodyTypeUtils.syncContentType({
+          'Accept': '*/*',
+          'content-type': 'application/json',
+        }, BodyType.binary);
         expect(out.keys.toList(), ['Accept', 'content-type']);
         expect(out['content-type'], 'application/octet-stream');
       },
@@ -114,17 +113,16 @@ void main() {
       expect(out.keys.toList(), input.keys.toList());
     });
     test('none drops an auto Content-Type row', () {
-      final out = BodyTypeUtils.syncContentType(
-        {'Content-Type': 'application/json', 'Accept': '*/*'},
-        BodyType.none,
-      );
+      final out = BodyTypeUtils.syncContentType({
+        'Content-Type': 'application/json',
+        'Accept': '*/*',
+      }, BodyType.none);
       expect(out, {'Accept': '*/*'});
     });
     test('none keeps a user-chosen Content-Type row', () {
-      final out = BodyTypeUtils.syncContentType(
-        {'Content-Type': 'text/xml'},
-        BodyType.none,
-      );
+      final out = BodyTypeUtils.syncContentType({
+        'Content-Type': 'text/xml',
+      }, BodyType.none);
       expect(out, {'Content-Type': 'text/xml'});
     });
     test('none with no Content-Type row is a no-op', () {
@@ -140,30 +138,25 @@ void main() {
 
   group('BodyTypeUtils.withDefaultContentType (imports)', () {
     test('adds the default first when absent', () {
-      final out = BodyTypeUtils.withDefaultContentType(
-        {'X': '1'},
-        BodyType.multipart,
-      );
+      final out = BodyTypeUtils.withDefaultContentType({
+        'X': '1',
+      }, BodyType.multipart);
       expect(out.keys.toList(), ['Content-Type', 'X']);
       expect(out['Content-Type'], 'multipart/form-data');
     });
     test('never touches an existing row, auto or not', () {
       final auto = {'content-type': 'application/json'};
       final custom = {'Content-Type': 'text/xml'};
-      expect(
-        BodyTypeUtils.withDefaultContentType(auto, BodyType.binary),
-        auto,
-      );
+      expect(BodyTypeUtils.withDefaultContentType(auto, BodyType.binary), auto);
       expect(
         BodyTypeUtils.withDefaultContentType(custom, BodyType.binary),
         custom,
       );
     });
     test('none adds nothing', () {
-      expect(
-        BodyTypeUtils.withDefaultContentType({'X': '1'}, BodyType.none),
-        {'X': '1'},
-      );
+      expect(BodyTypeUtils.withDefaultContentType({'X': '1'}, BodyType.none), {
+        'X': '1',
+      });
     });
   });
 

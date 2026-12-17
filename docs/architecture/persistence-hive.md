@@ -152,7 +152,7 @@ Every data-layer model implements `toEntity()` / `fromEntity()` / `copyWith()`. 
 ## Regenerate after any `@HiveType` change
 
 ```
-dart run build_runner build --delete-conflicting-outputs
+fvm dart run build_runner build
 ```
 
 ## Write timing

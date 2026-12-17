@@ -10,7 +10,6 @@
 // "Intentionally responsive via AppLayout" comment. Don't const them back
 // without a design discussion.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_switch_theme.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_ambient.dart';
@@ -19,6 +18,7 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_decorations.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_motion.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_palette.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 ThemeData brutalistTheme(

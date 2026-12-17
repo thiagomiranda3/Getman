@@ -36,7 +36,7 @@ extension HttpRequestTabDisplay on HttpRequestTabEntity {
 }
 
 class HttpRequestTabEntity extends Equatable {
-  const HttpRequestTabEntity({
+  const new({
     required this.config,
     required this.tabId,
     this.response,

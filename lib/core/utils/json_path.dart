@@ -18,7 +18,7 @@ import 'dart:convert';
 /// NOT supported (documented limitations): wildcards `*`, filters `?(...)`,
 /// recursive descent `..`, negative indices, slices.
 class JsonPath {
-  JsonPath._();
+  new _();
 
   /// Reads the value at [path] within already-decoded JSON [root], or null if
   /// the path is invalid or doesn't resolve.

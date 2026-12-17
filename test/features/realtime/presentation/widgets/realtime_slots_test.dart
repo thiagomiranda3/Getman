@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:getman/features/realtime/presentation/widgets/realtime_panel.dart';
@@ -13,9 +13,9 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockTabsBloc extends Mock implements TabsBloc {}
+class _MockTabsBloc extends Mock implements TabsBloc;
 
-class _MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class _MockRealtimeBloc extends Mock implements RealtimeBloc;
 
 void main() {
   late _MockTabsBloc tabsBloc;
@@ -23,9 +23,8 @@ void main() {
 
   void stubRealtime(RealtimeState state) {
     when(() => realtimeBloc.state).thenReturn(state);
-    when(
-      () => realtimeBloc.stream,
-    ).thenAnswer((_) => const Stream<RealtimeState>.empty());
+    when(() => realtimeBloc.stream)
+        .thenAnswer((_) => const Stream<RealtimeState>.empty());
   }
 
   setUp(() {

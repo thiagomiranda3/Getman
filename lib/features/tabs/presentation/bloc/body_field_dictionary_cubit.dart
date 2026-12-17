@@ -11,7 +11,7 @@ import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_repository.dart';
 
 class BodyFieldDictionaryState extends Equatable {
-  BodyFieldDictionaryState({List<BodyFieldEntry> entries = const []})
+  new({List<BodyFieldEntry> entries = const []})
     : entries = List.unmodifiable(entries);
 
   final List<BodyFieldEntry> entries;
@@ -24,7 +24,7 @@ class BodyFieldDictionaryState extends Equatable {
 }
 
 class BodyFieldDictionaryCubit extends Cubit<BodyFieldDictionaryState> {
-  BodyFieldDictionaryCubit(this._repository)
+  new(this._repository)
     : super(BodyFieldDictionaryState(entries: _repository.entries));
 
   final BodyFieldDictionaryRepository _repository;

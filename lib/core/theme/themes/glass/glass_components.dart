@@ -16,11 +16,11 @@
 // frame (the double-frost regression). The tile only paints the translucent
 // panelBox fill; the consumer-owned frost supplies the blur.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -79,7 +79,7 @@ Widget _surface(
 // glass panel, doubling the per-frame blur cost.
 
 class FrostedTile extends StatelessWidget {
-  const FrostedTile({required this.child, this.title, super.key});
+  const new({required this.child, this.title, super.key});
   final Widget child;
   final String? title;
 
@@ -90,10 +90,7 @@ class FrostedTile extends StatelessWidget {
     // the child receives the full slot via the outer Expanded in the titled
     // path, or directly here for the no-title path).
     final panel = DecoratedBox(
-      decoration: context.appDecoration.panelBox(
-        context,
-        borderRadius: radius,
-      ),
+      decoration: context.appDecoration.panelBox(context, borderRadius: radius),
       child: child,
     );
 
@@ -111,7 +108,7 @@ class FrostedTile extends StatelessWidget {
 }
 
 class _FloatingTitleChip extends StatelessWidget {
-  const _FloatingTitleChip({required this.title});
+  const new({required this.title});
   final String title;
 
   @override
@@ -144,12 +141,7 @@ class _FloatingTitleChip extends StatelessWidget {
 // white→transparent top-highlight gradient that reads as a curved glass face.
 
 class GlassLozenge extends StatelessWidget {
-  const GlassLozenge({
-    required this.text,
-    required this.color,
-    this.label,
-    super.key,
-  });
+  const new({required this.text, required this.color, this.label, super.key});
   final String text;
   final Color color;
   final String? label;
@@ -226,11 +218,7 @@ class GlassLozenge extends StatelessWidget {
 // --- metric: frosted lozenge chip (inline-safe, sits in a Wrap) ------------
 
 class FrostedLozengeMetric extends StatelessWidget {
-  const FrostedLozengeMetric({
-    required this.label,
-    required this.value,
-    super.key,
-  });
+  const new({required this.label, required this.value, super.key});
   final String label;
   final String value;
 
@@ -277,7 +265,7 @@ class FrostedLozengeMetric extends StatelessWidget {
 // on its way across. reduceEffects → plain glossy thumb, instant slide.
 
 class LiquidSwitch extends StatefulWidget {
-  const LiquidSwitch({
+  const new({
     required this.value,
     required this.onChanged,
     this.label,
@@ -326,10 +314,7 @@ class _LiquidSwitchState extends State<LiquidSwitch> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Colors.white,
-              Colors.white.withValues(alpha: 0.85),
-            ],
+            colors: [Colors.white, Colors.white.withValues(alpha: 0.85)],
           ),
           boxShadow: [
             BoxShadow(
@@ -379,7 +364,7 @@ class _LiquidSwitchState extends State<LiquidSwitch> {
 // payload. Fills its bounded Expanded.
 
 class BlurredTerminalLog extends StatelessWidget {
-  const BlurredTerminalLog({required this.lines, this.controller, super.key});
+  const new({required this.lines, this.controller, super.key});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -396,7 +381,7 @@ class BlurredTerminalLog extends StatelessWidget {
 }
 
 class _TerminalRow extends StatelessWidget {
-  const _TerminalRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -441,9 +426,7 @@ class _TerminalRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: LogPayload(line.text),
-          ),
+          Expanded(child: LogPayload(line.text)),
         ],
       ),
     );
@@ -453,7 +436,7 @@ class _TerminalRow extends StatelessWidget {
 // --- dataRow: translucent glass row (wrapped in HoverCopyRow for C3 copy) --
 
 class GlassDataRow extends StatelessWidget {
-  const GlassDataRow({
+  const new({
     required this.label,
     required this.value,
     this.highlight = false,
@@ -520,11 +503,7 @@ class GlassDataRow extends StatelessWidget {
 // effects render a static frosted placeholder with no controller at all.
 
 class FrostedRipple extends StatefulWidget {
-  const FrostedRipple({
-    required this.label,
-    this.animate = true,
-    super.key,
-  });
+  const new({required this.label, this.animate = true, super.key});
   final String label;
   final bool animate;
 
@@ -589,7 +568,7 @@ class _FrostedRippleState extends PendingIndicatorState<FrostedRipple> {
 /// - When [animation] is null (static / reduceEffects mode) it paints a single
 ///   static frosted ring.
 class _RipplePainter extends CustomPainter {
-  _RipplePainter({required this.color, this.animation})
+  new({required this.color, this.animation})
     : _paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
@@ -636,11 +615,7 @@ class _RipplePainter extends CustomPainter {
 // --- statusBanner: frosted capsule banner ----------------------------------
 
 class FrostedCapsuleBanner extends StatelessWidget {
-  const FrostedCapsuleBanner({
-    required this.state,
-    required this.message,
-    super.key,
-  });
+  const new({required this.state, required this.message, super.key});
   final AppBannerState state;
   final String message;
 
@@ -678,10 +653,7 @@ class FrostedCapsuleBanner extends StatelessWidget {
           width: layout.borderThin,
         ),
         boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.25),
-            blurRadius: 12,
-          ),
+          BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 12),
         ],
       ),
       child: Row(

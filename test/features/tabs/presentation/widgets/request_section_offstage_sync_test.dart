@@ -5,11 +5,11 @@
 // (e.g. PARAMS -> HEADERS), which TabBarView warps with a child swap + a
 // 300 ms page animation that a muted ticker stalls forever.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -37,31 +37,30 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:re_editor/re_editor.dart';
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -69,7 +68,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 SettingsBloc _settingsBloc() {
@@ -146,9 +145,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   testWidgets(
@@ -253,74 +250,73 @@ void main() {
     },
   );
 
-  testWidgets(
-    'offstage unified panel follows a non-adjacent section change',
-    (tester) async {
-      final bloc = await _loadedBloc(repository, sendUseCase);
-      addTearDown(bloc.close);
-      final sectionIndex = RequestSectionIndex();
-      addTearDown(sectionIndex.dispose);
-      final body = CodeLineEditingController();
-      addTearDown(body.dispose);
-      final vars = CodeLineEditingController();
-      addTearDown(vars.dispose);
-      final response = CodeLineEditingController();
-      addTearDown(response.dispose);
+  testWidgets('offstage unified panel follows a non-adjacent section change', (
+    tester,
+  ) async {
+    final bloc = await _loadedBloc(repository, sendUseCase);
+    addTearDown(bloc.close);
+    final sectionIndex = RequestSectionIndex();
+    addTearDown(sectionIndex.dispose);
+    final body = CodeLineEditingController();
+    addTearDown(body.dispose);
+    final vars = CodeLineEditingController();
+    addTearDown(vars.dispose);
+    final response = CodeLineEditingController();
+    addTearDown(response.dispose);
 
-      Widget page({required bool onStage}) => MaterialApp(
-        theme: brutalistTheme(Brightness.light),
-        home: Scaffold(
-          body: ChangeNotifierProvider<RequestSectionIndex>.value(
-            value: sectionIndex,
-            child: MultiBlocProvider(
-              providers: [
-                BlocProvider.value(value: bloc),
-                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
-                BlocProvider<EnvironmentsBloc>(
-                  create: (_) => _environmentsBloc(),
-                ),
-                BlocProvider<CollectionsBloc>(
-                  create: (_) => _FakeCollectionsBloc(),
-                ),
-                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
-              ],
-              child: Offstage(
-                offstage: !onStage,
-                child: TickerMode(
-                  enabled: onStage,
-                  child: UnifiedRequestPanel(
-                    tabId: 't1',
-                    bodyController: body,
-                    variablesController: vars,
-                    responseController: response,
-                  ),
+    Widget page({required bool onStage}) => MaterialApp(
+      theme: brutalistTheme(Brightness.light),
+      home: Scaffold(
+        body: ChangeNotifierProvider<RequestSectionIndex>.value(
+          value: sectionIndex,
+          child: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: bloc),
+              BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+              BlocProvider<EnvironmentsBloc>(
+                create: (_) => _environmentsBloc(),
+              ),
+              BlocProvider<CollectionsBloc>(
+                create: (_) => _FakeCollectionsBloc(),
+              ),
+              BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+            ],
+            child: Offstage(
+              offstage: !onStage,
+              child: TickerMode(
+                enabled: onStage,
+                child: UnifiedRequestPanel(
+                  tabId: 't1',
+                  bodyController: body,
+                  variablesController: vars,
+                  responseController: response,
                 ),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      await tester.pumpWidget(page(onStage: true));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
-      );
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(page(onStage: true));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
 
-      // The user switches away; this panel goes offstage with muted tickers.
-      await tester.pumpWidget(page(onStage: false));
-      await tester.pump();
+    // The user switches away; this panel goes offstage with muted tickers.
+    await tester.pumpWidget(page(onStage: false));
+    await tester.pump();
 
-      // Another request tab's strip picks HEADERS (non-adjacent to PARAMS).
-      sectionIndex.value = 2;
-      await tester.pump();
+    // Another request tab's strip picks HEADERS (non-adjacent to PARAMS).
+    sectionIndex.value = 2;
+    await tester.pump();
 
-      // Back on stage: the FIRST frame must already show HEADERS content.
-      await tester.pumpWidget(page(onStage: true));
-      await tester.pump();
+    // Back on stage: the FIRST frame must already show HEADERS content.
+    await tester.pumpWidget(page(onStage: true));
+    await tester.pump();
 
-      expect(find.byType(HeadersTabView).hitTestable(), findsOneWidget);
-      expect(find.byType(ParamsTabView).hitTestable(), findsNothing);
-    },
-  );
+    expect(find.byType(HeadersTabView).hitTestable(), findsOneWidget);
+    expect(find.byType(ParamsTabView).hitTestable(), findsNothing);
+  });
 }

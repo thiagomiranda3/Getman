@@ -71,10 +71,10 @@ extension _CollectionsCommands on _Editor {
         };
       case 'open':
         if (example != null) {
-          return _open(example.config.withId(_Editor.uuid.v4()));
+          return await _open(example.config.withId(_Editor.uuid.v4()));
         }
         if (n.config == null) throw const FormatException('Choose a request');
-        return _open(n.config!, linked: n);
+        return await _open(n.config!, linked: n);
       case 'rename':
         collections.add(RenameNode(id, name));
         for (final t in all.where((t) => t.collectionNodeId == id)) {
@@ -117,8 +117,7 @@ extension _CollectionsCommands on _Editor {
         collections.add(RenameExample(id, example.id, name));
       case 'delete_example':
         if (example == null) throw const FormatException('Missing example');
-        final bloc = collections;
-        bloc.add(DeleteExample(id, example.id));
+        final bloc = collections..add(DeleteExample(id, example.id));
         showAppSnackBar(
           ctx,
           ctx.l10n.deletedNamed(example.name),

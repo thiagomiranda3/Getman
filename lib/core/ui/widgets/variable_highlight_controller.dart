@@ -11,22 +11,18 @@
 // emission. The variable-match scan is memoized per exact text value
 // (_cachedText), independent of color/variable updates.
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 
 /// Reports a hovered `{{var}}` token: its [name] and the global pointer
 /// position (so the owner can anchor a popover). Set by the owning widget.
-typedef VariableEnterCallback =
-    void Function(
-      String name,
-      Offset globalPosition,
-    );
+typedef VariableEnterCallback = void Function(
+  String name,
+  Offset globalPosition,
+);
 
 class VariableHighlightController extends TextEditingController {
-  VariableHighlightController({
-    super.text,
-    this._variables = const {},
-  });
+  new({super.text, this._variables = const {}});
   Map<String, String> _variables;
 
   // Theme-dependent, so they can't be known at construction time (no

@@ -1,11 +1,11 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
@@ -20,11 +20,11 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 void main() {
   late MockCollectionsRepository repo;
@@ -173,10 +173,7 @@ void main() {
     await tester.pumpWidget(host(isSelected: false));
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.text('GetUser'),
-      buttons: kSecondaryMouseButton,
-    );
+    await tester.tap(find.text('GetUser'), buttons: kSecondaryMouseButton);
     await tester.pumpAndSettle();
 
     expect(find.text('RENAME'), findsOneWidget);
@@ -199,10 +196,7 @@ void main() {
     await tester.pumpWidget(favoriteHost(theme));
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.text('Favorites'),
-      buttons: kSecondaryMouseButton,
-    );
+    await tester.tap(find.text('Favorites'), buttons: kSecondaryMouseButton);
     await tester.pumpAndSettle();
 
     expect(find.text('ADD SUBFOLDER'), findsOneWidget);
@@ -400,9 +394,8 @@ void main() {
     'no MoveNode dispatched',
     (tester) async {
       const folderNode = CollectionNodeEntity(id: 'folder-1', name: 'Folder');
-      when(
-        () => repo.getCollections(),
-      ).thenAnswer((_) async => const [folderNode]);
+      when(() => repo.getCollections())
+          .thenAnswer((_) async => const [folderNode]);
       final bloc = buildBloc()..add(const LoadCollections());
       addTearDown(bloc.close);
 
@@ -456,11 +449,9 @@ void main() {
         isFalse,
         reason: 'a foreign (tab) payload must not highlight a node target',
       );
-      expect(
-        bloc.state.collections,
-        const [folderNode],
-        reason: 'no MoveNode should have been dispatched',
-      );
+      expect(bloc.state.collections, const [
+        folderNode,
+      ], reason: 'no MoveNode should have been dispatched');
     },
   );
 
@@ -605,74 +596,68 @@ void main() {
     },
   );
 
-  testWidgets(
-    'dropping a node onto a folder row moves it into that folder',
-    (tester) async {
-      const folderNode = CollectionNodeEntity(id: 'f1', name: 'Folder1');
-      const draggedId = 'dragged';
-      final tree = <CollectionNodeEntity>[
-        folderNode,
-        const CollectionNodeEntity(
-          id: draggedId,
-          name: 'Dragged',
-          isFolder: false,
-          config: HttpRequestConfigEntity(id: draggedId),
-        ),
-      ];
-      when(() => repo.getCollections()).thenAnswer((_) async => tree);
-      final bloc = buildBloc()..add(const LoadCollections());
-      addTearDown(bloc.close);
+  testWidgets('dropping a node onto a folder row moves it into that folder', (
+    tester,
+  ) async {
+    const folderNode = CollectionNodeEntity(id: 'f1', name: 'Folder1');
+    const draggedId = 'dragged';
+    final tree = <CollectionNodeEntity>[
+      folderNode,
+      const CollectionNodeEntity(
+        id: draggedId,
+        name: 'Dragged',
+        isFolder: false,
+        config: HttpRequestConfigEntity(id: draggedId),
+      ),
+    ];
+    when(() => repo.getCollections()).thenAnswer((_) async => tree);
+    final bloc = buildBloc()..add(const LoadCollections());
+    addTearDown(bloc.close);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
-          home: Scaffold(
-            body: BlocProvider<CollectionsBloc>.value(
-              value: bloc,
-              child: const CollectionNodeRow(
-                node: folderNode,
-                isExpanded: false,
-                depth: 0,
-                onToggle: _noop,
-                rowWidth: 300,
-                rowHeight: 44,
-              ),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
+        home: Scaffold(
+          body: BlocProvider<CollectionsBloc>.value(
+            value: bloc,
+            child: const CollectionNodeRow(
+              node: folderNode,
+              isExpanded: false,
+              depth: 0,
+              onToggle: _noop,
+              rowWidth: 300,
+              rowHeight: 44,
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      final dragTarget = tester.widget<DragTarget<NodeDragData>>(
-        find.byType(DragTarget<NodeDragData>),
-      );
-      dragTarget.onAcceptWithDetails!(
-        DragTargetDetails<NodeDragData>(
-          data: const NodeDragData(draggedId),
-          offset: Offset.zero,
-        ),
-      );
-      // Let MoveNode emit, then fire the debounced-save timer so no timer is
-      // left pending at teardown.
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 3));
+    final dragTarget = tester.widget<DragTarget<NodeDragData>>(
+      find.byType(DragTarget<NodeDragData>),
+    );
+    dragTarget.onAcceptWithDetails!(
+      DragTargetDetails<NodeDragData>(
+        data: const NodeDragData(draggedId),
+        offset: Offset.zero,
+      ),
+    );
+    // Let MoveNode emit, then fire the debounced-save timer so no timer is
+    // left pending at teardown.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
 
-      final folder = bloc.state.collections.firstWhere((n) => n.id == 'f1');
-      expect(folder.children.map((c) => c.id), contains(draggedId));
-      expect(
-        bloc.state.collections.map((n) => n.id),
-        isNot(contains(draggedId)),
-      );
-    },
-  );
+    final folder = bloc.state.collections.firstWhere((n) => n.id == 'f1');
+    expect(folder.children.map((c) => c.id), contains(draggedId));
+    expect(bloc.state.collections.map((n) => n.id), isNot(contains(draggedId)));
+  });
 
   testWidgets(
     'a legal drag over a folder row highlights it and leaving clears it',
     (tester) async {
       const folderNode = CollectionNodeEntity(id: 'f1', name: 'Folder1');
-      when(
-        () => repo.getCollections(),
-      ).thenAnswer(
+      when(() => repo.getCollections()).thenAnswer(
         (_) async => const [
           folderNode,
           CollectionNodeEntity(
@@ -724,36 +709,35 @@ void main() {
     },
   );
 
-  testWidgets(
-    'phone width: long-pressing a row opens the node action sheet',
-    (tester) async {
-      tester.view.physicalSize = const Size(600, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('phone width: long-pressing a row opens the node action sheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(600, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      final tabs = MockTabsBloc();
-      addTearDown(tabs.close);
+    final bloc = buildBloc();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
 
-      await tester.pumpWidget(rowHostWithTabs(bloc, tabs, requestNode));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(rowHostWithTabs(bloc, tabs, requestNode));
+    await tester.pumpAndSettle();
 
-      // Phone rows are not draggable — long-press opens the action sheet.
-      expect(find.byType(Draggable<NodeDragData>), findsNothing);
+    // Phone rows are not draggable — long-press opens the action sheet.
+    expect(find.byType(Draggable<NodeDragData>), findsNothing);
 
-      await tester.longPress(find.text('GetUser'));
-      // Bounded pumps: let the bottom-sheet entrance animation run.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
-      await tester.pump(const Duration(milliseconds: 150));
-      await tester.pump(const Duration(milliseconds: 150));
+    await tester.longPress(find.text('GetUser'));
+    // Bounded pumps: let the bottom-sheet entrance animation run.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 150));
 
-      expect(find.text('MOVE TO...'), findsOneWidget);
-      expect(find.text('RENAME'), findsOneWidget);
-    },
-  );
+    expect(find.text('MOVE TO...'), findsOneWidget);
+    expect(find.text('RENAME'), findsOneWidget);
+  });
 
   testWidgets('dragging a row shows the drag feedback with the node name', (
     tester,

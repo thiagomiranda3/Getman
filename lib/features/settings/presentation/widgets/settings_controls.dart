@@ -1,15 +1,15 @@
 // Shared row layout and input lifecycle for settings panes. Numeric edits
 // commit on focus loss, submission or dismissal. Partial input stays local.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 
 class SettingsNumberField extends StatefulWidget {
-  const SettingsNumberField({
+  const new({
     required this.read,
     required this.update,
     this.fieldKey,
@@ -108,35 +108,18 @@ Widget settingsToggle(
   String? subtitle,
   Key? switchKey,
 }) {
-  final layout = context.appLayout;
-  // A transparency Material gives the row its own ink surface. Under the
-  // glass theme the dialog wraps its content in a frosted card (a colored
-  // DecoratedBox); Flutter 3.44 asserts when a ListTile's nearest background
-  // ancestor is that colored box rather than a Material.
-  return Material(
-    type: MaterialType.transparency,
-    child: ListTile(
-      contentPadding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
-      leading: icon == null ? null : Icon(icon, size: layout.iconSize),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: layout.fontSizeNormal,
-          fontWeight: context.appTypography.titleWeight,
-        ),
+  return SettingRow(
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    onTap: () => onChanged(!value),
+    trailing: KeyedSubtree(
+      key: switchKey,
+      child: context.appComponents.toggle(
+        context,
+        value: value,
+        onChanged: onChanged,
       ),
-      subtitle: subtitle == null
-          ? null
-          : Text(subtitle, style: TextStyle(fontSize: layout.fontSizeSmall)),
-      trailing: KeyedSubtree(
-        key: switchKey,
-        child: context.appComponents.toggle(
-          context,
-          value: value,
-          onChanged: onChanged,
-        ),
-      ),
-      onTap: () => onChanged(!value),
     ),
   );
 }
@@ -146,13 +129,14 @@ Widget settingsToggle(
 /// [subtitle], and an optional full-width [below] control (e.g. the proxy
 /// text field).
 class SettingRow extends StatelessWidget {
-  const SettingRow({
+  const new({
     required this.title,
     super.key,
     this.icon,
     this.subtitle,
     this.trailing,
     this.below,
+    this.onTap,
   });
 
   final String title;
@@ -160,49 +144,43 @@ class SettingRow extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final Widget? below;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.inputPadding,
-        vertical: layout.tabSpacing,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: layout.iconSize),
-                SizedBox(width: layout.tabSpacing),
-              ],
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeNormal,
-                    fontWeight: context.appTypography.titleWeight,
-                  ),
-                ),
-              ),
-              if (trailing != null) ...[
-                SizedBox(width: layout.tabSpacing),
-                trailing!,
-              ],
-            ],
+    // A transparent Material gives tiles their own ink on frosted surfaces.
+    final tile = Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
+        minLeadingWidth: layout.iconSize,
+        horizontalTitleGap: layout.controlSpacing,
+        leading: icon == null ? null : Icon(icon, size: layout.iconSize),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: layout.fontSizeNormal,
+            fontWeight: context.appTypography.titleWeight,
           ),
-          if (subtitle != null) ...[
-            SizedBox(height: layout.inputPaddingVertical),
-            Text(subtitle!, style: TextStyle(fontSize: layout.fontSizeSmall)),
-          ],
-          if (below != null) ...[
-            SizedBox(height: layout.tabSpacing),
-            below!,
-          ],
-        ],
+        ),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle!, style: TextStyle(fontSize: layout.fontSizeSmall)),
+        trailing: trailing,
+        onTap: onTap,
       ),
+    );
+    if (below == null) return tile;
+    return Column(
+      children: [
+        tile,
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
+          child: below,
+        ),
+        SizedBox(height: layout.tabSpacing),
+      ],
     );
   }
 }

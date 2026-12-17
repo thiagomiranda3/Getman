@@ -56,10 +56,7 @@ void main() {
   });
 
   test('applySelection preserves environments and warnings', () {
-    final full = ImportResult(
-      root: _root,
-      warnings: const ['w'],
-    );
+    final full = ImportResult(root: _root, warnings: const ['w']);
     final pruned = applySelection(full, {'l3'});
     expect(pruned.warnings, ['w']);
   });

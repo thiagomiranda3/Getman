@@ -10,50 +10,41 @@ import 'package:getman/core/network/dio_adapter_config_io.dart';
 
 void main() {
   group('client certificate failure signal', () {
-    test(
-      'a cert that fails to load records lastCertificateError and invokes '
-      'onCertificateError instead of failing silently',
-      () {
-        final dio = Dio();
-        final messages = <String>[];
+    test('a cert that fails to load records lastCertificateError and invokes '
+        'onCertificateError instead of failing silently', () {
+      final dio = Dio();
+      final messages = <String>[];
 
-        configureHttpAdapter(
-          dio,
-          verifySsl: true,
-          clientCertPath: '/nonexistent/client.pem',
-          clientKeyPath: '/nonexistent/client.key',
-          onCertificateError: messages.add,
-        );
+      configureHttpAdapter(
+        dio,
+        verifySsl: true,
+        clientCertPath: '/nonexistent/client.pem',
+        clientKeyPath: '/nonexistent/client.key',
+        onCertificateError: messages.add,
+      );
 
-        expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
-        expect(lastCertificateError, isNotNull);
-        expect(
-          lastCertificateError,
-          contains('Client certificate load failed'),
-        );
-        expect(messages, hasLength(1));
-        expect(messages.single, lastCertificateError);
-      },
-    );
+      expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
+      expect(lastCertificateError, isNotNull);
+      expect(lastCertificateError, contains('Client certificate load failed'));
+      expect(messages, hasLength(1));
+      expect(messages.single, lastCertificateError);
+    });
 
-    test(
-      'a configure without a cert clears a previously recorded error '
-      '(removing the broken config resets the signal)',
-      () {
-        final dio = Dio();
-        configureHttpAdapter(
-          dio,
-          verifySsl: true,
-          clientCertPath: '/nonexistent/client.pem',
-          clientKeyPath: '/nonexistent/client.key',
-        );
-        expect(lastCertificateError, isNotNull);
+    test('a configure without a cert clears a previously recorded error '
+        '(removing the broken config resets the signal)', () {
+      final dio = Dio();
+      configureHttpAdapter(
+        dio,
+        verifySsl: true,
+        clientCertPath: '/nonexistent/client.pem',
+        clientKeyPath: '/nonexistent/client.key',
+      );
+      expect(lastCertificateError, isNotNull);
 
-        configureHttpAdapter(dio, verifySsl: true);
+      configureHttpAdapter(dio, verifySsl: true);
 
-        expect(lastCertificateError, isNull);
-      },
-    );
+      expect(lastCertificateError, isNull);
+    });
 
     test('a cert path without a key path is treated as not configured '
         '(no error, no callback)', () {
@@ -71,24 +62,21 @@ void main() {
       expect(messages, isEmpty);
     });
 
-    test(
-      'buildConfiguredHttpClient records the failure too and still returns '
-      'a usable (cert-less) client',
-      () {
-        final messages = <String>[];
+    test('buildConfiguredHttpClient records the failure too and still returns '
+        'a usable (cert-less) client', () {
+      final messages = <String>[];
 
-        final client = buildConfiguredHttpClient(
-          verifySsl: true,
-          clientCertPath: '/nonexistent/client.pem',
-          clientKeyPath: '/nonexistent/client.key',
-          onCertificateError: messages.add,
-        );
+      final client = buildConfiguredHttpClient(
+        verifySsl: true,
+        clientCertPath: '/nonexistent/client.pem',
+        clientKeyPath: '/nonexistent/client.key',
+        onCertificateError: messages.add,
+      );
 
-        expect(lastCertificateError, isNotNull);
-        expect(messages, hasLength(1));
-        client.close(force: true);
-      },
-    );
+      expect(lastCertificateError, isNotNull);
+      expect(messages, hasLength(1));
+      client.close(force: true);
+    });
   });
 
   group('buildConfiguredHttpClient', () {

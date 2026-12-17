@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/mcp/domain/agent_commands.dart';
 import 'package:getman/features/mcp/domain/agent_edits.dart';
 import 'package:getman/features/mcp/domain/agent_server.dart';

@@ -1,15 +1,15 @@
 name: getman_lints_example
 description: >-
   Fixture package for getman_lints. Hosts files annotated with
-  `// expect_lint:` comments so custom_lint can verify each project-local rule
+  `// expect_lint:` comments so the fixture runner can verify each project-local rule
   fires exactly where expected. Not published; not part of the app.
 version: 0.1.0
 publish_to: none
 
 environment:
-  sdk: ^3.11.4
+  sdk: ^3.14.0
 
 dev_dependencies:
-  custom_lint: ^0.8.0
+  equatable: ^3.0.0
   getman_lints:
     path: ../

@@ -7,18 +7,16 @@ import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_r
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _Repository extends Mock implements BodyFieldDictionaryRepository {}
+class _Repository extends Mock implements BodyFieldDictionaryRepository;
 
 void main() {
   test('hydrates persisted names and publishes successful additions', () async {
     final repository = _Repository();
-    when(() => repository.entries).thenReturn(const [
-      BodyFieldEntry(name: 'name', usageCount: 2),
-    ]);
+    when(() => repository.entries)
+        .thenReturn(const [BodyFieldEntry(name: 'name', usageCount: 2)]);
     when(() => repository.recordUsage(any())).thenAnswer((_) async {
-      when(() => repository.entries).thenReturn(const [
-        BodyFieldEntry(name: 'name', usageCount: 3),
-      ]);
+      when(() => repository.entries)
+          .thenReturn(const [BodyFieldEntry(name: 'name', usageCount: 3)]);
     });
     final cubit = BodyFieldDictionaryCubit(repository);
     addTearDown(cubit.close);
@@ -38,9 +36,9 @@ void main() {
           fail = false;
           throw const PersistenceFailure('disk full');
         }
-        when(() => repository.entries).thenReturn(const [
-          BodyFieldEntry(name: 'recovered', usageCount: 1),
-        ]);
+        when(
+          () => repository.entries,
+        ).thenReturn(const [BodyFieldEntry(name: 'recovered', usageCount: 1)]);
       });
       final cubit = BodyFieldDictionaryCubit(repository);
       addTearDown(cubit.close);

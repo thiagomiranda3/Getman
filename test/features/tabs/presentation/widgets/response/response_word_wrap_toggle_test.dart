@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -6,6 +5,7 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -26,7 +26,7 @@ import 'package:re_editor/re_editor.dart';
 
 // Lightweight fake blocs that only expose `state`.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -37,7 +37,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc(super.initialState);
+  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -45,12 +45,12 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 }
 
 const _tabId = 'tab-wrap';
@@ -98,10 +98,7 @@ Future<void> _pump(
           isCompact: false,
         ),
         home: Scaffold(
-          body: ResponseBodyView(
-            tabId: _tabId,
-            responseController: controller,
-          ),
+          body: ResponseBodyView(tabId: _tabId, responseController: controller),
         ),
       ),
     ),
@@ -127,18 +124,12 @@ void main() {
     await _pump(tester, body: '{"a":1}');
     expect(_editorWrap(tester), isTrue, reason: 'default preserved: wrap on');
     expect(toggleFinder, findsOneWidget);
-    expect(
-      tester.widget<IconButton>(toggleFinder).tooltip,
-      'Word wrap: on',
-    );
+    expect(tester.widget<IconButton>(toggleFinder).tooltip, 'Word wrap: on');
 
     await tester.tap(toggleFinder);
     await tester.pumpAndSettle();
     expect(_editorWrap(tester), isFalse);
-    expect(
-      tester.widget<IconButton>(toggleFinder).tooltip,
-      'Word wrap: off',
-    );
+    expect(tester.widget<IconButton>(toggleFinder).tooltip, 'Word wrap: off');
 
     await tester.tap(toggleFinder);
     await tester.pumpAndSettle();

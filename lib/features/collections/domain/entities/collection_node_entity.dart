@@ -6,7 +6,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 
 class CollectionNodeEntity extends Equatable {
-  const CollectionNodeEntity({
+  const new({
     required this.id,
     required this.name,
     this.isFolder = true,

@@ -20,10 +20,11 @@ void main() {
       const Locale('en'),
     );
     expect(
-      resolveLanguage(
-        const [Locale('de'), Locale('pt', 'PT'), Locale('es', 'ES')],
-        supported,
-      ),
+      resolveLanguage(const [
+        Locale('de'),
+        Locale('pt', 'PT'),
+        Locale('es', 'ES'),
+      ], supported),
       const Locale('pt'),
     );
     expect(

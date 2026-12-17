@@ -7,27 +7,27 @@ import 'package:equatable/equatable.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 
 abstract class EnvironmentsEvent extends Equatable {
-  const EnvironmentsEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
 
 class LoadEnvironments extends EnvironmentsEvent {
-  const LoadEnvironments();
+  const new();
 }
 
 /// Carries the full entity (not just a name) so the dispatching widget knows
 /// the new environment's id up front — bloc state updates are asynchronous,
 /// so an id generated inside the handler would be unknowable at the call site.
 class AddEnvironment extends EnvironmentsEvent {
-  const AddEnvironment(this.environment);
+  const new(this.environment);
   final EnvironmentEntity environment;
   @override
   List<Object?> get props => [environment];
 }
 
 class UpdateEnvironment extends EnvironmentsEvent {
-  const UpdateEnvironment(this.environment, {this.previous});
+  const new(this.environment, {this.previous});
   final EnvironmentEntity environment;
   final EnvironmentEntity? previous;
   @override
@@ -40,7 +40,7 @@ class UpdateEnvironment extends EnvironmentsEvent {
 /// changes (two captures flushing in the same event-loop turn, or a keystroke
 /// in the open env editor) — the merge must read the live entity.
 class MergeEnvironmentVariables extends EnvironmentsEvent {
-  const MergeEnvironmentVariables(this.environmentId, this.variables);
+  const new(this.environmentId, this.variables);
   final String environmentId;
   final Map<String, String> variables;
   @override
@@ -48,14 +48,14 @@ class MergeEnvironmentVariables extends EnvironmentsEvent {
 }
 
 class DeleteEnvironment extends EnvironmentsEvent {
-  const DeleteEnvironment(this.id);
+  const new(this.id);
   final String id;
   @override
   List<Object?> get props => [id];
 }
 
 class ImportEnvironments extends EnvironmentsEvent {
-  const ImportEnvironments(this.environments);
+  const new(this.environments);
   final List<EnvironmentEntity> environments;
   @override
   List<Object?> get props => [environments];
@@ -63,7 +63,7 @@ class ImportEnvironments extends EnvironmentsEvent {
 
 /// Committed repository snapshot, including writes from script execution.
 class EnvironmentsChanged extends EnvironmentsEvent {
-  const EnvironmentsChanged(this.environments);
+  const new(this.environments);
   final List<EnvironmentEntity> environments;
   @override
   List<Object?> get props => [environments];

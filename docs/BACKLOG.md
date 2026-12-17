@@ -186,7 +186,7 @@ verification record for platform coverage. No Rules migration is provided.
   so the deferral is stale and the checks are actionable.
 - **Fix**: Add `dcm check-unused-code lib` and `dcm check-unused-files lib` as a
   CI step in `ci.yml` (same green/red reporting pattern as the existing
-  analyze/custom_lint/bloc_lint steps) and a guarded step in
+  analyze/architecture_lint/bloc_lint steps) and a guarded step in
   `.githooks/pre-commit` (skip with a clear message if `dcm` isn't installed
   locally, so the hook doesn't hard-fail on machines without it). Then run one
   cleanup pass over whatever the two checks surface — at minimum, either wire
@@ -238,7 +238,7 @@ them again, including under new names.
 1. **One concern per commit**, message `type(scope): summary`, end with
    `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
 2. **TDD for bugs**: write a failing test first, then fix.
-3. **Green between commits**: `fvm flutter analyze` + `fvm dart run custom_lint` +
+3. **Green between commits**: `fvm flutter analyze` + `fvm dart analyze --fatal-infos lib test integration_test` +
    `fvm dart run bloc_tools:bloc lint lib` all clean AND `fvm flutter test` 100%.
 4. **⚠️ `analyze` can give false passes** on generic-variance issues (it once
    accepted `Stream<Uint8List>.transform(Utf8Decoder)` that the CFE rejected).
@@ -246,5 +246,4 @@ them again, including under new names.
    `fvm flutter test` (CFE) or `fvm flutter build macos --debug` — not just analyze.
 5. Theme/atom mandates per `CLAUDE.md` §4.8/§6 (no hardcoded sizes/colors/radii;
    `showAppSnackBar`/`showAppSnackBarVia`, `ConfirmDialog`, `context.app*`).
-6. After any `@HiveType`/`@HiveField` change: `dart run build_runner build
-   --delete-conflicting-outputs`, then re-run analyze + tests.
+6. After any `@HiveType`/`@HiveField` change: `fvm dart run build_runner build`, then re-run analyze + tests.

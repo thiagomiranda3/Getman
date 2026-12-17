@@ -6,12 +6,12 @@
 // factories, pumpTab, openContextMenu) are deliberately duplicated here
 // rather than shared.
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
@@ -27,15 +27,15 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 /// Stub the panel reads so [LoadTabs] surfaces [tab] in the active panel.
 void _stubLoad(MockTabsRepository repo, HttpRequestTabEntity tab) {
@@ -91,12 +91,9 @@ void main() {
     when(() => tabsRepo.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => tabsRepo.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
-    when(
-      () => collectionsRepo.getCollections(),
-    ).thenAnswer((_) async => const []);
+    when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
+    when(() => collectionsRepo.getCollections())
+        .thenAnswer((_) async => const []);
     when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
   });
 
@@ -258,11 +255,9 @@ void main() {
         await tester.tap(find.text('CLOSE SAVED TABS'));
         await tester.pumpAndSettle();
 
-        expect(
-          tabsBloc.state.tabs.map((t) => t.tabId),
-          [dirty.tabId],
-          reason: 'the clean tab closed; the dirty tab was kept',
-        );
+        expect(tabsBloc.state.tabs.map((t) => t.tabId), [
+          dirty.tabId,
+        ], reason: 'the clean tab closed; the dirty tab was kept');
         expect(
           tabsBloc.canReopenClosedTab,
           isTrue,
@@ -431,89 +426,86 @@ void main() {
       },
     );
 
-    testWidgets(
-      'MOVE TO PANEL → NEW PANEL… moves the tab into a fresh panel',
-      (tester) async {
-        final tab1 = _linkedTab();
-        final tab2 = _emptyTab();
-        when(() => tabsRepo.getPanels()).thenAnswer(
-          (_) async => [
-            PanelEntity(
-              id: 'p1',
-              name: 'Panel 1',
-              tabs: [tab1],
-              activeTabId: tab1.tabId,
-            ),
-            PanelEntity(
-              id: 'p2',
-              name: 'Panel 2',
-              tabs: [tab2],
-              activeTabId: tab2.tabId,
-            ),
-          ],
-        );
-        when(() => tabsRepo.getActivePanelId()).thenAnswer((_) async => 'p1');
+    testWidgets('MOVE TO PANEL → NEW PANEL… moves the tab into a fresh panel', (
+      tester,
+    ) async {
+      final tab1 = _linkedTab();
+      final tab2 = _emptyTab();
+      when(() => tabsRepo.getPanels()).thenAnswer(
+        (_) async => [
+          PanelEntity(
+            id: 'p1',
+            name: 'Panel 1',
+            tabs: [tab1],
+            activeTabId: tab1.tabId,
+          ),
+          PanelEntity(
+            id: 'p2',
+            name: 'Panel 2',
+            tabs: [tab2],
+            activeTabId: tab2.tabId,
+          ),
+        ],
+      );
+      when(() => tabsRepo.getActivePanelId()).thenAnswer((_) async => 'p1');
 
-        final tabsBloc = TabsBloc(
-          repository: tabsRepo,
-          sendRequestUseCase: sendUseCase,
-        )..add(const LoadTabs());
-        await tabsBloc.stream.firstWhere(
-          (s) => !s.isLoading && s.tabs.isNotEmpty,
-        );
+      final tabsBloc = TabsBloc(
+        repository: tabsRepo,
+        sendRequestUseCase: sendUseCase,
+      )..add(const LoadTabs());
+      await tabsBloc.stream.firstWhere(
+        (s) => !s.isLoading && s.tabs.isNotEmpty,
+      );
 
-        final collectionsBloc = CollectionsBloc(
-          getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
-          saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
-          saveDebounce: const Duration(milliseconds: 5),
-        )..add(const ReplaceCollections([]));
-        await collectionsBloc.stream.first;
+      final collectionsBloc = CollectionsBloc(
+        getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
+        saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
+        saveDebounce: const Duration(milliseconds: 5),
+      )..add(const ReplaceCollections([]));
+      await collectionsBloc.stream.first;
 
-        addTearDown(tabsBloc.close);
-        addTearDown(collectionsBloc.close);
+      addTearDown(tabsBloc.close);
+      addTearDown(collectionsBloc.close);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: brutalistTheme(Brightness.light),
-            home: Scaffold(
-              body: MultiBlocProvider(
-                providers: [
-                  BlocProvider.value(value: tabsBloc),
-                  BlocProvider.value(value: collectionsBloc),
-                ],
-                child: RepositoryProvider<TabDirtyChecker>.value(
-                  value: const TabDirtyChecker(),
-                  child: Center(
-                    child: RequestTabChip(
-                      tabId: tab1.tabId,
-                      index: 0,
-                      isActive: true,
-                      onTap: () {},
-                      onClose: () async => true,
-                    ),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          home: Scaffold(
+            body: MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: tabsBloc),
+                BlocProvider.value(value: collectionsBloc),
+              ],
+              child: RepositoryProvider<TabDirtyChecker>.value(
+                value: const TabDirtyChecker(),
+                child: Center(
+                  child: RequestTabChip(
+                    tabId: tab1.tabId,
+                    index: 0,
+                    isActive: true,
+                    onTap: () {},
+                    onClose: () async => true,
                   ),
                 ),
               ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        await openContextMenu(tester);
-        await tester.tap(
-          find.byKey(const ValueKey('tab_context_move_to_panel')),
-        );
-        await tester.pumpAndSettle();
+      await openContextMenu(tester);
+      await tester.tap(find.byKey(const ValueKey('tab_context_move_to_panel')));
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('tab_move_to_new_panel')));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab_move_to_new_panel')));
+      await tester.pumpAndSettle();
 
-        expect(tabsBloc.state.panels, hasLength(3));
-        final newPanel = tabsBloc.state.panels.last;
-        expect(newPanel.tabs.single.tabId, tab1.tabId);
+      expect(tabsBloc.state.panels, hasLength(3));
+      final newPanel = tabsBloc.state.panels.last;
+      expect(newPanel.tabs.single.tabId, tab1.tabId);
 
-        await tester.pump(const Duration(seconds: 11));
-      },
-    );
+      await tester.pump(const Duration(seconds: 11));
+    });
   });
 }

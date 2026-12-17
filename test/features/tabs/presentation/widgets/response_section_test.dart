@@ -7,7 +7,6 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +15,7 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -49,22 +49,21 @@ import 'package:re_editor/re_editor.dart';
 // Mocks
 // ---------------------------------------------------------------------------
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 // A MockBloc for TabsBloc so we can seed arbitrary states (including
 // isSending: true) without going through LoadTabs (which resets isSending).
-class _MockTabsBloc extends MockBloc<TabsEvent, TabsState>
-    implements TabsBloc {}
+class _MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 // Minimal blocs so the response pane's Compare button (which reads
 // CollectionsBloc/HistoryBloc state in its builder) finds them in scope. Seeded
@@ -72,7 +71,7 @@ class _FakePanel extends Fake implements PanelEntity {}
 // correct state for these large-response/metadata tests.
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -80,7 +79,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 /// A [SettingsBloc] backed by a no-op save, seeded with [settings].
@@ -213,9 +212,8 @@ Future<void> pumpResponseSection(
 }) async {
   const tabId = 'sending_tab';
   final bloc = _MockTabsBloc();
-  when(() => bloc.state).thenReturn(
-    _sendingState(isSending: isSending, response: response),
-  );
+  when(() => bloc.state)
+      .thenReturn(_sendingState(isSending: isSending, response: response));
   // No events will be dispatched, so no stream stub is needed.
 
   final controller = CodeLineEditingController();
@@ -324,9 +322,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   // -------------------------------------------------------------------------
@@ -407,40 +403,37 @@ void main() {
   // -------------------------------------------------------------------------
   // Test 3: PRETTIFY ANYWAY switches to editor path (CodeEditor appears)
   // -------------------------------------------------------------------------
-  testWidgets(
-    'tapping PRETTIFY ANYWAY shows the CodeEditor',
-    (tester) async {
-      const tabId = 'tab3';
-      final body = _body(kLargeResponseViewerChars + 1);
-      final tab = _tabWithBody(tabId, body);
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
+  testWidgets('tapping PRETTIFY ANYWAY shows the CodeEditor', (tester) async {
+    const tabId = 'tab3';
+    final body = _body(kLargeResponseViewerChars + 1);
+    final tab = _tabWithBody(tabId, body);
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
 
-      final controller = CodeLineEditingController();
-      addTearDown(controller.dispose);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
 
-      await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
+    await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
 
-      // Sanity: we start in large mode.
-      expect(find.byType(LargeResponseTextView), findsOneWidget);
-      expect(find.byType(CodeEditor), findsNothing);
+    // Sanity: we start in large mode.
+    expect(find.byType(LargeResponseTextView), findsOneWidget);
+    expect(find.byType(CodeEditor), findsNothing);
 
-      // Tap PRETTIFY ANYWAY.
-      expect(find.text('PRETTIFY ANYWAY'), findsOneWidget);
-      await tester.tap(find.text('PRETTIFY ANYWAY'));
-      // runAsync lets the compute isolate message land before we pump frames.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
-      );
-      await _settleResponseWork(tester);
+    // Tap PRETTIFY ANYWAY.
+    expect(find.text('PRETTIFY ANYWAY'), findsOneWidget);
+    await tester.tap(find.text('PRETTIFY ANYWAY'));
+    // runAsync lets the compute isolate message land before we pump frames.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await _settleResponseWork(tester);
 
-      // After opt-in: CodeEditor should be visible.
-      expect(find.byType(CodeEditor), findsOneWidget);
+    // After opt-in: CodeEditor should be visible.
+    expect(find.byType(CodeEditor), findsOneWidget);
 
-      // The virtualized plain-text viewer should be gone.
-      expect(find.byType(LargeResponseTextView), findsNothing);
-    },
-  );
+    // The virtualized plain-text viewer should be gone.
+    expect(find.byType(LargeResponseTextView), findsNothing);
+  });
 
   // -------------------------------------------------------------------------
   // Test 3b: alwaysPrettifyLargeResponses auto-shows the editor for big bodies
@@ -814,33 +807,32 @@ void main() {
   // Test 9: a narrow response pane must not overflow the BODY toolbar
   // (the PRETTY/RAW toggle + copy/save/compare cluster share one row).
   // -------------------------------------------------------------------------
-  testWidgets(
-    'narrow response pane does not overflow the PRETTY/RAW toggle',
-    (tester) async {
-      const tabId = 'tab9';
-      // A small (sub-threshold) body keeps the BODY tab in small mode, where
-      // the PRETTY/RAW toggle row lives.
-      final tab = _tabWithBody(tabId, '{"a":1}');
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
-      final controller = CodeLineEditingController();
-      addTearDown(controller.dispose);
+  testWidgets('narrow response pane does not overflow the PRETTY/RAW toggle', (
+    tester,
+  ) async {
+    const tabId = 'tab9';
+    // A small (sub-threshold) body keeps the BODY tab in small mode, where
+    // the PRETTY/RAW toggle row lives.
+    final tab = _tabWithBody(tabId, '{"a":1}');
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
 
-      await _pump(
-        tester,
-        bloc: bloc,
-        tabId: tabId,
-        controller: controller,
-        width: 240,
-      );
+    await _pump(
+      tester,
+      bloc: bloc,
+      tabId: tabId,
+      controller: controller,
+      width: 240,
+    );
 
-      // The toggle is present...
-      expect(find.byKey(const ValueKey('body_toggle_PRETTY')), findsOneWidget);
-      expect(find.byKey(const ValueKey('body_toggle_RAW')), findsOneWidget);
-      // ...and nothing in the squeezed toolbar overflowed.
-      expect(tester.takeException(), isNull);
-    },
-  );
+    // The toggle is present...
+    expect(find.byKey(const ValueKey('body_toggle_PRETTY')), findsOneWidget);
+    expect(find.byKey(const ValueKey('body_toggle_RAW')), findsOneWidget);
+    // ...and nothing in the squeezed toolbar overflowed.
+    expect(tester.takeException(), isNull);
+  });
 
   // Test 9b: dragging the splitter past the point where the toggle and the
   // action cluster collide must reflow (toggle/cluster onto separate lines,

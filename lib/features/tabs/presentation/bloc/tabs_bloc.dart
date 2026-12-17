@@ -60,7 +60,7 @@ part 'package:getman/features/tabs/presentation/bloc/tab_moves.dart';
 part 'package:getman/features/tabs/presentation/bloc/tab_playground.dart';
 
 class TabsBloc extends Bloc<TabsEvent, TabsState> {
-  TabsBloc({
+  new({
     required this._repository,
     required this._sendRequestUseCase,
     this._executeRequestUseCase,
@@ -132,7 +132,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   Future<void> close() async {
     _requests.cancelAll();
     await _writes.close();
-    return super.close();
+    return await super.close();
   }
 
   Future<void> _onLoadTabs(LoadTabs event, Emitter<TabsState> emit) async {
@@ -274,9 +274,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final tab = state.findTab(event.tabId);
     if (tab == null || tab.collectionNodeId == null) return;
     _capture(tab);
-    emit(
-      state.withTab(tab.copyWith(config: event.savedConfig)),
-    );
+    emit(state.withTab(tab.copyWith(config: event.savedConfig)));
     _writes.schedule(event.tabId);
   }
 
@@ -324,10 +322,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     if (entry == null) return;
     emit(
       state.withTab(
-        tab.copyWith(
-          response: entry.response,
-          viewedHistoryEntryId: entry.id,
-        ),
+        tab.copyWith(response: entry.response, viewedHistoryEntryId: entry.id),
       ),
     );
     _writes.schedule(event.tabId);
@@ -342,9 +337,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   ) {
     final live = state.findTab(tabId);
     if (live == null) return;
-    emit(
-      state.withTab(transform(live)),
-    );
+    emit(state.withTab(transform(live)));
   }
 
   void _onCancelRequest(CancelRequest event, Emitter<TabsState> emit) {

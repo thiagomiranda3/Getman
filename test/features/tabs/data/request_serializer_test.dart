@@ -247,16 +247,12 @@ void main() {
     test(
       'multipart builds FormData with text fields and strips content type',
       () async {
-        final data =
-            await build(
-                  cfg(
-                    bodyType: BodyType.multipart,
-                    formFields: const [
-                      MultipartFieldEntity(name: 'field', value: 'v'),
-                    ],
-                  ),
-                )
-                as FormData;
+        final data = await build(
+          cfg(
+            bodyType: BodyType.multipart,
+            formFields: const [MultipartFieldEntity(name: 'field', value: 'v')],
+          ),
+        ) as FormData;
         expect(data.fields, hasLength(1));
         expect(data.fields.first.key, 'field');
         expect(data.fields.first.value, 'v');
@@ -270,20 +266,18 @@ void main() {
         ..writeAsStringSync('hello');
       addTearDown(() => file.existsSync() ? file.deleteSync() : null);
 
-      final data =
-          await build(
-                cfg(
-                  bodyType: BodyType.multipart,
-                  formFields: [
-                    MultipartFieldEntity(
-                      name: 'doc',
-                      isFile: true,
-                      filePath: file.path,
-                    ),
-                  ],
-                ),
-              )
-              as FormData;
+      final data = await build(
+        cfg(
+          bodyType: BodyType.multipart,
+          formFields: [
+            MultipartFieldEntity(
+              name: 'doc',
+              isFile: true,
+              filePath: file.path,
+            ),
+          ],
+        ),
+      ) as FormData;
 
       expect(data.files, hasLength(1));
       expect(data.files.first.key, 'doc');
@@ -297,21 +291,19 @@ void main() {
         ..writeAsBytesSync([1, 2, 3]);
       addTearDown(() => file.existsSync() ? file.deleteSync() : null);
 
-      final data =
-          await build(
-                cfg(
-                  bodyType: BodyType.multipart,
-                  formFields: [
-                    MultipartFieldEntity(
-                      name: 'img',
-                      isFile: true,
-                      filePath: file.path,
-                      contentType: 'image/png',
-                    ),
-                  ],
-                ),
-              )
-              as FormData;
+      final data = await build(
+        cfg(
+          bodyType: BodyType.multipart,
+          formFields: [
+            MultipartFieldEntity(
+              name: 'img',
+              isFile: true,
+              filePath: file.path,
+              contentType: 'image/png',
+            ),
+          ],
+        ),
+      ) as FormData;
 
       expect(data.files.first.value.contentType?.mimeType, 'image/png');
     });
@@ -372,58 +364,52 @@ void main() {
   });
 
   group('RequestSerializer.buildBody graphql', () {
-    test(
-      'builds the {query, variables} envelope as a pre-encoded JSON string '
-      'and forces application/json',
-      () async {
-        const config = HttpRequestConfigEntity(
-          id: 'g1',
-          bodyType: BodyType.graphql,
-          body: 'query { me { id } }',
-          graphqlVariables: '{"limit": 5}',
-          headers: {},
-        );
-        final headers = <String, String>{};
-        final data = await RequestSerializer.buildBody(
-          config: config,
-          headers: headers,
-          envVars: const {},
-        );
-        // A String, not a Map: Dio passes a String through verbatim regardless
-        // of content-type, while a Map gets form-urlencoded under any non-JSON
-        // Content-Type the user set (application/graphql, text/plain).
-        expect(data, isA<String>());
-        expect(jsonDecode(data as String), {
-          'query': 'query { me { id } }',
-          'variables': {'limit': 5},
-        });
-        expect(headers['Content-Type'], 'application/json');
-      },
-    );
+    test('builds the {query, variables} envelope as a pre-encoded JSON string '
+        'and forces application/json', () async {
+      const config = HttpRequestConfigEntity(
+        id: 'g1',
+        bodyType: BodyType.graphql,
+        body: 'query { me { id } }',
+        graphqlVariables: '{"limit": 5}',
+        headers: {},
+      );
+      final headers = <String, String>{};
+      final data = await RequestSerializer.buildBody(
+        config: config,
+        headers: headers,
+        envVars: const {},
+      );
+      // A String, not a Map: Dio passes a String through verbatim regardless
+      // of content-type, while a Map gets form-urlencoded under any non-JSON
+      // Content-Type the user set (application/graphql, text/plain).
+      expect(data, isA<String>());
+      expect(jsonDecode(data as String), {
+        'query': 'query { me { id } }',
+        'variables': {'limit': 5},
+      });
+      expect(headers['Content-Type'], 'application/json');
+    });
 
-    test(
-      'keeps a user-chosen non-JSON content type and still ships the '
-      'JSON envelope string',
-      () async {
-        const config = HttpRequestConfigEntity(
-          id: 'g5',
-          bodyType: BodyType.graphql,
-          body: 'query { x }',
-          headers: {},
-        );
-        final headers = <String, String>{'Content-Type': 'application/graphql'};
-        final data = await RequestSerializer.buildBody(
-          config: config,
-          headers: headers,
-          envVars: const {},
-        );
-        expect(headers['Content-Type'], 'application/graphql');
-        expect(jsonDecode(data as String), {
-          'query': 'query { x }',
-          'variables': <String, dynamic>{},
-        });
-      },
-    );
+    test('keeps a user-chosen non-JSON content type and still ships the '
+        'JSON envelope string', () async {
+      const config = HttpRequestConfigEntity(
+        id: 'g5',
+        bodyType: BodyType.graphql,
+        body: 'query { x }',
+        headers: {},
+      );
+      final headers = <String, String>{'Content-Type': 'application/graphql'};
+      final data = await RequestSerializer.buildBody(
+        config: config,
+        headers: headers,
+        envVars: const {},
+      );
+      expect(headers['Content-Type'], 'application/graphql');
+      expect(jsonDecode(data as String), {
+        'query': 'query { x }',
+        'variables': <String, dynamic>{},
+      });
+    });
 
     test('blank variables become an empty object', () async {
       const config = HttpRequestConfigEntity(

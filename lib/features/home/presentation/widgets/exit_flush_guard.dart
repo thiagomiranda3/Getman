@@ -20,7 +20,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 /// Widget-layer coordinator (same shape as `BranchSyncListener`): it reaches
 /// both blocs via `context.read`, keeping the blocs free of lifecycle wiring.
 class ExitFlushGuard extends StatefulWidget {
-  const ExitFlushGuard({required this.child, this.flushStorage, super.key});
+  const new({required this.child, this.flushStorage, super.key});
   final Widget child;
   final Future<void> Function()? flushStorage;
 

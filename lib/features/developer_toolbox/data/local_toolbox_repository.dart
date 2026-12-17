@@ -9,11 +9,11 @@ import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:uuid/uuid.dart';
 
 class LocalToolboxRepository implements ToolboxRepository {
-  const LocalToolboxRepository();
+  const new();
   @override
   Future<ToolResults> convert(ToolInput input) async {
     if (input.text.length + input.key.length > 64 * 1024) {
-      return compute(_convert, input, debugLabel: 'toolbox');
+      return await compute(_convert, input, debugLabel: 'toolbox');
     }
     return _convert(input);
   }

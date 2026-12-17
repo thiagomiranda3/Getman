@@ -4,3 +4,5 @@ output-dir: lib/l10n/generated
 output-localization-file: app_localizations.dart
 use-escaping: true
 format: true
+# gen-l10n emits the SDK delegate required by our current Material theme.
+header: "// ignore_for_file: deprecated_member_use"

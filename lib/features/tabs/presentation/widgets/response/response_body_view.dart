@@ -24,10 +24,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_utils.dart';
@@ -53,11 +53,7 @@ enum _BodyMode { pretty, raw, tree }
 /// BODY tab: thin dispatcher. Routes non-textual responses to
 /// [ResponseMediaPanel] and textual responses to [_TextualResponseBody].
 class ResponseBodyView extends StatelessWidget {
-  const ResponseBodyView({
-    required this.tabId,
-    required this.responseController,
-    super.key,
-  });
+  const new({required this.tabId, required this.responseController, super.key});
   final String tabId;
   final CodeLineEditingController responseController;
 
@@ -102,10 +98,7 @@ class ResponseBodyView extends StatelessWidget {
 /// viewer (unless the user opts into highlighting). TREE is only offered for
 /// JSON object/array bodies under the large threshold.
 class _TextualResponseBody extends StatefulWidget {
-  const _TextualResponseBody({
-    required this.tabId,
-    required this.responseController,
-  });
+  const new({required this.tabId, required this.responseController});
   final String tabId;
   final CodeLineEditingController responseController;
 
@@ -547,7 +540,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 }
 
 class _BodyModeToggle extends StatelessWidget {
-  const _BodyModeToggle({
+  const new({
     required this.mode,
     required this.treeEnabled,
     required this.onChanged,
@@ -611,10 +604,7 @@ class _BodyModeToggle extends StatelessWidget {
       ),
     );
     if (!enabled) {
-      return Tooltip(
-        message: context.l10n.treeHint,
-        child: seg,
-      );
+      return Tooltip(message: context.l10n.treeHint, child: seg);
     }
     return context.appDecoration.wrapInteractive(onTap: onTap, child: seg);
   }

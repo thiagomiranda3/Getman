@@ -26,7 +26,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 /// round-tripped — it is request-shaping user intent, not response cache —
 /// with empty values omitted so pre-B1 files do not churn.
 class WorkspaceCollectionSerializer {
-  WorkspaceCollectionSerializer._();
+  new _();
 
   static const int version = 1;
 

@@ -22,7 +22,7 @@ import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/acquire_oauth2_token.dart';
 
 class TabsRepositoryImpl implements TabsRepository {
-  TabsRepositoryImpl({
+  new({
     required this.networkService,
     this.oauth,
     TabsLocalDataSource? localDataSource,
@@ -155,7 +155,7 @@ class TabsRepositoryImpl implements TabsRepository {
         oauth: auth.type == AuthType.oauth2,
       );
     }
-    return networkService.request(
+    return await networkService.request(
       url: resolvedBase,
       method: config.method,
       queryParameters: queryMap,

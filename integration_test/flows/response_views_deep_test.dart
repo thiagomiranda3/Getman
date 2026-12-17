@@ -33,9 +33,8 @@ void main() {
     await sendTo($, server.url('/copyable'));
     await waitForStatus($, 200);
 
-    await $(
-      find.byTooltip('Copy response'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(find.byTooltip('Copy response'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
     // The native clipboard reply is asynchronous and need not schedule a frame
     // before pumpAndSettle returns. Wait for the user-visible acknowledgement.
     await $('Response copied').waitUntilVisible();

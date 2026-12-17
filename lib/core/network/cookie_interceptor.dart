@@ -11,7 +11,7 @@ import 'package:getman/core/network/cookie_store.dart';
 /// from responses. No-op on web, where the browser owns cookies and the XHR
 /// adapter forbids setting the `Cookie` header anyway.
 class CookieInterceptor extends Interceptor {
-  CookieInterceptor(this.store);
+  new(this.store);
   final CookieStore store;
 
   @override

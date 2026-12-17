@@ -22,7 +22,7 @@ HttpRequestTabEntity recordResponse(
       ),
       // Trim before touching bodies or allocating placeholder copies.
       for (final entry in tab.responseHistory.take(limit - 1))
-        saveLarge ? entry : _withoutLargeBody(entry),
+        if (saveLarge) entry else _withoutLargeBody(entry),
     ],
   ];
   return tab.copyWith(

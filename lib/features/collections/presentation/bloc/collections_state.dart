@@ -11,9 +11,9 @@ import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart'
 
 // _configById is a derived memoization cache (built from `collections`);
 // excluded from equality by design, so equality/immutability are unaffected.
-// ignore: must_be_immutable, equatable_props_complete
+// ignore: must_be_immutable, getman_lints/equatable_props_complete
 class CollectionsState extends Equatable {
-  CollectionsState({
+  new({
     this.collections = const [],
     this.library = const CollectionLibrary(),
     this.isLoading = false,

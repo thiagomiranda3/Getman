@@ -11,7 +11,7 @@ import 'package:getman/core/utils/url_query_utils.dart';
 enum PasteKind { url, curl, json, query, headers, bearer, environment, spec }
 
 class SmartPaste {
-  const SmartPaste(this.kind, this.text, [this.values = const {}]);
+  const new(this.kind, this.text, [this.values = const {}]);
   final PasteKind kind;
   final String text;
   final Map<String, String> values;
@@ -78,9 +78,8 @@ class SmartPaste {
         (RegExp('^[A-Z_][A-Z_0-9]*=').hasMatch(text) && !text.contains('&'))) {
       for (final line in lines) {
         if (line.startsWith('#')) continue;
-        final m = RegExp(
-          r'^(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$',
-        ).firstMatch(line);
+        final m = RegExp(r'^(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$')
+            .firstMatch(line);
         if (m == null) return null;
         var value = m[2]!;
         if (value.startsWith('"') || value.startsWith("'")) {

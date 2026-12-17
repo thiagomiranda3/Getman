@@ -9,9 +9,9 @@ import 'package:equatable/equatable.dart';
 
 // bodyBytes participates in equality via bodyBytes?.length in props; a full
 // multi-MB byte compare every rebuild is intentionally avoided.
-// ignore: equatable_props_complete
+// ignore: getman_lints/equatable_props_complete
 class HttpResponseEntity extends Equatable {
-  const HttpResponseEntity({
+  const new({
     required this.statusCode,
     required this.body,
     required this.headers,

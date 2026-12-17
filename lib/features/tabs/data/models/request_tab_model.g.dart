@@ -13,22 +13,61 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
   @override
   HttpRequestTabModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    final fields = <int, dynamic>{
-      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
-    };
+    dynamic field0,
+        field1,
+        field2,
+        field3,
+        field4,
+        field5,
+        field6,
+        field7,
+        field8,
+        field9,
+        field10,
+        field11;
+    for (var i = 0; i < numOfFields; i++) {
+      switch (reader.readByte()) {
+        case 0:
+          field0 = reader.read();
+        case 1:
+          field1 = reader.read();
+        case 2:
+          field2 = reader.read();
+        case 3:
+          field3 = reader.read();
+        case 4:
+          field4 = reader.read();
+        case 5:
+          field5 = reader.read();
+        case 6:
+          field6 = reader.read();
+        case 7:
+          field7 = reader.read();
+        case 8:
+          field8 = reader.read();
+        case 9:
+          field9 = reader.read();
+        case 10:
+          field10 = reader.read();
+        case 11:
+          field11 = reader.read();
+        default:
+          reader.read();
+      }
+    }
     return HttpRequestTabModel(
-      config: fields[0] as HttpRequestConfig,
-      responseBody: fields[1] as String?,
-      responseHeaders: (fields[2] as Map?)?.cast<String, String>(),
-      statusCode: (fields[3] as num?)?.toInt(),
-      durationMs: (fields[4] as num?)?.toInt(),
-      isSending: fields[5] == null ? false : fields[5] as bool,
-      isPinned: fields[10] == null ? false : fields[10] as bool,
-      timingUs: (fields[11] as List?)?.cast<int>(),
-      collectionNodeId: fields[6] as String?,
-      collectionName: fields[7] as String?,
-      tabId: fields[8] as String?,
-      responseHistory: (fields[9] as List?)?.cast<StoredResponseModel>(),
+      config: field0 as HttpRequestConfig,
+      responseBody: field1 as String?,
+      responseHeaders: (field2 as Map?)?.cast<String, String>(),
+      statusCode: (field3 as num?)?.toInt(),
+      durationMs: (field4 as num?)?.toInt(),
+      isSending: field5 == null ? false : field5 as bool,
+      isPinned: field10 == null ? false : field10 as bool,
+      timingUs: (field11 as List?)?.cast<int>(),
+      collectionNodeId: field6 as String?,
+      collectionName: field7 as String?,
+      tabId: field8 as String?,
+      responseHistory: (field9 as List?)?.cast<StoredResponseModel>(),
     );
   }
 

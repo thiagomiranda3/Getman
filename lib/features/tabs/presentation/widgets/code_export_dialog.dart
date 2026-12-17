@@ -3,11 +3,11 @@
 // snippet is runnable outside Getman.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
@@ -20,11 +20,7 @@ import 'package:getman/l10n/l10n.dart';
 /// substituted into URL / header values / auth / body, producing a runnable
 /// snippet. Unknown variables are left verbatim.
 class CodeExportDialog extends StatefulWidget {
-  const CodeExportDialog({
-    required this.config,
-    this.vars = const {},
-    super.key,
-  });
+  const new({required this.config, this.vars = const {}, super.key});
   final HttpRequestConfigEntity config;
 
   /// Active environment (+ collection) variables, exactly as the SEND path
@@ -51,11 +47,8 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
 
   late FutureOr<String> _snippet = _generate();
 
-  FutureOr<String> _generate() => generateRequestSnippet(
-    widget.config,
-    _target,
-    variables: widget.vars,
-  );
+  FutureOr<String> _generate() =>
+      generateRequestSnippet(widget.config, _target, variables: widget.vars);
 
   @override
   void didUpdateWidget(CodeExportDialog oldWidget) {

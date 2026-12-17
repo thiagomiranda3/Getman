@@ -4,8 +4,8 @@
 // identity scaffoldBackground (no ambient wallpaper — clean & flat visual
 // personality, no animated background per design).
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Clean & flat panel: rounded corners, a thin border, and a soft blurred drop
 /// shadow (no brutalist hard offset). Honors the optional [color],

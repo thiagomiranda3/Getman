@@ -2,10 +2,11 @@
 // while offstage; only source edits (not selection changes) update the tab.
 
 import 'dart:async';
-import 'package:flutter/material.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 import 'package:getman/features/scripting/domain/logic/script_snippets.dart';
@@ -50,7 +51,7 @@ CodeLineEditingController createScriptCodeController() =>
     );
 
 class ScriptsTabView extends StatefulWidget {
-  const ScriptsTabView({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
   @override
   State<ScriptsTabView> createState() => _ScriptsTabViewState();
@@ -169,7 +170,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
       // imported source in the other phase. Chain rapid edits behind the
       // previous approval instead of racing its asynchronous persistence.
       final previousApproval = previous.isEmpty
-          ? Future.value(true)
+          ? Future.syncValue(true)
           : pending?.configId == tab.config.id && pending?.scripts == previous
           ? pending!.approval
           : repository.isTrusted(tab.config.id, previous);
@@ -241,9 +242,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                 padding: EdgeInsets.all(context.appLayout.inputPadding),
                 child: Column(
                   children: [
-                    Text(
-                      context.l10n.scriptWarning,
-                    ),
+                    Text(context.l10n.scriptWarning),
                     TextButton(
                       onPressed: () async {
                         final tab = _tab;
@@ -296,7 +295,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                             _lastAuthored = (
                               configId: tab.config.id,
                               scripts: scripts,
-                              approval: Future.value(true),
+                              approval: Future.syncValue(true),
                             );
                             _sync();
                           }
@@ -364,16 +363,13 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                   ))
                     DropdownMenuItem(
                       value: snippet,
-                      child: Text(
-                        switch (snippet.id) {
-                          'jwt-session' => context.l10n.jwtSession,
-                          'capture-token' => context.l10n.captureToken,
-                          'response-tests' => context.l10n.checkResponse,
-                          'capture-header' => context.l10n.captureHeader,
-                          _ => snippet.title,
-                        },
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: Text(switch (snippet.id) {
+                        'jwt-session' => context.l10n.jwtSession,
+                        'capture-token' => context.l10n.captureToken,
+                        'response-tests' => context.l10n.checkResponse,
+                        'capture-header' => context.l10n.captureHeader,
+                        _ => snippet.title,
+                      }, overflow: TextOverflow.ellipsis),
                     ),
                 ],
                 onChanged: (value) => setState(() {

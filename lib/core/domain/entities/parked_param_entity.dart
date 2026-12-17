@@ -11,11 +11,7 @@ import 'package:equatable/equatable.dart';
 /// here with the [rowIndex] it re-inserts at when re-enabled. [rowIndex] is
 /// clamped by the consumer at re-insert time, so stale indices are safe.
 class ParkedParamEntity extends Equatable {
-  const ParkedParamEntity({
-    required this.key,
-    required this.value,
-    required this.rowIndex,
-  });
+  const new({required this.key, required this.value, required this.rowIndex});
   final String key;
   final String value;
   final int rowIndex;

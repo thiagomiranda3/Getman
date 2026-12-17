@@ -9,7 +9,7 @@ import 'package:getman/core/utils/apidoc/api_doc.dart';
 
 /// Renders an [ApiDoc] as a human-readable Markdown API reference.
 class MarkdownDocSerializer {
-  MarkdownDocSerializer._();
+  new _();
 
   static const _encoder = JsonEncoder.withIndent('  ');
 

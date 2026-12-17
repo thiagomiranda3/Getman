@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +6,7 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -30,7 +30,7 @@ import 'package:re_editor/re_editor.dart';
 // Lightweight fake blocs that only expose `state`. The pushable ones let a
 // test simulate a re-send / setting flip after the initial pump.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   void push(TabsState next) => emit(next);
 
@@ -43,7 +43,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc(super.initialState);
+  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -51,12 +51,12 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 
   void push(SettingsState next) => emit(next);
 }
@@ -111,10 +111,7 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
           isCompact: false,
         ),
         home: Scaffold(
-          body: ResponseBodyView(
-            tabId: _tabId,
-            responseController: controller,
-          ),
+          body: ResponseBodyView(tabId: _tabId, responseController: controller),
         ),
       ),
     ),
@@ -173,9 +170,7 @@ void main() {
   group('Copy during JSON formatting', () {
     testWidgets(
       'copies current raw response before initial formatting finishes',
-      (
-        tester,
-      ) async {
+      (tester) async {
         final controller = CodeLineEditingController();
         addTearDown(controller.dispose);
         final clips = _mockClipboard(tester);
@@ -374,38 +369,31 @@ void main() {
       expect(find.text('first'), findsNothing);
     });
 
-    testWidgets(
-      'a content-type flip to image reroutes to the media panel '
-      'even when body text and bytes identity are unchanged',
-      (tester) async {
-        final controller = CodeLineEditingController();
-        addTearDown(controller.dispose);
-        final blocs = await _pump(
-          tester,
-          body: 'hello',
-          controller: controller,
-        );
-        expect(find.byType(JsonCodeEditor), findsOneWidget);
+    testWidgets('a content-type flip to image reroutes to the media panel '
+        'even when body text and bytes identity are unchanged', (tester) async {
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      final blocs = await _pump(tester, body: 'hello', controller: controller);
+      expect(find.byType(JsonCodeEditor), findsOneWidget);
 
-        // Same body string, same (null) bodyBytes identity — only the
-        // content-type header changes. The buildWhen gate must still fire.
-        blocs.tabs.push(
-          TabsState(
-            tabs: [
-              _tabWith('hello', headers: const {'content-type': 'image/png'}),
-            ],
-          ),
-        );
-        await _settleResponseWork(tester);
+      // Same body string, same (null) bodyBytes identity — only the
+      // content-type header changes. The buildWhen gate must still fire.
+      blocs.tabs.push(
+        TabsState(
+          tabs: [
+            _tabWith('hello', headers: const {'content-type': 'image/png'}),
+          ],
+        ),
+      );
+      await _settleResponseWork(tester);
 
-        expect(
-          find.byKey(const ValueKey('media_preview_placeholder')),
-          findsOneWidget,
-          reason: 'image content-type without live bytes → media placeholder',
-        );
-        expect(find.byType(JsonCodeEditor), findsNothing);
-      },
-    );
+      expect(
+        find.byKey(const ValueKey('media_preview_placeholder')),
+        findsOneWidget,
+        reason: 'image content-type without live bytes → media placeholder',
+      );
+      expect(find.byType(JsonCodeEditor), findsNothing);
+    });
 
     testWidgets(
       'flipping alwaysPrettifyLargeResponses re-renders the current body '
@@ -428,9 +416,7 @@ void main() {
         expect(find.byType(JsonCodeEditor), findsOneWidget);
         expect(find.byType(LargeResponseTextView), findsNothing);
 
-        blocs.settings.push(
-          const SettingsState(settings: SettingsEntity()),
-        );
+        blocs.settings.push(const SettingsState(settings: SettingsEntity()));
         await _settleResponseWork(tester);
         expect(find.byType(LargeResponseTextView), findsOneWidget);
         expect(find.byType(JsonCodeEditor), findsNothing);
@@ -478,9 +464,7 @@ void main() {
 
     testWidgets(
       'plain preview never lays out the entire preview as one paragraph',
-      (
-        tester,
-      ) async {
+      (tester) async {
         final controller = CodeLineEditingController();
         addTearDown(controller.dispose);
         await _pump(
@@ -602,20 +586,14 @@ void main() {
       );
     });
 
-    testWidgets(
-      'no prettify-cap note when the setting is off',
-      (tester) async {
-        final controller = CodeLineEditingController();
-        addTearDown(controller.dispose);
-        final huge = 'x' * (kMaxHighlightChars + 10);
-        await _pump(tester, body: huge, controller: controller);
+    testWidgets('no prettify-cap note when the setting is off', (tester) async {
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      final huge = 'x' * (kMaxHighlightChars + 10);
+      await _pump(tester, body: huge, controller: controller);
 
-        expect(
-          find.byKey(const ValueKey('prettify_cap_note')),
-          findsNothing,
-        );
-      },
-    );
+      expect(find.byKey(const ValueKey('prettify_cap_note')), findsNothing);
+    });
 
     testWidgets('PRETTIFY ANYWAY under the cap opts into the editor', (
       tester,

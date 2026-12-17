@@ -2,10 +2,10 @@
 // UpdateEnvironment; adding a variable round-trips through KeyValueListEditor;
 // marking a key secret adds it to secretKeys.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
@@ -14,8 +14,7 @@ import 'package:getman/features/environments/presentation/bloc/environments_bloc
 import 'package:getman/features/environments/presentation/widgets/environment_editor.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockEnvironmentsRepository extends Mock
-    implements EnvironmentsRepository {}
+class MockEnvironmentsRepository extends Mock implements EnvironmentsRepository;
 
 EnvironmentsBloc _makeBloc(
   MockEnvironmentsRepository repo,
@@ -60,9 +59,8 @@ void main() {
   setUp(() {
     repo = MockEnvironmentsRepository();
     when(() => repo.putEnvironment(any())).thenAnswer((_) async {});
-    when(
-      () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
-    ).thenAnswer((_) async {});
+    when(() => repo.updateEnvironment(any(), previous: any(named: 'previous')))
+        .thenAnswer((_) async {});
     when(() => repo.deleteEnvironment(any())).thenAnswer((_) async {});
     when(() => repo.saveEnvironments(any())).thenAnswer((_) async {});
   });
@@ -103,25 +101,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'clearing the name field does not dispatch an empty-name '
-    'UpdateEnvironment',
-    (tester) async {
-      final env = EnvironmentEntity(id: 'e1', name: 'Production');
-      final bloc = _makeBloc(repo, [env]);
-      addTearDown(bloc.close);
+  testWidgets('clearing the name field does not dispatch an empty-name '
+      'UpdateEnvironment', (tester) async {
+    final env = EnvironmentEntity(id: 'e1', name: 'Production');
+    final bloc = _makeBloc(repo, [env]);
+    addTearDown(bloc.close);
 
-      await _pump(tester, bloc: bloc, environment: env);
+    await _pump(tester, bloc: bloc, environment: env);
 
-      final nameField = find.byKey(const ValueKey('env_name_field'));
-      await tester.enterText(nameField, '');
-      await tester.pump(const Duration(milliseconds: 50));
+    final nameField = find.byKey(const ValueKey('env_name_field'));
+    await tester.enterText(nameField, '');
+    await tester.pump(const Duration(milliseconds: 50));
 
-      verifyNever(() => repo.putEnvironment(any()));
-      expect(bloc.state.environments.first.name, 'Production');
-      expect(tester.takeException(), isNull);
-    },
-  );
+    verifyNever(() => repo.putEnvironment(any()));
+    expect(bloc.state.environments.first.name, 'Production');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'losing focus with an empty name field restores the last persisted name',
@@ -144,42 +139,39 @@ void main() {
     },
   );
 
-  testWidgets(
-    'typing into the trailing empty row adds a variable and '
-    'dispatches UpdateEnvironment',
-    (tester) async {
-      final env = EnvironmentEntity(id: 'e1', name: 'Dev');
-      final bloc = _makeBloc(repo, [env]);
-      addTearDown(bloc.close);
+  testWidgets('typing into the trailing empty row adds a variable and '
+      'dispatches UpdateEnvironment', (tester) async {
+    final env = EnvironmentEntity(id: 'e1', name: 'Dev');
+    final bloc = _makeBloc(repo, [env]);
+    addTearDown(bloc.close);
 
-      await _pump(tester, bloc: bloc, environment: env);
+    await _pump(tester, bloc: bloc, environment: env);
 
-      // The editor starts with one empty trailing row (the add-row affordance):
-      // key at index 0 (fieldPrefix='env_var' so key = 'env_var_key_0').
-      final keyField = find.byKey(const ValueKey('env_var_key_0'));
-      expect(keyField, findsOneWidget);
+    // The editor starts with one empty trailing row (the add-row affordance):
+    // key at index 0 (fieldPrefix='env_var' so key = 'env_var_key_0').
+    final keyField = find.byKey(const ValueKey('env_var_key_0'));
+    expect(keyField, findsOneWidget);
 
-      await tester.enterText(keyField, 'BASE_URL');
-      await tester.pump(const Duration(milliseconds: 50));
+    await tester.enterText(keyField, 'BASE_URL');
+    await tester.pump(const Duration(milliseconds: 50));
 
-      // Typing a non-empty key into the trailing row causes a new trailing row
-      // to appear. Now set the value.
-      final valField = find.byKey(const ValueKey('env_var_val_0'));
-      expect(valField, findsOneWidget);
-      await tester.enterText(valField, 'https://api.dev');
-      await tester.pump(const Duration(milliseconds: 50));
+    // Typing a non-empty key into the trailing row causes a new trailing row
+    // to appear. Now set the value.
+    final valField = find.byKey(const ValueKey('env_var_val_0'));
+    expect(valField, findsOneWidget);
+    await tester.enterText(valField, 'https://api.dev');
+    await tester.pump(const Duration(milliseconds: 50));
 
-      await untilCalled(
-        () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
-      );
+    await untilCalled(
+      () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
+    );
 
-      expect(
-        bloc.state.environments.first.variables,
-        containsPair('BASE_URL', 'https://api.dev'),
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(
+      bloc.state.environments.first.variables,
+      containsPair('BASE_URL', 'https://api.dev'),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'secret lock toggle adds key to secretKeys in UpdateEnvironment',
@@ -327,10 +319,7 @@ void main() {
       );
 
       final updated = bloc.state.environments.first;
-      expect(
-        updated.variables.keys.toList(),
-        ['TOKEN', 'TOKEN-copy', 'HOST'],
-      );
+      expect(updated.variables.keys.toList(), ['TOKEN', 'TOKEN-copy', 'HOST']);
       expect(updated.variables['TOKEN-copy'], 'abc');
       expect(
         updated.secretKeys,

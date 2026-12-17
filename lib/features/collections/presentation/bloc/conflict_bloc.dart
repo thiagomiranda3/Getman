@@ -23,7 +23,7 @@ const _missingIdentityMessage =
 /// rebase is left paused — never auto-aborted — so the user never loses
 /// work to a swallowed failure.
 class ConflictBloc extends Bloc<ConflictEvent, ConflictState> {
-  ConflictBloc({required this._service}) : super(const ConflictState()) {
+  new({required this._service}) : super(const ConflictState()) {
     on<LoadConflicts>(_onLoad);
     on<ResolveAndContinue>(_onResolveAndContinue);
     on<AbortRebase>(_onAbort);
@@ -93,9 +93,7 @@ class ConflictBloc extends Bloc<ConflictEvent, ConflictState> {
           ),
         );
       } else {
-        emit(
-          state.copyWith(status: ConflictStatus.error, errorMessage: '$e'),
-        );
+        emit(state.copyWith(status: ConflictStatus.error, errorMessage: '$e'));
       }
     }
   }

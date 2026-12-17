@@ -13,15 +13,12 @@ void main() {
       expect(await JsonUtils.prettify(''), '');
     });
 
-    test(
-      'short-circuits non-JSON: HTML body returned verbatim without '
-      'modification',
-      () async {
-        const html = '<!DOCTYPE html><html><body>Hello</body></html>';
-        final result = await JsonUtils.prettify(html);
-        expect(result, html);
-      },
-    );
+    test('short-circuits non-JSON: HTML body returned verbatim without '
+        'modification', () async {
+      const html = '<!DOCTYPE html><html><body>Hello</body></html>';
+      final result = await JsonUtils.prettify(html);
+      expect(result, html);
+    });
 
     test(
       'short-circuits non-JSON: plain-text body returned verbatim',
@@ -32,15 +29,12 @@ void main() {
       },
     );
 
-    test(
-      'short-circuits non-JSON: body with leading whitespace before '
-      'non-JSON char',
-      () async {
-        const text = '   some plain text';
-        final result = await JsonUtils.prettify(text);
-        expect(result, text);
-      },
-    );
+    test('short-circuits non-JSON: body with leading whitespace before '
+        'non-JSON char', () async {
+      const text = '   some plain text';
+      final result = await JsonUtils.prettify(text);
+      expect(result, text);
+    });
 
     test('JSON object is prettified', () async {
       const compact = '{"a":1,"b":2}';
@@ -66,18 +60,15 @@ void main() {
       },
     );
 
-    test(
-      'non-JSON body starting with [ is returned verbatim '
-      '(e.g. the over-1-MB placeholder)',
-      () async {
-        // Regression: this string defeats the {/[ short-circuit, reaches the
-        // parser, and used to spam the console with a FormatException log.
-        const placeholder =
-            '[response body over 1 MB was not persisted — re-send the request]';
-        final result = await JsonUtils.prettify(placeholder);
-        expect(result, placeholder);
-      },
-    );
+    test('non-JSON body starting with [ is returned verbatim '
+        '(e.g. the over-1-MB placeholder)', () async {
+      // Regression: this string defeats the {/[ short-circuit, reaches the
+      // parser, and used to spam the console with a FormatException log.
+      const placeholder =
+          '[response body over 1 MB was not persisted — re-send the request]';
+      final result = await JsonUtils.prettify(placeholder);
+      expect(result, placeholder);
+    });
   });
 
   group('JsonUtils.prettify — lexeme-preserving reindent (I4)', () {
@@ -110,21 +101,18 @@ void main() {
       expect(result, '[\n    0.30000000000000004\n]');
     });
 
-    test(
-      'a unicode escape inside a string is preserved verbatim (not decoded '
-      'to the raw character)',
-      () async {
-        // Built via char codes to sidestep source-encoding ambiguity:
-        // `escape` is the six chars backslash u 0 0 e 9; `decoded` is 'é'.
-        final escape = '${String.fromCharCode(0x5c)}u00e9';
-        final decoded = String.fromCharCode(0xe9);
-        final result = await JsonUtils.prettify('{"name":"$escape"}');
-        expect(result, contains(escape));
-        // The decoded character form must NOT appear.
-        expect(result, isNot(contains(decoded)));
-        expect(result, '{\n    "name": "$escape"\n}');
-      },
-    );
+    test('a unicode escape inside a string is preserved verbatim (not decoded '
+        'to the raw character)', () async {
+      // Built via char codes to sidestep source-encoding ambiguity:
+      // `escape` is the six chars backslash u 0 0 e 9; `decoded` is 'é'.
+      final escape = '${String.fromCharCode(0x5c)}u00e9';
+      final decoded = String.fromCharCode(0xe9);
+      final result = await JsonUtils.prettify('{"name":"$escape"}');
+      expect(result, contains(escape));
+      // The decoded character form must NOT appear.
+      expect(result, isNot(contains(decoded)));
+      expect(result, '{\n    "name": "$escape"\n}');
+    });
 
     test('a raw non-ASCII character is preserved (not escaped)', () async {
       final char = String.fromCharCode(0xe9); // 'é'
@@ -141,25 +129,18 @@ void main() {
       () async {
         final result = await JsonUtils.prettify(r'{"a":"say \"hi\" \\ bye"}');
         expect(result, contains(r'say \"hi\" \\ bye'));
-        expect(
-          result,
-          '{\n    "a": ${r'"say \"hi\" \\ bye"'}\n}',
-        );
+        expect(result, '{\n    "a": ${r'"say \"hi\" \\ bye"'}\n}');
       },
     );
 
-    test(
-      'normal nested JSON indents identically to the pre-rewrite '
-      'JsonEncoder.withIndent("    ") output',
-      () async {
-        const input = '{"a":1,"b":[1,2,{"c":true}],"d":{"e":"f"}}';
-        final expected = const JsonEncoder.withIndent(
-          '    ',
-        ).convert(json.decode(input));
-        final result = await JsonUtils.prettify(input);
-        expect(result, expected);
-      },
-    );
+    test('normal nested JSON indents identically to the pre-rewrite '
+        'JsonEncoder.withIndent("    ") output', () async {
+      const input = '{"a":1,"b":[1,2,{"c":true}],"d":{"e":"f"}}';
+      final expected = const JsonEncoder.withIndent('    ')
+          .convert(json.decode(input));
+      final result = await JsonUtils.prettify(input);
+      expect(result, expected);
+    });
 
     test('empty object and array stay on one line', () async {
       expect(await JsonUtils.prettify('{}'), '{}');

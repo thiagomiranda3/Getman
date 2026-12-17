@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -6,6 +5,7 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -27,7 +27,7 @@ import 'package:re_editor/re_editor.dart';
 // Lightweight fake blocs that only expose `state` — the widget reads state via
 // context.read<...>() / BlocBuilder and never dispatches events here.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -38,7 +38,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc(super.initialState);
+  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -46,12 +46,12 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 }
 
 const _tabId = 'tab-lazy-tree';
@@ -113,10 +113,7 @@ Future<void> pumpResponseBodyView(
           isCompact: false,
         ),
         home: Scaffold(
-          body: ResponseBodyView(
-            tabId: _tabId,
-            responseController: controller,
-          ),
+          body: ResponseBodyView(tabId: _tabId, responseController: controller),
         ),
       ),
     ),
@@ -148,27 +145,26 @@ Future<void> _settleResponseWork(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets(
-    'TREE is enabled for a JSON-object body and decodes on tap',
-    (tester) async {
-      await pumpResponseBodyView(tester, body: '{"a":1,"b":2}');
+  testWidgets('TREE is enabled for a JSON-object body and decodes on tap', (
+    tester,
+  ) async {
+    await pumpResponseBodyView(tester, body: '{"a":1,"b":2}');
 
-      // TREE segment is present and enabled (not wrapped in a Tooltip).
-      final treeFinder = find.byKey(const ValueKey('body_toggle_TREE'));
-      expect(treeFinder, findsOneWidget);
-      expect(
-        find.ancestor(of: treeFinder, matching: find.byType(Tooltip)),
-        findsNothing,
-        reason: 'enabled TREE must not be wrapped in a Tooltip',
-      );
+    // TREE segment is present and enabled (not wrapped in a Tooltip).
+    final treeFinder = find.byKey(const ValueKey('body_toggle_TREE'));
+    expect(treeFinder, findsOneWidget);
+    expect(
+      find.ancestor(of: treeFinder, matching: find.byType(Tooltip)),
+      findsNothing,
+      reason: 'enabled TREE must not be wrapped in a Tooltip',
+    );
 
-      await tester.tap(treeFinder);
-      await _settleResponseWork(tester);
+    await tester.tap(treeFinder);
+    await _settleResponseWork(tester);
 
-      // A tree row for key "a" is rendered (decode happened lazily on tap).
-      expect(find.text('a'), findsOneWidget);
-    },
-  );
+    // A tree row for key "a" is rendered (decode happened lazily on tap).
+    expect(find.text('a'), findsOneWidget);
+  });
 
   testWidgets('non-JSON body leaves TREE disabled', (tester) async {
     await pumpResponseBodyView(tester, body: 'plain text, not json');

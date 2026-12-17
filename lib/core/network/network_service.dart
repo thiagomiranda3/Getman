@@ -49,7 +49,7 @@ part 'package:getman/core/network/redirect_chain.dart';
 part 'package:getman/core/network/response_reader.dart';
 
 class NetworkService {
-  NetworkService({
+  new({
     required this._dio,
     this._maxResponseBytes = kMaxRenderableResponseBytes,
     this._contentDecoder = decodeContentEncoding,
@@ -216,6 +216,7 @@ class NetworkService {
           e.message ?? 'Send timeout',
           type: NetworkFailureType.sendTimeout,
         );
+      case DioExceptionType.transformTimeout:
       case DioExceptionType.receiveTimeout:
         return NetworkFailure(
           e.message ?? 'Receive timeout',

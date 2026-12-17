@@ -2,11 +2,11 @@
 // delta via onUpdate and commits via onEnd, which also fires on a
 // contested-drag cancel so the caller's local split-ratio override doesn't
 // shadow the persisted value for the rest of the session.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 class Splitter extends StatelessWidget {
-  const Splitter({
+  const new({
     required this.isVertical,
     required this.onUpdate,
     super.key,

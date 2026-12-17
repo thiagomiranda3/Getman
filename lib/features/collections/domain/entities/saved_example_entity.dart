@@ -10,7 +10,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 /// response immediately. Examples are kept separate from a node's `children` so
 /// tree-walk logic (sort/findNode/drag-drop/export) never sees them.
 class SavedExampleEntity extends Equatable {
-  const SavedExampleEntity({
+  const new({
     required this.id,
     required this.name,
     required this.capturedAt,

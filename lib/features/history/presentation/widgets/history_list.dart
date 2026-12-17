@@ -13,14 +13,15 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/hover_highlight.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/features/history/domain/logic/history_day_grouper.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -32,7 +33,7 @@ import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
 class HistoryList extends StatefulWidget {
-  const HistoryList({super.key});
+  const new({super.key});
 
   @override
   State<HistoryList> createState() => _HistoryListState();
@@ -272,64 +273,30 @@ class _HistoryListState extends State<HistoryList> {
 
   /// First-run guidance — styled like the collections tree's empty state
   /// (icon + caps title + sentence subtitle), with a distinct icon/copy.
-  Widget _buildFirstRunEmptyState(BuildContext context) {
-    final layout = context.appLayout;
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(layout.pagePadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.history_toggle_off,
-              size: layout.iconSize * 2,
-              color: theme.dividerColor,
-            ),
-            SizedBox(height: layout.sectionSpacing),
-            Text(
-              context.l10n.noRequests,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-            SizedBox(height: layout.tabSpacing),
-            Text(
-              context.l10n.historyHint,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.bodyWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildFirstRunEmptyState(BuildContext context) => PaneEmptyState(
+    icon: Icons.history_toggle_off,
+    title: context.l10n.noRequests,
+    hint: context.l10n.historyHint,
+  );
 }
 
 /// Sealed union for the flattened, lazily-built list: a day header or an
 /// entry (mirrors collections_list.dart's _TreeItem pattern).
-sealed class _HistoryRow {}
+sealed class _HistoryRow;
 
 class _HeaderRow extends _HistoryRow {
-  _HeaderRow(this.label);
+  new(this.label);
   final String label;
 }
 
 class _EntryRow extends _HistoryRow {
-  _EntryRow(this.config);
+  new(this.config);
   final HttpRequestConfigEntity config;
 }
 
 /// One day-group header (TODAY / YESTERDAY / 'MON, JUL 20' / EARLIER).
 class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.label, super.key});
+  const new({required this.label, super.key});
   final String label;
 
   @override
@@ -359,7 +326,7 @@ class _DayHeader extends StatelessWidget {
 }
 
 class _HistoryItemWidget extends StatefulWidget {
-  const _HistoryItemWidget({
+  const new({
     required this.config,
     required this.onTap,
     required this.onDelete,

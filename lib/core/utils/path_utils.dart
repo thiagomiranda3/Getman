@@ -4,7 +4,7 @@
 /// Filesystem path helpers that work for both POSIX (`/`) and Windows (`\`)
 /// separators — Getman runs on macOS, Linux and Windows.
 class PathUtils {
-  PathUtils._();
+  new _();
 
   static final RegExp _sep = RegExp(r'[/\\]');
 

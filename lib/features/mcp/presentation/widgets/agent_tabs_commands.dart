@@ -9,7 +9,7 @@ extension _TabsCommands on _Editor {
       case 'close':
         return _closeTab(t);
       case 'duplicate':
-        return _open(requestOnly(t.config).withId(_Editor.uuid.v4()));
+        return await _open(requestOnly(t.config).withId(_Editor.uuid.v4()));
       case 'pin':
       case 'unpin':
         if (t.isPinned != (action == 'pin')) tabs.add(ToggleTabPin(id));
@@ -59,7 +59,7 @@ extension _TabsCommands on _Editor {
         await journal.checkpoint(t.config, name: args.string('name'));
       case 'revisions':
       case 'restore':
-        return _revisions(t);
+        return await _revisions(t);
       case 'apply_playground':
         ensureEditable(t);
         if (t.playground == null ||

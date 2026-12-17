@@ -1,9 +1,7 @@
 // Decode request metadata, content types and header flags.
 part of 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 
-HttpRequestConfigEntity _requestToConfig(
-  Map<String, dynamic> request,
-) {
+HttpRequestConfigEntity _requestToConfig(Map<String, dynamic> request) {
   final method = request['method']?.toString().toUpperCase() ?? 'GET';
   final rawUrl = _parseUrl(request['url']);
   final structuredQuery = _parseQueryList(request['url']);

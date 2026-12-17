@@ -1,9 +1,9 @@
 // Responsive workspace shell. Shortcuts and focus outlive layout changes.
 // Sidebar drags, tab groups and split resizing have separate rebuild scopes.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/home/presentation/widgets/main_screen_actions.dart';
@@ -22,14 +22,14 @@ import 'package:getman/features/updates/presentation/update_gate.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class MainScreen extends StatelessWidget {
-  const MainScreen({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext context) =>
       const MainScreenActions(child: _Workspace());
 }
 
 class _Workspace extends StatefulWidget {
-  const _Workspace();
+  const new();
   @override
   State<_Workspace> createState() => _WorkspaceState();
 }
@@ -117,7 +117,7 @@ class _WorkspaceState extends State<_Workspace> {
 }
 
 class _Editors extends StatelessWidget {
-  const _Editors({this.zen = false, this.drawer = false});
+  const new({this.zen = false, this.drawer = false});
   final bool zen;
   final bool drawer;
 
@@ -156,7 +156,7 @@ class _Editors extends StatelessWidget {
 }
 
 class _ExitZen extends StatelessWidget {
-  const _ExitZen();
+  const new();
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(
@@ -175,7 +175,7 @@ class _ExitZen extends StatelessWidget {
 }
 
 class _TabContent extends StatelessWidget {
-  const _TabContent(this.tabsState);
+  const new(this.tabsState);
   final TabsState tabsState;
   @override
   Widget build(BuildContext context) {

@@ -14,10 +14,10 @@
 // is never recomputed from its new display position when an enabled row's
 // drag crosses it.
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/query_param_entity.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/param_row_composer.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -33,7 +33,7 @@ const ListEquality<ParkedParamEntity> _parkedListEquality =
 /// the URL is the single source of truth for enabled rows, so edits
 /// round-trip through it; parked rows ride config.disabledParams.
 class ParamsTabView extends StatelessWidget {
-  const ParamsTabView({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
   @override
   Widget build(BuildContext context) {
@@ -99,7 +99,7 @@ class ParamsTabView extends StatelessWidget {
 }
 
 class _ParamEdits {
-  _ParamEdits(this.bloc, this.tabId);
+  new(this.bloc, this.tabId);
   final TabsBloc bloc;
   final String tabId;
   void emit(List<ParamRow> rows) {
@@ -116,11 +116,7 @@ class _ParamEdits {
             disabledParams: [
               for (final (i, r) in rows.indexed)
                 if (!r.enabled)
-                  ParkedParamEntity(
-                    key: r.key,
-                    value: r.value,
-                    rowIndex: i,
-                  ),
+                  ParkedParamEntity(key: r.key, value: r.value, rowIndex: i),
             ],
           ),
         ),

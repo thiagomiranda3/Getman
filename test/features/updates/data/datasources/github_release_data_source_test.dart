@@ -4,7 +4,7 @@ import 'package:getman/features/updates/data/datasources/github_release_data_sou
 import 'package:getman/features/updates/domain/entities/release_info.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockDio extends Mock implements Dio {}
+class _MockDio extends Mock implements Dio;
 
 Response<dynamic> _resp(Map<String, dynamic> json) => Response<dynamic>(
   requestOptions: RequestOptions(path: '/'),
@@ -38,9 +38,8 @@ void main() {
   setUp(() {
     dio = _MockDio();
     ds = GithubReleaseDataSource(dio: dio);
-    when(
-      () => dio.get<dynamic>(any()),
-    ).thenAnswer((_) async => _resp(_sampleJson));
+    when(() => dio.get<dynamic>(any()))
+        .thenAnswer((_) async => _resp(_sampleJson));
   });
 
   test('parses tag (strips v), body, and macOS asset', () async {
@@ -60,24 +59,15 @@ void main() {
     expect(info.assetUrl, 'https://example.com/linux.AppImage');
   });
 
-  test(
-    'default Dio carries connect/receive timeouts so CHECK FOR UPDATES '
-    'cannot hang forever on a silently-dropping network',
-    () {
-      // The updater deliberately bypasses the app's proxy config, so on
-      // proxy-only networks the request is dropped silently — without
-      // timeouts it never completes and the UI stays in `checking`.
-      final defaultDs = GithubReleaseDataSource();
-      expect(
-        defaultDs.dio.options.connectTimeout,
-        const Duration(seconds: 10),
-      );
-      expect(
-        defaultDs.dio.options.receiveTimeout,
-        const Duration(seconds: 20),
-      );
-    },
-  );
+  test('default Dio carries connect/receive timeouts so CHECK FOR UPDATES '
+      'cannot hang forever on a silently-dropping network', () {
+    // The updater deliberately bypasses the app's proxy config, so on
+    // proxy-only networks the request is dropped silently — without
+    // timeouts it never completes and the UI stays in `checking`.
+    final defaultDs = GithubReleaseDataSource();
+    expect(defaultDs.dio.options.connectTimeout, const Duration(seconds: 10));
+    expect(defaultDs.dio.options.receiveTimeout, const Duration(seconds: 20));
+  });
 
   test('assetUrl is null when no asset matches the platform', () async {
     when(() => dio.get<dynamic>(any())).thenAnswer(

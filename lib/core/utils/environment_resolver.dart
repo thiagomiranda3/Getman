@@ -18,11 +18,7 @@ import 'dart:math';
 import 'package:uuid/uuid.dart';
 
 class VariableMatch {
-  const VariableMatch({
-    required this.start,
-    required this.end,
-    required this.name,
-  });
+  const new({required this.start, required this.end, required this.name});
   final int start;
   final int end;
   final String name;

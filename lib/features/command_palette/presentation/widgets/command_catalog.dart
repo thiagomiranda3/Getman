@@ -2,7 +2,7 @@
 part of 'package:getman/features/command_palette/presentation/widgets/command_palette.dart';
 
 class _CommandCatalog {
-  _CommandCatalog(this.widget, this.context);
+  new(this.widget, this.context);
   final CommandPalette widget;
   final BuildContext context;
   List<_Command> build() {
@@ -286,7 +286,7 @@ class _CommandCatalog {
 }
 
 class _Command {
-  const _Command({
+  const new({
     required this.label,
     required this.subtitle,
     required this.icon,

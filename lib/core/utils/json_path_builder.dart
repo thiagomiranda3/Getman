@@ -9,7 +9,7 @@
 /// Pair with `JsonPath.isValid` at call sites — a key containing a `]` cannot
 /// be represented by the grammar, so guard before offering copy/extract.
 class JsonPathBuilder {
-  JsonPathBuilder._();
+  new _();
 
   /// The whole-document selector; children are appended onto this.
   static const String root = r'$';

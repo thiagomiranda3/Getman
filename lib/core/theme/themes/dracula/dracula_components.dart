@@ -6,12 +6,12 @@
 // Rules: no data/GetIt/BLoC imports; DraculaPalette constants are allowed
 // (file is under lib/core/theme/, exempt from avoid_hardcoded_brand_colors).
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_palette.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -27,10 +27,7 @@ AppComponents draculaComponents({bool reduceEffects = false}) {
       color: context.appPalette.statusColor(statusCode),
     ),
     metric: (context, {required label, required value, unit, delta}) =>
-        TerminalMetric(
-          label: label,
-          value: metricText(value, unit, delta),
-        ),
+        TerminalMetric(label: label, value: metricText(value, unit, delta)),
     toggle: (context, {required value, required onChanged, label}) =>
         ConsoleToggle(
           value: value,
@@ -70,7 +67,7 @@ Widget _surface(
 /// child inside an [Expanded] (the panel must live in a flex context).
 /// Without a title the child fills the available space directly.
 class ConsolePanel extends StatelessWidget {
-  const ConsolePanel({required this.child, this.title, super.key});
+  const new({required this.child, this.title, super.key});
   final Widget child;
   final String? title;
 
@@ -120,7 +117,7 @@ class ConsolePanel extends StatelessWidget {
 }
 
 class _CommentHeader extends StatelessWidget {
-  const _CommentHeader({required this.title});
+  const new({required this.title});
   final String title;
 
   @override
@@ -149,7 +146,7 @@ class _CommentHeader extends StatelessWidget {
 /// Rounded pill badge (radius 999) with the given accent color and a subtle
 /// static glow.  Shared by method and status slots.
 class NeonCapsule extends StatelessWidget {
-  const NeonCapsule({required this.text, required this.color, super.key});
+  const new({required this.text, required this.color, super.key});
   final String text;
   final Color color;
 
@@ -197,7 +194,7 @@ class NeonCapsule extends StatelessWidget {
 /// `label: value` inline chip in `codeFontFamily` with an accent-colored key.
 /// Compact — safe inside a [Wrap].
 class TerminalMetric extends StatelessWidget {
-  const TerminalMetric({required this.label, required this.value, super.key});
+  const new({required this.label, required this.value, super.key});
   final String label;
   final String value;
 
@@ -215,10 +212,7 @@ class TerminalMetric extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.cardColor,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: theme.dividerColor,
-          width: layout.borderThin,
-        ),
+        border: Border.all(color: theme.dividerColor, width: layout.borderThin),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -253,7 +247,7 @@ class TerminalMetric extends StatelessWidget {
 /// Rounded track toggle with accent fill + subtle glow when on.
 /// [AnimatedAlign] thumb slide; tap flips.
 class ConsoleToggle extends StatelessWidget {
-  const ConsoleToggle({
+  const new({
     required this.value,
     required this.onChanged,
     this.label,
@@ -328,7 +322,7 @@ class ConsoleToggle extends StatelessWidget {
 /// `→` outgoing / `←` incoming / `⊕` open / `⊗` close / `✗` error.
 /// Uses [ListView.builder] — safe inside a bounded container.
 class DevConsoleLog extends StatelessWidget {
-  const DevConsoleLog({required this.lines, this.controller, super.key});
+  const new({required this.lines, this.controller, super.key});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -343,7 +337,7 @@ class DevConsoleLog extends StatelessWidget {
 }
 
 class _ConsoleRow extends StatelessWidget {
-  const _ConsoleRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -400,9 +394,7 @@ class _ConsoleRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Expanded(
-            child: LogPayload(line.text),
-          ),
+          Expanded(child: LogPayload(line.text)),
         ],
       ),
     );
@@ -415,7 +407,7 @@ class _ConsoleRow extends StatelessWidget {
 
 /// `key:` in accent color + mono value, separated by a thin divider.
 class ConsoleKvRow extends StatelessWidget {
-  const ConsoleKvRow({
+  const new({
     required this.label,
     required this.value,
     this.highlight = false,
@@ -487,7 +479,7 @@ class ConsoleKvRow extends StatelessWidget {
 /// WCAG 2.3.1 flash cap.  Under [animate]=false the cursor is rendered steady
 /// (no controller created).
 class BlinkingCursor extends StatefulWidget {
-  const BlinkingCursor({required this.label, this.animate = true, super.key});
+  const new({required this.label, this.animate = true, super.key});
   final String label;
   final bool animate;
 
@@ -559,11 +551,7 @@ class _BlinkingCursorState extends PendingIndicatorState<BlinkingCursor> {
 /// Terminal-style `[OK]`/`[ERR]`/`[!]`/`[i]`-prefixed status line.
 /// Color drives the bracket tag; message follows in mono.
 class ConsoleStatusLine extends StatelessWidget {
-  const ConsoleStatusLine({
-    required this.state,
-    required this.message,
-    super.key,
-  });
+  const new({required this.state, required this.message, super.key});
   final AppBannerState state;
   final String message;
 

@@ -2,10 +2,10 @@
 // the press-time variable-resolution gotcha (activeVars is a provider, not a
 // snapshot).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
@@ -19,7 +19,7 @@ import 'package:getman/l10n/l10n.dart';
 /// press time (the URL bar does not rebuild on URL edits, so read the live
 /// config from TabsBloc).
 class McpConnectButton extends StatelessWidget {
-  const McpConnectButton({
+  const new({
     required this.tabId,
     required this.config,
     required this.isNarrow,

@@ -9,9 +9,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -57,7 +57,7 @@ Future<void> showCollectionNodeMenuAt(
 /// The trailing more-actions menu on a collection node row
 /// (rename / describe / delete / favorite / add-subfolder / export).
 class CollectionNodeMenu extends StatelessWidget {
-  const CollectionNodeMenu({required this.node, super.key});
+  const new({required this.node, super.key});
   final CollectionNodeEntity node;
 
   @override

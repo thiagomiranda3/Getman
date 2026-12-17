@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
+import 'package:getman/core/ui/material.dart';
 
 void main() {
   group('UrlFocusRegistry', () {

@@ -5,7 +5,6 @@
 // implied Content-Type for a config lacking the row, and nothing for
 // non-HTTP kinds.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
@@ -13,6 +12,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/auto_generated_headers.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
@@ -22,13 +22,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/auto_generated_headers_section.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   late _MockTabsRepository repository;
@@ -52,9 +52,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   Future<TabsBloc> pump(
@@ -176,9 +174,7 @@ void main() {
 
   testWidgets(
     'ADD on a disabled same-name row re-enables it with the wire value',
-    (
-      tester,
-    ) async {
+    (tester) async {
       final bloc = await pump(
         tester,
         const HttpRequestConfigEntity(

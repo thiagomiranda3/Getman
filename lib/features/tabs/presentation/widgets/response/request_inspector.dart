@@ -1,10 +1,10 @@
 // Inspect the captured HTTP hops without rebuilding or replaying a request.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';

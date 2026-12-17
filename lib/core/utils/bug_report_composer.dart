@@ -18,7 +18,7 @@ import 'package:getman/core/utils/environment_resolver.dart';
 /// interpolated (URL, headers, auth, body). Unknown names stay verbatim
 /// (the resolver's contract).
 class BugReportComposer {
-  BugReportComposer._();
+  new _();
 
   /// Mask substituted for any variable whose key is flagged secret.
   static const String kSecretMask = '•••';

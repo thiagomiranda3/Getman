@@ -29,9 +29,7 @@ String _curl(_Effective e) {
           // a file reference and a `;type=`/`;filename=` suffix as a hint
           // in --form values, while the real send path posts the literal
           // text — the exported snippet must match the wire.
-          b.write(
-            " \\\n  --form-string '${_shellSq('${f.name}=${f.value}')}'",
-          );
+          b.write(" \\\n  --form-string '${_shellSq('${f.name}=${f.value}')}'");
         }
       }
     case BodyType.binary:

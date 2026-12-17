@@ -1,15 +1,13 @@
-// The app's signature filled-indicator tab bar, shared by the request
-// config panel, unified phone panel, response panel, and side menu.
-import 'package:flutter/material.dart';
+// Shared section navigation in the editors, sidebar and settings.
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
-/// The app's signature filled-indicator [TabBar]: active tab gets the primary
-/// color with a thick top/left/right border, labels use the display weight.
+/// Shared navigation with theme-defined selection and stable tab IDs.
 ///
 /// Used by the request config panel, the unified phone panel, the response
 /// panel, and the side menu — keep the chrome here so it stays identical.
 class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
-  const BrandedTabBar({
+  const new({
     required this.labels,
     super.key,
     this.controller,
@@ -35,9 +33,8 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
   /// below, so a tab top border would double up against the upper divider.
   final bool topIndicatorBorder;
 
-  /// Overrides the scrollable tab strip's alignment. Null keeps Material's
-  /// default (`TabAlignment.startOffset` when scrollable — a ~52px leading
-  /// offset that pushes the tabs right). The Settings strip passes
+  /// Overrides the scrollable tab strip's alignment. Scrollable strips
+  /// start flush with their pane. The Settings strip passes
   /// [TabAlignment.center] so its tabs sit centered with equal space on both
   /// sides. Only meaningful with [isScrollable] true.
   final TabAlignment? tabAlignment;
@@ -59,10 +56,13 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
-    // Themes can override the selected-tab indicator (glass does, for a
-    // translucent gradient lozenge); everyone else keeps the signature solid
-    // filled look with a thick top/left/right border.
+    // Underlined tabs use theme ink. Filled indicators use onPrimary,
+    // including custom fills supplied by Glass and AURIS.
+    final defaults = context.appDecoration.useTabBarTheme
+        ? theme.tabBarTheme
+        : null;
     final indicator =
+        defaults?.indicator ??
         context.appDecoration.brandedTabIndicator?.call(
           context,
           topBorder: topIndicatorBorder,
@@ -91,17 +91,24 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
       controller: controller,
       dividerColor: Colors.transparent,
       isScrollable: isScrollable,
-      tabAlignment: tabAlignment,
+      tabAlignment: tabAlignment ?? (isScrollable ? TabAlignment.start : null),
       padding: padding,
-      labelPadding: labelPadding,
+      labelPadding:
+          labelPadding ??
+          (isScrollable
+              ? EdgeInsets.symmetric(horizontal: layout.controlSpacing)
+              : null),
       indicator: indicator,
-      labelColor: theme.colorScheme.onPrimary,
-      unselectedLabelColor: theme.colorScheme.onSurface,
-      labelStyle: TextStyle(
-        fontSize: layout.fontSizeNormal,
-        fontWeight: context.appTypography.displayWeight,
-        overflow: TextOverflow.fade,
-      ),
+      labelColor: defaults?.labelColor ?? theme.colorScheme.onPrimary,
+      unselectedLabelColor:
+          defaults?.unselectedLabelColor ?? theme.colorScheme.onSurface,
+      labelStyle:
+          defaults?.labelStyle ??
+          TextStyle(
+            fontSize: layout.fontSizeNormal,
+            fontWeight: context.appTypography.displayWeight,
+            overflow: TextOverflow.fade,
+          ),
       tabs: [
         for (final (index, label) in labels.indexed)
           Tab(

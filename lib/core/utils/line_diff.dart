@@ -13,7 +13,7 @@ enum DiffLineKind { equal, added, removed }
 /// One line of a unified line diff: its [kind] and content (no trailing
 /// newline).
 class DiffLine extends Equatable {
-  const DiffLine(this.kind, this.text);
+  const new(this.kind, this.text);
 
   final DiffLineKind kind;
   final String text;
@@ -24,12 +24,12 @@ class DiffLine extends Equatable {
 
 /// Signals that an exact diff would exceed the bounded LCS work budget.
 class LineDiffBudgetExceeded implements Exception {
-  const LineDiffBudgetExceeded();
+  const new();
 }
 
 /// An exact LCS line diff with at most one million uint32 matrix cells.
 class LineDiff {
-  const LineDiff._();
+  const new _();
 
   /// LCS-based unified line diff. [leftInput] lines absent from the LCS are
   /// [DiffLineKind.removed]; [rightInput] lines absent from the LCS are

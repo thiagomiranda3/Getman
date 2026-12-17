@@ -4,12 +4,12 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
@@ -80,7 +80,7 @@ Future<AgentJson> executeDesktopCommand(
 }
 
 class _Editor {
-  _Editor(this.ctx, this.args, this.active);
+  new(this.ctx, this.args, this.active);
   final BuildContext ctx;
   final AgentJson args;
   final bool Function() active;
@@ -126,7 +126,7 @@ class _Editor {
       case AgentCommand.workspace:
         return _layout();
       case AgentCommand.newTab:
-        return _open(
+        return await _open(
           patchRequest(HttpRequestConfigEntity(id: uuid.v4()), args),
         );
       case AgentCommand.edit:
@@ -159,9 +159,9 @@ class _Editor {
           if (t.response != null) 'response': readResponse(t.response!, args),
         };
       case AgentCommand.tab:
-        return _tab();
+        return await _tab();
       case AgentCommand.panel:
-        return _panel();
+        return await _panel();
       case AgentCommand.reopen:
         if (!tabs.canReopenClosedTab) {
           throw const FormatException('No closed tabs');
@@ -175,27 +175,27 @@ class _Editor {
       case AgentCommand.collections:
         return _list();
       case AgentCommand.node:
-        return _collection();
+        return await _collection();
       case AgentCommand.save:
-        return _save();
+        return await _save();
       case AgentCommand.environments:
         return _environments();
       case AgentCommand.history:
-        return _history();
+        return await _history();
       case AgentCommand.library:
         return _snippets();
       case AgentCommand.settings:
-        return _settings();
+        return await _settings();
       case AgentCommand.stream:
         return _connection();
       case AgentCommand.importRequest:
-        return _importRequest();
+        return await _importRequest();
       case AgentCommand.export:
-        return _export();
+        return await _export();
       case AgentCommand.wait:
         throw const FormatException('Use the session event stream');
       case AgentCommand.search:
-        return _search();
+        return await _search();
       case AgentCommand.organize:
         return _organize();
       case AgentCommand.ui:
@@ -203,7 +203,7 @@ class _Editor {
       case AgentCommand.pointer:
       case AgentCommand.key:
       case AgentCommand.type:
-        return operateWindow(command, args, active);
+        return await operateWindow(command, args, active);
     }
   }
 }

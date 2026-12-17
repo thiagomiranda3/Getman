@@ -22,9 +22,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/app_messenger.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -53,7 +53,7 @@ import 'package:getman/l10n/l10n.dart';
 /// connected LATER via the settings tile was imported by the tile before the
 /// path changed, so a path other than the boot root is never gated.
 class WorkspaceSyncListener extends StatefulWidget {
-  const WorkspaceSyncListener({required this.child, super.key});
+  const new({required this.child, super.key});
   final Widget child;
 
   @override

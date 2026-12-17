@@ -44,11 +44,11 @@ run_sdk $DART format --output=none --set-exit-if-changed lib test tools \
 step "flutter analyze (very_good_analysis)"
 run_sdk $FLUTTER analyze || fail "analyzer reported issues"
 
-step "custom_lint (Getman architecture rules)"
-run_sdk $DART run custom_lint || fail "custom_lint reported issues"
+step "Analyzer plugins (Getman architecture rules)"
+run_sdk $DART analyze --fatal-infos lib test integration_test || fail "Architecture analysis reported issues"
 
-step "custom_lint fixtures (getman_lints self-test)"
-( cd tools/getman_lints/example && run_sdk $DART run custom_lint ) \
+step "Architecture fixtures (getman_lints self-test)"
+run_sdk $DART run tool/check_lint_fixtures.dart \
   || fail "getman_lints fixtures failed — a rule regressed"
 
 step "bloc lint"

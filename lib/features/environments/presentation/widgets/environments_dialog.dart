@@ -28,10 +28,10 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -49,7 +49,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class EnvironmentsDialog extends StatefulWidget {
-  const EnvironmentsDialog({super.key});
+  const new({super.key});
 
   static Future<void> show(BuildContext context) {
     final envsBloc = context.read<EnvironmentsBloc>();
@@ -198,7 +198,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
               if (showDetail) {
                 setState(() => _selectedId = null);
               } else {
-                unawaited(Navigator.of(context).maybePop());
+                Navigator.of(context).maybePop();
               }
             },
           ),

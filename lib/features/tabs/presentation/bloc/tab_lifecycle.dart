@@ -31,7 +31,7 @@ extension _TabLifecycle on TabsBloc {
   Future<void> _onAddTab(AddTab event, Emitter<TabsState> emit) async {
     if (state.panels.isEmpty) return;
     final existing = _linkedPanel(event.collectionNodeId);
-    if (existing != null) return _activateLinked(existing, emit);
+    if (existing != null) return await _activateLinked(existing, emit);
 
     final newTab = HttpRequestTabEntity(
       tabId: TabsBloc._uuid.v4(),

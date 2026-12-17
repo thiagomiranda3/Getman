@@ -48,7 +48,7 @@ enum AppShortcutAction {
 /// (['⌘', '⇧', 'T']) for the settings tab / cheat-sheet rendering; [section]
 /// is the display group heading ('REQUEST' / 'TABS' / 'PANELS' / 'HELP').
 class ShortcutCatalogEntry {
-  const ShortcutCatalogEntry({
+  const new({
     required this.action,
     required this.title,
     required this.description,
@@ -244,6 +244,6 @@ List<ShortcutCatalogEntry> shortcutCatalog({
 /// Compact per-platform hint for [action] — '⌘⇧T' when [useMeta], else
 /// 'Ctrl+Shift+T'. For tooltip suffixes ("Send — ⌘↩") and menu labels.
 String shortcutHint(AppShortcutAction action, {required bool useMeta}) =>
-    shortcutCatalog(
-      useMeta: useMeta,
-    ).firstWhere((e) => e.action == action).keys;
+    shortcutCatalog(useMeta: useMeta)
+        .firstWhere((e) => e.action == action)
+        .keys;

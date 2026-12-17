@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show TextButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart' show TextButton;
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 
@@ -27,9 +27,7 @@ void main() {
     expect(clearAll.onPressed, isNull);
   });
 
-  patrolWidgetTest('hover reveals delete; UNDO restores the entry', (
-    $,
-  ) async {
+  patrolWidgetTest('hover reveals delete; UNDO restores the entry', ($) async {
     final server = await MockServer.start(json: {'ok': true});
     addTearDown(server.close);
 
@@ -48,9 +46,7 @@ void main() {
     expect($(find.textContaining('/delete-me')), findsWidgets);
 
     // The ✕ is hover-only: park a mouse pointer over the row first.
-    final gesture = await $.tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-    );
+    final gesture = await $.tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
     addTearDown(gesture.removePointer);
     await gesture.moveTo(
@@ -69,9 +65,7 @@ void main() {
     expect($(find.textContaining('/keep-me')), findsWidgets);
   });
 
-  patrolWidgetTest('CLEAR ALL confirms, empties, and UNDO restores', (
-    $,
-  ) async {
+  patrolWidgetTest('CLEAR ALL confirms, empties, and UNDO restores', ($) async {
     final server = await MockServer.start(json: {'ok': true});
     addTearDown(server.close);
 

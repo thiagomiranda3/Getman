@@ -145,7 +145,7 @@ workspace mirror (`workspace_sync_service.dart`). Find any of these in CODEMAP.
 - **Retired `SettingsModel` fields — never reuse these indices:** `HiveField(22)`
   (`reduceVisualEffects`) and `HiveField(27)` (`enableThemeSounds`).
 - After any `@HiveType`/`@HiveField` change, regenerate:
-  `dart run build_runner build --delete-conflicting-outputs`.
+  `fvm dart run build_runner build`.
 - The full typeId ledger, every `SettingsModel` field, and per-feature write
   timing are in [persistence-hive.md](docs/architecture/persistence-hive.md).
 
@@ -153,19 +153,19 @@ workspace mirror (`workspace_sync_service.dart`). Find any of these in CODEMAP.
 
 ```
 fvm flutter analyze                                           # very_good_analysis — 0 issues
-fvm dart run custom_lint                                      # getman_lints (7 rules) + solid_lints metrics
-( cd tools/getman_lints/example && fvm dart run custom_lint ) # getman_lints fixtures self-test
+fvm dart analyze --fatal-infos lib test integration_test     # getman_lints (7 rules) + solid_lints metrics
+fvm dart run tool/check_lint_fixtures.dart                   # getman_lints fixtures self-test
 fvm dart run bloc_tools:bloc lint lib                         # bloc_lint
 fvm dart format lib test tools                                # formatter
 fvm flutter test                                              # all tests green
-dart run build_runner build --delete-conflicting-outputs      # after any @HiveType change
+fvm dart run build_runner build                              # after any @HiveType change
 fvm flutter run -d macos                                      # desktop run
 bash tool/coverage.sh                                         # coverage report
 ```
 
 Work is **not done** until **all four independent static-analysis passes** report
 zero issues — `fvm flutter analyze` (very_good_analysis, incl. `close_sinks` +
-`discarded_futures`), `fvm dart run custom_lint` (the seven getman_lints
+`discarded_futures`), `fvm dart analyze --fatal-infos lib test integration_test` (the seven getman_lints
 architecture rules + three `solid_lints` metric gates), the `getman_lints`
 fixtures self-test, and `fvm dart run bloc_tools:bloc lint lib` — **and** the tree
 is `dart format`-clean **and** `fvm flutter test` is 100% green. These are
@@ -179,12 +179,11 @@ The seven `tools/getman_lints/` rules: `avoid_get_it_in_widgets`,
 `bloc_depends_on_abstractions`, `platform_io_outside_io_files`,
 `equatable_props_complete`, `file_header_required` (every hand-written `lib/`
 file must open with a `//` header). **Adding a rule takes two steps, not one:**
-register it in the plugin **and** add its name to the `custom_lint.rules`
-allowlist in `analysis_options.yaml` (custom_lint runs opt-in,
-`enable_all_lint_rules: false`) — plus ship a `// expect_lint:` fixture in
+register it in `tools/getman_lints/lib/main.dart` with the native Dart analyzer
+plugin and add a line-specific `// expect_lint:` fixture in
 `tools/getman_lints/example/lib/` (the fixtures self-test, which covers all seven
 including `file_header_required`, is part of the gate). Suppress a justified
-exception with a per-line `// ignore: <rule>` + a one-line reason.
+exception with a per-line `// ignore: getman_lints/<rule>` + a one-line reason.
 
 The three `solid_lints` metrics are permissive regression-gate baselines, not
 style targets — `cyclomatic_complexity: 50`, `number_of_parameters: 50`,

@@ -5,8 +5,8 @@
 // wrapBodyWithVariableAutocomplete wires this onto a CodeEditor.
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_autocomplete_query.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
@@ -42,7 +42,7 @@ String variableInsertionWord(String name, {required bool hasClosingBraces}) =>
 /// resolved closing-brace decision so `.autocomplete` inserts `name` or
 /// `name}}` correctly.
 class _VariableCodePrompt extends CodePrompt {
-  const _VariableCodePrompt({
+  const new({
     required super.word, // the variable name (display + match key)
     required this.hasClosingBraces,
     required this.classification,
@@ -74,7 +74,7 @@ class _VariableCodePrompt extends CodePrompt {
 
 /// re_editor prompts builder backed by the live [LayeredVariableContext].
 class VariablePromptsBuilder implements CodeAutocompletePromptsBuilder {
-  VariablePromptsBuilder(this.contextProvider);
+  new(this.contextProvider);
 
   final LayeredVariableContext Function() contextProvider;
 
@@ -122,10 +122,7 @@ const double _kMaxMenuHeight = 240;
 
 class _VariableCodeAutocompleteList extends StatelessWidget
     implements PreferredSizeWidget {
-  const _VariableCodeAutocompleteList({
-    required this.notifier,
-    required this.onSelected,
-  });
+  const new({required this.notifier, required this.onSelected});
 
   final ValueNotifier<CodeAutocompleteEditingValue> notifier;
   final ValueChanged<CodeAutocompleteResult> onSelected;

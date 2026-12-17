@@ -12,7 +12,7 @@ import 'package:getman/core/utils/variable_resolution_helper.dart';
 /// (environment wins on conflict), plus dynamic built-ins via [classify].
 /// Pure Dart — the single currency passed to every variable-aware field.
 class LayeredVariableContext extends Equatable {
-  const LayeredVariableContext({
+  const new({
     this.environmentVariables = const {},
     this.environmentSecrets = const {},
     this.collectionVariables = const {},

@@ -4,7 +4,7 @@
 /// The `{{variable}}` token currently being typed at the caret, used to drive
 /// the variable autocomplete menu and to compute the insertion. Pure Dart.
 class ActiveVariableQuery {
-  const ActiveVariableQuery({
+  const new({
     required this.replaceStart,
     required this.replaceEnd,
     required this.query,

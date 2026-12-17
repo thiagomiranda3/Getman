@@ -117,9 +117,8 @@ void main() {
     expect(resumed.state.full, isFalse);
     expect(resumed.state.shared, {'tab-1': 'internal'});
     expect(resumed.connectionToken(), isEmpty);
-    final conn = await McpService(
-      dio: dio,
-    ).connect(url, headers: {'Authorization': 'Bearer $token'});
+    final conn = await McpService(dio: dio)
+        .connect(url, headers: {'Authorization': 'Bearer $token'});
     addTearDown(conn.close);
     expect(
       (await conn.listTools()).map((t) => t.name),

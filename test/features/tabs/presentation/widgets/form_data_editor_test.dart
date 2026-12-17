@@ -10,13 +10,13 @@
 // TabVariableContextBuilder reads SettingsBloc + EnvironmentsBloc +
 // CollectionsBloc + TabsBloc.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -35,33 +35,33 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+import '../../../../support/test_file_picker.dart';
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
+
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 class _MockGetEnvironmentsUseCase extends Mock
-    implements GetEnvironmentsUseCase {}
+    implements GetEnvironmentsUseCase;
 
 class _MockSaveEnvironmentsUseCase extends Mock
-    implements SaveEnvironmentsUseCase {}
+    implements SaveEnvironmentsUseCase;
 
-class _MockPutEnvironmentUseCase extends Mock
-    implements PutEnvironmentUseCase {}
+class _MockPutEnvironmentUseCase extends Mock implements PutEnvironmentUseCase;
 
 class _MockDeleteEnvironmentUseCase extends Mock
-    implements DeleteEnvironmentUseCase {}
+    implements DeleteEnvironmentUseCase;
 
-class _MockGetCollectionsUseCase extends Mock
-    implements GetCollectionsUseCase {}
+class _MockGetCollectionsUseCase extends Mock implements GetCollectionsUseCase;
 
 class _MockSaveCollectionsUseCase extends Mock
-    implements SaveCollectionsUseCase {}
+    implements SaveCollectionsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 // A pre-built environment with a single variable so we can assert on it.
 final _env = EnvironmentEntity(
@@ -125,6 +125,7 @@ Future<TabsBloc> _loadedBloc(
 }
 
 void main() {
+  installTestFilePicker();
   late _MockTabsRepository repository;
   late _MockSendRequestUseCase sendRequestUseCase;
 
@@ -149,9 +150,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   Future<void> pumpEditor(
@@ -210,16 +209,15 @@ void main() {
     );
   }
 
-  Future<TabsBloc> loadedWithFields(
-    List<MultipartFieldEntity> fields,
-  ) => _loadedBloc(
-    repository,
-    sendRequestUseCase,
-    HttpRequestTabEntity(
-      tabId: 't',
-      config: HttpRequestConfigEntity(id: 't', formFields: fields),
-    ),
-  );
+  Future<TabsBloc> loadedWithFields(List<MultipartFieldEntity> fields) =>
+      _loadedBloc(
+        repository,
+        sendRequestUseCase,
+        HttpRequestTabEntity(
+          tabId: 't',
+          config: HttpRequestConfigEntity(id: 't', formFields: fields),
+        ),
+      );
 
   testWidgets(
     'value field shows variable suggestion when typing {{ho and accepts it',
@@ -298,38 +296,37 @@ void main() {
     },
   );
 
-  testWidgets(
-    'name (KEY) field does not show variable autocomplete overlay',
-    (tester) async {
-      const tab = HttpRequestTabEntity(
-        tabId: 't',
-        config: HttpRequestConfigEntity(id: 't'),
-      );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
+  testWidgets('name (KEY) field does not show variable autocomplete overlay', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 't',
+      config: HttpRequestConfigEntity(id: 't'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
 
-      await pumpEditor(tester, bloc);
+    await pumpEditor(tester, bloc);
 
-      // Type a variable prefix into the KEY field.
-      final nameFields = fieldByHint('KEY');
-      expect(nameFields, findsAtLeastNWidgets(1));
-      await tester.enterText(nameFields.first, '{{');
-      await tester.pumpAndSettle();
+    // Type a variable prefix into the KEY field.
+    final nameFields = fieldByHint('KEY');
+    expect(nameFields, findsAtLeastNWidgets(1));
+    await tester.enterText(nameFields.first, '{{');
+    await tester.pumpAndSettle();
 
-      // No autocomplete overlay — the KEY field is a plain TextField.
-      expect(find.text('host'), findsNothing);
+    // No autocomplete overlay — the KEY field is a plain TextField.
+    expect(find.text('host'), findsNothing);
 
-      // Flush the debounced-save timer triggered by the name-field onChanged.
-      await tester.pump(const Duration(seconds: 11));
-    },
-  );
+    // Flush the debounced-save timer triggered by the name-field onChanged.
+    await tester.pump(const Duration(seconds: 11));
+  });
 
   testWidgets(
     'an external formFields update (import/revert) rebuilds the rows',
     (tester) async {
-      final bloc = await loadedWithFields(
-        const [MultipartFieldEntity(name: 'old', value: '1')],
-      );
+      final bloc = await loadedWithFields(const [
+        MultipartFieldEntity(name: 'old', value: '1'),
+      ]);
       addTearDown(bloc.close);
 
       await pumpEditor(tester, bloc);
@@ -382,10 +379,9 @@ void main() {
           .map((w) => w.controller?.text)
           .toList();
       expect(keyTexts, ['token', '']);
-      expect(
-        bloc.state.tabs.byId('t')!.config.formFields,
-        const [MultipartFieldEntity(name: 'token')],
-      );
+      expect(bloc.state.tabs.byId('t')!.config.formFields, const [
+        MultipartFieldEntity(name: 'token'),
+      ]);
 
       await tester.pump(const Duration(seconds: 11));
     },
@@ -394,9 +390,9 @@ void main() {
   testWidgets(
     'the file toggle swaps VALUE for a picker and back, keeping the text',
     (tester) async {
-      final bloc = await loadedWithFields(
-        const [MultipartFieldEntity(name: 'doc', value: 'v1')],
-      );
+      final bloc = await loadedWithFields(const [
+        MultipartFieldEntity(name: 'doc', value: 'v1'),
+      ]);
       addTearDown(bloc.close);
 
       await pumpEditor(tester, bloc);
@@ -428,15 +424,13 @@ void main() {
   testWidgets('a stored file row shows the file basename as its label', (
     tester,
   ) async {
-    final bloc = await loadedWithFields(
-      const [
-        MultipartFieldEntity(
-          name: 'photo',
-          isFile: true,
-          filePath: '/tmp/shots/holiday.png',
-        ),
-      ],
-    );
+    final bloc = await loadedWithFields(const [
+      MultipartFieldEntity(
+        name: 'photo',
+        isFile: true,
+        filePath: '/tmp/shots/holiday.png',
+      ),
+    ]);
     addTearDown(bloc.close);
 
     await pumpEditor(tester, bloc);
@@ -457,9 +451,9 @@ void main() {
         'identifier': null,
       },
     ]);
-    final bloc = await loadedWithFields(
-      const [MultipartFieldEntity(name: 'doc', isFile: true)],
-    );
+    final bloc = await loadedWithFields(const [
+      MultipartFieldEntity(name: 'doc', isFile: true),
+    ]);
     addTearDown(bloc.close);
 
     await pumpEditor(tester, bloc);
@@ -492,9 +486,9 @@ void main() {
         'identifier': null,
       },
     ]);
-    final bloc = await loadedWithFields(
-      const [MultipartFieldEntity(name: 'doc', isFile: true)],
-    );
+    final bloc = await loadedWithFields(const [
+      MultipartFieldEntity(name: 'doc', isFile: true),
+    ]);
     addTearDown(bloc.close);
 
     await pumpEditor(tester, bloc);
@@ -517,12 +511,10 @@ void main() {
   testWidgets('deleting a named row removes it from config.formFields', (
     tester,
   ) async {
-    final bloc = await loadedWithFields(
-      const [
-        MultipartFieldEntity(name: 'a', value: '1'),
-        MultipartFieldEntity(name: 'b', value: '2'),
-      ],
-    );
+    final bloc = await loadedWithFields(const [
+      MultipartFieldEntity(name: 'a', value: '1'),
+      MultipartFieldEntity(name: 'b', value: '2'),
+    ]);
     addTearDown(bloc.close);
 
     await pumpEditor(tester, bloc);
@@ -530,10 +522,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.delete_outline).first);
     await tester.pumpAndSettle();
 
-    expect(
-      bloc.state.tabs.byId('t')!.config.formFields,
-      const [MultipartFieldEntity(name: 'b', value: '2')],
-    );
+    expect(bloc.state.tabs.byId('t')!.config.formFields, const [
+      MultipartFieldEntity(name: 'b', value: '2'),
+    ]);
 
     await tester.pump(const Duration(seconds: 11));
   });
@@ -541,16 +532,14 @@ void main() {
   testWidgets(
     'an imported content type survives editing the row (re-emit keeps it)',
     (tester) async {
-      final bloc = await loadedWithFields(
-        const [
-          MultipartFieldEntity(
-            name: 'img',
-            isFile: true,
-            filePath: '/tmp/a/pic.png',
-            contentType: 'image/png',
-          ),
-        ],
-      );
+      final bloc = await loadedWithFields(const [
+        MultipartFieldEntity(
+          name: 'img',
+          isFile: true,
+          filePath: '/tmp/a/pic.png',
+          contentType: 'image/png',
+        ),
+      ]);
       addTearDown(bloc.close);
 
       await pumpEditor(tester, bloc);

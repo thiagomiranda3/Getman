@@ -17,11 +17,12 @@
 // String — so a dragged tab-strip tab can't be mistakenly accepted here.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
@@ -47,7 +48,7 @@ part 'package:getman/features/collections/presentation/widgets/collection_filter
 part 'package:getman/features/collections/presentation/widgets/collection_toolbar.dart';
 
 class CollectionsList extends StatefulWidget {
-  const CollectionsList({super.key});
+  const new({super.key});
 
   @override
   State<CollectionsList> createState() => _CollectionsListState();
@@ -149,12 +150,11 @@ class _CollectionsListState extends State<CollectionsList> {
       0.0,
       _verticalController.position.maxScrollExtent,
     );
-    unawaited(
-      _verticalController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      ),
+
+    _verticalController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
     );
   }
 
@@ -403,58 +403,24 @@ class _CollectionsListState extends State<CollectionsList> {
         },
       );
 
-  Widget _buildEmptyState(BuildContext context) {
-    final layout = context.appLayout;
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(layout.pagePadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.folder_open_outlined,
-              size: layout.iconSize * 2,
-              color: theme.dividerColor,
-            ),
-            SizedBox(height: layout.sectionSpacing),
-            Text(
-              context.l10n.noCollections,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-            SizedBox(height: layout.tabSpacing),
-            Text(
-              context.l10n.collectionsHint,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.bodyWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildEmptyState(BuildContext context) => PaneEmptyState(
+    icon: Icons.folder_open_outlined,
+    title: context.l10n.noCollections,
+    hint: context.l10n.collectionsHint,
+  );
 }
 
 /// TreeView content: either a collection node or one of a leaf's saved
 /// examples.
-sealed class _TreeItem {}
+sealed class _TreeItem;
 
 class _NodeItem extends _TreeItem {
-  _NodeItem(this.node);
+  new(this.node);
   final CollectionNodeEntity node;
 }
 
 class _ExampleItem extends _TreeItem {
-  _ExampleItem(this.nodeId, this.nodeName, this.example);
+  new(this.nodeId, this.nodeName, this.example);
   final String nodeId;
   final String nodeName;
   final SavedExampleEntity example;

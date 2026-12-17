@@ -51,13 +51,12 @@ typedef ToolInput = ({
 typedef ToolResults = Map<ToolOutput, String>;
 
 // The domain exposes a single operation across the isolate boundary.
-// ignore: one_member_abstracts
 abstract interface class ToolboxRepository {
   Future<ToolResults> convert(ToolInput input);
 }
 
 class RunDeveloperTool {
-  const RunDeveloperTool(this._repository);
+  const new(this._repository);
   final ToolboxRepository _repository;
   Future<ToolResults> call(
     DeveloperTool tool, {
@@ -73,7 +72,7 @@ class RunDeveloperTool {
         tool != DeveloperTool.hash) {
       return const {};
     }
-    return _repository.convert((
+    return await _repository.convert((
       tool: tool,
       text: text,
       key: key,

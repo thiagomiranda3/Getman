@@ -2,8 +2,8 @@
 // in-app update flow; deliberately non-dismissible — the user already
 // confirmed Getman will close when the download finishes.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -13,7 +13,7 @@ import 'package:getman/l10n/l10n.dart';
 /// failure, and on success the app quits with it still up. Indeterminate
 /// because `updat` downloads with a single `http.get` — no progress stream.
 class UpdateDownloadDialog extends StatelessWidget {
-  const UpdateDownloadDialog({super.key});
+  const new({super.key});
 
   /// Shows the dialog; the returned future completes when the update gate
   /// pops it (download failure) — on success the app exits first.

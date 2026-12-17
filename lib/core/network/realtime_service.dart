@@ -72,7 +72,7 @@ abstract class RealtimeConnection {
 /// param or subprotocol — documented limitation. SSE streams a Dio response;
 /// on web the XHR adapter may buffer rather than stream incrementally.
 class RealtimeService {
-  RealtimeService({
+  new({
     Dio? dio,
     WebSocketChannel Function(
       Uri uri,
@@ -186,7 +186,7 @@ class RealtimeService {
 }
 
 class _WebSocketConnection implements RealtimeConnection {
-  _WebSocketConnection(this._channel, String url) {
+  new(this._channel, String url) {
     // Deferred: inside the constructor the broadcast controller has no
     // listener yet (the bloc subscribes right after this returns) and
     // broadcast streams don't buffer — a synchronous emit is silently lost.
@@ -248,7 +248,7 @@ class _WebSocketConnection implements RealtimeConnection {
 }
 
 class _SseConnection implements RealtimeConnection {
-  _SseConnection(Dio dio, String url, Map<String, String> headers) {
+  new(Dio dio, String url, Map<String, String> headers) {
     // Deferred for the same reason as _WebSocketConnection's open frame.
     scheduleMicrotask(() => _emit(RealtimeFrame.open('Streaming $url')));
     unawaited(
@@ -292,9 +292,8 @@ class _SseConnection implements RealtimeConnection {
             // boundary instead of being corrupted into U+FFFD on each side.
             // `bind` accepts the covariant Stream<Uint8List>; `.transform`
             // would not type-check.
-            final decoded = const Utf8Decoder(
-              allowMalformed: true,
-            ).bind(body.stream);
+            final decoded = const Utf8Decoder(allowMalformed: true)
+                .bind(body.stream);
             // Events get the shared display cap: SseParser's own buffer cap
             // only bounds text still awaiting a terminator — a complete
             // event arriving in one chunk dispatches at full size.

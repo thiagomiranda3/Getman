@@ -144,9 +144,9 @@ void main() {
     test('a case-mismatched folder (and hand-placed extras inside) survives '
         'the mirror write', () async {
       Directory('${tmp.path}/Payments').createSync();
-      File('${tmp.path}/Payments/.folder.json').writeAsStringSync(
-        '{"id":"old-f","name":"Payments","childOrder":[]}',
-      );
+      File(
+        '${tmp.path}/Payments/.folder.json',
+      ).writeAsStringSync('{"id":"old-f","name":"Payments","childOrder":[]}');
       File('${tmp.path}/Payments/notes.md').writeAsStringSync('hand-placed');
 
       await ds.write(tmp.path, const [
@@ -172,9 +172,8 @@ void main() {
       '{"id":"a","name":"alpha","request":{"id":"a","url":"https://a.dev"}}',
     );
     Directory('${tmp.path}/.getman').createSync();
-    File('${tmp.path}/.getman/workspace.json').writeAsStringSync(
-      '{"version":1,"rootOrder":["zeta","alpha"]}',
-    );
+    File('${tmp.path}/.getman/workspace.json')
+        .writeAsStringSync('{"version":1,"rootOrder":["zeta","alpha"]}');
 
     final back = await ds.read(tmp.path);
 
@@ -186,17 +185,15 @@ void main() {
   test('a folder dir and a request file sharing one slug both survive a read '
       '(clean git merge shape)', () async {
     Directory('${tmp.path}/foo').createSync();
-    File('${tmp.path}/foo/.folder.json').writeAsStringSync(
-      '{"id":"d1","name":"Shared","childOrder":[]}',
-    );
+    File('${tmp.path}/foo/.folder.json')
+        .writeAsStringSync('{"id":"d1","name":"Shared","childOrder":[]}');
     File('${tmp.path}/foo.req.json').writeAsStringSync(
       '{"id":"r1","name":"Foo Req","request":{"id":"c1", '
       '"url":"https://api.dev/foo"}}',
     );
     Directory('${tmp.path}/.getman').createSync();
-    File('${tmp.path}/.getman/workspace.json').writeAsStringSync(
-      '{"version":1,"rootOrder":["foo"]}',
-    );
+    File('${tmp.path}/.getman/workspace.json')
+        .writeAsStringSync('{"version":1,"rootOrder":["foo"]}');
 
     final back = await ds.read(tmp.path);
 

@@ -13,12 +13,7 @@ enum ChangeKind { added, removed, changed }
 /// One field-level change in a semantic node diff. [before]/[after] are shown
 /// verbatim in the diff view; leave both null for masked/opaque changes (auth).
 class FieldChange extends Equatable {
-  const FieldChange({
-    required this.field,
-    required this.kind,
-    this.before,
-    this.after,
-  });
+  const new({required this.field, required this.kind, this.before, this.after});
   final String field;
   final ChangeKind kind;
   final String? before;
@@ -30,7 +25,7 @@ class FieldChange extends Equatable {
 
 /// An ordered list of field changes between two versions of a node.
 class SemanticDiff extends Equatable {
-  const SemanticDiff(this.changes);
+  const new(this.changes);
   final List<FieldChange> changes;
   bool get isEmpty => changes.isEmpty;
 
@@ -86,7 +81,7 @@ void _mapPerKey(
 /// name, omitted when http) and diffs as a scalar over that name. Auth is
 /// reported as changed without its (secret) values.
 class RequestConfigDiff {
-  const RequestConfigDiff._();
+  const new _();
 
   static SemanticDiff diff(
     HttpRequestConfigEntity? before,
@@ -180,7 +175,7 @@ class RequestConfigDiff {
 /// description) plus the config via [RequestConfigDiff]. Use this over a
 /// `*.req.json` pair so a description-only edit does not show an empty diff.
 class RequestNodeDiff {
-  const RequestNodeDiff._();
+  const new _();
 
   static SemanticDiff diff(
     CollectionNodeEntity? before,
@@ -198,7 +193,7 @@ class RequestNodeDiff {
 /// Diffs the workspace-serialized fields of a folder node (name, favorite,
 /// description, variables, child order).
 class FolderNodeDiff {
-  const FolderNodeDiff._();
+  const new _();
 
   static SemanticDiff diff(
     CollectionNodeEntity? before,

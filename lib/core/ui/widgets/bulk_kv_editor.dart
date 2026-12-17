@@ -1,8 +1,8 @@
 // Multiline "Key: Value" bulk-edit text view backing the bulk mode of the
 // params/headers tabs; mirrors KeyValueListEditor's echo-suppression so the
 // BLoC round-trip never resets the field mid-type.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -16,7 +16,7 @@ import 'package:getman/l10n/l10n.dart';
 /// only when [initialText] genuinely changes AND differs from the controller's
 /// current text, so the BLoC round-trip echo never resets the cursor mid-type.
 class BulkKvEditor extends StatefulWidget {
-  const BulkKvEditor({
+  const new({
     required this.initialText,
     required this.onChanged,
     super.key,

@@ -2,10 +2,10 @@
 // Only explicit paste/copy touches the clipboard. Discard stale async output.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/debouncer.dart';
@@ -50,7 +50,7 @@ extension ToolboxItem on DeveloperTool {
 }
 
 class DeveloperToolboxDialog extends StatefulWidget {
-  const DeveloperToolboxDialog({
+  const new({
     required this.run,
     super.key,
     this.initial = DeveloperTool.jwt,

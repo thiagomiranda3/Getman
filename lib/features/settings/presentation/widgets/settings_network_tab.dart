@@ -2,9 +2,9 @@
 // the surrounding timeout, certificate and redirect controls.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/cookie_store.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/cookies/presentation/widgets/cookie_manager_dialog.dart';
@@ -16,7 +16,7 @@ import 'package:getman/features/settings/presentation/widgets/settings_pane.dart
 import 'package:getman/l10n/l10n.dart';
 
 class SettingsNetworkTab extends StatelessWidget {
-  const SettingsNetworkTab({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext context) {
     final followRedirects = context.select<SettingsBloc, bool>(
@@ -30,6 +30,7 @@ class SettingsNetworkTab extends StatelessWidget {
     return settingsPane(context, [
       SettingRow(
         title: context.l10n.connectTimeout,
+        icon: Icons.timer_outlined,
         trailing: SettingsNumberField(
           read: (s) => s.connectTimeoutMs,
           update: UpdateConnectTimeout.new,
@@ -37,6 +38,7 @@ class SettingsNetworkTab extends StatelessWidget {
       ),
       SettingRow(
         title: context.l10n.sendTimeout,
+        icon: Icons.upload_outlined,
         trailing: SettingsNumberField(
           read: (s) => s.sendTimeoutMs,
           update: UpdateSendTimeout.new,
@@ -44,6 +46,7 @@ class SettingsNetworkTab extends StatelessWidget {
       ),
       SettingRow(
         title: context.l10n.receiveTimeout,
+        icon: Icons.download_outlined,
         trailing: SettingsNumberField(
           read: (s) => s.receiveTimeoutMs,
           update: UpdateReceiveTimeout.new,
@@ -60,6 +63,7 @@ class SettingsNetworkTab extends StatelessWidget {
       if (followRedirects)
         SettingRow(
           title: context.l10n.maxRedirects,
+          icon: Icons.repeat,
           trailing: SettingsNumberField(
             read: (s) => s.maxRedirects,
             update: UpdateMaxRedirects.new,
@@ -115,7 +119,7 @@ class SettingsNetworkTab extends StatelessWidget {
 }
 
 class _ProxyField extends StatefulWidget {
-  const _ProxyField();
+  const new();
   @override
   State<_ProxyField> createState() => _ProxyFieldState();
 }
@@ -141,6 +145,7 @@ class _ProxyFieldState extends State<_ProxyField> {
     final bloc = context.read<SettingsBloc>();
     return SettingRow(
       title: context.l10n.proxy,
+      icon: Icons.lan_outlined,
       below: TextField(
         controller: _proxyController,
         autocorrect: false,

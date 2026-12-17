@@ -2,10 +2,7 @@
 part of 'package:getman/features/collections/presentation/widgets/collections_list.dart';
 
 class _CollectionToolbar extends StatelessWidget {
-  const _CollectionToolbar({
-    required this.controller,
-    required this.onCollapse,
-  });
+  const new({required this.controller, required this.onCollapse});
   final TextEditingController controller;
   final VoidCallback onCollapse;
 
@@ -13,12 +10,17 @@ class _CollectionToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     return Padding(
-      padding: EdgeInsets.all(layout.controlSpacing),
+      padding: EdgeInsets.fromLTRB(
+        layout.controlSpacing,
+        layout.controlSpacing,
+        layout.controlSpacing,
+        layout.tabSpacing / 2,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _searchRow(context),
-          SizedBox(height: layout.tabSpacing),
+          SizedBox(height: layout.tabSpacing / 2),
           const _WorkspaceActions(),
         ],
       ),
@@ -39,17 +41,12 @@ class _CollectionToolbar extends StatelessWidget {
               hintStyle: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface.withValues(
-                  alpha: 0.5,
-                ),
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
               ),
               prefixIcon: IconButton(
                 tooltip: context.l10n.workUniversal,
                 onPressed: () => showLibrary(context),
-                icon: Icon(
-                  Icons.manage_search,
-                  size: layout.iconSize,
-                ),
+                icon: Icon(Icons.manage_search, size: layout.iconSize),
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(
@@ -93,7 +90,7 @@ class _CollectionToolbar extends StatelessWidget {
 }
 
 class _WorkspaceActions extends StatelessWidget {
-  const _WorkspaceActions();
+  const new();
   Future<void> _importCollections(BuildContext context) {
     final bloc = context.read<CollectionsBloc>();
     return importJsonFilesWithFeedback<CollectionNodeEntity>(
@@ -129,9 +126,7 @@ class _WorkspaceActions extends StatelessWidget {
             color: theme.colorScheme.surface,
             elevation: 0,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(
-                context.appShape.panelRadius,
-              ),
+              borderRadius: BorderRadius.circular(context.appShape.panelRadius),
               side: BorderSide(
                 color: theme.dividerColor,
                 width: layout.borderThick,

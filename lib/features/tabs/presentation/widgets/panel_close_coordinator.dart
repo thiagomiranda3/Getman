@@ -6,8 +6,8 @@
 // Gotcha: call with a context BELOW MaterialApp (the root navigator's) —
 // dismissing the panel-selector overlay unmounts the row's own context,
 // which would abort the awaited dialog sequence after the first step.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -77,9 +77,7 @@ Future<void> closePanelWithSavePrompt(
         title: Text(
           context.l10n.unsavedTitle(dirty.length, panel.name.toUpperCase()),
         ),
-        content: Text(
-          context.l10n.unsavedCount(dirty.length, panel.name),
-        ),
+        content: Text(context.l10n.unsavedCount(dirty.length, panel.name)),
         actions: [
           TextButton(
             onPressed: () =>
@@ -221,9 +219,7 @@ Future<bool> _saveTab(
     }
     // Node was deleted while the tab was open — drop the stale link.
     tabsBloc.add(
-      UpdateTab(
-        current.copyWith(collectionNodeId: null, collectionName: null),
-      ),
+      UpdateTab(current.copyWith(collectionNodeId: null, collectionName: null)),
     );
   }
 
@@ -249,10 +245,7 @@ Future<bool> _saveTab(
       );
       tabsBloc.add(
         UpdateTab(
-          confirmed.copyWith(
-            collectionName: name,
-            collectionNodeId: newNodeId,
-          ),
+          confirmed.copyWith(collectionName: name, collectionNodeId: newNodeId),
         ),
       );
     },

@@ -2,9 +2,9 @@
 // Save as new uses the regular collection save flow with the copy's own ID.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -13,7 +13,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_time_machine.d
 import 'package:getman/l10n/l10n.dart';
 
 class PlaygroundBar extends StatelessWidget {
-  const PlaygroundBar({required this.tabId, required this.onSave, super.key});
+  const new({required this.tabId, required this.onSave, super.key});
   final String tabId;
   final VoidCallback onSave;
   @override

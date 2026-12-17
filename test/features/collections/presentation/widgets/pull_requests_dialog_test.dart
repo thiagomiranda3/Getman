@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/pull_request.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
@@ -18,12 +18,12 @@ import 'package:getman/features/collections/presentation/widgets/pull_requests_d
 import 'package:mocktail/mocktail.dart';
 
 class _MockPrBloc extends MockBloc<PullRequestsEvent, PullRequestsState>
-    implements PullRequestsBloc {}
+    implements PullRequestsBloc;
 
 class _MockGitBloc extends MockBloc<GitSyncEvent, GitSyncState>
-    implements GitSyncBloc {}
+    implements GitSyncBloc;
 
-class _FakePrEvent extends Fake implements PullRequestsEvent {}
+class _FakePrEvent extends Fake implements PullRequestsEvent;
 
 const _pr = PullRequestEntity(
   number: 77,
@@ -129,11 +129,8 @@ void main() {
 
   testWidgets('empty ready list shows the empty message', (tester) async {
     final bloc = _MockPrBloc();
-    when(() => bloc.state).thenReturn(
-      const PullRequestsState(
-        status: PrStatus.ready,
-      ),
-    );
+    when(() => bloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.ready));
     await tester.pumpWidget(host(bloc));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -143,11 +140,8 @@ void main() {
 
   testWidgets('opening the dialog dispatches LoadPullRequests', (tester) async {
     final bloc = _MockPrBloc();
-    when(() => bloc.state).thenReturn(
-      const PullRequestsState(
-        status: PrStatus.ready,
-      ),
-    );
+    when(() => bloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.ready));
     await tester.pumpWidget(host(bloc));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -167,11 +161,8 @@ void main() {
         ),
       ),
     );
-    when(() => bloc.state).thenReturn(
-      const PullRequestsState(
-        status: PrStatus.ready,
-      ),
-    );
+    when(() => bloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.ready));
     await tester.pumpWidget(host(bloc, gitBloc: git));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -251,9 +242,8 @@ void main() {
         branch: BranchStatus(isRepo: true, current: 'x', branches: ['main']),
       ),
     );
-    when(() => bloc.state).thenReturn(
-      const PullRequestsState(status: PrStatus.ready),
-    );
+    when(() => bloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.ready));
     await tester.pumpWidget(host(bloc, gitBloc: git));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -345,9 +335,8 @@ void main() {
     tester,
   ) async {
     final bloc = _MockPrBloc();
-    when(() => bloc.state).thenReturn(
-      const PullRequestsState(status: PrStatus.creating),
-    );
+    when(() => bloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.creating));
     await tester.pumpWidget(host(bloc));
     await tester.tap(find.text('open'));
     // A spinner animates forever — pump past the dialog-open transition only,
@@ -413,9 +402,8 @@ void main() {
 
   testWidgets('REFRESH re-dispatches LoadPullRequests', (tester) async {
     final bloc = _MockPrBloc();
-    when(() => bloc.state).thenReturn(
-      const PullRequestsState(status: PrStatus.ready),
-    );
+    when(() => bloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.ready));
     await tester.pumpWidget(host(bloc));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -454,9 +442,9 @@ void main() {
         (_) async => false,
       );
       final bloc = _MockPrBloc();
-      when(() => bloc.state).thenReturn(
-        const PullRequestsState(status: PrStatus.ready, prs: [_pr]),
-      );
+      when(
+        () => bloc.state,
+      ).thenReturn(const PullRequestsState(status: PrStatus.ready, prs: [_pr]));
       await tester.pumpWidget(host(bloc));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();

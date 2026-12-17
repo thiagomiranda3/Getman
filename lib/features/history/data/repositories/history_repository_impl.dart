@@ -24,7 +24,7 @@ import 'package:getman/features/history/domain/repositories/history_repository.d
 import 'package:uuid/uuid.dart';
 
 class HistoryRepositoryImpl implements HistoryRepository {
-  HistoryRepositoryImpl(this.localDataSource, {DateTime Function()? now})
+  new(this.localDataSource, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
   final HistoryLocalDataSource localDataSource;
 

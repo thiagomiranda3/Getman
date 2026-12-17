@@ -10,7 +10,7 @@ import 'package:getman/core/theme/theme_ids.dart';
 const Object _unchanged = Object();
 
 class SettingsEntity extends Equatable {
-  const SettingsEntity({
+  const new({
     this.historyLimit = 100,
     this.saveResponseInHistory = false,
     this.alwaysPrettifyLargeResponses = false,

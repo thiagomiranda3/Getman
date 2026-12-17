@@ -12,13 +12,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 void main() {
   late MockTabsRepository repository;
@@ -106,18 +106,14 @@ void main() {
     bloc.add(const CloseSavedTabs(panelId: 'p1', savedConfigs: savedConfigs));
     await bloc.stream.firstWhere((s) => s.tabs.length == 2);
 
-    expect(
-      bloc.state.tabs.map((t) => t.tabId).toList(),
-      ['linked-dirty', 'scratch-dirty'],
-    );
-    // The closed active tab re-points to a kept tab.
-    expect(
-      bloc.state.tabs[bloc.state.activeIndex].tabId,
+    expect(bloc.state.tabs.map((t) => t.tabId).toList(), [
       'linked-dirty',
-    );
-    verify(
-      () => repository.deleteTabs(['linked-clean', 'scratch-clean']),
-    ).called(1);
+      'scratch-dirty',
+    ]);
+    // The closed active tab re-points to a kept tab.
+    expect(bloc.state.tabs[bloc.state.activeIndex].tabId, 'linked-dirty');
+    verify(() => repository.deleteTabs(['linked-clean', 'scratch-clean']))
+        .called(1);
   });
 
   test('closed tabs land on the reopen stack (visual order)', () async {

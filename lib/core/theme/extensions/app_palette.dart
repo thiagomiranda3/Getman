@@ -2,10 +2,10 @@
 // codeBackground and the methodColor(...)/statusColor(int)/statusAccent(int)
 // lookups widgets use instead of hardcoding Colors.*. onColor(background)
 // picks black or white for the higher-WCAG-contrast text on a colored chip.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class AppPalette extends ThemeExtension<AppPalette> {
-  const AppPalette({
+  const new({
     required this.methodColors,
     required this.methodFallback,
     required this.statusSuccess,

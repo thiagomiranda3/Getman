@@ -12,7 +12,7 @@ part 'collection_node_model.g.dart';
 
 @HiveType(typeId: 3)
 class CollectionNode extends HiveObject {
-  CollectionNode({
+  new({
     required this.name,
     String? id,
     this.isFolder = true,
@@ -29,21 +29,20 @@ class CollectionNode extends HiveObject {
        variables = variables ?? {},
        secretKeys = secretKeys ?? [];
 
-  factory CollectionNode.fromEntity(CollectionNodeEntity entity) =>
-      CollectionNode(
-        id: entity.id,
-        name: entity.name,
-        isFolder: entity.isFolder,
-        children: entity.children.map(CollectionNode.fromEntity).toList(),
-        config: entity.config != null
-            ? HttpRequestConfig.fromEntity(entity.config!)
-            : null,
-        isFavorite: entity.isFavorite,
-        description: entity.description,
-        examples: entity.examples.map(SavedExampleModel.fromEntity).toList(),
-        variables: Map<String, String>.from(entity.variables),
-        secretKeys: entity.secretKeys.toList(),
-      );
+  factory fromEntity(CollectionNodeEntity entity) => CollectionNode(
+    id: entity.id,
+    name: entity.name,
+    isFolder: entity.isFolder,
+    children: entity.children.map(CollectionNode.fromEntity).toList(),
+    config: entity.config != null
+        ? HttpRequestConfig.fromEntity(entity.config!)
+        : null,
+    isFavorite: entity.isFavorite,
+    description: entity.description,
+    examples: entity.examples.map(SavedExampleModel.fromEntity).toList(),
+    variables: Map<String, String>.from(entity.variables),
+    secretKeys: entity.secretKeys.toList(),
+  );
   @HiveField(0)
   String id;
 

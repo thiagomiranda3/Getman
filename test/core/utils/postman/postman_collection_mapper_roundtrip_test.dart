@@ -3,6 +3,7 @@
 // and the graphql body — split out of postman_collection_mapper_test.dart to
 // keep that file's main() under the function_lines_of_code metric gate.
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
@@ -88,10 +89,9 @@ void main() {
       expect(leaf.config!.url, 'https://api.example.com/things?dry=true');
       expect(leaf.config!.headers['Content-Type'], 'application/json');
       expect(leaf.config!.headers['X-Key'], 'k');
-      expect(
-        leaf.config!.params,
-        [const QueryParamEntity(key: 'dry', value: 'true')],
-      );
+      expect(leaf.config!.params, [
+        const QueryParamEntity(key: 'dry', value: 'true'),
+      ]);
       expect(leaf.config!.body, '{"a":1}');
     });
 
@@ -121,11 +121,8 @@ void main() {
             'unauthenticated after a Postman round trip',
       );
       expect(
-        roundTrip(const {
-          'type': 'basic',
-          'username': 'u',
-          'password': 'p',
-        }).auth,
+        roundTrip(const {'type': 'basic', 'username': 'u', 'password': 'p'})
+            .auth,
         {'type': 'basic', 'username': 'u', 'password': 'p'},
       );
       expect(
@@ -168,32 +165,29 @@ void main() {
       expect(folder.children.single.description, 'Fetches one thing by id.');
     });
 
-    test(
-      'export then import preserves a double-percent-encoded query value '
-      '(no query-value double-decode round trip)',
-      () {
-        const leaf = CollectionNodeEntity(
-          id: 'leaf',
-          name: 'Search',
-          isFolder: false,
-          config: HttpRequestConfigEntity(
-            id: 'cfg',
-            url: 'https://api.com/x?v=%2520',
-          ),
-        );
-        final reimported = PostmanCollectionMapper.fromJson(
-          PostmanCollectionMapper.toJson(leaf),
-        );
-        expect(
-          reimported.children.first.config!.url,
-          'https://api.com/x?v=%2520',
-          reason:
-              'export must carry the raw (still-encoded) query value so '
-              "the importer's single decode step restores the original "
-              'instead of decoding it twice into a literal space',
-        );
-      },
-    );
+    test('export then import preserves a double-percent-encoded query value '
+        '(no query-value double-decode round trip)', () {
+      const leaf = CollectionNodeEntity(
+        id: 'leaf',
+        name: 'Search',
+        isFolder: false,
+        config: HttpRequestConfigEntity(
+          id: 'cfg',
+          url: 'https://api.com/x?v=%2520',
+        ),
+      );
+      final reimported = PostmanCollectionMapper.fromJson(
+        PostmanCollectionMapper.toJson(leaf),
+      );
+      expect(
+        reimported.children.first.config!.url,
+        'https://api.com/x?v=%2520',
+        reason:
+            'export must carry the raw (still-encoded) query value so '
+            "the importer's single decode step restores the original "
+            'instead of decoding it twice into a literal space',
+      );
+    });
 
     test('export then import preserves the root collection description', () {
       const original = CollectionNodeEntity(
@@ -320,9 +314,10 @@ void main() {
       final request = item['request'] as Map<String, dynamic>;
       expect(request['_getman_kind'], 'webSocket');
 
-      final back = PostmanCollectionMapper.fromJson(
-        exported,
-      ).children.single.config!;
+      final back = PostmanCollectionMapper.fromJson(exported)
+          .children
+          .single
+          .config!;
       expect(
         back.kind,
         RequestKind.webSocket,
@@ -341,9 +336,9 @@ void main() {
           isFolder: false,
           config: HttpRequestConfigEntity(id: 'cfg', url: 'https://x.y'),
         );
-        final decoded =
-            jsonDecode(PostmanCollectionMapper.toJson(leaf))
-                as Map<String, dynamic>;
+        final decoded = jsonDecode(
+          PostmanCollectionMapper.toJson(leaf),
+        ) as Map<String, dynamic>;
         final item = (decoded['item'] as List).first as Map<String, dynamic>;
         final request = item['request'] as Map<String, dynamic>;
         expect(
@@ -438,9 +433,10 @@ void main() {
         reason: 'rows without a contentType must not emit the key',
       );
 
-      final back = PostmanCollectionMapper.fromJson(
-        exported,
-      ).children.single.config!;
+      final back = PostmanCollectionMapper.fromJson(exported)
+          .children
+          .single
+          .config!;
       expect(back.formFields, const [
         MultipartFieldEntity(
           name: 'meta',

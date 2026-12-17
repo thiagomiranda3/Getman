@@ -4,7 +4,7 @@
 /// Tiny subsequence fuzzy matcher for the command palette. No package — keeps
 /// the local-first/lightweight dependency surface small.
 class FuzzyMatcher {
-  FuzzyMatcher._();
+  new _();
 
   /// Returns a relevance score (higher is better) when [query] is a
   /// case-insensitive subsequence of [candidate], else null. An empty query
@@ -78,7 +78,7 @@ class FuzzyMatcher {
 /// Scoped to one catalog snapshot. Build the search text just once per item.
 /// A list preserves duplicates and the original order for equal scores.
 class FuzzyIndex<T> {
-  FuzzyIndex(Iterable<T> items, String Function(T) text)
+  new(Iterable<T> items, String Function(T) text)
     : _entries = [
         for (final item in items) _SearchEntry(item, text(item).toLowerCase()),
       ];
@@ -97,7 +97,7 @@ class FuzzyIndex<T> {
 }
 
 class _SearchEntry<T> {
-  const _SearchEntry(this.item, this.text);
+  const new(this.item, this.text);
   final T item;
   final String text;
 }

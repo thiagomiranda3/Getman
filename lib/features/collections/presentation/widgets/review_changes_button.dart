@@ -6,9 +6,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/review_event.dart';
@@ -27,7 +27,7 @@ import 'package:getman/l10n/l10n.dart';
 /// disabled control. Absent on web, where there is no workspace folder and no
 /// git.
 class ReviewChangesButton extends StatefulWidget {
-  const ReviewChangesButton({super.key});
+  const new({super.key});
 
   @override
   State<ReviewChangesButton> createState() => _ReviewChangesButtonState();

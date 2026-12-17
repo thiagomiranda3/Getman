@@ -4,11 +4,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
@@ -22,7 +22,7 @@ const String _manageEnvironmentsValue = '__manage__';
 const String _noEnvironmentValue = '__none__';
 
 class EnvironmentSelector extends StatelessWidget {
-  const EnvironmentSelector({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +45,7 @@ class EnvironmentSelector extends StatelessWidget {
 }
 
 class _SelectorButton extends StatelessWidget {
-  const _SelectorButton({required this.environments, required this.activeId});
+  const new({required this.environments, required this.activeId});
   final List<EnvironmentEntity> environments;
   final String? activeId;
 

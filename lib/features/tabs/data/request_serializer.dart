@@ -22,7 +22,7 @@ import 'package:getman/features/tabs/data/text_body_serializer.dart';
 /// at send time only — history records the templated (unresolved) config, so
 /// this must never feed back into anything persisted.
 class RequestSerializer {
-  RequestSerializer._();
+  new _();
 
   /// Injects auth into [headers] / [query] (both mutated in place). Existing
   /// explicit `Authorization` / api-key headers are respected (skip-if-set) so
@@ -86,7 +86,7 @@ class RequestSerializer {
         // anyway (ImplyContentTypeInterceptor); set it here so the wire, the
         // HEADERS tab and code-gen agree on one explicit value.
         BodyTypeUtils.applyContentType(headers, BodyType.raw);
-        return serializeTextBody(
+        return await serializeTextBody(
           type: BodyType.raw,
           body: config.body,
           variables: '',
@@ -133,7 +133,7 @@ class RequestSerializer {
         final path = config.bodyFilePath;
         if (path == null || path.isEmpty) return null;
         BodyTypeUtils.applyContentType(headers, BodyType.binary);
-        return _readBytes(path);
+        return await _readBytes(path);
       case BodyType.graphql:
         BodyTypeUtils.applyContentType(headers, BodyType.graphql);
         // Return the JSON STRING, not a Map: Dio's transformer only
@@ -141,7 +141,7 @@ class RequestSerializer {
         // a user-set non-JSON Content-Type (application/graphql, text/plain)
         // it would form-urlencode the Map into garbage. A String passes
         // through verbatim regardless of content-type.
-        return serializeTextBody(
+        return await serializeTextBody(
           type: BodyType.graphql,
           body: config.body,
           variables: config.graphqlVariables,

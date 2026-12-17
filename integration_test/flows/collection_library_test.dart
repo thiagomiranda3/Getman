@@ -1,7 +1,7 @@
 // User-visible persistence across app restarts with the actual storage worker.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:integration_test/integration_test.dart';
@@ -34,9 +34,8 @@ void main() {
       await enterPromptText($, 'Finance, API, FINANCE');
       await $('SAVE').tap();
       await $(find.byTooltip('Universal search')).tap();
-      await $(
-        const ValueKey('workspace_search'),
-      ).enterText('tag:finance method:GET');
+      await $(const ValueKey('workspace_search'))
+          .enterText('tag:finance method:GET');
       await $(find.byTooltip('Tags')).waitUntilVisible();
       await $(find.byTooltip('Save smart collection')).tap();
       await enterPromptText($, 'Finance reads');

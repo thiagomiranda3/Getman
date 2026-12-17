@@ -231,10 +231,7 @@ void main() {
 
   group('ImportCollections', () {
     test('rootNodes participate in equality', () {
-      expect(
-        const ImportCollections([node]),
-        const ImportCollections([node]),
-      );
+      expect(const ImportCollections([node]), const ImportCollections([node]));
       expect(
         const ImportCollections([node]),
         isNot(const ImportCollections([otherNode])),

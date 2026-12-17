@@ -7,7 +7,7 @@ import 'package:getman/features/settings/data/repositories/settings_repository_i
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 
 class _FakeSettingsDataSource implements SettingsLocalDataSource {
-  _FakeSettingsDataSource(this.toReturn);
+  new(this.toReturn);
   SettingsModel toReturn;
   SettingsModel? saved;
   bool throwOnGet = false;

@@ -13,7 +13,7 @@ import 'package:getman/core/network/request_inspection.dart';
 
 /// One scripted response hop.
 class _Hop {
-  _Hop(this.status, {this.location, this.setCookie, this.body = ''});
+  new(this.status, {this.location, this.setCookie, this.body = ''});
   final int status;
   final String? location;
   final String? setCookie;
@@ -24,7 +24,7 @@ class _Hop {
 /// records the [RequestOptions] each hop received so redirect behavior can be
 /// asserted per hop.
 class _ScriptedAdapter implements HttpClientAdapter {
-  _ScriptedAdapter(this.hops);
+  new(this.hops);
   final List<_Hop> hops;
   final List<RequestOptions> requests = [];
   int _i = 0;
@@ -304,14 +304,11 @@ void main() {
   });
 
   test('exceeding maxRedirects surfaces a NetworkFailure', () async {
-    final h = _harness(
-      [
-        _Hop(302, location: 'https://api.dev/1'),
-        _Hop(302, location: 'https://api.dev/2'),
-        _Hop(302, location: 'https://api.dev/3'),
-      ],
-      config: const NetworkConfig(maxRedirects: 1),
-    );
+    final h = _harness([
+      _Hop(302, location: 'https://api.dev/1'),
+      _Hop(302, location: 'https://api.dev/2'),
+      _Hop(302, location: 'https://api.dev/3'),
+    ], config: const NetworkConfig(maxRedirects: 1));
 
     await expectLater(
       () => h.svc.request(url: 'https://api.dev/start', method: 'GET'),
@@ -386,10 +383,7 @@ void main() {
   });
 
   test('a relative Location is resolved against the current URI', () async {
-    final h = _harness([
-      _Hop(302, location: '/home'),
-      _Hop(200, body: 'ok'),
-    ]);
+    final h = _harness([_Hop(302, location: '/home'), _Hop(200, body: 'ok')]);
 
     await h.svc.request(url: 'https://api.dev/deep/login', method: 'GET');
 
@@ -397,12 +391,9 @@ void main() {
   });
 
   test('followRedirects=false returns the 3xx response unfollowed', () async {
-    final h = _harness(
-      [
-        _Hop(302, location: 'https://api.dev/home', body: 'redirecting'),
-      ],
-      config: const NetworkConfig(followRedirects: false),
-    );
+    final h = _harness([
+      _Hop(302, location: 'https://api.dev/home', body: 'redirecting'),
+    ], config: const NetworkConfig(followRedirects: false));
 
     final r = await h.svc.request(url: 'https://api.dev/login', method: 'GET');
 

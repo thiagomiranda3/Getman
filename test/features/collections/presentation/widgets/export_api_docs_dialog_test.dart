@@ -2,12 +2,12 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -18,11 +18,14 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockEnvironmentsBloc extends Mock implements EnvironmentsBloc {}
+import '../../../../support/test_file_picker.dart';
 
-class _MockSettingsBloc extends Mock implements SettingsBloc {}
+class _MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
+
+class _MockSettingsBloc extends Mock implements SettingsBloc;
 
 void main() {
+  installTestFilePicker();
   const node = CollectionNodeEntity(
     id: 'r',
     name: 'My API',
@@ -98,10 +101,7 @@ void main() {
           id: 'a',
           name: 'Ping',
           isFolder: false,
-          config: HttpRequestConfigEntity(
-            id: 'c',
-            url: '{{base}}/ping',
-          ),
+          config: HttpRequestConfigEntity(id: 'c', url: '{{base}}/ping'),
         ),
       ],
     );
@@ -119,9 +119,8 @@ void main() {
     setUp(() {
       envsBloc = _MockEnvironmentsBloc();
       settingsBloc = _MockSettingsBloc();
-      when(() => envsBloc.state).thenReturn(
-        EnvironmentsState(environments: [prodEnv]),
-      );
+      when(() => envsBloc.state)
+          .thenReturn(EnvironmentsState(environments: [prodEnv]));
       when(() => envsBloc.stream).thenAnswer((_) => const Stream.empty());
       when(() => settingsBloc.state).thenReturn(
         const SettingsState(

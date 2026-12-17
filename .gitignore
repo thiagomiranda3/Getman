@@ -13,7 +13,6 @@ build/
 
 # FVM
 .fvm/
-.fvmrc
 
 # Android related
 **/android/**/generated/

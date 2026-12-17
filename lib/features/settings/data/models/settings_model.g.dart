@@ -13,48 +13,133 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
   @override
   SettingsModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    final fields = <int, dynamic>{
-      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
-    };
+    dynamic field0,
+        field1,
+        field2,
+        field3,
+        field4,
+        field5,
+        field6,
+        field7,
+        field8,
+        field9,
+        field10,
+        field11,
+        field12,
+        field13,
+        field14,
+        field15,
+        field16,
+        field17,
+        field18,
+        field19,
+        field20,
+        field21,
+        field23,
+        field24,
+        field25,
+        field26,
+        field28,
+        field29,
+        field30,
+        field31;
+    for (var i = 0; i < numOfFields; i++) {
+      switch (reader.readByte()) {
+        case 0:
+          field0 = reader.read();
+        case 1:
+          field1 = reader.read();
+        case 2:
+          field2 = reader.read();
+        case 3:
+          field3 = reader.read();
+        case 4:
+          field4 = reader.read();
+        case 5:
+          field5 = reader.read();
+        case 6:
+          field6 = reader.read();
+        case 7:
+          field7 = reader.read();
+        case 8:
+          field8 = reader.read();
+        case 9:
+          field9 = reader.read();
+        case 10:
+          field10 = reader.read();
+        case 11:
+          field11 = reader.read();
+        case 12:
+          field12 = reader.read();
+        case 13:
+          field13 = reader.read();
+        case 14:
+          field14 = reader.read();
+        case 15:
+          field15 = reader.read();
+        case 16:
+          field16 = reader.read();
+        case 17:
+          field17 = reader.read();
+        case 18:
+          field18 = reader.read();
+        case 19:
+          field19 = reader.read();
+        case 20:
+          field20 = reader.read();
+        case 21:
+          field21 = reader.read();
+        case 23:
+          field23 = reader.read();
+        case 24:
+          field24 = reader.read();
+        case 25:
+          field25 = reader.read();
+        case 26:
+          field26 = reader.read();
+        case 28:
+          field28 = reader.read();
+        case 29:
+          field29 = reader.read();
+        case 30:
+          field30 = reader.read();
+        case 31:
+          field31 = reader.read();
+        default:
+          reader.read();
+      }
+    }
     return SettingsModel(
-      historyLimit: fields[0] == null ? 100 : (fields[0] as num).toInt(),
-      saveResponseInHistory: fields[1] == null ? false : fields[1] as bool,
-      alwaysPrettifyLargeResponses: fields[17] == null
-          ? false
-          : fields[17] as bool,
-      isDarkMode: fields[2] == null ? false : fields[2] as bool,
-      isCompactMode: fields[3] == null ? false : fields[3] as bool,
-      isVerticalLayout: fields[4] == null ? false : fields[4] as bool,
-      splitRatio: fields[5] == null ? 0.5 : (fields[5] as num).toDouble(),
-      tabSplitRatio: fields[31] == null ? 0.5 : (fields[31] as num).toDouble(),
-      sideMenuWidth: fields[6] == null ? 300.0 : (fields[6] as num).toDouble(),
-      themeId: fields[7] == null ? 'classic' : fields[7] as String,
-      activeEnvironmentId: fields[8] as String?,
-      connectTimeoutMs: fields[9] == null ? 30000 : (fields[9] as num).toInt(),
-      sendTimeoutMs: fields[10] == null ? 30000 : (fields[10] as num).toInt(),
-      receiveTimeoutMs: fields[11] == null
-          ? 60000
-          : (fields[11] as num).toInt(),
-      followRedirects: fields[12] == null ? true : fields[12] as bool,
-      maxRedirects: fields[18] == null ? 5 : (fields[18] as num).toInt(),
-      verifySsl: fields[13] == null ? true : fields[13] as bool,
-      proxyUrl: fields[14] as String?,
-      clientCertPath: fields[19] as String?,
-      clientKeyPath: fields[20] as String?,
-      clientCertPassphrase: fields[21] as String?,
-      workspacePath: fields[15] as String?,
-      workspaceBookmark: fields[16] as String?,
-      responseHistoryLimit: fields[23] == null
-          ? 5
-          : (fields[23] as num).toInt(),
-      saveLargeResponsesInHistory: fields[24] == null
-          ? true
-          : fields[24] as bool,
-      checkForUpdatesOnStartup: fields[25] == null ? true : fields[25] as bool,
-      skippedUpdateVersion: fields[26] as String?,
-      gitUserName: fields[28] as String?,
-      gitUserEmail: fields[29] as String?,
-      languageCode: fields[30] as String?,
+      historyLimit: field0 == null ? 100 : (field0 as num).toInt(),
+      saveResponseInHistory: field1 == null ? false : field1 as bool,
+      alwaysPrettifyLargeResponses: field17 == null ? false : field17 as bool,
+      isDarkMode: field2 == null ? false : field2 as bool,
+      isCompactMode: field3 == null ? false : field3 as bool,
+      isVerticalLayout: field4 == null ? false : field4 as bool,
+      splitRatio: field5 == null ? 0.5 : (field5 as num).toDouble(),
+      tabSplitRatio: field31 == null ? 0.5 : (field31 as num).toDouble(),
+      sideMenuWidth: field6 == null ? 300.0 : (field6 as num).toDouble(),
+      themeId: field7 == null ? 'classic' : field7 as String,
+      activeEnvironmentId: field8 as String?,
+      connectTimeoutMs: field9 == null ? 30000 : (field9 as num).toInt(),
+      sendTimeoutMs: field10 == null ? 30000 : (field10 as num).toInt(),
+      receiveTimeoutMs: field11 == null ? 60000 : (field11 as num).toInt(),
+      followRedirects: field12 == null ? true : field12 as bool,
+      maxRedirects: field18 == null ? 5 : (field18 as num).toInt(),
+      verifySsl: field13 == null ? true : field13 as bool,
+      proxyUrl: field14 as String?,
+      clientCertPath: field19 as String?,
+      clientKeyPath: field20 as String?,
+      clientCertPassphrase: field21 as String?,
+      workspacePath: field15 as String?,
+      workspaceBookmark: field16 as String?,
+      responseHistoryLimit: field23 == null ? 5 : (field23 as num).toInt(),
+      saveLargeResponsesInHistory: field24 == null ? true : field24 as bool,
+      checkForUpdatesOnStartup: field25 == null ? true : field25 as bool,
+      skippedUpdateVersion: field26 as String?,
+      gitUserName: field28 as String?,
+      gitUserEmail: field29 as String?,
+      languageCode: field30 as String?,
     );
   }
 

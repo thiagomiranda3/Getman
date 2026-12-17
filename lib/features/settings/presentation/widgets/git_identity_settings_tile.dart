@@ -3,9 +3,9 @@
 // config.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -17,7 +17,7 @@ import 'package:getman/l10n/l10n.dart';
 /// WORKSPACE settings tile since it only matters once a workspace folder is
 /// git-managed. Desktop/mobile only (there is no git on web).
 class GitIdentitySettingsTile extends StatefulWidget {
-  const GitIdentitySettingsTile({super.key});
+  const new({super.key});
 
   @override
   State<GitIdentitySettingsTile> createState() =>

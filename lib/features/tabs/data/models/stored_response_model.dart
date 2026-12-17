@@ -10,7 +10,7 @@ part 'stored_response_model.g.dart';
 /// (typeId 2, field 9), so it travels with the tab.
 @HiveType(typeId: 11)
 class StoredResponseModel extends HiveObject {
-  StoredResponseModel({
+  new({
     required this.id,
     required this.statusCode,
     required this.body,
@@ -20,16 +20,15 @@ class StoredResponseModel extends HiveObject {
     this.timingUs,
   });
 
-  factory StoredResponseModel.fromEntity(ResponseHistoryEntry entry) =>
-      StoredResponseModel(
-        id: entry.id,
-        statusCode: entry.response.statusCode,
-        body: entry.response.body,
-        headers: entry.response.headers,
-        durationMs: entry.response.durationMs,
-        timingUs: entry.response.timingUs,
-        capturedAt: entry.capturedAt,
-      );
+  factory fromEntity(ResponseHistoryEntry entry) => StoredResponseModel(
+    id: entry.id,
+    statusCode: entry.response.statusCode,
+    body: entry.response.body,
+    headers: entry.response.headers,
+    durationMs: entry.response.durationMs,
+    timingUs: entry.response.timingUs,
+    capturedAt: entry.capturedAt,
+  );
 
   @HiveField(0)
   String id;

@@ -9,11 +9,11 @@
 // widens that gate.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/cookie_parser.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -26,7 +26,7 @@ import 'package:getman/l10n/l10n.dart';
 /// rows with a magnifier-toggled name+value row filter and a COPY ALL
 /// toolbar button.
 class ResponseCookiesView extends StatefulWidget {
-  const ResponseCookiesView({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override

@@ -3,11 +3,11 @@
 // Task 12: the new AURIS HUD ambient (scanning grid + radar sweep), the C1/C2
 // foundation. Pumped UNDER the AURIS theme so `AurisScheme` is present and the
 // scheme-coloured HUD path is exercised (NOT the null-scheme graceful bail).
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/auris/auris_ambient.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 // ---------------------------------------------------------------------------
@@ -21,7 +21,7 @@ import 'package:google_fonts/google_fonts.dart';
 // we guard against.
 // ---------------------------------------------------------------------------
 class _AnimateToggleHarness extends StatelessWidget {
-  const _AnimateToggleHarness({required this.animate, required this.child});
+  const new({required this.animate, required this.child});
   final bool animate;
   final Widget child;
 
@@ -55,9 +55,7 @@ void main() {
     // The animated ambient paints a HUD layer (a CustomPaint with a painter)
     // behind the child — proves the ambient is mounted, not just the child.
     expect(
-      find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.painter != null,
-      ),
+      find.byWidgetPredicate((w) => w is CustomPaint && w.painter != null),
       findsWidgets,
     );
     expect(tester.takeException(), isNull);
@@ -81,9 +79,7 @@ void main() {
     // immediately (no controller driving subsequent frames).
     expect(find.text('app'), findsOneWidget);
     expect(
-      find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.painter != null,
-      ),
+      find.byWidgetPredicate((w) => w is CustomPaint && w.painter != null),
       findsWidgets,
     );
     expect(tester.takeException(), isNull);
@@ -103,10 +99,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appThemes[kAurisThemeId]!.builder(Brightness.dark),
-          home: const _AnimateToggleHarness(
-            animate: true,
-            child: Text('app'),
-          ),
+          home: const _AnimateToggleHarness(animate: true, child: Text('app')),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));
@@ -116,10 +109,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appThemes[kAurisThemeId]!.builder(Brightness.dark),
-          home: const _AnimateToggleHarness(
-            animate: false,
-            child: Text('app'),
-          ),
+          home: const _AnimateToggleHarness(animate: false, child: Text('app')),
         ),
       );
       await tester.pump();
@@ -129,10 +119,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appThemes[kAurisThemeId]!.builder(Brightness.dark),
-          home: const _AnimateToggleHarness(
-            animate: true,
-            child: Text('app'),
-          ),
+          home: const _AnimateToggleHarness(animate: true, child: Text('app')),
         ),
       );
       // Use a bounded pump — pumpAndSettle would loop forever because the
@@ -149,10 +136,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appThemes[kAurisThemeId]!.builder(Brightness.dark),
-          home: const _AnimateToggleHarness(
-            animate: false,
-            child: Text('app'),
-          ),
+          home: const _AnimateToggleHarness(animate: false, child: Text('app')),
         ),
       );
       await tester.pump();
@@ -162,10 +146,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appThemes[kAurisThemeId]!.builder(Brightness.dark),
-          home: const _AnimateToggleHarness(
-            animate: true,
-            child: Text('app'),
-          ),
+          home: const _AnimateToggleHarness(animate: true, child: Text('app')),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));
@@ -175,10 +156,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: appThemes[kAurisThemeId]!.builder(Brightness.dark),
-          home: const _AnimateToggleHarness(
-            animate: false,
-            child: Text('app'),
-          ),
+          home: const _AnimateToggleHarness(animate: false, child: Text('app')),
         ),
       );
       // Controller is stopped in this branch — a single pump is sufficient and

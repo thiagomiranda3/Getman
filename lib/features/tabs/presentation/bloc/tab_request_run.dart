@@ -20,7 +20,7 @@ import 'package:uuid/uuid.dart';
 typedef TabEdit = HttpRequestTabEntity Function(HttpRequestTabEntity);
 
 class TabRequestRun {
-  TabRequestRun({
+  new({
     required this.event,
     required this.requests,
     required this.isDone,

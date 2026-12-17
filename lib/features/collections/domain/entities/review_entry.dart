@@ -10,7 +10,7 @@ enum ChangeType { added, modified, deleted }
 /// One reviewable change: a node (request/folder/order file), how it changed,
 /// whether it is staged in the git index, and its semantic diff.
 class ReviewEntry extends Equatable {
-  const ReviewEntry({
+  const new({
     required this.path,
     required this.nodeKind,
     required this.changeType,
@@ -38,7 +38,7 @@ class ReviewEntry extends Equatable {
 
 /// The result of reviewing a workspace: git availability + the change set.
 class ReviewResult extends Equatable {
-  const ReviewResult({
+  const new({
     required this.gitAvailable,
     required this.repoExists,
     required this.branch,

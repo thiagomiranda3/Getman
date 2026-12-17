@@ -7,14 +7,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/large_response_text.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 
 class LargeResponseTextView extends StatefulWidget {
-  const LargeResponseTextView({required this.text, super.key});
+  const new({required this.text, super.key});
 
   final String text;
 
@@ -117,9 +117,7 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
                     AdaptiveTextSelectionToolbar.buttonItems(
                       anchors: region.contextMenuAnchors,
                       buttonItems: [
-                        ...region.contextMenuButtonItems.map((
-                          item,
-                        ) {
+                        ...region.contextMenuButtonItems.map((item) {
                           return ContextMenuButtonItem(
                             type: item.type,
                             label: item.label,
@@ -181,7 +179,7 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
 // SelectionArea only knows mounted chunks. Preserve its visual selection and
 // ordinary partial-copy behavior, but make select-all copy the source text.
 class _ResponseSelectAllAction extends Action<SelectAllTextIntent> {
-  _ResponseSelectAllAction(this.onSelected);
+  new(this.onSelected);
   final VoidCallback onSelected;
 
   @override
@@ -193,7 +191,7 @@ class _ResponseSelectAllAction extends Action<SelectAllTextIntent> {
 }
 
 class _ResponseCopyAction extends Action<CopySelectionTextIntent> {
-  _ResponseCopyAction(this.isAllSelected, this.copyAll);
+  new(this.isAllSelected, this.copyAll);
   final bool Function() isAllSelected;
   final VoidCallback copyAll;
 

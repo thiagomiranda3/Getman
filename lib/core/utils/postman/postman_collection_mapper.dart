@@ -34,6 +34,7 @@
 // recursively before any collection nodes are constructed.
 
 import 'dart:convert';
+
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';

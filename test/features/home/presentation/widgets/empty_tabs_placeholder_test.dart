@@ -2,19 +2,19 @@
 // "NEW REQUEST" button dispatches AddTab.
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 Widget _host(TabsBloc bloc) {
   return MaterialApp(

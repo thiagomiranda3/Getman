@@ -9,7 +9,7 @@ import 'package:getman/features/updates/domain/entities/release_info.dart';
 /// app interceptors/proxy/cookies — a user's network config must not be able to
 /// break the updater). Throws on HTTP/parse failure; the repository wraps this.
 class GithubReleaseDataSource {
-  GithubReleaseDataSource({Dio? dio})
+  new({Dio? dio})
     : _dio =
           dio ??
           Dio(

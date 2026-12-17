@@ -12,7 +12,7 @@ typedef TrashedNode = ({
 });
 
 class CollectionLibrary extends Equatable {
-  const CollectionLibrary({
+  const new({
     this.tags = const {},
     this.smart = const {},
     this.trash = const {},

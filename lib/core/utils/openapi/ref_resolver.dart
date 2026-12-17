@@ -21,7 +21,7 @@ const int kRefResolverNodeBudget = 50000;
 /// Resolves internal JSON-pointer `$ref`s (`#/...`) within a single spec
 /// document. External refs (anything not starting with `#/`) are left intact.
 class RefResolver {
-  RefResolver(
+  new(
     this._root, {
     @visibleForTesting this._nodeBudget = kRefResolverNodeBudget,
   });
@@ -71,10 +71,10 @@ class RefResolver {
         }
         final target = _follow(ref);
         if (target is! Map) return <String, dynamic>{};
-        return deepResolve(
-          Map<String, dynamic>.from(target),
-          {...visited, ref},
-        );
+        return deepResolve(Map<String, dynamic>.from(target), {
+          ...visited,
+          ref,
+        });
       }
       return <String, dynamic>{
         for (final e in node.entries)

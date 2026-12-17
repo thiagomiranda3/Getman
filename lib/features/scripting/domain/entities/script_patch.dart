@@ -3,11 +3,9 @@
 import 'package:equatable/equatable.dart';
 
 class ScriptPatch extends Equatable {
-  ScriptPatch({
-    Map<String, String> sets = const {},
-    Set<String> unsets = const {},
-  }) : sets = Map.unmodifiable(sets),
-       unsets = Set.unmodifiable(unsets) {
+  new({Map<String, String> sets = const {}, Set<String> unsets = const {}})
+    : sets = Map.unmodifiable(sets),
+      unsets = Set.unmodifiable(unsets) {
     if (sets.keys.any(unsets.contains)) {
       throw ArgumentError('A variable cannot be both set and removed');
     }

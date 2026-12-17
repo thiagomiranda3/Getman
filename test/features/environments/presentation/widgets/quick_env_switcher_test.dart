@@ -2,17 +2,17 @@
 // pre-highlights the active row, navigates with arrows, selects with Enter/tap,
 // and dispatches UpdateActiveEnvironmentId on the held SettingsBloc.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/widgets/quick_env_switcher.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
 void main() {
   late MockSettingsBloc settings;

@@ -4,17 +4,13 @@
 import 'package:equatable/equatable.dart';
 
 abstract class McpEvent extends Equatable {
-  const McpEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
 
 class McpConnectRequested extends McpEvent {
-  const McpConnectRequested({
-    required this.tabId,
-    required this.url,
-    this.headers = const {},
-  });
+  const new({required this.tabId, required this.url, this.headers = const {}});
   final String tabId;
   final String url;
   final Map<String, String> headers;
@@ -23,7 +19,7 @@ class McpConnectRequested extends McpEvent {
 }
 
 class McpDisconnectRequested extends McpEvent {
-  const McpDisconnectRequested(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
@@ -33,14 +29,14 @@ class McpDisconnectRequested extends McpEvent {
 /// down any live connection for these ids and drop their session entries —
 /// unlike [McpDisconnectRequested], no tab remains to show a session for.
 class McpTabsClosed extends McpEvent {
-  const McpTabsClosed(this.tabIds);
+  const new(this.tabIds);
   final Set<String> tabIds;
   @override
   List<Object?> get props => [tabIds];
 }
 
 class McpToolSelected extends McpEvent {
-  const McpToolSelected({required this.tabId, required this.toolName});
+  const new({required this.tabId, required this.toolName});
   final String tabId;
   final String toolName;
   @override
@@ -48,7 +44,7 @@ class McpToolSelected extends McpEvent {
 }
 
 class McpToolCallRequested extends McpEvent {
-  const McpToolCallRequested({
+  const new({
     required this.tabId,
     required this.toolName,
     required this.arguments,

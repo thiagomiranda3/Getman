@@ -17,7 +17,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 /// `listenWhen` is gated to the network fields so unrelated settings
 /// keystrokes never touch Dio.
 class NetworkSettingsListener extends StatelessWidget {
-  const NetworkSettingsListener({required this.child, super.key});
+  const new({required this.child, super.key});
   final Widget child;
 
   @override

@@ -12,7 +12,7 @@ const Object _unchanged = Object();
 
 @HiveType(typeId: 0)
 class SettingsModel extends HiveObject {
-  SettingsModel({
+  new({
     this.historyLimit = 100,
     this.saveResponseInHistory = false,
     this.alwaysPrettifyLargeResponses = false,
@@ -45,7 +45,7 @@ class SettingsModel extends HiveObject {
     this.languageCode,
   });
 
-  factory SettingsModel.fromJson(Map<String, dynamic> json) => SettingsModel(
+  factory fromJson(Map<String, dynamic> json) => SettingsModel(
     historyLimit: json['historyLimit'] as int? ?? 100,
     saveResponseInHistory: json['saveResponseInHistory'] as bool? ?? false,
     alwaysPrettifyLargeResponses:
@@ -80,7 +80,7 @@ class SettingsModel extends HiveObject {
     languageCode: json['languageCode'] as String?,
   );
 
-  factory SettingsModel.fromEntity(SettingsEntity entity) => SettingsModel(
+  factory fromEntity(SettingsEntity entity) => SettingsModel(
     historyLimit: entity.historyLimit,
     saveResponseInHistory: entity.saveResponseInHistory,
     alwaysPrettifyLargeResponses: entity.alwaysPrettifyLargeResponses,

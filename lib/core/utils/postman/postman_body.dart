@@ -66,10 +66,7 @@ Map<String, dynamic>? _configToBody(HttpRequestConfigEntity config) {
     case BodyType.graphql:
       return {
         'mode': 'graphql',
-        'graphql': {
-          'query': config.body,
-          'variables': config.graphqlVariables,
-        },
+        'graphql': {'query': config.body, 'variables': config.graphqlVariables},
       };
   }
 }

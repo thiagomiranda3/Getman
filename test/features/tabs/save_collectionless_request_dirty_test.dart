@@ -28,7 +28,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:uuid/uuid.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 void main() {
   const checker = TabDirtyChecker();
@@ -157,10 +157,7 @@ void main() {
 
       // The new root node must carry the supplied id (not a fresh UUID) — this
       // is what lets the open tab link to it.
-      expect(
-        collections.state.collections.single.id,
-        suppliedId,
-      );
+      expect(collections.state.collections.single.id, suppliedId);
     });
   });
 
@@ -229,9 +226,8 @@ void main() {
         );
 
         // --- reopen: both come back through their Hive models ---
-        final restoredTab = HttpRequestTabModel.fromEntity(
-          linkedTab,
-        ).toEntity();
+        final restoredTab = HttpRequestTabModel.fromEntity(linkedTab)
+            .toEntity();
         final restoredNode = CollectionNode.fromEntity(node).toEntity();
 
         final savedConfigs = {restoredNode.id: restoredNode.config!};

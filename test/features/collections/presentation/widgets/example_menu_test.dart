@@ -1,11 +1,11 @@
 // Widget tests for ExampleMenu's A1 instant-delete + UNDO flow: DELETE no
 // longer shows a ConfirmDialog; the example is removed immediately and a 5s
 // UNDO snackbar restores it at its original index via RestoreExample.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -16,7 +16,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/widgets/example_menu.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 final _ex1 = SavedExampleEntity(
   id: 'e1',

@@ -15,11 +15,7 @@ Future<String> requestAuthorizationCode(
   if (state == null ||
       state.isEmpty ||
       callback.scheme != 'http' ||
-      !const {
-        '127.0.0.1',
-        '::1',
-        'localhost',
-      }.contains(callback.host) ||
+      !const {'127.0.0.1', '::1', 'localhost'}.contains(callback.host) ||
       !callback.hasPort ||
       callback.port == 0 ||
       callback.userInfo.isNotEmpty ||

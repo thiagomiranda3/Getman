@@ -2,11 +2,11 @@
 // Popups are built on demand against the live tab and collection baseline.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
@@ -245,10 +245,7 @@ void _showMenu(
       color: theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-        side: BorderSide(
-          color: theme.dividerColor,
-          width: layout.borderThick,
-        ),
+        side: BorderSide(color: theme.dividerColor, width: layout.borderThick),
       ),
       elevation: 0,
 

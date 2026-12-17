@@ -1,7 +1,7 @@
 // Read-only unified response diff view: status/header summary above a
 // per-line-colored body diff, driven by a precomputed ResponseDiffModel.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/line_diff.dart';
 import 'package:getman/core/utils/response_diff_builder.dart';
@@ -10,7 +10,7 @@ import 'package:getman/l10n/l10n.dart';
 /// Read-only unified diff of the current response (left) vs a chosen target
 /// (right). Renders a status/header summary above a per-line-colored body diff.
 class ResponseDiffView extends StatelessWidget {
-  const ResponseDiffView({
+  const new({
     required this.model,
     required this.leftLabel,
     required this.rightLabel,
@@ -172,10 +172,7 @@ class ResponseDiffView extends StatelessWidget {
     final palette = context.appPalette;
 
     if (model.tooLarge) {
-      return _note(
-        context,
-        context.l10n.diffLimit,
-      );
+      return _note(context, context.l10n.diffLimit);
     }
     if (model.bodiesIdentical) {
       return _note(
@@ -256,9 +253,8 @@ class ResponseDiffView extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: context.appLayout.fontSizeNormal,
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withValues(alpha: 0.7),
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.7),
           ),
         ),
       ),

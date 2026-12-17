@@ -14,7 +14,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/viewers/media
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 class _FakePathProvider extends PathProviderPlatform {
-  _FakePathProvider(this.tempPath);
+  new(this.tempPath);
 
   final String tempPath;
 

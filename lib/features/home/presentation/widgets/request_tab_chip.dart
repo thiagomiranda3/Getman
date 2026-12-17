@@ -10,9 +10,9 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
@@ -30,7 +30,7 @@ import 'package:getman/l10n/l10n.dart';
 const Duration _tabTooltipDelay = Duration(milliseconds: 500);
 
 class RequestTabChip extends StatefulWidget {
-  const RequestTabChip({
+  const new({
     required this.tabId,
     required this.index,
     required this.isActive,
@@ -68,7 +68,7 @@ class _RequestTabChipState extends State<RequestTabChip>
       parent: _sizeController,
       curve: Curves.easeOutCubic,
     );
-    unawaited(_sizeController.forward());
+    _sizeController.forward();
   }
 
   @override
@@ -258,7 +258,7 @@ class _RequestTabChipState extends State<RequestTabChip>
 }
 
 class _TabFace extends StatelessWidget {
-  const _TabFace({
+  const new({
     required this.title,
     required this.tabId,
     required this.pinned,
@@ -334,13 +334,11 @@ class _TabFace extends StatelessWidget {
             icon: Icon(
               pinned ? Icons.push_pin : Icons.close,
               size: layout.tabCloseIconSize,
-              color: theme.dividerColor,
+              color: labelColor ?? theme.colorScheme.onSurface,
             ),
             tooltip: pinned ? context.l10n.unpinTab : context.l10n.close,
             onPressed: pinned
-                ? () => context.read<TabsBloc>().add(
-                    ToggleTabPin(tabId),
-                  )
+                ? () => context.read<TabsBloc>().add(ToggleTabPin(tabId))
                 : onClose,
             padding: EdgeInsets.zero,
 
@@ -359,7 +357,7 @@ class _TabFace extends StatelessWidget {
 /// dragged toward the panel selector. Uses theme colors so it reads correctly
 /// over any background.
 class _TabDragFeedback extends StatelessWidget {
-  const _TabDragFeedback({required this.title});
+  const new({required this.title});
 
   final String title;
 
@@ -396,7 +394,7 @@ class _TabDragFeedback extends StatelessWidget {
 /// URL edited while the pointer rests on the chip would keep showing the
 /// pre-edit URL.
 class _TabTooltipCard extends StatelessWidget {
-  const _TabTooltipCard({required this.tabsBloc, required this.snapshot});
+  const new({required this.tabsBloc, required this.snapshot});
 
   /// Passed explicitly: the overlay's context sits outside the chip's
   /// providers, so a `context.read` lookup here would fail.

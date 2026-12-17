@@ -7,6 +7,7 @@
 // re-imported secret stays a secret instead of arriving as a plain variable.
 
 import 'dart:convert';
+
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:uuid/uuid.dart';
 

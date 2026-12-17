@@ -3,7 +3,7 @@
 // avoids hardcoding box-name literals at each open/watch call site.
 
 class HiveBoxes {
-  HiveBoxes._();
+  new _();
 
   static const String settings = 'settings';
   static const String pendingRestore = 'pending_restore';

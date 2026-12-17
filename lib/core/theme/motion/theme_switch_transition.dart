@@ -6,9 +6,8 @@
 // (resolved via `themeSwitchSweepAccent`), never `ThemeData.primaryColor` —
 // AURIS's kit leaves primaryColor at the framework default (near-black in
 // dark mode, stock blue in light), the documented AURIS primaryColor gotcha.
-import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Resolves the sweep's accent color for the current theme.
 ///
@@ -26,7 +25,7 @@ Color themeSwitchSweepAccent(BuildContext context) =>
 /// overlay) when [reduceEffects] — matching main.dart's themeAnimationDuration:
 /// Duration.zero decision.
 class ThemeSwitchTransition extends StatefulWidget {
-  const ThemeSwitchTransition({
+  const new({
     required this.themeId,
     required this.reduceEffects,
     required this.child,
@@ -65,7 +64,7 @@ class _ThemeSwitchTransitionState extends State<ThemeSwitchTransition>
   void didUpdateWidget(ThemeSwitchTransition old) {
     super.didUpdateWidget(old);
     if (old.themeId != widget.themeId && !widget.reduceEffects) {
-      unawaited(_c.forward(from: 0));
+      _c.forward(from: 0);
     }
   }
 
@@ -86,9 +85,7 @@ class _ThemeSwitchTransitionState extends State<ThemeSwitchTransition>
             if (_c.value == 0 || _c.value == 1) return const SizedBox.shrink();
             return Positioned.fill(
               key: const ValueKey('theme_switch_overlay'),
-              child: IgnorePointer(
-                child: CustomPaint(painter: _painter),
-              ),
+              child: IgnorePointer(child: CustomPaint(painter: _painter)),
             );
           },
         ),
@@ -100,7 +97,7 @@ class _ThemeSwitchTransitionState extends State<ThemeSwitchTransition>
 /// A horizontal accent sweep that wipes left→right (0..0.5) then reveals
 /// (0.5..1). Built once; [t] drives repaint via `super(repaint:)`.
 class _SweepPainter extends CustomPainter {
-  _SweepPainter({required this.t, required this.color}) : super(repaint: t);
+  new({required this.t, required this.color}) : super(repaint: t);
   final Animation<double> t;
   final Color color;
 
@@ -127,12 +124,7 @@ class _SweepPainter extends CustomPainter {
             edge,
           ],
         ).createShader(
-          Rect.fromLTWH(
-            x - size.width * 0.4,
-            0,
-            size.width * 0.8,
-            size.height,
-          ),
+          Rect.fromLTWH(x - size.width * 0.4, 0, size.width * 0.8, size.height),
         );
     canvas.drawRect(Offset.zero & size, _paint);
   }

@@ -7,7 +7,7 @@ import 'package:getman/features/scripting/domain/entities/script_response.dart';
 const _unchanged = Object();
 
 class ScriptInput extends Equatable {
-  ScriptInput({
+  new({
     required this.executionId,
     required this.tabId,
     required this.source,

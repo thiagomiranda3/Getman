@@ -4,11 +4,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/ui/widgets/variable_autocomplete.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
@@ -46,7 +46,7 @@ void _setControllerPreservingEnd(
 }
 
 class UrlField extends StatefulWidget {
-  const UrlField({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
   @override
   State<UrlField> createState() => _UrlFieldState();
@@ -110,11 +110,7 @@ class _UrlFieldState extends State<UrlField> {
 
   void _showVariablePopover(String name, Offset position) {
     if (mounted) {
-      _hoverController.showFor(
-        context,
-        _variables.classify(name),
-        position,
-      );
+      _hoverController.showFor(context, _variables.classify(name), position);
     }
   }
 

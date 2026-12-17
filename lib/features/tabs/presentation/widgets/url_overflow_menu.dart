@@ -1,7 +1,7 @@
 // Narrow-layout URL-bar overflow menu collapsing generate-code / save /
 // layout-toggle behind a single "more actions" button.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
 enum _OverflowAction { generateCode, save, toggleLayout }
@@ -9,7 +9,7 @@ enum _OverflowAction { generateCode, save, toggleLayout }
 /// Narrow-layout overflow menu for the URL bar, collapsing the
 /// generate-code / save / layout-toggle actions behind a single button.
 class UrlOverflowMenu extends StatelessWidget {
-  const UrlOverflowMenu({
+  const new({
     required this.iconSize,
     required this.isSaved,
     required this.isVerticalLayout,

@@ -3,10 +3,10 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -21,7 +21,7 @@ import 'package:getman/l10n/l10n.dart';
 enum SettingsTab { general, appearance, network, workspace, shortcuts }
 
 class SettingsDialog extends StatefulWidget {
-  const SettingsDialog({this.initialTab = SettingsTab.general, super.key});
+  const new({this.initialTab = SettingsTab.general, super.key});
 
   final SettingsTab initialTab;
 

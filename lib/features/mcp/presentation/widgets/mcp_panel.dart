@@ -6,9 +6,9 @@
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/mcp/domain/entities/mcp_tool.dart';
@@ -25,7 +25,7 @@ import 'package:re_editor/re_editor.dart';
 /// JSON arguments editor + CALL, the last result, and a session log.
 /// Connecting itself is driven by the URL-bar CONNECT button.
 class McpPanel extends StatefulWidget {
-  const McpPanel({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -289,7 +289,7 @@ class _McpPanelState extends State<McpPanel> {
 }
 
 class _ToolDetail extends StatelessWidget {
-  const _ToolDetail({
+  const new({
     required this.tool,
     required this.argsEditor,
     required this.schemaController,
@@ -352,10 +352,7 @@ class _ToolDetail extends StatelessWidget {
           argsEditor,
           if (argsError != null) ...[
             SizedBox(height: layout.inputPaddingVertical),
-            Text(
-              argsError!,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            Text(argsError!, style: TextStyle(color: theme.colorScheme.error)),
           ],
           SizedBox(height: layout.inputPadding),
           Align(

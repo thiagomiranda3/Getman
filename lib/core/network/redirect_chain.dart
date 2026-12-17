@@ -2,7 +2,7 @@
 part of 'package:getman/core/network/network_service.dart';
 
 class _RedirectChain {
-  _RedirectChain(
+  new(
     this.url,
     this.method,
     this.data,

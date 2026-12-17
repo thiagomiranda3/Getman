@@ -78,7 +78,7 @@ class _RecordWriter implements BinaryWriter {
 }
 
 class _RecordReader implements BinaryReader {
-  _RecordReader(this.fields);
+  new(this.fields);
   final List<dynamic> fields;
   int index = 0;
   @override
@@ -156,9 +156,8 @@ class BackupCodec {
   }) async {
     final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     final settings = _portable(
-      SettingsModel.fromJson(
-        json['settings'] as Map<String, dynamic>,
-      ).toEntity(),
+      SettingsModel.fromJson(json['settings'] as Map<String, dynamic>)
+          .toEntity(),
     );
     final writes = <Future<void> Function()>[];
     void prepare<T>(String name, void Function(T) validate) {

@@ -1,11 +1,11 @@
 // Leading HTTP-method / request-kind (HTTP/WS/SSE/MCP) dropdown cluster of
 // the URL bar; the method dropdown only shows for HTTP requests and always
 // re-reads the live tab before dispatching UpdateTab.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/http_methods.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -15,11 +15,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 /// bar. The method dropdown only shows for HTTP requests. Dispatches UpdateTab
 /// directly so the URL bar stays a thin composition.
 class RequestKindMethodSelector extends StatelessWidget {
-  const RequestKindMethodSelector({
-    required this.tab,
-    required this.isNarrow,
-    super.key,
-  });
+  const new({required this.tab, required this.isNarrow, super.key});
   final HttpRequestTabEntity tab;
   final bool isNarrow;
 
@@ -58,7 +54,7 @@ class RequestKindMethodSelector extends StatelessWidget {
               key: const ValueKey('request_kind_selector'),
               dropdownColor: theme.colorScheme.surface,
               value: tab.config.kind,
-              style: TextStyle(
+              style: theme.textTheme.labelMedium!.copyWith(
                 color: theme.colorScheme.onSurface,
                 fontWeight: context.appTypography.displayWeight,
                 fontSize: layout.fontSizeSmall,
@@ -82,9 +78,7 @@ class RequestKindMethodSelector extends StatelessWidget {
                 if (current == null || current.config.kind == k) return;
                 bloc.add(
                   UpdateTab(
-                    current.copyWith(
-                      config: current.config.copyWith(kind: k),
-                    ),
+                    current.copyWith(config: current.config.copyWith(kind: k)),
                   ),
                 );
               },
@@ -97,7 +91,7 @@ class RequestKindMethodSelector extends StatelessWidget {
                 key: const ValueKey('method_selector'),
                 dropdownColor: theme.colorScheme.surface,
                 value: tab.config.method,
-                style: TextStyle(
+                style: theme.textTheme.labelMedium!.copyWith(
                   color: theme.colorScheme.onSurface,
                   fontWeight: context.appTypography.displayWeight,
                   fontSize: layout.fontSizeNormal,
@@ -108,7 +102,7 @@ class RequestKindMethodSelector extends StatelessWidget {
                   return methods
                       .map(
                         (m) => SizedBox(
-                          width: isNarrow ? 64 : (layout.isCompact ? 80 : 100),
+                          width: layout.methodSelectorWidth(narrow: isNarrow),
                           child: Center(
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
@@ -127,7 +121,7 @@ class RequestKindMethodSelector extends StatelessWidget {
                         // padding exceed the SizedBox, causing a RenderFlex
                         // overflow. ScaleDown fits without clipping the badge.
                         child: SizedBox(
-                          width: isNarrow ? 64 : (layout.isCompact ? 80 : 100),
+                          width: layout.methodSelectorWidth(narrow: isNarrow),
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: MethodBadge(method: m),

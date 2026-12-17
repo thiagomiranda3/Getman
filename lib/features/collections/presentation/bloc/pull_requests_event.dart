@@ -3,7 +3,7 @@
 import 'package:equatable/equatable.dart';
 
 abstract class PullRequestsEvent extends Equatable {
-  const PullRequestsEvent();
+  const new();
 
   @override
   List<Object?> get props => [];
@@ -11,7 +11,7 @@ abstract class PullRequestsEvent extends Equatable {
 
 /// Check availability, then (if ready) load open PRs for [root].
 class LoadPullRequests extends PullRequestsEvent {
-  const LoadPullRequests(this.root);
+  const new(this.root);
   final String root;
 
   @override
@@ -19,7 +19,7 @@ class LoadPullRequests extends PullRequestsEvent {
 }
 
 class CreatePullRequest extends PullRequestsEvent {
-  const CreatePullRequest(
+  const new(
     this.root, {
     required this.base,
     required this.title,

@@ -13,6 +13,7 @@
 // sent.
 
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 class JsonUtils {
@@ -22,7 +23,7 @@ class JsonUtils {
     // top-level JSON objects/arrays, so skip isolate spawn entirely.
     final trimmed = body.trimLeft();
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return body;
-    return compute(_prettifyJson, body);
+    return await compute(_prettifyJson, body);
   }
 
   /// Four-space indentation — what `JsonEncoder.withIndent('    ')` produced
@@ -211,7 +212,7 @@ enum _TokenType {
 
 @immutable
 class _Token {
-  const _Token(this.type, this.text);
+  const new(this.type, this.text);
   final _TokenType type;
   final String text;
 }

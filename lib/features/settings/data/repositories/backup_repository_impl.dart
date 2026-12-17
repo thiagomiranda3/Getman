@@ -14,7 +14,7 @@ import 'package:getman/features/settings/domain/repositories/backup_repository.d
 import 'package:hive_ce/hive.dart';
 
 class BackupRepositoryImpl implements BackupRepository {
-  BackupRepositoryImpl(this._storage);
+  new(this._storage);
   final StorageConnection _storage;
   static const _payload = 'snapshot';
   @override
@@ -26,7 +26,7 @@ class BackupRepositoryImpl implements BackupRepository {
       StorageOperation.backupExport,
       settings,
     );
-    return compute(_encrypt, (data, password));
+    return await compute(_encrypt, (data, password));
   }
 
   @override

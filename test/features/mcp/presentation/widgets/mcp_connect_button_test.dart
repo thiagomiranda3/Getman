@@ -1,12 +1,12 @@
 // Widget tests for McpConnectButton: CONNECT/DISCONNECT state, dispatch on
 // press. Mirrors realtime_button_test.dart in structure.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
@@ -19,17 +19,17 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockMcpBloc extends Mock implements McpBloc {}
+class _MockMcpBloc extends Mock implements McpBloc;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
-class _FakeMcpEvent extends Fake implements McpEvent {}
+class _FakeMcpEvent extends Fake implements McpEvent;
 
 Future<TabsBloc> _loadedTabsBloc(
   _MockTabsRepository repository,
@@ -161,9 +161,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mcp_connect_button')));
     await tester.pump();
 
-    verify(
-      () => mcpBloc.add(any(that: isA<McpConnectRequested>())),
-    ).called(1);
+    verify(() => mcpBloc.add(any(that: isA<McpConnectRequested>()))).called(1);
   });
 
   testWidgets('shows DISCONNECT when connected', (tester) async {
@@ -246,46 +244,41 @@ void main() {
     },
   );
 
-  testWidgets(
-    'CONNECT excludes disabled headers from the handshake — FIX I2',
-    (tester) async {
-      const tabId = 'mc4';
-      const config = HttpRequestConfigEntity(
-        id: tabId,
-        url: 'https://mcp.dev/',
-        kind: RequestKind.mcp,
-        headers: {'X-Enabled': '1', 'X-Disabled': '2'},
-        disabledHeaderKeys: {'X-Disabled'},
-      );
-      const tab = HttpRequestTabEntity(tabId: tabId, config: config);
-      final tabsBloc = await _loadedTabsBloc(
-        repository,
-        sendRequestUseCase,
-        tab,
-      );
-      addTearDown(tabsBloc.close);
+  testWidgets('CONNECT excludes disabled headers from the handshake — FIX I2', (
+    tester,
+  ) async {
+    const tabId = 'mc4';
+    const config = HttpRequestConfigEntity(
+      id: tabId,
+      url: 'https://mcp.dev/',
+      kind: RequestKind.mcp,
+      headers: {'X-Enabled': '1', 'X-Disabled': '2'},
+      disabledHeaderKeys: {'X-Disabled'},
+    );
+    const tab = HttpRequestTabEntity(tabId: tabId, config: config);
+    final tabsBloc = await _loadedTabsBloc(repository, sendRequestUseCase, tab);
+    addTearDown(tabsBloc.close);
 
-      final mcpBloc = _buildMcpBloc(tabId: tabId);
+    final mcpBloc = _buildMcpBloc(tabId: tabId);
 
-      await _pump(
-        tester,
-        tabsBloc: tabsBloc,
-        mcpBloc: mcpBloc,
-        tabId: tabId,
-        config: config,
-      );
+    await _pump(
+      tester,
+      tabsBloc: tabsBloc,
+      mcpBloc: mcpBloc,
+      tabId: tabId,
+      config: config,
+    );
 
-      await tester.tap(find.byKey(const ValueKey('mcp_connect_button')));
-      await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mcp_connect_button')));
+    await tester.pump();
 
-      final captured = verify(() => mcpBloc.add(captureAny())).captured;
-      final connectEvent = captured.whereType<McpConnectRequested>().first;
-      expect(
-        connectEvent.headers.containsKey('X-Disabled'),
-        isFalse,
-        reason: 'a disabled header row must not go out on the handshake',
-      );
-      expect(connectEvent.headers, {'X-Enabled': '1'});
-    },
-  );
+    final captured = verify(() => mcpBloc.add(captureAny())).captured;
+    final connectEvent = captured.whereType<McpConnectRequested>().first;
+    expect(
+      connectEvent.headers.containsKey('X-Disabled'),
+      isFalse,
+      reason: 'a disabled header row must not go out on the handshake',
+    );
+    expect(connectEvent.headers, {'X-Enabled': '1'});
+  });
 }

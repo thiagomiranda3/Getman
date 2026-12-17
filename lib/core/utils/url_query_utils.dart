@@ -8,18 +8,14 @@
 import 'package:getman/core/domain/entities/query_param_entity.dart';
 
 class UrlParts {
-  const UrlParts({
-    required this.base,
-    required this.params,
-    required this.fragment,
-  });
+  const new({required this.base, required this.params, required this.fragment});
   final String base;
   final List<QueryParamEntity> params;
   final String? fragment;
 }
 
 class UrlQueryUtils {
-  UrlQueryUtils._();
+  new _();
 
   // Mirrors EnvironmentResolver's grammar EXACTLY (`[^{}]+?` — names with
   // spaces/`@`/`:`/unicode and the `$` dynamics are all contractually valid).

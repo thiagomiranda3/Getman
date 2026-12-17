@@ -6,8 +6,8 @@
 // TextField's contentPadding routes through AppLayout.inputPadding /
 // inputPaddingVertical (matching json_tree_view.dart's filter field) rather
 // than a hardcoded EdgeInsets literal — theme adherence mandate.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// A magnifier icon that expands into a row-filter [TextField].
@@ -15,7 +15,7 @@ import 'package:getman/l10n/l10n.dart';
 /// The host filters its rows by name+value case-insensitive contains on the
 /// string reported through [onQueryChanged] (`''` = no filter).
 class ResponseRowFilterBar extends StatefulWidget {
-  const ResponseRowFilterBar({required this.onQueryChanged, super.key});
+  const new({required this.onQueryChanged, super.key});
 
   /// Reports the current filter query; `''` when cleared or closed.
   final ValueChanged<String> onQueryChanged;

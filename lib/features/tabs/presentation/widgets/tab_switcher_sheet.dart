@@ -4,9 +4,9 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
@@ -20,7 +20,7 @@ import 'package:getman/l10n/l10n.dart';
 /// compact-phone viewports. Each open tab is a row with method badge, title,
 /// close button, and drag handle for reorder. Tap a row to switch tabs.
 class TabSwitcherSheet extends StatelessWidget {
-  const TabSwitcherSheet({required this.onRequestClose, super.key});
+  const new({required this.onRequestClose, super.key});
   final Future<bool> Function(String tabId) onRequestClose;
 
   static Future<void> show(
@@ -149,7 +149,7 @@ class TabSwitcherSheet extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.count});
+  const new({required this.count});
   final int count;
 
   @override
@@ -197,10 +197,7 @@ class _Header extends StatelessWidget {
 
 /// Horizontally scrollable row of panel chips, shown above the tab list.
 class _PanelRow extends StatelessWidget {
-  const _PanelRow({
-    required this.panels,
-    required this.activePanelId,
-  });
+  const new({required this.panels, required this.activePanelId});
   final List<PanelEntity> panels;
   final String activePanelId;
 
@@ -244,11 +241,7 @@ class _PanelRow extends StatelessWidget {
 
 /// A single panel chip inside the panel row.
 class _PanelChip extends StatelessWidget {
-  const _PanelChip({
-    required this.panel,
-    required this.isActive,
-    super.key,
-  });
+  const new({required this.panel, required this.isActive, super.key});
   final PanelEntity panel;
   final bool isActive;
 
@@ -321,7 +314,7 @@ class _PanelChip extends StatelessWidget {
 
 /// The trailing "+ New panel" chip in the panel row.
 class _AddPanelChip extends StatelessWidget {
-  const _AddPanelChip({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +357,7 @@ class _AddPanelChip extends StatelessWidget {
 }
 
 class _TabRow extends StatelessWidget {
-  const _TabRow({
+  const new({
     required this.tab,
     required this.index,
     required this.isActive,
@@ -478,11 +471,7 @@ class _TabRow extends StatelessWidget {
 
 /// Popup menu button for moving a tab to another panel.
 class _MoveToPanelButton extends StatelessWidget {
-  const _MoveToPanelButton({
-    required this.tab,
-    required this.panels,
-    required this.isActive,
-  });
+  const new({required this.tab, required this.panels, required this.isActive});
   final HttpRequestTabEntity tab;
   final List<PanelEntity> panels;
   final bool isActive;
@@ -537,13 +526,13 @@ class _MoveToPanelButton extends StatelessWidget {
 /// Simple value class to discriminate between "move to existing panel" and
 /// "move to a brand-new panel" inside the popup menu.
 class _MoveTarget {
-  const _MoveTarget({this.panelId, this.newPanel = false});
+  const new({this.panelId, this.newPanel = false});
   final String? panelId;
   final bool newPanel;
 }
 
 class _Footer extends StatelessWidget {
-  const _Footer({required this.onNewTab, required this.onDismiss});
+  const new({required this.onNewTab, required this.onDismiss});
   final VoidCallback onNewTab;
   final VoidCallback onDismiss;
 

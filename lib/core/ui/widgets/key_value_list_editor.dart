@@ -62,7 +62,7 @@
 // (decode(encode(prefix)).length — first-occurrence + canonicalization for
 // free); `auto` infers map hosts from the runtime type of items, so list
 // hosts (params) keep the original every-non-empty-key-counts rule.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_editor_row.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
@@ -118,7 +118,7 @@ enum KeyValueHostIndexing {
 /// rebuilt — that keeps focus and half-typed state alive. Only a genuinely
 /// external change resets the rows. See CLAUDE.md's "Global gotchas" section.
 class KeyValueListEditor<T extends Object> extends StatefulWidget {
-  const KeyValueListEditor({
+  const new({
     required this.items,
     required this.onChanged,
     required this.decode,
@@ -185,7 +185,6 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// (URL park/unpark, disabled-header-key set) and echoes it back via
   /// [items]. Positional `enabled` matches the natural (index, key, value,
   /// enabled) call-site shape this contract is built around (see task brief).
-  // ignore: avoid_positional_boolean_parameters
   final void Function(int index, String key, String value, bool enabled)?
   onToggleEnabled;
 
@@ -582,6 +581,8 @@ class _KeyValueListEditorState<T extends Object>
           // Gate on the TRACKED flags (not widget.rowEnabled, whose indices
           // are decoded-space and drift from editor rows after an interior
           // key is cleared — flags follow rows through every local edit).
+          reserveDragHandle: widget.onReorder != null,
+          reserveDuplicate: onDuplicate != null,
           showDragHandle:
               widget.onReorder != null &&
               !isTrailingBlankRow &&

@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
@@ -17,9 +17,9 @@ import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
-class _MockSaveSettings extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettings extends Mock implements SaveSettingsUseCase;
 
-class _MockCookieStore extends Mock implements CookieStore {}
+class _MockCookieStore extends Mock implements CookieStore;
 
 class _FakeUpdateRepository implements UpdateRepository {
   @override
@@ -203,34 +203,33 @@ void main() {
         }
       },
     );
-    testWidgets(
-      'typing a partial value does not dispatch until blur',
-      (tester) async {
-        final (bloc, save) = _blocWithMock();
-        addTearDown(bloc.close);
-        await _open(tester, bloc);
+    testWidgets('typing a partial value does not dispatch until blur', (
+      tester,
+    ) async {
+      final (bloc, save) = _blocWithMock();
+      addTearDown(bloc.close);
+      await _open(tester, bloc);
 
-        // "50" typed one keystroke at a time — the "5" midpoint must never
-        // reach the bloc (it would irreversibly trim the history box to 5
-        // if a send completed in that window).
-        await tester.enterText(
-          find.byKey(const ValueKey('history_limit_field')),
-          '5',
-        );
-        await tester.pump();
-        verifyNever(() => save(any()));
-        expect(
-          bloc.state.settings.historyLimit,
-          const SettingsEntity().historyLimit,
-        );
+      // "50" typed one keystroke at a time — the "5" midpoint must never
+      // reach the bloc (it would irreversibly trim the history box to 5
+      // if a send completed in that window).
+      await tester.enterText(
+        find.byKey(const ValueKey('history_limit_field')),
+        '5',
+      );
+      await tester.pump();
+      verifyNever(() => save(any()));
+      expect(
+        bloc.state.settings.historyLimit,
+        const SettingsEntity().historyLimit,
+      );
 
-        FocusManager.instance.primaryFocus?.unfocus();
-        await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
 
-        verify(() => save(any())).called(1);
-        expect(bloc.state.settings.historyLimit, 5);
-      },
-    );
+      verify(() => save(any())).called(1);
+      expect(bloc.state.settings.historyLimit, 5);
+    });
 
     testWidgets(
       'an out-of-range value is clamped on blur, the field echoes the '

@@ -1,9 +1,9 @@
 // HTTP-only action. In-flight updates switch this button without rebuilding
 // the URL field, method selector, save or export controls.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -11,11 +11,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart
 import 'package:getman/l10n/l10n.dart';
 
 class HttpSendButton extends StatelessWidget {
-  const HttpSendButton({
-    required this.tabId,
-    required this.isNarrow,
-    super.key,
-  });
+  const new({required this.tabId, required this.isNarrow, super.key});
   final String tabId;
   final bool isNarrow;
 
@@ -31,6 +27,9 @@ class HttpSendButton extends StatelessWidget {
       useMeta: useMetaShortcuts,
     );
     final style = TextStyle(
+      fontFamily:
+          theme.elevatedButtonTheme.style?.textStyle?.resolve({})?.fontFamily ??
+          theme.textTheme.labelLarge?.fontFamily,
       fontSize: layout.fontSizeTitle,
       fontWeight: context.appTypography.displayWeight,
     );
@@ -41,13 +40,8 @@ class HttpSendButton extends StatelessWidget {
       child: context.appDecoration.wrapInteractive(
         child: ElevatedButton(
           onPressed: sending
-              ? () => context.read<TabsBloc>().add(
-                  CancelRequest(tabId),
-                )
-              : () => dispatchPreflight(
-                  context,
-                  tabId,
-                ),
+              ? () => context.read<TabsBloc>().add(CancelRequest(tabId))
+              : () => dispatchPreflight(context, tabId),
           style: ElevatedButton.styleFrom(
             backgroundColor: sending ? theme.colorScheme.error : null,
             foregroundColor: sending ? theme.colorScheme.onError : null,
@@ -61,45 +55,36 @@ class HttpSendButton extends StatelessWidget {
             minimumSize: Size(0, layout.controlHeight),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            transitionBuilder: (child, animation) => ScaleTransition(
-              scale: animation,
-              child: FadeTransition(
-                opacity: animation,
-                child: child,
-              ),
-            ),
-            child: sending
-                ? Row(
-                    key: const ValueKey('cancel'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox.square(
-                        dimension: layout.smallIconSize,
-                        child: CircularProgressIndicator(
-                          strokeWidth: layout.sendSpinnerStroke,
-                          color: theme.colorScheme.onError,
-                          backgroundColor: Colors.transparent,
-                        ),
+          // The visible action must match onPressed on the first frame.
+          child: sending
+              ? Row(
+                  key: const ValueKey('cancel'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox.square(
+                      dimension: layout.smallIconSize,
+                      child: CircularProgressIndicator(
+                        strokeWidth: layout.sendSpinnerStroke,
+                        color: theme.colorScheme.onError,
+                        backgroundColor: Colors.transparent,
                       ),
-                      SizedBox(
-                        width: isNarrow
-                            ? layout.tabSpacing / 2
-                            : layout.tabSpacing,
-                      ),
-                      Text(
-                        isNarrow ? context.l10n.stop : context.l10n.cancel,
-                        style: style,
-                      ),
-                    ],
-                  )
-                : Text(
-                    context.l10n.send,
-                    key: const ValueKey('send'),
-                    style: style,
-                  ),
-          ),
+                    ),
+                    SizedBox(
+                      width: isNarrow
+                          ? layout.tabSpacing / 2
+                          : layout.tabSpacing,
+                    ),
+                    Text(
+                      isNarrow ? context.l10n.stop : context.l10n.cancel,
+                      style: style,
+                    ),
+                  ],
+                )
+              : Text(
+                  context.l10n.send,
+                  key: const ValueKey('send'),
+                  style: style,
+                ),
         ),
       ),
     );

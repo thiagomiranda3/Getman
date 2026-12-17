@@ -12,9 +12,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
@@ -28,7 +28,7 @@ import 'package:getman/l10n/l10n.dart';
 /// [onExtract] (optional) adds an "Extract to {{var}}" action carrying the
 /// node's JSONPath. The response pane currently provides copy actions only.
 class JsonTreeView extends StatefulWidget {
-  const JsonTreeView({
+  const new({
     required this.data,
     this.onExtract,
     this.filterFocusNode,
@@ -58,7 +58,7 @@ class JsonTreeView extends StatefulWidget {
 
 /// A single visible row in the JSON tree.
 class JsonTreeNode {
-  JsonTreeNode({
+  new({
     required this.path,
     required this.label,
     required this.value,
@@ -535,7 +535,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
 }
 
 class _TreeRow extends StatefulWidget {
-  const _TreeRow({
+  const new({
     required this.node,
     required this.expanded,
     required this.onToggle,

@@ -14,11 +14,11 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -50,7 +50,7 @@ const double _menuGap = 4;
 /// [PopupMenuButton]/`showMenu` can't host — so the list is rendered in a
 /// manually-managed [OverlayEntry] (same pattern as the tab hover tooltip).
 class PanelSelector extends StatefulWidget {
-  const PanelSelector({super.key});
+  const new({super.key});
 
   @override
   State<PanelSelector> createState() => _PanelSelectorState();
@@ -225,7 +225,7 @@ class _PanelSelectorState extends State<PanelSelector> {
 /// otherwise. Wrapped in a [DragTarget] so a dragged tab (Task 9) can land on
 /// it.
 class _SelectorButton extends StatelessWidget {
-  const _SelectorButton({
+  const new({
     required this.activeName,
     required this.onTap,
     required this.onTabDropped,
@@ -318,7 +318,7 @@ class _SelectorButton extends StatelessWidget {
 /// supplied [tabsBloc] so reorder / rename / close reflect immediately while
 /// the overlay stays open.
 class _PanelMenu extends StatelessWidget {
-  const _PanelMenu({
+  const new({
     required this.left,
     required this.top,
     required this.width,
@@ -382,7 +382,7 @@ class _PanelMenu extends StatelessWidget {
 }
 
 class _PanelMenuCard extends StatelessWidget {
-  const _PanelMenuCard({required this.onDismiss, this.droppedTabId});
+  const new({required this.onDismiss, this.droppedTabId});
 
   final VoidCallback onDismiss;
   final String? droppedTabId;
@@ -460,10 +460,7 @@ class _PanelMenuCard extends StatelessWidget {
               ),
             ),
             Divider(height: layout.borderThin, color: theme.dividerColor),
-            _AddPanelFooter(
-              onDismiss: onDismiss,
-              droppedTabId: droppedTabId,
-            ),
+            _AddPanelFooter(onDismiss: onDismiss, droppedTabId: droppedTabId),
           ],
         ),
       ),
@@ -475,7 +472,7 @@ class _PanelMenuCard extends StatelessWidget {
 /// with rename (pencil) and close (✕) affordances. The ✕ is omitted when only
 /// one panel remains (you can't close the last panel).
 class _PanelRow extends StatelessWidget {
-  const _PanelRow({
+  const new({
     required this.index,
     required this.panel,
     required this.isActive,
@@ -627,7 +624,7 @@ class _PanelRow extends StatelessWidget {
 }
 
 class _AddPanelFooter extends StatelessWidget {
-  const _AddPanelFooter({required this.onDismiss, this.droppedTabId});
+  const new({required this.onDismiss, this.droppedTabId});
 
   final VoidCallback onDismiss;
 

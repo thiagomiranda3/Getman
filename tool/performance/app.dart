@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -13,6 +12,7 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/storage/background_repositories.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/home/presentation/widgets/startup_gate.dart';
@@ -58,9 +58,8 @@ Future<void> main() async {
       }
       await di.initSettings(storageDirectoryOverride: dir.path);
       const settings = SettingsEntity(checkForUpdatesOnStartup: false);
-      await Hive.box<SettingsModel>(
-        HiveBoxes.settings,
-      ).put('current', SettingsModel.fromEntity(settings));
+      await Hive.box<SettingsModel>(HiveBoxes.settings)
+          .put('current', SettingsModel.fromEntity(settings));
       await di.initServices(settings);
       final count = int.parse(env['GETMAN_PERF_TABS']!);
       final body = 'x' * (128 * 1024);

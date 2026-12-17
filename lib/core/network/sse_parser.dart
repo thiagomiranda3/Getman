@@ -28,7 +28,7 @@ const int kSseMaxBufferedChars = 4 * 1024 * 1024;
 class SseParser {
   /// `maxBufferedChars` shrinks the overflow cap so tests can exercise it
   /// without multi-MiB fixtures; production callers use the default.
-  SseParser({@visibleForTesting this._maxBufferedChars = kSseMaxBufferedChars});
+  new({@visibleForTesting this._maxBufferedChars = kSseMaxBufferedChars});
 
   final int _maxBufferedChars;
   final StringBuffer _data = StringBuffer();

@@ -7,7 +7,7 @@ import 'package:getman/features/history/domain/repositories/history_repository.d
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockHistoryRepository extends Mock implements HistoryRepository {}
+class _MockHistoryRepository extends Mock implements HistoryRepository;
 
 void main() {
   late _MockHistoryRepository repository;
@@ -25,14 +25,10 @@ void main() {
   });
 
   test('WatchHistoryUseCase returns the repository stream', () {
-    when(
-      () => repository.watchHistory(),
-    ).thenAnswer((_) => Stream.value(const [config]));
+    when(() => repository.watchHistory())
+        .thenAnswer((_) => Stream.value(const [config]));
 
-    expect(
-      WatchHistoryUseCase(repository).call(),
-      emits(const [config]),
-    );
+    expect(WatchHistoryUseCase(repository).call(), emits(const [config]));
   });
 
   test('DeleteHistoryEntryUseCase delegates the entry id', () async {
@@ -54,9 +50,8 @@ void main() {
   });
 
   test('RestoreHistoryEntriesUseCase delegates the entries', () async {
-    when(
-      () => repository.restoreHistoryEntries(const [config]),
-    ).thenAnswer((_) async {});
+    when(() => repository.restoreHistoryEntries(const [config]))
+        .thenAnswer((_) async {});
 
     await RestoreHistoryEntriesUseCase(repository).call(const [config]);
 

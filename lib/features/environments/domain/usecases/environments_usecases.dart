@@ -6,13 +6,13 @@ import 'package:getman/features/environments/domain/repositories/environments_re
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 
 class GetEnvironmentsUseCase {
-  GetEnvironmentsUseCase(this.repository);
+  new(this.repository);
   final EnvironmentsRepository repository;
   Future<List<EnvironmentEntity>> call() => repository.getEnvironments();
 }
 
 class SaveEnvironmentsUseCase {
-  SaveEnvironmentsUseCase(this.repository);
+  new(this.repository);
   final EnvironmentsRepository repository;
   Future<void> call(List<EnvironmentEntity> environments) =>
       repository.saveEnvironments(environments);
@@ -21,7 +21,7 @@ class SaveEnvironmentsUseCase {
 }
 
 class PutEnvironmentUseCase {
-  PutEnvironmentUseCase(this.repository);
+  new(this.repository);
   final EnvironmentsRepository repository;
   Future<void> mergeVariables(String id, Map<String, String> variables) =>
       repository.applyVariablePatch(id, ScriptPatch(sets: variables));
@@ -34,14 +34,14 @@ class PutEnvironmentUseCase {
 }
 
 class DeleteEnvironmentUseCase {
-  DeleteEnvironmentUseCase(this.repository);
+  new(this.repository);
   final EnvironmentsRepository repository;
   Future<void> call(String id) => repository.deleteEnvironment(id);
 }
 
 /// Observes committed environments without coupling one BLoC to another.
 class WatchEnvironmentsUseCase {
-  WatchEnvironmentsUseCase(this.repository);
+  new(this.repository);
   final EnvironmentsRepository repository;
   Stream<List<EnvironmentEntity>> call() => repository.watchEnvironments();
 }

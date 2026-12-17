@@ -7,7 +7,7 @@ import 'package:getman/features/mcp/domain/agent_server.dart';
 typedef AgentChange = ({String event, String? tab, int? status});
 
 class AgentEvents {
-  AgentEvents(Stream<AgentChange> changes) {
+  new(Stream<AgentChange> changes) {
     _input = changes.listen((change) {
       if (_closed) return;
       final data = <String, Object?>{

@@ -90,58 +90,52 @@ void main() {
     expect(await dataSource.getHistory(), isEmpty);
   });
   group('addToHistory – dedup', () {
-    test(
-      'same method+url+body is deduplicated: only one entry remains, '
-      'moved to newest position',
-      () async {
-        final first = makeConfig(url: 'https://a.com');
-        final second = makeConfig(url: 'https://b.com');
-        final duplicate = makeConfig(
-          url: 'https://a.com',
-        ); // same signature as first
+    test('same method+url+body is deduplicated: only one entry remains, '
+        'moved to newest position', () async {
+      final first = makeConfig(url: 'https://a.com');
+      final second = makeConfig(url: 'https://b.com');
+      final duplicate = makeConfig(
+        url: 'https://a.com',
+      ); // same signature as first
 
-        await dataSource.addToHistory(first, 10);
-        await dataSource.addToHistory(second, 10);
-        await dataSource.addToHistory(
-          duplicate,
-          10,
-        ); // should evict first, re-insert at end
+      await dataSource.addToHistory(first, 10);
+      await dataSource.addToHistory(second, 10);
+      await dataSource.addToHistory(
+        duplicate,
+        10,
+      ); // should evict first, re-insert at end
 
-        final history = await dataSource.getHistory();
-        expect(history, hasLength(2));
-        // The deduplicated entry should be last (newest).
-        expect(history.last.url, 'https://a.com');
-        expect(history.first.url, 'https://b.com');
-      },
-    );
+      final history = await dataSource.getHistory();
+      expect(history, hasLength(2));
+      // The deduplicated entry should be last (newest).
+      expect(history.last.url, 'https://a.com');
+      expect(history.first.url, 'https://b.com');
+    });
 
-    test(
-      'different headers on same method+url+body ARE deduplicated — '
-      'headers are not part of the dedup key',
-      () async {
-        // Headers are intentionally excluded from the dedup signature per
-        // docs/architecture/settings-history-updates.md. Two requests that
-        // differ only in headers share the
-        // same method+url+body signature and are therefore treated as the
-        // same logical request.
-        final withAccept = makeConfig(
-          url: 'https://api.example.com',
-          headers: {'Accept': 'application/json'},
-        );
-        final withBearer = makeConfig(
-          url: 'https://api.example.com',
-          headers: {'Authorization': 'Bearer token'},
-        );
+    test('different headers on same method+url+body ARE deduplicated — '
+        'headers are not part of the dedup key', () async {
+      // Headers are intentionally excluded from the dedup signature per
+      // docs/architecture/settings-history-updates.md. Two requests that
+      // differ only in headers share the
+      // same method+url+body signature and are therefore treated as the
+      // same logical request.
+      final withAccept = makeConfig(
+        url: 'https://api.example.com',
+        headers: {'Accept': 'application/json'},
+      );
+      final withBearer = makeConfig(
+        url: 'https://api.example.com',
+        headers: {'Authorization': 'Bearer token'},
+      );
 
-        await dataSource.addToHistory(withAccept, 10);
-        await dataSource.addToHistory(withBearer, 10);
+      await dataSource.addToHistory(withAccept, 10);
+      await dataSource.addToHistory(withBearer, 10);
 
-        // Both share the same signature; the second replaces the first → 1
-        // entry.
-        final history = await dataSource.getHistory();
-        expect(history, hasLength(1));
-      },
-    );
+      // Both share the same signature; the second replaces the first → 1
+      // entry.
+      final history = await dataSource.getHistory();
+      expect(history, hasLength(1));
+    });
 
     test(
       'two different configs (different URLs) both remain in the box',

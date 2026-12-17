@@ -12,9 +12,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/response_media.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -36,7 +36,7 @@ enum _MediaTab { preview, raw }
 /// kind-specific viewer, or a "not stored this session" placeholder when the
 /// live bytes are gone (restored tab / older time-travel entry).
 class ResponseMediaPanel extends StatefulWidget {
-  const ResponseMediaPanel({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override

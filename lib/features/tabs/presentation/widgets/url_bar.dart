@@ -3,11 +3,12 @@
 // and config at press time, including edits made since the last build.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/mcp/presentation/widgets/mcp_connect_button.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -27,7 +28,7 @@ import 'package:getman/features/tabs/presentation/widgets/url_overflow_menu.dart
 import 'package:getman/l10n/l10n.dart';
 
 class UrlBar extends StatelessWidget {
-  const UrlBar({required this.tabId, required this.onSave, super.key});
+  const new({required this.tabId, required this.onSave, super.key});
   final String tabId;
   final VoidCallback onSave;
 
@@ -57,7 +58,7 @@ class UrlBar extends StatelessWidget {
 }
 
 class _Toolbar extends StatelessWidget {
-  const _Toolbar({
+  const new({
     required this.tabId,
     required this.onSave,
     required this.isNarrow,
@@ -95,9 +96,44 @@ class _Toolbar extends StatelessWidget {
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
         if (tab == null) return const SizedBox.shrink();
+        final selector = RequestKindMethodSelector(
+          tab: tab,
+          isNarrow: isNarrow,
+        );
+        final actions = _SaveActions(
+          tabId: tabId,
+          isNarrow: isNarrow,
+          onSave: onSave,
+          onExport: () => _export(context),
+        );
+        if (isNarrow && context.isPhone) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: selector),
+                  ),
+                  SizedBox(width: gap),
+                  _primaryAction(context, tab),
+                  actions,
+                ],
+              ),
+              Divider(height: layout.tabSpacing, thickness: layout.borderThin),
+              Row(
+                children: [
+                  Expanded(child: field),
+                  UnresolvedVarsChip(tabId: tabId),
+                ],
+              ),
+            ],
+          );
+        }
         return Row(
           children: [
-            RequestKindMethodSelector(tab: tab, isNarrow: isNarrow),
+            selector,
             SizedBox(width: gap),
             Expanded(child: field),
             SizedBox(width: gap),
@@ -119,12 +155,7 @@ class _Toolbar extends StatelessWidget {
             UnresolvedVarsChip(tabId: tabId),
             _primaryAction(context, tab),
             SizedBox(width: isNarrow ? smallGap : gap),
-            _SaveActions(
-              tabId: tabId,
-              isNarrow: isNarrow,
-              onSave: onSave,
-              onExport: () => _export(context),
-            ),
+            actions,
           ],
         );
       },
@@ -153,7 +184,7 @@ class _Toolbar extends StatelessWidget {
 }
 
 class _SaveActions extends StatelessWidget {
-  const _SaveActions({
+  const new({
     required this.tabId,
     required this.isNarrow,
     required this.onSave,
@@ -195,11 +226,7 @@ class _SaveActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        RevertTabButton(
-          tabId: tabId,
-          iconSize: iconSize,
-          gap: smallGap,
-        ),
+        RevertTabButton(tabId: tabId, iconSize: iconSize, gap: smallGap),
         context.appDecoration.wrapInteractive(
           child: IconButton(
             key: const ValueKey('save_request_button'),

@@ -10,10 +10,10 @@
 // BlocSelector — the same selector shape as RequestTabChip's dirty star.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -24,7 +24,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class RevertTabButton extends StatelessWidget {
-  const RevertTabButton({
+  const new({
     required this.tabId,
     required this.iconSize,
     required this.gap,

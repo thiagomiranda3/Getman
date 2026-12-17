@@ -7,9 +7,9 @@
 //  • Each private widget stays under ~40 lines.
 //  • No imports from `data/`, no GetIt, no BLoC.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -62,7 +62,7 @@ Widget _defaultMethodBadge(
 }
 
 class _DefaultMethodBadge extends StatelessWidget {
-  const _DefaultMethodBadge({required this.method, required this.small});
+  const new({required this.method, required this.small});
   final String method;
   final bool small;
 
@@ -97,14 +97,13 @@ class _DefaultMethodBadge extends StatelessWidget {
 // the underlying surface even after the highlight fades.
 // ---------------------------------------------------------------------------
 
-Widget _defaultStatusBadge(
-  BuildContext context, {
-  required int statusCode,
-}) => _MetadataChip(
-  label: context.l10n.status,
-  value: '$statusCode',
-  baseColor: context.appPalette.statusAccent(statusCode),
-);
+Widget _defaultStatusBadge(BuildContext context, {required int statusCode}) =>
+    _MetadataChip(
+      label: context.l10n.status,
+      value: '$statusCode',
+      highlight: true,
+      baseColor: context.appPalette.statusAccent(statusCode),
+    );
 
 Widget _defaultMetric(
   BuildContext context, {
@@ -119,14 +118,16 @@ Widget _defaultMetric(
 );
 
 class _MetadataChip extends StatelessWidget {
-  const _MetadataChip({
+  const new({
     required this.label,
     required this.value,
     required this.baseColor,
+    this.highlight = false,
   });
   final String label;
   final String value;
   final Color baseColor;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
@@ -137,22 +138,18 @@ class _MetadataChip extends StatelessWidget {
       key: ValueKey((label, value)),
       duration: const Duration(milliseconds: 600),
       tween: ColorTween(
-        begin: baseColor.withValues(alpha: 0.28),
-        end: baseColor.withValues(alpha: 0.12),
+        begin: baseColor.withValues(alpha: highlight ? .24 : .08),
+        end: baseColor.withValues(alpha: highlight ? .12 : 0),
       ),
       builder: (context, animColor, child) {
         return Container(
           padding: EdgeInsets.symmetric(
-            horizontal: layout.controlSpacing,
-            vertical: layout.tabSpacing,
+            horizontal: highlight ? layout.tabSpacing : layout.tabSpacing / 2,
+            vertical: layout.tabSpacing / 2,
           ),
           decoration: BoxDecoration(
             color: animColor,
-            border: Border.all(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
-            borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+            borderRadius: BorderRadius.circular(context.appShape.inputRadius),
           ),
           child: child,
         );
@@ -160,10 +157,14 @@ class _MetadataChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (highlight) ...[
+            Icon(Icons.circle, size: layout.tabSpacing, color: baseColor),
+            SizedBox(width: layout.tabSpacing),
+          ],
           Text(
             '$label: ',
             style: TextStyle(
-              color: textColor,
+              color: highlight ? textColor : theme.colorScheme.onSurfaceVariant,
               fontSize: layout.fontSizeSmall,
               fontWeight: context.appTypography.titleWeight,
             ),
@@ -196,11 +197,7 @@ Widget _defaultToggle(
 }
 
 class _DefaultToggle extends StatelessWidget {
-  const _DefaultToggle({
-    required this.value,
-    required this.onChanged,
-    this.label,
-  });
+  const new({required this.value, required this.onChanged, this.label});
   final bool value;
   final ValueChanged<bool> onChanged;
   final String? label;
@@ -242,7 +239,7 @@ Widget _defaultLogView(
 }
 
 class _DefaultLogView extends StatelessWidget {
-  const _DefaultLogView({required this.lines, this.controller});
+  const new({required this.lines, this.controller});
   final List<AppLogLine> lines;
   final ScrollController? controller;
 
@@ -259,7 +256,7 @@ class _DefaultLogView extends StatelessWidget {
 }
 
 class _LogLineRow extends StatelessWidget {
-  const _LogLineRow({required this.line});
+  const new({required this.line});
   final AppLogLine line;
 
   @override
@@ -346,7 +343,7 @@ Widget _defaultDataRow(
 }
 
 class _DefaultDataRow extends StatelessWidget {
-  const _DefaultDataRow({
+  const new({
     required this.label,
     required this.value,
     required this.highlight,
@@ -406,7 +403,7 @@ Widget _defaultSelect(BuildContext context, AppSelectSpec spec) {
 }
 
 class _DefaultSelect extends StatelessWidget {
-  const _DefaultSelect({required this.spec});
+  const new({required this.spec});
   final AppSelectSpec spec;
 
   @override
@@ -470,15 +467,12 @@ class _DefaultSelect extends StatelessWidget {
 // pendingIndicator  — mirrors the Shimmer skeleton in response_section.dart
 // ---------------------------------------------------------------------------
 
-Widget _defaultPendingIndicator(
-  BuildContext context, {
-  String? label,
-}) {
+Widget _defaultPendingIndicator(BuildContext context, {String? label}) {
   return _DefaultPendingIndicator(label: label);
 }
 
 class _DefaultPendingIndicator extends StatelessWidget {
-  const _DefaultPendingIndicator({this.label});
+  const new({this.label});
   final String? label;
 
   @override
@@ -558,7 +552,7 @@ Widget _defaultStatusBanner(
 }
 
 class _DefaultStatusBanner extends StatelessWidget {
-  const _DefaultStatusBanner({required this.state, required this.message});
+  const new({required this.state, required this.message});
   final AppBannerState state;
   final String message;
 
@@ -590,10 +584,7 @@ class _DefaultStatusBanner extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: color,
-        border: Border.all(
-          color: theme.dividerColor,
-          width: layout.borderThin,
-        ),
+        border: Border.all(color: theme.dividerColor, width: layout.borderThin),
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),
       ),
       child: Row(

@@ -8,7 +8,7 @@
 // BLoC ever sees them.
 
 class PersistenceException implements Exception {
-  PersistenceException(this.message, {this.cause});
+  new(this.message, {this.cause});
   final String message;
   final Object? cause;
 
@@ -22,7 +22,7 @@ class PersistenceException implements Exception {
 /// dart:io) so it can cross the data→network boundary; the repository maps it
 /// to a NetworkFailure so the user sees a real error response.
 class FileBodyException implements Exception {
-  FileBodyException(this.path, {this.cause});
+  new(this.path, {this.cause});
   final String path;
   final Object? cause;
 
@@ -36,7 +36,7 @@ class FileBodyException implements Exception {
 /// the repository maps it to a status-0 NetworkFailure so the user sees a real
 /// error response instead of an uncaught throw.
 class GraphqlVariablesException implements Exception {
-  GraphqlVariablesException(this.detail);
+  new(this.detail);
   final String detail;
 
   @override

@@ -12,9 +12,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   patrolWidgetTest('sends a GET and renders the 200 response', ($) async {
-    final server = await MockServer.start(
-      json: {'message': 'hello from mock'},
-    );
+    final server = await MockServer.start(json: {'message': 'hello from mock'});
     addTearDown(server.close);
 
     await bootGetman($);

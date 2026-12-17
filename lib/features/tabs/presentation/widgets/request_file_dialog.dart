@@ -4,9 +4,9 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -22,13 +22,11 @@ import 'package:uuid/uuid.dart';
 Future<void> importRequests(BuildContext context, {required bool har}) async {
   final s = context.l10n;
   try {
-    final files = await FilePicker.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: har ? ['har', 'json'] : ['http', 'rest'],
-      withData: true,
     );
-    if (files == null) return;
-    final file = files.files.single;
+    if (file == null) return;
     final text = await readPickedFile(file);
     if (text == null) throw const FormatException();
     final result = await compute(readRequests, (

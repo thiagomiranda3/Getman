@@ -7,7 +7,7 @@ Iterable<String> tokenizeCurl(String input) sync* {
 }
 
 class _CurlTokenizer {
-  _CurlTokenizer(this.input);
+  new(this.input);
   final String input;
   final _buffer = StringBuffer();
   int _index = 0;

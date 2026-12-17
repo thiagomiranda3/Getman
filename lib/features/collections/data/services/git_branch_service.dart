@@ -19,7 +19,7 @@ import 'package:getman/features/collections/domain/logic/workspace_paths.dart';
 /// Composes [GitService] + [WorkspaceSyncService] into the branch/sync
 /// operations. Pure of `dart:io` — all git access goes through [GitService].
 class GitBranchService implements BranchService {
-  GitBranchService(this._git, this._sync);
+  new(this._git, this._sync);
   final GitService _git;
   final WorkspaceSyncService _sync;
 
@@ -85,7 +85,7 @@ class GitBranchService implements BranchService {
   /// [PullOutcome]) don't need a second helper.
   Future<T> _runOnTree<T>(Future<T> Function() action) async {
     await _flushOrThrow();
-    return _sync.withMirroringSuspended(action);
+    return await _sync.withMirroringSuspended(action);
   }
 
   @override

@@ -12,11 +12,11 @@
 //   before connecting) is NOT gated: its changes mirror with no boot read.
 // - no workspace path -> no disk traffic; the child is always rendered.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -32,12 +32,12 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 class MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 void main() {
   const root = '/ws';
@@ -88,12 +88,9 @@ void main() {
 
   setUp(() {
     collectionsRepo = MockCollectionsRepository();
-    when(
-      () => collectionsRepo.getCollections(),
-    ).thenAnswer((_) async => [sharedInHive, onlyInHive]);
-    when(
-      () => collectionsRepo.saveCollections(any()),
-    ).thenAnswer((_) async {});
+    when(() => collectionsRepo.getCollections())
+        .thenAnswer((_) async => [sharedInHive, onlyInHive]);
+    when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
 
     ds = MockWorkspaceDataSource();
     when(() => ds.read(root)).thenAnswer((_) async => diskForest);
@@ -224,40 +221,39 @@ void main() {
     verify(() => ds.write(root, any())).called(1);
   });
 
-  testWidgets(
-    'a failed boot read wipes nothing and leaves mirroring blocked',
-    (tester) async {
-      when(() => ds.read(root)).thenThrow(StateError('malformed .req.json'));
+  testWidgets('a failed boot read wipes nothing and leaves mirroring blocked', (
+    tester,
+  ) async {
+    when(() => ds.read(root)).thenThrow(StateError('malformed .req.json'));
 
-      final (collectionsBloc, sync) = await pumpBoot(tester);
+    final (collectionsBloc, sync) = await pumpBoot(tester);
 
-      // The in-app tree is exactly what Hive loaded — no ReplaceCollections
-      // wipe, examples intact.
-      final names = collectionsBloc.state.collections.map((n) => n.name);
-      expect(names, containsAll(['Shared', 'Only in Hive']));
-      final shared = collectionsBloc.state.collections.firstWhere(
-        (n) => n.id == 'shared',
-      );
-      expect(shared.examples, hasLength(1));
+    // The in-app tree is exactly what Hive loaded — no ReplaceCollections
+    // wipe, examples intact.
+    final names = collectionsBloc.state.collections.map((n) => n.name);
+    expect(names, containsAll(['Shared', 'Only in Hive']));
+    final shared = collectionsBloc.state.collections.firstWhere(
+      (n) => n.id == 'shared',
+    );
+    expect(shared.examples, hasLength(1));
 
-      // The failure is surfaced, not silent (the harness hosts the listener
-      // under a Scaffold; in production the log fallback fires instead).
-      expect(find.byType(SnackBar), findsOneWidget);
+    // The failure is surfaced, not silent (the harness hosts the listener
+    // under a Scaffold; in production the log fallback fires instead).
+    expect(find.byType(SnackBar), findsOneWidget);
 
-      // sync.read sticky-blocked the root: a later edit must NOT reach disk —
-      // Hive no longer matches disk, and a resumed mirror would overwrite the
-      // files git changed.
-      expect(sync.isReloadBlocked(root), isTrue);
-      collectionsBloc.add(
-        const ReplaceCollections([CollectionNodeEntity(id: 'e', name: 'E')]),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(written, isEmpty);
+    // sync.read sticky-blocked the root: a later edit must NOT reach disk —
+    // Hive no longer matches disk, and a resumed mirror would overwrite the
+    // files git changed.
+    expect(sync.isReloadBlocked(root), isTrue);
+    collectionsBloc.add(
+      const ReplaceCollections([CollectionNodeEntity(id: 'e', name: 'E')]),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(written, isEmpty);
 
-      // Drain the snackbar's one-shot timer so the binding tears down clean.
-      await tester.pump(const Duration(seconds: 3));
-    },
-  );
+    // Drain the snackbar's one-shot timer so the binding tears down clean.
+    await tester.pump(const Duration(seconds: 3));
+  });
 
   testWidgets(
     'a workspace connected mid-session mirrors immediately with no boot read '

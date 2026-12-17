@@ -22,7 +22,7 @@ extension _LibraryCommands on _Editor {
     }
     final c = history.firstWhereOrNull((c) => c.id == args['entry']);
     if (c == null) throw const FormatException('History entry not found');
-    return _open(c.withId(_Editor.uuid.v4()));
+    return await _open(c.withId(_Editor.uuid.v4()));
   }
 
   Future<AgentJson> _importRequest() async {
@@ -35,7 +35,7 @@ extension _LibraryCommands on _Editor {
           c.formFields.any((f) => f.isFile)) {
         throw const FormatException('Expected cURL without local files');
       }
-      return _open(c);
+      return await _open(c);
     }
     final data = await compute(readRequests, (
       har: action == 'har',

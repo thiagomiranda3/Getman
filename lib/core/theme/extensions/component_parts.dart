@@ -1,13 +1,12 @@
 // Common typography and animation ownership for themed component slots.
-import 'dart:async';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 String metricText(String value, String? unit, String? delta) =>
     [if (unit != null) '$value $unit' else value, ?delta].join('  ');
 
 class ToggleLabel extends StatelessWidget {
-  const ToggleLabel({required this.label, required this.track, super.key});
+  const new({required this.label, required this.track, super.key});
   final String? label;
   final Widget track;
   @override
@@ -32,7 +31,7 @@ class ToggleLabel extends StatelessWidget {
 }
 
 class LogPayload extends StatelessWidget {
-  const LogPayload(this.text, {super.key});
+  const new(this.text, {super.key});
   final String text;
   @override
   Widget build(BuildContext context) => SelectableText(
@@ -72,7 +71,7 @@ abstract class PendingIndicatorState<W extends StatefulWidget> extends State<W>
       return;
     }
     final clock = _clock ??= AnimationController(vsync: this, duration: period);
-    if (!clock.isAnimating) unawaited(clock.repeat());
+    if (!clock.isAnimating) clock.repeat();
   }
 
   @override

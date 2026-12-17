@@ -17,13 +17,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 /// Records errors reported to `Bloc.observer.onError` so a test can assert an
 /// event handler did NOT throw (e.g. a stale reorder must early-return, not
@@ -66,9 +66,7 @@ void main() {
     when(() => repository.getActivePanelId()).thenAnswer((_) async => null);
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
     bloc = TabsBloc(
       repository: repository,
       sendRequestUseCase: sendRequestUseCase,
@@ -99,9 +97,8 @@ void main() {
   /// seeds its own "Panel 1" with the sample request.
   Future<void> loadWith(List<HttpRequestTabEntity> tabs) async {
     if (tabs.isEmpty) {
-      when(
-        () => repository.getPanels(),
-      ).thenAnswer((_) async => <PanelEntity>[]);
+      when(() => repository.getPanels())
+          .thenAnswer((_) async => <PanelEntity>[]);
       when(() => repository.getActivePanelId()).thenAnswer((_) async => null);
     } else {
       final panel = PanelEntity(
@@ -168,9 +165,8 @@ void main() {
     bloc.add(UpdateTab(bloc.state.tabs.first.copyWith(config: edited.config)));
     await bloc.stream.first;
     await bloc.close();
-    final written = verify(
-      () => repository.putTab(captureAny()),
-    ).captured.cast<HttpRequestTabEntity>();
+    final written = verify(() => repository.putTab(captureAny())).captured
+        .cast<HttpRequestTabEntity>();
     expect(
       written.any(
         (tab) =>
@@ -202,9 +198,8 @@ void main() {
 
         final id = bloc.state.tabs.single.tabId;
         verify(() => repository.putTab(any(that: hasTabId(id)))).called(1);
-        verify(
-          () => repository.putPanel(any(that: hasPanelTabIds([id]))),
-        ).called(1);
+        verify(() => repository.putPanel(any(that: hasPanelTabIds([id]))))
+            .called(1);
         verify(
           () => repository.savePanelMeta([bloc.state.activePanelId], any()),
         ).called(1);
@@ -238,9 +233,8 @@ void main() {
       await pumpEventQueue();
 
       verify(() => repository.deleteTabs(['c'])).called(1);
-      verify(
-        () => repository.putPanel(any(that: hasPanelTabIds(['a', 'b']))),
-      ).called(1);
+      verify(() => repository.putPanel(any(that: hasPanelTabIds(['a', 'b']))))
+          .called(1);
       verifyNever(() => repository.putTab(any()));
       verifyNever(() => repository.saveTabs(any()));
       verifyNever(() => repository.saveTabOrder(any()));
@@ -254,9 +248,8 @@ void main() {
       final copyId = bloc.state.tabs[1].tabId;
       verify(() => repository.putTab(any(that: hasTabId(copyId)))).called(1);
       verify(
-        () => repository.putPanel(
-          any(that: hasPanelTabIds(['a', copyId, 'b'])),
-        ),
+        () =>
+            repository.putPanel(any(that: hasPanelTabIds(['a', copyId, 'b']))),
       ).called(1);
       verifyNever(() => repository.saveTabs(any()));
       verifyNever(() => repository.saveTabOrder(any()));
@@ -286,9 +279,8 @@ void main() {
         await pumpEventQueue();
 
         verify(() => repository.deleteTabs(['a', 'c'])).called(1);
-        verify(
-          () => repository.putPanel(any(that: hasPanelTabIds(['b']))),
-        ).called(1);
+        verify(() => repository.putPanel(any(that: hasPanelTabIds(['b']))))
+            .called(1);
         verifyNever(() => repository.putTab(any()));
         verifyNever(() => repository.saveTabs(any()));
         verifyNever(() => repository.saveTabOrder(any()));
@@ -303,9 +295,8 @@ void main() {
         await pumpEventQueue();
 
         verify(() => repository.deleteTabs(['b', 'c'])).called(1);
-        verify(
-          () => repository.putPanel(any(that: hasPanelTabIds(['a']))),
-        ).called(1);
+        verify(() => repository.putPanel(any(that: hasPanelTabIds(['a']))))
+            .called(1);
         verifyNever(() => repository.putTab(any()));
         verifyNever(() => repository.saveTabs(any()));
         verifyNever(() => repository.saveTabOrder(any()));
@@ -320,9 +311,8 @@ void main() {
         await pumpEventQueue();
 
         verify(() => repository.deleteTabs(['a', 'b'])).called(1);
-        verify(
-          () => repository.putPanel(any(that: hasPanelTabIds(['c']))),
-        ).called(1);
+        verify(() => repository.putPanel(any(that: hasPanelTabIds(['c']))))
+            .called(1);
         verifyNever(() => repository.putTab(any()));
         verifyNever(() => repository.saveTabs(any()));
         verifyNever(() => repository.saveTabOrder(any()));
@@ -346,9 +336,8 @@ void main() {
         ); // debounced, not yet flushed
         await bloc.close(); // close() must flush the pending dirty set
 
-        final persisted = verify(
-          () => repository.putTab(captureAny()),
-        ).captured;
+        final persisted = verify(() => repository.putTab(captureAny()))
+            .captured;
         expect(persisted, hasLength(1));
         expect(persisted.single, hasTabId('a'));
         expect(
@@ -399,9 +388,8 @@ void main() {
         );
         await bloc.close();
 
-        final persisted = verify(
-          () => repository.putTab(captureAny()),
-        ).captured;
+        final persisted = verify(() => repository.putTab(captureAny()))
+            .captured;
         expect(persisted, hasLength(1));
         expect(persisted.single, hasTabId('a'));
         expect(
@@ -494,23 +482,20 @@ void main() {
       verifyNever(() => repository.deleteTabs(any()));
     });
 
-    test(
-      'CloseTabsToTheLeft shifts activeIndex left when it was on a kept '
-      'right-side tab',
-      () async {
-        await loadWith([tab('a'), tab('b'), tab('c'), tab('d')]);
-        // Active is on 'd' (index 3), to the right of the addressed 'c'.
-        bloc.add(const SetActiveIndex(3));
-        await Future<void>.delayed(Duration.zero);
+    test('CloseTabsToTheLeft shifts activeIndex left when it was on a kept '
+        'right-side tab', () async {
+      await loadWith([tab('a'), tab('b'), tab('c'), tab('d')]);
+      // Active is on 'd' (index 3), to the right of the addressed 'c'.
+      bloc.add(const SetActiveIndex(3));
+      await Future<void>.delayed(Duration.zero);
 
-        bloc.add(const CloseTabsToTheLeft('c'));
-        await Future<void>.delayed(Duration.zero);
+      bloc.add(const CloseTabsToTheLeft('c'));
+      await Future<void>.delayed(Duration.zero);
 
-        // Two left tabs removed → 'd' moves from index 3 to index 1.
-        expect(bloc.state.tabs.map((t) => t.tabId), ['c', 'd']);
-        expect(bloc.state.activeIndex, 1);
-      },
-    );
+      // Two left tabs removed → 'd' moves from index 3 to index 1.
+      expect(bloc.state.tabs.map((t) => t.tabId), ['c', 'd']);
+      expect(bloc.state.activeIndex, 1);
+    });
 
     test(
       'DuplicateTab inserts an unsaved copy right after the source',
@@ -543,51 +528,47 @@ void main() {
       },
     );
 
-    test(
-      "CloseOtherTabs / CloseTabsToTheRight cancel the removed tabs' "
-      'in-flight requests',
-      () async {
-        await loadWith([tab('a'), tab('b'), tab('c')]);
-        final handles = <String, NetworkCancelHandle>{};
-        when(
-          () => sendRequestUseCase.call(
-            config: any(named: 'config'),
-            envVars: any(named: 'envVars'),
-            cancelHandle: any(named: 'cancelHandle'),
-          ),
-        ).thenAnswer((inv) {
-          final config =
-              inv.namedArguments[#config]! as HttpRequestConfigEntity;
-          handles[config.id] =
-              inv.namedArguments[#cancelHandle]! as NetworkCancelHandle;
-          // Stays in flight forever — the tab is mid-send when closed.
-          return Completer<HttpResponseEntity>().future;
-        });
+    test("CloseOtherTabs / CloseTabsToTheRight cancel the removed tabs' "
+        'in-flight requests', () async {
+      await loadWith([tab('a'), tab('b'), tab('c')]);
+      final handles = <String, NetworkCancelHandle>{};
+      when(
+        () => sendRequestUseCase.call(
+          config: any(named: 'config'),
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).thenAnswer((inv) {
+        final config = inv.namedArguments[#config]! as HttpRequestConfigEntity;
+        handles[config.id] =
+            inv.namedArguments[#cancelHandle]! as NetworkCancelHandle;
+        // Stays in flight forever — the tab is mid-send when closed.
+        return Completer<HttpResponseEntity>().future;
+      });
 
-        bloc
-          ..add(const SendRequest(tabId: 'a'))
-          ..add(const SendRequest(tabId: 'c'));
-        await Future<void>.delayed(Duration.zero);
-        expect(handles['a']!.isCancelled, isFalse);
+      bloc
+        ..add(const SendRequest(tabId: 'a'))
+        ..add(const SendRequest(tabId: 'c'));
+      await Future<void>.delayed(Duration.zero);
+      expect(handles['a']!.isCancelled, isFalse);
 
-        bloc.add(const CloseTabsToTheRight('b'));
-        await Future<void>.delayed(Duration.zero);
-        expect(
-          handles['c']!.isCancelled,
-          isTrue,
-          reason: "CLOSE TO THE RIGHT must cancel the closed tab's request",
-        );
-        expect(handles['a']!.isCancelled, isFalse);
+      bloc.add(const CloseTabsToTheRight('b'));
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        handles['c']!.isCancelled,
+        isTrue,
+        reason: "CLOSE TO THE RIGHT must cancel the closed tab's request",
+      );
+      expect(handles['a']!.isCancelled, isFalse);
 
-        bloc.add(const CloseOtherTabs('b'));
-        await Future<void>.delayed(Duration.zero);
-        expect(
-          handles['a']!.isCancelled,
-          isTrue,
-          reason: "CLOSE OTHERS must cancel the closed tab's request",
-        );
-      },
-    );
+      bloc.add(const CloseOtherTabs('b'));
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        handles['a']!.isCancelled,
+        isTrue,
+        reason: "CLOSE OTHERS must cancel the closed tab's request",
+      );
+    });
 
     test(
       'AddTab focuses an existing tab for the same collection node instead of '
@@ -643,27 +624,24 @@ void main() {
   });
 
   group('ReorderTabs bounds guard', () {
-    test(
-      'a stale oldIndex (queued behind a concurrent shrink) is a no-op, '
-      'not a RangeError',
-      () async {
-        final observer = _RecordingBlocObserver();
-        final previous = Bloc.observer;
-        Bloc.observer = observer;
-        addTearDown(() => Bloc.observer = previous);
+    test('a stale oldIndex (queued behind a concurrent shrink) is a no-op, '
+        'not a RangeError', () async {
+      final observer = _RecordingBlocObserver();
+      final previous = Bloc.observer;
+      Bloc.observer = observer;
+      addTearDown(() => Bloc.observer = previous);
 
-        await loadWith([tab('a'), tab('b'), tab('c')]);
-        observer.errors.clear();
+      await loadWith([tab('a'), tab('b'), tab('c')]);
+      observer.errors.clear();
 
-        // oldIndex 5 is past the end — e.g. a reorder enqueued before CLOSE
-        // OTHERS shrank the list to one tab.
-        bloc.add(const ReorderTabs(5, 0));
-        await pumpEventQueue();
+      // oldIndex 5 is past the end — e.g. a reorder enqueued before CLOSE
+      // OTHERS shrank the list to one tab.
+      bloc.add(const ReorderTabs(5, 0));
+      await pumpEventQueue();
 
-        expect(observer.errors, isEmpty);
-        expect(bloc.state.tabs.map((t) => t.tabId).toList(), ['a', 'b', 'c']);
-      },
-    );
+      expect(observer.errors, isEmpty);
+      expect(bloc.state.tabs.map((t) => t.tabId).toList(), ['a', 'b', 'c']);
+    });
 
     test('an out-of-range newIndex is a no-op', () async {
       final observer = _RecordingBlocObserver();
@@ -984,76 +962,67 @@ void main() {
       },
     );
 
-    test(
-      'saveLargeResponsesInHistory false keeps the newest entry full and '
-      'downgrades superseded large entries to the placeholder',
-      () async {
-        await loadWith([tab('a')]);
-        final big = 'x' * (kLargeResponseViewerChars + 1);
-        var n = 0;
-        stubSend(() async => n++ == 0 ? resp(200, big) : resp(200, 'small'));
+    test('saveLargeResponsesInHistory false keeps the newest entry full and '
+        'downgrades superseded large entries to the placeholder', () async {
+      await loadWith([tab('a')]);
+      final big = 'x' * (kLargeResponseViewerChars + 1);
+      var n = 0;
+      stubSend(() async => n++ == 0 ? resp(200, big) : resp(200, 'small'));
 
-        bloc.add(
-          const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
-        );
-        await pumpEventQueue();
-        // The newest entry keeps the full body — it is what "Latest" in the
-        // timeline restores.
-        expect(
-          bloc.state.tabs.single.responseHistory.single.response.body,
-          big,
-        );
+      bloc.add(
+        const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
+      );
+      await pumpEventQueue();
+      // The newest entry keeps the full body — it is what "Latest" in the
+      // timeline restores.
+      expect(bloc.state.tabs.single.responseHistory.single.response.body, big);
 
-        bloc.add(
-          const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
-        );
-        await pumpEventQueue();
+      bloc.add(
+        const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
+      );
+      await pumpEventQueue();
 
-        final t = bloc.state.tabs.single;
-        expect(t.responseHistory, hasLength(2));
-        expect(t.responseHistory.first.response.body, 'small');
-        // Once superseded, the large entry is metadata-only.
-        expect(
-          t.responseHistory.last.response.body,
-          kHistoryBodyNotKeptPlaceholder,
-        );
-      },
-    );
+      final t = bloc.state.tabs.single;
+      expect(t.responseHistory, hasLength(2));
+      expect(t.responseHistory.first.response.body, 'small');
+      // Once superseded, the large entry is metadata-only.
+      expect(
+        t.responseHistory.last.response.body,
+        kHistoryBodyNotKeptPlaceholder,
+      );
+    });
 
-    test(
-      'with saveLargeResponsesInHistory false, viewing an older entry and '
-      'returning to Latest restores the full large body',
-      () async {
-        await loadWith([tab('a')]);
-        final big = 'y' * (kLargeResponseViewerChars + 1);
-        var n = 0;
-        stubSend(() async => n++ == 0 ? resp(200, 'first') : resp(200, big));
+    test('with saveLargeResponsesInHistory false, viewing an older entry and '
+        'returning to Latest restores the full large body', () async {
+      await loadWith([tab('a')]);
+      final big = 'y' * (kLargeResponseViewerChars + 1);
+      var n = 0;
+      stubSend(() async => n++ == 0 ? resp(200, 'first') : resp(200, big));
 
-        bloc.add(
-          const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
-        );
-        await pumpEventQueue();
-        bloc.add(
-          const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
-        );
-        await pumpEventQueue();
+      bloc.add(
+        const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
+      );
+      await pumpEventQueue();
+      bloc.add(
+        const SendRequest(tabId: 'a', saveLargeResponsesInHistory: false),
+      );
+      await pumpEventQueue();
 
-        final hist = bloc.state.tabs.single.responseHistory; // [big, first]
-        expect(bloc.state.tabs.single.response?.body, big);
+      final hist = bloc.state.tabs.single.responseHistory; // [big, first]
+      expect(bloc.state.tabs.single.response?.body, big);
 
-        bloc.add(ViewResponseHistoryEntry(tabId: 'a', entryId: hist[1].id));
-        await pumpEventQueue();
-        expect(bloc.state.tabs.single.response?.body, 'first');
+      bloc.add(ViewResponseHistoryEntry(tabId: 'a', entryId: hist[1].id));
+      await pumpEventQueue();
+      expect(bloc.state.tabs.single.response?.body, 'first');
 
-        bloc.add(ViewResponseHistoryEntry(tabId: 'a', entryId: hist[0].id));
-        await pumpEventQueue();
-        expect(
-          bloc.state.tabs.single.response?.body,
-          big,
-          reason: 'returning to Latest must not display the placeholder',
-        );
-      },
-    );
+      bloc.add(ViewResponseHistoryEntry(tabId: 'a', entryId: hist[0].id));
+      await pumpEventQueue();
+      expect(
+        bloc.state.tabs.single.response?.body,
+        big,
+        reason: 'returning to Latest must not display the placeholder',
+      );
+    });
 
     test(
       'saveLargeResponsesInHistory true (default) keeps large entries',

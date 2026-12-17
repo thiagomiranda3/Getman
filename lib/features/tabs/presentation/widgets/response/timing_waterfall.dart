@@ -2,18 +2,14 @@
 // Bars use cumulative measurements, including each manually followed redirect.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class TimingWaterfall extends StatelessWidget {
-  const TimingWaterfall({
-    required this.response,
-    required this.child,
-    super.key,
-  });
+  const new({required this.response, required this.child, super.key});
   final HttpResponseEntity response;
   final Widget child;
 

@@ -13,11 +13,11 @@
 // dragged tab-strip tab is never highlighted or accepted here (D4/D5).
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -34,7 +34,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 /// reflects [isExpanded] and asks for a toggle via [onToggle]; it never tracks
 /// expansion itself (the H2 fix).
 class CollectionNodeRow extends StatelessWidget {
-  const CollectionNodeRow({
+  const new({
     required this.node,
     required this.isExpanded,
     required this.depth,
@@ -95,7 +95,7 @@ class CollectionNodeRow extends StatelessWidget {
 }
 
 class _NodeInteraction extends StatefulWidget {
-  const _NodeInteraction({required this.row, required this.child});
+  const new({required this.row, required this.child});
   final CollectionNodeRow row;
   final Widget child;
   @override
@@ -184,12 +184,8 @@ class _NodeInteractionState extends State<_NodeInteraction> {
             : CollectionsTreeHelper.parentIdOf(bloc.state.collections, node.id);
         bloc.add(MoveNode(details.data.nodeId, target));
       },
-      builder: (context, candidateData, rejectedData) =>
-          context.appMotion.treeDropHighlight(
-            context,
-            active: _isDragOver,
-            child: inner,
-          ),
+      builder: (context, candidateData, rejectedData) => context.appMotion
+          .treeDropHighlight(context, active: _isDragOver, child: inner),
     );
   }
 
@@ -223,7 +219,7 @@ class _NodeInteractionState extends State<_NodeInteraction> {
 }
 
 class _NodeLabel extends StatelessWidget {
-  const _NodeLabel(this.row);
+  const new(this.row);
   final CollectionNodeRow row;
   @override
   Widget build(BuildContext context) {
@@ -291,9 +287,7 @@ class _NodeLabel extends StatelessWidget {
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 fontWeight: context.appTypography.bodyWeight,
-                color: theme.colorScheme.onSurface.withValues(
-                  alpha: 0.5,
-                ),
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
               ),
             ),
           ?tagIndicator,

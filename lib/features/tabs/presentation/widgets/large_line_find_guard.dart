@@ -2,14 +2,14 @@
 // re_editor disables its rendering budget during find; removing its viewport
 // while searching avoids laying out a multi-megabyte line on the UI isolate.
 // Controllers remain owned by their callers; closing search restores editing.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 class LargeLineFindGuard extends StatefulWidget {
-  LargeLineFindGuard({
+  new({
     required this.controller,
     required this.lineLimit,
     required this.editorBuilder,
@@ -27,7 +27,7 @@ class LargeLineFindGuard extends StatefulWidget {
 }
 
 class _FindGuardKey extends GlobalObjectKey<_LargeLineFindGuardState> {
-  const _FindGuardKey(super.value);
+  const new(super.value);
 }
 
 class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
@@ -124,9 +124,7 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
         initialQuery: _finder.findInputController.text.length <= 1024
             ? _finder.findInputController.text
             : '',
-        fallback: Center(
-          child: Text(context.l10n.fullText),
-        ),
+        fallback: Center(child: Text(context.l10n.fullText)),
         onClose: _finder.close,
       ),
     );

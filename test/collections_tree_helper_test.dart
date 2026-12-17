@@ -52,40 +52,33 @@ void main() {
   });
 
   group('sort', () {
-    test(
-      'orders favorites first, then folders-before-leaves, alphabetical '
-      'within each tier',
-      () {
-        final nodes = [
-          leaf('z-leaf', 'Zebra'),
-          folder('b-folder', 'Beta'),
-          leaf('fav-leaf', 'Alpha', favorite: true),
-          folder('fav-folder', 'Gamma', favorite: true),
-          folder('a-folder', 'Alpha'),
-        ];
-        final sorted = CollectionsTreeHelper.sort(nodes);
-        // Favorites first (folders before leaves within favorites),
-        // then non-favorites (folders before leaves, alphabetical).
-        expect(sorted.map((n) => n.id).toList(), [
-          'fav-folder',
-          'fav-leaf',
-          'a-folder',
-          'b-folder',
-          'z-leaf',
-        ]);
-      },
-    );
+    test('orders favorites first, then folders-before-leaves, alphabetical '
+        'within each tier', () {
+      final nodes = [
+        leaf('z-leaf', 'Zebra'),
+        folder('b-folder', 'Beta'),
+        leaf('fav-leaf', 'Alpha', favorite: true),
+        folder('fav-folder', 'Gamma', favorite: true),
+        folder('a-folder', 'Alpha'),
+      ];
+      final sorted = CollectionsTreeHelper.sort(nodes);
+      // Favorites first (folders before leaves within favorites),
+      // then non-favorites (folders before leaves, alphabetical).
+      expect(sorted.map((n) => n.id).toList(), [
+        'fav-folder',
+        'fav-leaf',
+        'a-folder',
+        'b-folder',
+        'z-leaf',
+      ]);
+    });
 
     test('recurses into children', () {
       final nodes = [
         folder(
           'root',
           'Root',
-          children: [
-            leaf('c', 'C'),
-            leaf('a', 'A'),
-            leaf('b', 'B'),
-          ],
+          children: [leaf('c', 'C'), leaf('a', 'A'), leaf('b', 'B')],
         ),
       ];
       final sorted = CollectionsTreeHelper.sort(nodes);
@@ -115,13 +108,7 @@ void main() {
 
     test('appends to deeply nested parent', () {
       final nodes = [
-        folder(
-          'a',
-          'A',
-          children: [
-            folder('b', 'B', children: []),
-          ],
-        ),
+        folder('a', 'A', children: [folder('b', 'B', children: [])]),
       ];
       final result = CollectionsTreeHelper.addToParent(
         nodes,
@@ -407,18 +394,14 @@ void main() {
           'root',
           'Root',
           children: [
-            folder(
-              'mid',
-              'Mid',
-              children: [leaf('deep', 'Deep')],
-            ),
+            folder('mid', 'Mid', children: [leaf('deep', 'Deep')]),
           ],
         ),
       ];
-      expect(
-        CollectionsTreeHelper.ancestorFolderIds(nodes, 'deep'),
-        ['root', 'mid'],
-      );
+      expect(CollectionsTreeHelper.ancestorFolderIds(nodes, 'deep'), [
+        'root',
+        'mid',
+      ]);
     });
 
     test('excludes the target node itself', () {
@@ -495,11 +478,10 @@ void main() {
       ];
 
       final merged = CollectionsTreeHelper.overlayLocalOnly(onDisk, inMemory);
-      expect(
-        CollectionsTreeHelper.findNode(merged, 'f1')!.variables,
-        {'base': 'https://api.dev', 'token': 'sk-123'},
-        reason: 'a branch switch/pull/reload must not blank secret values',
-      );
+      expect(CollectionsTreeHelper.findNode(merged, 'f1')!.variables, {
+        'base': 'https://api.dev',
+        'token': 'sk-123',
+      }, reason: 'a branch switch/pull/reload must not blank secret values');
     });
 
     test('a non-empty disk value wins over the local secret', () {
@@ -547,19 +529,16 @@ void main() {
       ];
 
       final merged = CollectionsTreeHelper.overlayLocalOnly(onDisk, inMemory);
-      expect(
-        CollectionsTreeHelper.findNode(merged, 'r1')!.examples,
-        [example],
-        reason: 'examples are app-only and must survive a disk reload',
-      );
+      expect(CollectionsTreeHelper.findNode(merged, 'r1')!.examples, [
+        example,
+      ], reason: 'examples are app-only and must survive a disk reload');
     });
 
     test('nodes new on disk pass through untouched', () {
       final onDisk = [leaf('new1', 'New')];
-      final merged = CollectionsTreeHelper.overlayLocalOnly(
-        onDisk,
-        [leaf('old1', 'Old')],
-      );
+      final merged = CollectionsTreeHelper.overlayLocalOnly(onDisk, [
+        leaf('old1', 'Old'),
+      ]);
       expect(merged, onDisk);
     });
   });
@@ -591,21 +570,15 @@ void main() {
       expect(store.keys, unorderedEquals(['f1', 'r1']));
       expect(store['r1']!.examples.single.id, 'ex1');
       expect(store['r1']!.secretValues, isEmpty);
-      expect(
-        store['f1']!.secretValues,
-        {'token': 'sk-123'},
-        reason: 'only SECRET values are app-only; base is mirrored to disk',
-      );
+      expect(store['f1']!.secretValues, {
+        'token': 'sk-123',
+      }, reason: 'only SECRET values are app-only; base is mirrored to disk');
       expect(store['f1']!.examples, isEmpty);
     });
 
     test('harvest omits nodes with nothing app-only (compact store)', () {
       final forest = [
-        folder(
-          'f1',
-          'Plain',
-          children: [leaf('r1', 'R1')],
-        ).copyWith(
+        folder('f1', 'Plain', children: [leaf('r1', 'R1')]).copyWith(
           // Secret key whose value is already empty: nothing worth keeping.
           variables: {'token': ''},
           secretKeys: {'token'},
@@ -770,10 +743,7 @@ void main() {
         leaf('b', 'B'),
         1,
       );
-      expect(
-        next.single.children.map((n) => n.id).toList(),
-        ['a', 'b', 'c'],
-      );
+      expect(next.single.children.map((n) => n.id).toList(), ['a', 'b', 'c']);
       // Pure: input untouched.
       expect(tree.single.children, hasLength(2));
     });

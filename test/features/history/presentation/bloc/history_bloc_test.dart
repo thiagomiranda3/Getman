@@ -10,7 +10,7 @@ import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockHistoryRepository extends Mock implements HistoryRepository {}
+class MockHistoryRepository extends Mock implements HistoryRepository;
 
 void main() {
   late MockHistoryRepository repo;
@@ -87,9 +87,8 @@ void main() {
   blocTest<HistoryBloc, HistoryState>(
     'DeleteHistoryEntry optimistically drops the entry and calls the use case',
     build: build,
-    seed: () => HistoryState(
-      history: [req('https://a.com'), req('https://b.com')],
-    ),
+    seed: () =>
+        HistoryState(history: [req('https://a.com'), req('https://b.com')]),
     act: (bloc) => bloc.add(const DeleteHistoryEntry('https://a.com')),
     expect: () => [
       HistoryState(history: [req('https://b.com')]),
@@ -114,9 +113,8 @@ void main() {
     act: (bloc) => bloc.add(RestoreHistoryEntries([req('https://a.com')])),
     expect: () => <HistoryState>[],
     verify: (_) => verify(
-      () => repo.restoreHistoryEntries(
-        any(that: equals([req('https://a.com')])),
-      ),
+      () =>
+          repo.restoreHistoryEntries(any(that: equals([req('https://a.com')]))),
     ).called(1),
   );
 

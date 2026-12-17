@@ -1,7 +1,6 @@
 // Builds the Arcane Quest (RPG) ThemeData (see the function doc below);
 // attaches Getman's eight theme extensions via ThemeData.copyWith.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_switch_theme.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_components.dart';
@@ -9,6 +8,7 @@ import 'package:getman/core/theme/themes/rpg/rpg_decorations.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_motion.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Arcane Quest — an RPG-flavoured theme with sparkle-on-tap, animated

@@ -28,8 +28,8 @@
 // row only crosses disabled ones, so without this fix the canonical map
 // silently diverges from the screen forever.
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -52,7 +52,7 @@ bool _orderedHeadersEqual(Map<String, String> a, Map<String, String> b) =>
 /// Header editor keyed as `Map<String, String>` — duplicates are not a real
 /// concern for headers in this UI; last-write-wins is fine.
 class HeadersTabView extends StatelessWidget {
-  const HeadersTabView({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
   @override
   Widget build(BuildContext context) {
@@ -121,7 +121,7 @@ class HeadersTabView extends StatelessWidget {
 }
 
 class _HeaderEdits {
-  _HeaderEdits(this.bloc, this.tabId);
+  new(this.bloc, this.tabId);
   final TabsBloc bloc;
   final String tabId;
   void emit(Map<String, String> map) {
@@ -180,10 +180,7 @@ class _HeaderEdits {
     while (headers.containsKey(keyBuffer.toString())) {
       keyBuffer.write('-copy');
     }
-    entries.insert(
-      index + 1,
-      MapEntry(keyBuffer.toString(), source.value),
-    );
+    entries.insert(index + 1, MapEntry(keyBuffer.toString(), source.value));
     emit(Map.fromEntries(entries));
   }
 

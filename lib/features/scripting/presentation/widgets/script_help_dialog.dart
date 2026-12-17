@@ -1,12 +1,12 @@
 // Readable script API reference: bounded desktop width, scrollable sections,
 // and shared responsive dialog chrome for small windows and every theme.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class ScriptHelpDialog extends StatelessWidget {
-  const ScriptHelpDialog({super.key});
+  const new({super.key});
 
   static Future<void> show(BuildContext context) => showResponsiveDialog<void>(
     context,
@@ -14,26 +14,11 @@ class ScriptHelpDialog extends StatelessWidget {
   );
 
   List<(String, String)> _sections(BuildContext context) => [
-    (
-      context.l10n.whenScripts,
-      context.l10n.scriptsIntro,
-    ),
-    (
-      context.l10n.variables,
-      context.l10n.scriptsVariables,
-    ),
-    (
-      context.l10n.requestResponse,
-      context.l10n.scriptsHttp,
-    ),
-    (
-      context.l10n.jwtTests,
-      context.l10n.scriptsJwt,
-    ),
-    (
-      context.l10n.stageLimits,
-      context.l10n.scriptLimits,
-    ),
+    (context.l10n.whenScripts, context.l10n.scriptsIntro),
+    (context.l10n.variables, context.l10n.scriptsVariables),
+    (context.l10n.requestResponse, context.l10n.scriptsHttp),
+    (context.l10n.jwtTests, context.l10n.scriptsJwt),
+    (context.l10n.stageLimits, context.l10n.scriptLimits),
   ];
 
   @override

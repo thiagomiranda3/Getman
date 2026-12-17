@@ -3,30 +3,30 @@
 // that decorate the tree without touching TreeView internals. All three
 // default to identity, so a theme that supplies none is unaffected; read
 // docs/THEME_AUTHORING.md before adding motion to a theme.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// VM-B3: themed widget shown under the cursor while dragging a tree node.
-typedef TreeDragFeedbackBuilder =
-    Widget Function(BuildContext context, {required Widget child});
+typedef TreeDragFeedbackBuilder = Widget Function(
+  BuildContext context, {
+  required Widget child,
+});
 
 /// VM-B3: wraps a folder drop target; [active] is true while a draggable hovers
 /// over it (themed highlight + an absorb cue on accept).
-typedef TreeDropHighlightBuilder =
-    Widget Function(
-      BuildContext context, {
-      required Widget child,
-      required bool active,
-    });
+typedef TreeDropHighlightBuilder = Widget Function(
+  BuildContext context, {
+  required Widget child,
+  required bool active,
+});
 
 /// VM-B3: a brief flourish wrapped around a node's expand/collapse toggle;
 /// [expanded] is the post-toggle state. NOT a height animation (the TreeView
 /// row extent is fixed) — an icon/glow flourish or short overlay only.
-typedef TreeExpandFlourishBuilder =
-    Widget Function(
-      BuildContext context, {
-      required Widget child,
-      required bool expanded,
-    });
+typedef TreeExpandFlourishBuilder = Widget Function(
+  BuildContext context, {
+  required Widget child,
+  required bool expanded,
+});
 
 Widget _identityTreeDragFeedback(
   BuildContext context, {
@@ -50,7 +50,7 @@ Widget _identityTreeExpandFlourish(
 /// AppDecoration.frost). Closures don't lerp — copyWith/lerp follow the
 /// AppDecoration pattern.
 class AppMotion extends ThemeExtension<AppMotion> {
-  const AppMotion({
+  const new({
     this.treeDragFeedback = _identityTreeDragFeedback,
     this.treeDropHighlight = _identityTreeDropHighlight,
     this.treeExpandFlourish = _identityTreeExpandFlourish,

@@ -4,9 +4,9 @@
 // build+serialize step; the dialog itself only picks format/environment
 // and saves the file via saveTextFileWithFeedback.
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/apidoc/collection_to_api_doc.dart';
@@ -57,7 +57,7 @@ buildExport(
 }
 
 class ExportApiDocsDialog extends StatefulWidget {
-  const ExportApiDocsDialog({required this.node, super.key});
+  const new({required this.node, super.key});
   final CollectionNodeEntity node;
 
   static Future<void> show(BuildContext context, CollectionNodeEntity node) {
@@ -182,11 +182,11 @@ class _ExportApiDocsDialogState extends State<ExportApiDocsDialog> {
       final env = _envId == null
           ? null
           : envs.firstWhere((e) => e.id == _envId);
-      final out = await compute(
-        _buildExportInBackground,
-        (widget.node, env, _format),
-        debugLabel: 'export.apiDocs',
-      );
+      final out = await compute(_buildExportInBackground, (
+        widget.node,
+        env,
+        _format,
+      ), debugLabel: 'export.apiDocs');
       if (!context.mounted) return;
       // Capture before the picker await; the dialog can be dismissed
       // while saving.

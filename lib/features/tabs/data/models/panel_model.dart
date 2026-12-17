@@ -11,14 +11,14 @@ part 'panel_model.g.dart';
 
 @HiveType(typeId: 12)
 class PanelModel extends HiveObject {
-  PanelModel({
+  new({
     required this.name,
     required this.orderedTabIds,
     required this.activeTabId,
     String? id,
   }) : id = id ?? const Uuid().v4();
 
-  factory PanelModel.fromEntity(PanelEntity entity) => PanelModel(
+  factory fromEntity(PanelEntity entity) => PanelModel(
     id: entity.id,
     name: entity.name,
     orderedTabIds: entity.tabs.map((t) => t.tabId).toList(),

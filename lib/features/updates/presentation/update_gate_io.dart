@@ -12,8 +12,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -41,7 +41,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// a download-stall watchdog), then [finishInAppUpdate] launches it, flushes
 /// tabs, and quits.
 class UpdateGate extends StatefulWidget {
-  const UpdateGate({
+  const new({
     super.key,
     this.debugInstallsInApp,
     this.debugInstallerLauncher,
@@ -268,7 +268,7 @@ class _UpdateGateState extends State<UpdateGate> {
         tabs = null; // Tests may mount the gate without a TabsBloc.
       }
       await _flushTabsAndQuit(
-        flushTabs: () async => tabs?.close(),
+        flushTabs: () async => await tabs?.close(),
         quit: widget.debugQuit ?? _exitApp,
       );
       return;
@@ -322,9 +322,8 @@ class _UpdateGateState extends State<UpdateGate> {
     _inAppDownloadInFlight = true;
     _downloadDialogOpen = true;
     unawaited(
-      UpdateDownloadDialog.show(
-        context,
-      ).whenComplete(() => _downloadDialogOpen = false),
+      UpdateDownloadDialog.show(context)
+          .whenComplete(() => _downloadDialogOpen = false),
     );
     _downloadWatchdog = Timer(
       widget.debugDownloadTimeout ?? const Duration(minutes: 10),
@@ -377,15 +376,12 @@ class _UpdateGateState extends State<UpdateGate> {
     final launcher = widget.debugInstallerLauncher ?? launchDownloadedInstaller;
     final result = await finishInAppUpdate(
       launchInstaller: () => launcher(installer),
-      flushTabs: () async => tabs?.close(),
+      flushTabs: () async => await tabs?.close(),
       quit: widget.debugQuit ?? _exitApp,
     );
     if (!mounted || result != UpdateFinishResult.launchFailed) return;
     _popDownloadDialogIfOpen();
-    showAppSnackBar(
-      context,
-      context.l10n.installerFailed(installer.path),
-    );
+    showAppSnackBar(context, context.l10n.installerFailed(installer.path));
   }
 
   static Never _exitApp() => exit(0);

@@ -6,10 +6,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
@@ -21,7 +21,7 @@ import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 class BodyCodeEditor extends StatefulWidget {
-  const BodyCodeEditor({
+  const new({
     required this.controller,
     required this.variableContext,
     this.dictionary,

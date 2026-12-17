@@ -1,9 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 
@@ -60,10 +60,7 @@ void main() {
     await _pump(tester, body: kBigBody);
     expect(find.text('FALLBACK_VIEW'), findsOneWidget);
     expect(find.text('0/0'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('large_find_window_text')),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('large_find_window_text')), findsNothing);
   });
 
   testWidgets(
@@ -89,9 +86,7 @@ void main() {
     },
   );
 
-  testWidgets('next re-centers the window on the second match', (
-    tester,
-  ) async {
+  testWidgets('next re-centers the window on the second match', (tester) async {
     await _pump(tester, body: kBigBody);
     await _search(tester, 'needle');
 
@@ -117,9 +112,8 @@ void main() {
     await _pump(tester, body: kBigBody);
     await _search(tester, 'needle');
 
-    final palette = Theme.of(
-      tester.element(find.byType(LargeBodyFindView)),
-    ).extension<AppPalette>()!;
+    final palette = Theme.of(tester.element(find.byType(LargeBodyFindView)))
+        .extension<AppPalette>()!;
     final selectable = tester.widget<SelectableText>(
       find.byKey(const ValueKey('large_find_window_text')),
     );

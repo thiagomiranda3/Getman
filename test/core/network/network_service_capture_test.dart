@@ -10,7 +10,7 @@ import 'package:getman/core/network/content_encoding.dart';
 import 'package:getman/core/network/network_service.dart';
 
 class _FakeAdapter implements HttpClientAdapter {
-  _FakeAdapter({required this.bytes, required this.headers, this.status = 200});
+  new({required this.bytes, required this.headers, this.status = 200});
   final List<int> bytes;
   final Map<String, List<String>> headers;
   final int status;
@@ -86,12 +86,9 @@ void main() {
   });
 
   test('textual response decodes to body, no bodyBytes', () async {
-    final svc = serviceReturning(
-      utf8.encode('{"a":1}'),
-      {
-        'content-type': ['application/json'],
-      },
-    );
+    final svc = serviceReturning(utf8.encode('{"a":1}'), {
+      'content-type': ['application/json'],
+    });
     final r = await svc.request(url: 'https://x/y', method: 'GET');
     expect(r.body, '{"a":1}');
     expect(r.bodyBytes, isNull);
@@ -108,14 +105,10 @@ void main() {
   });
 
   test('content-length over cap → no bytes, too-large placeholder', () async {
-    final svc = serviceReturning(
-      List<int>.filled(100, 0),
-      {
-        'content-type': ['video/mp4'],
-        'content-length': ['999999999'],
-      },
-      maxResponseBytes: 10,
-    );
+    final svc = serviceReturning(List<int>.filled(100, 0), {
+      'content-type': ['video/mp4'],
+      'content-length': ['999999999'],
+    }, maxResponseBytes: 10);
     final r = await svc.request(url: 'https://x/big.mp4', method: 'GET');
     expect(r.bodyBytes, isNull);
     expect(r.body.toLowerCase(), contains('too large'));
@@ -124,13 +117,9 @@ void main() {
   test(
     'stream exceeding cap (no content-length) → too-large placeholder',
     () async {
-      final svc = serviceReturning(
-        List<int>.filled(5000, 7),
-        {
-          'content-type': ['video/mp4'],
-        },
-        maxResponseBytes: 100,
-      );
+      final svc = serviceReturning(List<int>.filled(5000, 7), {
+        'content-type': ['video/mp4'],
+      }, maxResponseBytes: 100);
       final r = await svc.request(url: 'https://x/big.mp4', method: 'GET');
       expect(r.bodyBytes, isNull);
       expect(r.body.toLowerCase(), contains('too large'));
@@ -154,14 +143,10 @@ void main() {
 
     test('HEAD with a 6 GB Content-Length → empty body, no placeholder, '
         'no cancel', () async {
-      final h = _harnessReturning(
-        const [],
-        {
-          'content-type': ['application/octet-stream'],
-          'content-length': [sixGb],
-        },
-        maxResponseBytes: 10,
-      );
+      final h = _harnessReturning(const [], {
+        'content-type': ['application/octet-stream'],
+        'content-length': [sixGb],
+      }, maxResponseBytes: 10);
       final r = await h.svc.request(
         url: 'https://mirror/big.iso',
         method: 'HEAD',
@@ -175,14 +160,10 @@ void main() {
 
     test('control: GET with the same declared length still placeholders '
         'and cancels (proves the cancel spy works)', () async {
-      final h = _harnessReturning(
-        List<int>.filled(100, 0),
-        {
-          'content-type': ['application/octet-stream'],
-          'content-length': [sixGb],
-        },
-        maxResponseBytes: 10,
-      );
+      final h = _harnessReturning(List<int>.filled(100, 0), {
+        'content-type': ['application/octet-stream'],
+        'content-length': [sixGb],
+      }, maxResponseBytes: 10);
       final r = await h.svc.request(
         url: 'https://mirror/big.iso',
         method: 'GET',
@@ -313,14 +294,10 @@ void main() {
           );
           compressed[compressed.length - 1] ^= 0xff;
           expect(compressed.length, lessThan(8192));
-          final svc = serviceReturning(
-            compressed,
-            {
-              'content-type': ['text/plain'],
-              'content-encoding': [codec.encoding],
-            },
-            maxResponseBytes: 8192,
-          );
+          final svc = serviceReturning(compressed, {
+            'content-type': ['text/plain'],
+            'content-encoding': [codec.encoding],
+          }, maxResponseBytes: 8192);
           final r = await svc.request(url: 'https://x/y', method: 'GET');
           expect(r.body, contains('too large'));
           expect(r.bodyBytes, isNull);
@@ -440,14 +417,10 @@ void main() {
         'placeholder (zip-bomb guard)', () async {
       final compressed = gzip.encode(List<int>.filled(5000, 0x61));
       expect(compressed.length, lessThan(200)); // wire size passes the cap
-      final svc = serviceReturning(
-        compressed,
-        {
-          'content-type': ['text/plain'],
-          'content-encoding': ['gzip'],
-        },
-        maxResponseBytes: 200,
-      );
+      final svc = serviceReturning(compressed, {
+        'content-type': ['text/plain'],
+        'content-encoding': ['gzip'],
+      }, maxResponseBytes: 200);
       final r = await svc.request(url: 'https://x/y', method: 'GET');
       expect(r.body.toLowerCase(), contains('too large'));
       expect(r.bodyBytes, isNull);
@@ -513,12 +486,9 @@ void main() {
   });
 
   test('default (no charset) decodes as utf8', () async {
-    final svc = serviceReturning(
-      utf8.encode('café'),
-      {
-        'content-type': ['text/plain'],
-      },
-    );
+    final svc = serviceReturning(utf8.encode('café'), {
+      'content-type': ['text/plain'],
+    });
     final r = await svc.request(url: 'https://x/y', method: 'GET');
     expect(r.body, 'café');
   });

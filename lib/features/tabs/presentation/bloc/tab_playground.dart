@@ -8,9 +8,7 @@ extension _TabPlayground on TabsBloc {
       return;
     }
     _capture(tab);
-    emit(
-      state.withTab(tab.copyWith(config: event.config)),
-    );
+    emit(state.withTab(tab.copyWith(config: event.config)));
     _writes.schedule(tab.tabId);
   }
 

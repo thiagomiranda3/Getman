@@ -1,18 +1,18 @@
 # JavaScript execution
 
 The native adapter in `lib/features/scripting/data/runtime/quickjs_runtime_io.dart`
-loads a vendored QuickJS-NG 0.14.0 C bridge through Dart native assets. The package
-`packages/getman_quickjs` builds from source with `native_toolchain_c` 0.19.2;
-newer 0.19.5 requires a meta version incompatible with Flutter 3.44.4.
+loads a vendored QuickJS-NG 0.18.0 C bridge through Dart native assets. The package
+`packages/getman_quickjs` builds from source with `native_toolchain_c` 0.19.7.
+The interrupt callback receives a JSContext and the per-execution control pointer.
 `tool/scripting/runtime-manifest.json` records source hashes and the MIT license.
 No download, executable lookup, browser host API or external module loader is
 available to guest JavaScript.
 
-The vendored 0.14.0 `quickjs.c` includes one local allocation-failure fix:
+The vendored 0.18.0 `quickjs.c` includes one local allocation-failure fix:
 `JS_NewObjectFromShape` checks failure when adding an array's `length` property
 and frees the unfinished object, its current shape and property storage before
 returning the exception. Sparse-array heap exhaustion otherwise dereferenced a
-null property pointer on Linux. The upstream version remains 0.14.0; the source
+null property pointer on Linux. The upstream version remains 0.18.0; the source
 manifest records the patched file hash. The native contract asserts a memory
 limit result, zero live ownership counters and successful subsequent execution.
 
@@ -52,7 +52,7 @@ hook during Flutter test/build; no precompiled desktop library is checked in.
 
 The web adapter executes QuickJS WASM in a fresh dedicated Worker per run,
 with the same two-slot admission and cancellation contract. `tool/scripting/`
-pins quickjs-emscripten 0.31.0 and esbuild 0.25.12; `npm ci --prefix
+pins quickjs-emscripten 0.32.0 and esbuild 0.28.2; `npm ci --prefix
  tool/scripting --ignore-scripts` followed by `npm run build --prefix
  tool/scripting` rebuilds the checked-in offline Worker, WASM and hash manifest.
 The MIT license is bundled alongside them. Only build tooling uses npm.

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/branch_status.dart';
@@ -27,22 +27,22 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockGitSyncBloc extends MockBloc<GitSyncEvent, GitSyncState>
-    implements GitSyncBloc {}
+    implements GitSyncBloc;
 
-class _MockSettingsBloc extends Mock implements SettingsBloc {}
+class _MockSettingsBloc extends Mock implements SettingsBloc;
 
 class _MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
 class _MockPullRequestsBloc
     extends MockBloc<PullRequestsEvent, PullRequestsState>
-    implements PullRequestsBloc {}
+    implements PullRequestsBloc;
 
 class _MockConflictBloc extends MockBloc<ConflictEvent, ConflictState>
-    implements ConflictBloc {}
+    implements ConflictBloc;
 
 class _MockReviewBloc extends MockBloc<ReviewEvent, ReviewState>
-    implements ReviewBloc {}
+    implements ReviewBloc;
 
 void main() {
   const root = '/ws';
@@ -67,17 +67,14 @@ void main() {
     );
     when(() => settings.stream).thenAnswer((_) => const Stream.empty());
     prBloc = _MockPullRequestsBloc();
-    when(() => prBloc.state).thenReturn(
-      const PullRequestsState(status: PrStatus.ready),
-    );
+    when(() => prBloc.state)
+        .thenReturn(const PullRequestsState(status: PrStatus.ready));
     conflictBloc = _MockConflictBloc();
-    when(() => conflictBloc.state).thenReturn(
-      const ConflictState(status: ConflictStatus.ready),
-    );
+    when(() => conflictBloc.state)
+        .thenReturn(const ConflictState(status: ConflictStatus.ready));
     reviewBloc = _MockReviewBloc();
-    when(() => reviewBloc.state).thenReturn(
-      const ReviewState(status: ReviewStatus.ready),
-    );
+    when(() => reviewBloc.state)
+        .thenReturn(const ReviewState(status: ReviewStatus.ready));
   });
 
   Widget host(GitSyncState state) {
@@ -497,9 +494,7 @@ void main() {
     verify(() => prBloc.add(const LoadPullRequests(root))).called(1);
   });
 
-  testWidgets('a generic git error opens the GIT ERROR dialog', (
-    tester,
-  ) async {
+  testWidgets('a generic git error opens the GIT ERROR dialog', (tester) async {
     whenListen(
       bloc,
       Stream<GitSyncState>.fromIterable([
@@ -616,24 +611,23 @@ void main() {
     },
   );
 
-  testWidgets(
-    'REBASE PAUSED → RESOLVE CONFLICTS… opens the conflict resolver '
-    '(the durable path back after a missed conflictToken bump)',
-    (tester) async {
-      await tester.pumpWidget(host(rebasePausedState));
-      await tester.pumpAndSettle();
+  testWidgets('REBASE PAUSED → RESOLVE CONFLICTS… opens the conflict resolver '
+      '(the durable path back after a missed conflictToken bump)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(rebasePausedState));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('rebase_paused_chip')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rebase_menu_resolve')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rebase_paused_chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rebase_menu_resolve')));
+    await tester.pumpAndSettle();
 
-      // Same open path as the conflictToken listener: the dialog loads the
-      // conflict batch itself.
-      verify(() => conflictBloc.add(const LoadConflicts(root))).called(1);
-      expect(find.text('Resolving conflicts — commit 1'), findsOneWidget);
-    },
-  );
+    // Same open path as the conflictToken listener: the dialog loads the
+    // conflict batch itself.
+    verify(() => conflictBloc.add(const LoadConflicts(root))).called(1);
+    expect(find.text('Resolving conflicts — commit 1'), findsOneWidget);
+  });
 
   testWidgets(
     'REBASE PAUSED → ABORT REBASE confirms first, then dispatches AbortRebase',
@@ -734,9 +728,7 @@ void main() {
     },
   );
 
-  testWidgets('auto-fetches silently every kAutoFetchInterval', (
-    tester,
-  ) async {
+  testWidgets('auto-fetches silently every kAutoFetchInterval', (tester) async {
     await tester.pumpWidget(host(repoState));
     await tester.pumpAndSettle();
 

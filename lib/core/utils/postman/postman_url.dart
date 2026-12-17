@@ -39,9 +39,7 @@ String _parseUrl(dynamic url) {
 /// marked `disabled: true` land in `parked` carrying their array position
 /// as rowIndex, so the params tab re-interleaves them in place.
 ({List<QueryParamEntity> params, List<ParkedParamEntity> parked})?
-_parseQueryList(
-  dynamic url,
-) {
+_parseQueryList(dynamic url) {
   if (url is! Map) return null;
   final query = url['query'];
   if (query is! List) return null;

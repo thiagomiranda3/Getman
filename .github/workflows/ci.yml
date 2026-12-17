@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.44.4'
+  FLUTTER_VERSION: '3.50.3'
 
 jobs:
   checks:
@@ -51,12 +51,12 @@ jobs:
         # @HiveType / @HiveField change (CLAUDE.md §3) — the typeIds are
         # load-bearing, so a stale adapter is a real bug, not a nit.
         run: |
-          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee codegen.log
+          dart run build_runner build 2>&1 | tee codegen.log
           if ! git diff --quiet -- '*.dart'; then
             {
               echo
               echo "Generated files are stale. Run locally and commit the result:"
-              echo "  dart run build_runner build --delete-conflicting-outputs"
+              echo "  dart run build_runner build"
               echo
               echo "Drifted files:"
               git diff --stat -- '*.dart'
@@ -69,18 +69,15 @@ jobs:
         continue-on-error: true
         run: flutter analyze 2>&1 | tee analyze.log
 
-      - name: custom_lint (architecture rules)
-        id: custom_lint
+      - name: Analyzer plugins (architecture rules)
+        id: architecture_lint
         continue-on-error: true
-        run: dart run custom_lint 2>&1 | tee custom_lint.log
+        run: dart analyze --fatal-infos lib test integration_test 2>&1 | tee architecture_lint.log
 
-      - name: custom_lint fixtures (getman_lints self-test)
+      - name: Architecture fixtures (getman_lints self-test)
         id: lint_fixtures
         continue-on-error: true
-        run: |
-          cd tools/getman_lints/example
-          dart pub get
-          dart run custom_lint 2>&1 | tee ../../../lint_fixtures.log
+        run: dart run tool/check_lint_fixtures.dart 2>&1 | tee lint_fixtures.log
 
       - name: bloc_lint
         id: bloc_lint
@@ -105,7 +102,7 @@ jobs:
         env:
           CODEGEN: ${{ steps.codegen.outcome }}
           ANALYZE: ${{ steps.analyze.outcome }}
-          CUSTOM_LINT: ${{ steps.custom_lint.outcome }}
+          ARCHITECTURE_LINT: ${{ steps.architecture_lint.outcome }}
           LINT_FIXTURES: ${{ steps.lint_fixtures.outcome }}
           BLOC_LINT: ${{ steps.bloc_lint.outcome }}
           FORMAT: ${{ steps.format.outcome }}
@@ -114,7 +111,7 @@ jobs:
         run: |
           icon() { [ "$1" = success ] && printf '✅ Passed' || printf '❌ Failed'; }
           all_pass=true
-          for o in "$CODEGEN" "$ANALYZE" "$CUSTOM_LINT" "$LINT_FIXTURES" "$BLOC_LINT" "$FORMAT" "$TEST"; do
+          for o in "$CODEGEN" "$ANALYZE" "$ARCHITECTURE_LINT" "$LINT_FIXTURES" "$BLOC_LINT" "$FORMAT" "$TEST"; do
             [ "$o" = success ] || all_pass=false
           done
 
@@ -129,7 +126,7 @@ jobs:
             echo "| :--- | :--- |"
             echo "| \`build_runner\` (codegen up to date) | $(icon "$CODEGEN") |"
             echo "| \`flutter analyze\` | $(icon "$ANALYZE") |"
-            echo "| \`custom_lint\` | $(icon "$CUSTOM_LINT") |"
+            echo "| \`architecture_lint\` | $(icon "$ARCHITECTURE_LINT") |"
             echo "| \`lint fixtures\` | $(icon "$LINT_FIXTURES") |"
             echo "| \`bloc_lint\` | $(icon "$BLOC_LINT") |"
             echo "| \`dart format\` | $(icon "$FORMAT") |"
@@ -174,7 +171,7 @@ jobs:
           }
           append_log "build_runner" "$CODEGEN" codegen.log
           append_log "flutter analyze" "$ANALYZE" analyze.log
-          append_log "custom_lint" "$CUSTOM_LINT" custom_lint.log
+          append_log "architecture_lint" "$ARCHITECTURE_LINT" architecture_lint.log
           append_log "lint fixtures" "$LINT_FIXTURES" lint_fixtures.log
           append_log "bloc_lint" "$BLOC_LINT" bloc_lint.log
           append_log "dart format" "$FORMAT" format.log
@@ -198,7 +195,7 @@ jobs:
         if: >-
           steps.codegen.outcome != 'success' ||
           steps.analyze.outcome != 'success' ||
-          steps.custom_lint.outcome != 'success' ||
+          steps.architecture_lint.outcome != 'success' ||
           steps.lint_fixtures.outcome != 'success' ||
           steps.bloc_lint.outcome != 'success' ||
           steps.format.outcome != 'success' ||

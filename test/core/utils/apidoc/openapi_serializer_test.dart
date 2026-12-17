@@ -1,5 +1,6 @@
 // test/core/utils/apidoc/openapi_serializer_test.dart
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/utils/apidoc/api_doc.dart';
@@ -36,10 +37,8 @@ ApiDoc _sample() => const ApiDoc(
 Map<String, dynamic> _paths(Map<String, dynamic> map) =>
     map['paths'] as Map<String, dynamic>;
 
-Map<String, dynamic> _pathItem(
-  Map<String, dynamic> map,
-  String path,
-) => _paths(map)[path] as Map<String, dynamic>;
+Map<String, dynamic> _pathItem(Map<String, dynamic> map, String path) =>
+    _paths(map)[path] as Map<String, dynamic>;
 
 Map<String, dynamic> _op(
   Map<String, dynamic> map,
@@ -64,16 +63,12 @@ void main() {
     final map = OpenApiSerializer.toMap(_sample());
     final params =
         _op(map, '/users/{id}', 'get')['parameters'] as List<dynamic>;
-    final pathParam =
-        params.firstWhere(
-              (dynamic p) => (p as Map<String, dynamic>)['in'] == 'path',
-            )
-            as Map<String, dynamic>;
-    final queryParam =
-        params.firstWhere(
-              (dynamic p) => (p as Map<String, dynamic>)['in'] == 'query',
-            )
-            as Map<String, dynamic>;
+    final pathParam = params.firstWhere(
+      (dynamic p) => (p as Map<String, dynamic>)['in'] == 'path',
+    ) as Map<String, dynamic>;
+    final queryParam = params.firstWhere(
+      (dynamic p) => (p as Map<String, dynamic>)['in'] == 'query',
+    ) as Map<String, dynamic>;
     expect(pathParam['required'], true);
     expect(queryParam['required'], false);
   });
@@ -192,25 +187,22 @@ void main() {
   });
 
   group('paths assembly', () {
-    test(
-      'ops on the same path merge into one path item; a duplicate '
-      'method keeps the first op',
-      () {
-        const doc = ApiDoc(
-          title: 'T',
-          operations: [
-            ApiOperation(method: 'GET', path: '/u', summary: 'first'),
-            ApiOperation(method: 'GET', path: '/u', summary: 'second'),
-            ApiOperation(method: 'POST', path: '/u', summary: 'create'),
-          ],
-        );
-        final map = OpenApiSerializer.toMap(doc);
-        final pathItem = _pathItem(map, '/u');
-        expect(pathItem.keys, unorderedEquals(['get', 'post']));
-        expect(_op(map, '/u', 'get')['summary'], 'first');
-        expect(_op(map, '/u', 'post')['summary'], 'create');
-      },
-    );
+    test('ops on the same path merge into one path item; a duplicate '
+        'method keeps the first op', () {
+      const doc = ApiDoc(
+        title: 'T',
+        operations: [
+          ApiOperation(method: 'GET', path: '/u', summary: 'first'),
+          ApiOperation(method: 'GET', path: '/u', summary: 'second'),
+          ApiOperation(method: 'POST', path: '/u', summary: 'create'),
+        ],
+      );
+      final map = OpenApiSerializer.toMap(doc);
+      final pathItem = _pathItem(map, '/u');
+      expect(pathItem.keys, unorderedEquals(['get', 'post']));
+      expect(_op(map, '/u', 'get')['summary'], 'first');
+      expect(_op(map, '/u', 'post')['summary'], 'create');
+    });
   });
 
   test('request body emits content with schema and example', () {

@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_json_validation.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -130,9 +130,7 @@ void main() {
   testWidgets('large background validation cannot restore an obsolete error', (
     tester,
   ) async {
-    final controller = CodeLineEditingController.fromText(
-      '[${'0,' * 60000}]',
-    );
+    final controller = CodeLineEditingController.fromText('[${'0,' * 60000}]');
     addTearDown(controller.dispose);
     await tester.pumpWidget(_host(controller));
     expect(advisory, findsNothing);

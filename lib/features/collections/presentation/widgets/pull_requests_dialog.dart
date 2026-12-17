@@ -4,9 +4,9 @@
 // own `gh auth` session — stores no credential itself.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/open_url.dart';
@@ -22,7 +22,7 @@ import 'package:getman/l10n/l10n.dart';
 /// views off `availability`: install prompt / auth prompt / the open-PR list
 /// with create + refresh. Rides on the user's `gh auth` — stores no credential.
 class PullRequestsDialog {
-  const PullRequestsDialog._();
+  const new _();
 
   static Future<void> show(BuildContext context, {required String root}) {
     // Capture both blocs before the dialog's own subtree: the list lives under
@@ -46,7 +46,7 @@ class PullRequestsDialog {
 /// The dialog content (public for widget testing). Stateful only to dispatch
 /// the one-shot [LoadPullRequests] on open, mirroring `ReviewChangesButton`.
 class PullRequestsBody extends StatefulWidget {
-  const PullRequestsBody({required this.root, super.key});
+  const new({required this.root, super.key});
   final String root;
 
   @override
@@ -138,7 +138,7 @@ class _PullRequestsBodyState extends State<PullRequestsBody> {
 }
 
 class _InstallPrompt extends StatelessWidget {
-  const _InstallPrompt();
+  const new();
 
   @override
   Widget build(BuildContext context) {
@@ -146,15 +146,9 @@ class _InstallPrompt extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(
-          context.l10n.noCli,
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.noCli, textAlign: TextAlign.center),
         SizedBox(height: layout.tabSpacing),
-        Text(
-          context.l10n.cliHint,
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.cliHint, textAlign: TextAlign.center),
         SizedBox(height: layout.pagePadding),
         FilledButton(
           key: const ValueKey('pr_install_gh'),
@@ -167,7 +161,7 @@ class _InstallPrompt extends StatelessWidget {
 }
 
 class _AuthPrompt extends StatelessWidget {
-  const _AuthPrompt({required this.root});
+  const new({required this.root});
   final String root;
 
   @override
@@ -176,21 +170,13 @@ class _AuthPrompt extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(
-          context.l10n.loginGh,
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.loginGh, textAlign: TextAlign.center),
         SizedBox(height: layout.tabSpacing),
-        Text(
-          context.l10n.terminalHint,
-          textAlign: TextAlign.center,
-        ),
+        Text(context.l10n.terminalHint, textAlign: TextAlign.center),
         SizedBox(height: layout.tabSpacing),
         SelectableText(
           'gh auth login',
-          style: TextStyle(
-            fontFamily: context.appTypography.codeFontFamily,
-          ),
+          style: TextStyle(fontFamily: context.appTypography.codeFontFamily),
         ),
         SizedBox(height: layout.pagePadding),
         OutlinedButton(
@@ -204,7 +190,7 @@ class _AuthPrompt extends StatelessWidget {
 }
 
 class _AvailableView extends StatelessWidget {
-  const _AvailableView({required this.root, required this.state});
+  const new({required this.root, required this.state});
   final String root;
   final PullRequestsState state;
 
@@ -281,7 +267,7 @@ class _AvailableView extends StatelessWidget {
 }
 
 class _PrRow extends StatelessWidget {
-  const _PrRow({required this.pr});
+  const new({required this.pr});
   final PullRequestEntity pr;
 
   @override
@@ -321,7 +307,7 @@ class _PrRow extends StatelessWidget {
 }
 
 class _ChecksGlyph extends StatelessWidget {
-  const _ChecksGlyph({required this.checks});
+  const new({required this.checks});
   final PrChecks checks;
 
   @override
@@ -355,7 +341,7 @@ class _ChecksGlyph extends StatelessWidget {
 
 /// The create form (a second dialog). Base + title + optional body + draft.
 class _CreatePrForm extends StatefulWidget {
-  const _CreatePrForm({required this.root, required this.initialBase});
+  const new({required this.root, required this.initialBase});
   final String root;
   final String initialBase;
 
@@ -427,9 +413,7 @@ class _CreatePrFormState extends State<_CreatePrForm> {
               controller: _body,
               minLines: 3,
               maxLines: 6,
-              decoration: InputDecoration(
-                labelText: context.l10n.prBody,
-              ),
+              decoration: InputDecoration(labelText: context.l10n.prBody),
             ),
             SizedBox(height: layout.tabSpacing),
             SwitchListTile(
@@ -469,6 +453,6 @@ class _CreatePrFormState extends State<_CreatePrForm> {
         draft: _draft,
       ),
     );
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 }

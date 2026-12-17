@@ -1,10 +1,10 @@
 // CONNECT/DISCONNECT button for WebSocket/SSE tabs; activeVars is a provider
 // (not a snapshot) so press-time env resolution reads the live environment
 // even though the URL bar's builder doesn't rebuild on environment changes.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
@@ -16,7 +16,7 @@ import 'package:getman/l10n/l10n.dart';
 /// CONNECT / DISCONNECT button for WebSocket & SSE requests, driven by the
 /// realtime connection status for this tab.
 class RealtimeButton extends StatelessWidget {
-  const RealtimeButton({
+  const new({
     required this.tabId,
     required this.config,
     required this.isNarrow,

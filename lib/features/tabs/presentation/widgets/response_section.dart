@@ -1,10 +1,14 @@
 // Shell for the HTTP response pane: status/time/size metadata row plus the
 // BODY/HEADERS/COOKIES/TESTS tab strip. Each tab body lives under response/;
 // this widget owns the sending/empty/loaded state switch.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
+import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/scripting/presentation/widgets/script_console_view.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
@@ -26,7 +30,7 @@ import 'package:re_editor/re_editor.dart';
 /// TESTS tabs. Each tab body is its own widget under `response/`; this widget
 /// orchestrates them and handles the sending / empty / loaded states.
 class ResponseSection extends StatelessWidget {
-  const ResponseSection({
+  const new({
     required this.tabId,
     required this.responseController,
     super.key,
@@ -42,9 +46,6 @@ class ResponseSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-
     return BlocBuilder<TabsBloc, TabsState>(
       buildWhen: (prev, next) {
         final p = prev.tabs.byId(tabId);
@@ -82,29 +83,10 @@ class ResponseSection extends StatelessWidget {
           );
         }
         if (response == null && tab.scriptExecutionResult == null) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                ExcludeSemantics(
-                  child: Icon(
-                    Icons.bolt,
-                    size: layout.isCompact ? 48 : 64,
-                    color: theme.colorScheme.secondary,
-                  ),
-                ),
-                SizedBox(height: layout.sectionSpacing),
-                Text(
-                  context.appCopy.emptyResponse(context.l10n),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeTitle,
-                    fontWeight: context.appTypography.displayWeight,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
+          return PaneEmptyState(
+            icon: Icons.bolt,
+            title: context.appCopy.emptyResponse(context.l10n),
+            footer: context.isPhone ? null : const _SendHint(),
           );
         }
 
@@ -117,40 +99,6 @@ class ResponseSection extends StatelessWidget {
                 ScriptExecutionPhase.postResponse => context.l10n.runningPost,
                 _ => context.l10n.sending,
               }),
-            if (showMetadata && response != null)
-              Padding(
-                padding: EdgeInsets.only(bottom: layout.controlSpacing),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: layout.controlSpacing,
-                  runSpacing: layout.tabSpacing,
-                  children: [
-                    context.appComponents.statusBadge(
-                      context,
-                      statusCode: response.statusCode,
-                    ),
-                    TimingWaterfall(
-                      response: response,
-                      child: context.appComponents.metric(
-                        context,
-                        label: context.l10n.time,
-                        value: '${response.durationMs} ms',
-                      ),
-                    ),
-                    context.appComponents.metric(
-                      context,
-                      label: context.l10n.size,
-                      value: formatBytes(responseSizeBytes(response)),
-                    ),
-                    ResponseTools(tab: tab),
-                    ResponseHistoryTimeline(
-                      tabId: tabId,
-                      history: tab.responseHistory,
-                      viewedHistoryEntryId: tab.viewedHistoryEntryId,
-                    ),
-                  ],
-                ),
-              ),
             Expanded(
               child: DefaultTabController(
                 // Preserve the selected tab on ordinary sends; a new script
@@ -182,7 +130,6 @@ class ResponseSection extends StatelessWidget {
                         'CONSOLE',
                       ],
                       isScrollable: true,
-                      tabAlignment: TabAlignment.center,
                     ),
                     Expanded(
                       child: context.appDecoration.frost(
@@ -190,34 +137,10 @@ class ResponseSection extends StatelessWidget {
                         borderRadius: BorderRadius.circular(
                           context.appShape.panelRadius,
                         ),
-                        child: context.appComponents.surface(
-                          context,
-                          child: TabBarView(
-                            children: [
-                              if (response == null)
-                                Center(child: Text(context.l10n.noHttp))
-                              else
-                                ResponseBodyView(
-                                  tabId: tabId,
-                                  responseController: responseController,
-                                ),
-                              ResponseHeadersView(tabId: tabId),
-                              ResponseCookiesView(tabId: tabId),
-                              ScriptTestsView(
-                                result:
-                                    tab.scriptExecutionResult ??
-                                    const ExecuteRequestResult(),
-                                secretValues: tab.scriptSecretValues,
-                              ),
-                              ScriptConsoleView(
-                                tabId: tabId,
-                                result:
-                                    tab.scriptExecutionResult ??
-                                    const ExecuteRequestResult(),
-                                secretValues: tab.scriptSecretValues,
-                              ),
-                            ],
-                          ),
+                        child: _ResponseContent(
+                          tab: tab,
+                          showMetadata: showMetadata,
+                          responseController: responseController,
                         ),
                       ),
                     ),
@@ -228,6 +151,128 @@ class ResponseSection extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _ResponseContent extends StatelessWidget {
+  const new({
+    required this.tab,
+    required this.showMetadata,
+    required this.responseController,
+  });
+  final HttpRequestTabEntity tab;
+  final bool showMetadata;
+  final CodeLineEditingController responseController;
+
+  @override
+  Widget build(BuildContext context) {
+    final response = tab.response;
+    return context.appComponents.surface(
+      context,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showMetadata && response != null) _ResponseSummary(tab: tab),
+          Expanded(
+            child: TabBarView(
+              children: [
+                if (response == null)
+                  Center(child: Text(context.l10n.noHttp))
+                else
+                  ResponseBodyView(
+                    tabId: tab.tabId,
+                    responseController: responseController,
+                  ),
+                ResponseHeadersView(tabId: tab.tabId),
+                ResponseCookiesView(tabId: tab.tabId),
+                ScriptTestsView(
+                  result:
+                      tab.scriptExecutionResult ?? const ExecuteRequestResult(),
+                  secretValues: tab.scriptSecretValues,
+                ),
+                ScriptConsoleView(
+                  tabId: tab.tabId,
+                  result:
+                      tab.scriptExecutionResult ?? const ExecuteRequestResult(),
+                  secretValues: tab.scriptSecretValues,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SendHint extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final send = shortcutCatalog(
+      useMeta: useMetaShortcuts,
+      localizations: context.l10n,
+    ).firstWhere((entry) => entry.action == AppShortcutAction.send);
+    return Wrap(
+      spacing: context.appLayout.tabSpacing,
+      runSpacing: context.appLayout.tabSpacing,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.center,
+      children: [
+        Text(send.title, style: Theme.of(context).textTheme.bodySmall),
+        ShortcutKeyCombo(keys: send.keyCaps),
+      ],
+    );
+  }
+}
+
+// The summary lives inside the response surface so the two panes share
+// a navigation baseline even when history and tools wrap to a second line.
+class _ResponseSummary extends StatelessWidget {
+  const new({required this.tab});
+  final HttpRequestTabEntity tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final response = tab.response!;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: layout.controlSpacing,
+        vertical: layout.tabSpacing / 2,
+      ),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: layout.tabSpacing,
+        runSpacing: layout.tabSpacing,
+        children: [
+          context.appComponents.statusBadge(
+            context,
+            statusCode: response.statusCode,
+          ),
+          TimingWaterfall(
+            response: response,
+            child: context.appComponents.metric(
+              context,
+              label: context.l10n.time,
+              value: '${response.durationMs} ms',
+            ),
+          ),
+          context.appComponents.metric(
+            context,
+            label: context.l10n.size,
+            value: formatBytes(responseSizeBytes(response)),
+          ),
+          ResponseTools(tab: tab),
+          ResponseHistoryTimeline(
+            tabId: tab.tabId,
+            history: tab.responseHistory,
+            viewedHistoryEntryId: tab.viewedHistoryEntryId,
+          ),
+        ],
+      ),
     );
   }
 }

@@ -10,7 +10,7 @@ enum UpdatePlatform { macos, windows, linux }
 /// [version] (no leading `v`), the release [changelog] body, and the
 /// platform-specific [assetUrl] to download (null if no matching asset).
 class ReleaseInfo extends Equatable {
-  const ReleaseInfo({
+  const new({
     required this.version,
     required this.changelog,
     required this.assetUrl,

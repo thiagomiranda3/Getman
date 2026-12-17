@@ -67,9 +67,7 @@ void main() {
   test('untagged operations fall under General', () {
     const doc = ApiDoc(
       title: 'API',
-      operations: [
-        ApiOperation(method: 'GET', path: '/ping', summary: 'Ping'),
-      ],
+      operations: [ApiOperation(method: 'GET', path: '/ping', summary: 'Ping')],
     );
     expect(MarkdownDocSerializer.toMarkdown(doc), contains('## General'));
   });

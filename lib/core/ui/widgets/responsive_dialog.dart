@@ -4,9 +4,9 @@
 // showResponsiveDialog picks the right presentation via
 // BuildContext.isDialogFullscreen. Swap an existing AlertDialog(...) for
 // this 1:1.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Renders its children as either an [AlertDialog] or a full-screen [Scaffold]
@@ -16,7 +16,7 @@ import 'package:getman/l10n/l10n.dart';
 /// swap `AlertDialog(...)` for `ResponsiveDialogScaffold(...)` with the same
 /// arguments.
 class ResponsiveDialogScaffold extends StatelessWidget {
-  const ResponsiveDialogScaffold({
+  const new({
     required this.title,
     required this.content,
     super.key,
@@ -131,7 +131,7 @@ class ResponsiveDialogScaffold extends StatelessWidget {
 }
 
 class _DialogActions extends StatelessWidget {
-  const _DialogActions(this.actions);
+  const new(this.actions);
   final List<Widget> actions;
 
   @override
@@ -146,7 +146,7 @@ class _DialogActions extends StatelessWidget {
 
 /// Leading glyph and a wrapping title for editor tools and their subdialogs.
 class DialogHeading extends StatelessWidget {
-  const DialogHeading(this.icon, this.label, {super.key});
+  const new(this.icon, this.label, {super.key});
   final IconData icon;
   final String label;
 
@@ -164,7 +164,7 @@ class DialogHeading extends StatelessWidget {
 /// Bounded scroll area shared by standard and frosted dialogs. Short lists
 /// size to their content, long lists keep the footer in view.
 class DialogList extends StatelessWidget {
-  const DialogList(this.children, {super.key});
+  const new(this.children, {super.key});
   final List<Widget> children;
 
   @override
@@ -207,7 +207,7 @@ class DialogList extends StatelessWidget {
 /// already does. Only the glass full-effects path renders this, so a missing
 /// bound would surface as a glass-only "unbounded height" error.
 class _DialogBody extends StatelessWidget {
-  const _DialogBody({
+  const new({
     required this.title,
     required this.content,
     required this.contentPadding,
@@ -253,10 +253,7 @@ class _DialogBody extends StatelessWidget {
           ),
         ),
         if (actions != null && actions!.isNotEmpty)
-          Padding(
-            padding: actionsPadding,
-            child: _DialogActions(actions!),
-          ),
+          Padding(padding: actionsPadding, child: _DialogActions(actions!)),
       ],
     );
   }
@@ -273,12 +270,10 @@ Future<T?> showResponsiveDialog<T>(
   bool barrierDismissible = true,
 }) {
   if (context.isDialogFullscreen) {
-    return Navigator.of(context, rootNavigator: true).push<T>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: builder,
-      ),
-    );
+    return Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push<T>(MaterialPageRoute(fullscreenDialog: true, builder: builder));
   }
   return showDialog<T>(
     context: context,

@@ -1,10 +1,10 @@
 // Shared catalog for the command palette and the sidebar.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
@@ -153,7 +153,7 @@ List<ToolCommand> toolCommands(BuildContext ctx, {bool palette = false}) {
 }
 
 class RequestToolsMenu extends StatelessWidget {
-  const RequestToolsMenu({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext context) => PopupMenuButton<ToolCommand>(
     tooltip: context.l10n.workMenu,

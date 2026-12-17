@@ -9,7 +9,7 @@ import 'package:equatable/equatable.dart';
 /// carry a [contentType]). [name]/[value] may contain `{{env vars}}`, resolved
 /// at send time.
 class MultipartFieldEntity extends Equatable {
-  const MultipartFieldEntity({
+  const new({
     required this.name,
     this.value = '',
     this.isFile = false,

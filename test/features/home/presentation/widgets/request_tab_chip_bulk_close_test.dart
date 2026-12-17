@@ -5,11 +5,11 @@
 // helpers (mocks, tab factories, openContextMenu) are deliberately duplicated
 // here rather than shared.
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
@@ -25,15 +25,15 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 HttpRequestTabEntity _linkedTab() => const HttpRequestTabEntity(
   tabId: 'tab1',
@@ -74,12 +74,9 @@ void main() {
     when(() => tabsRepo.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => tabsRepo.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
-    when(
-      () => collectionsRepo.getCollections(),
-    ).thenAnswer((_) async => const []);
+    when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
+    when(() => collectionsRepo.getCollections())
+        .thenAnswer((_) async => const []);
     when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
   });
 
@@ -318,25 +315,21 @@ void main() {
       collectionNodeId: 'missing_$id',
     );
 
-    testWidgets(
-      'CLOSE TO THE LEFT with clean targets dispatches immediately',
-      (tester) async {
-        final left = cleanTab('left');
-        final mid = cleanTab('mid');
-        final right = cleanTab('right');
-        final tabsBloc = await pumpStrip(tester, [left, mid, right], mid, 1);
+    testWidgets('CLOSE TO THE LEFT with clean targets dispatches immediately', (
+      tester,
+    ) async {
+      final left = cleanTab('left');
+      final mid = cleanTab('mid');
+      final right = cleanTab('right');
+      final tabsBloc = await pumpStrip(tester, [left, mid, right], mid, 1);
 
-        await openContextMenu(tester, title: 'NEW REQUEST');
-        await tester.tap(find.text('CLOSE TO THE LEFT'));
-        await tester.pumpAndSettle();
+      await openContextMenu(tester, title: 'NEW REQUEST');
+      await tester.tap(find.text('CLOSE TO THE LEFT'));
+      await tester.pumpAndSettle();
 
-        expect(find.text('UNSAVED CHANGES'), findsNothing);
-        expect(
-          tabsBloc.state.tabs.map((t) => t.tabId),
-          ['mid', 'right'],
-        );
-      },
-    );
+      expect(find.text('UNSAVED CHANGES'), findsNothing);
+      expect(tabsBloc.state.tabs.map((t) => t.tabId), ['mid', 'right']);
+    });
 
     testWidgets(
       'CLOSE TO THE RIGHT with a dirty target confirms before dispatching',
@@ -354,10 +347,7 @@ void main() {
         await tester.tap(find.text('CLOSE ANYWAY'));
         await tester.pumpAndSettle();
 
-        expect(
-          tabsBloc.state.tabs.map((t) => t.tabId),
-          ['left', 'mid'],
-        );
+        expect(tabsBloc.state.tabs.map((t) => t.tabId), ['left', 'mid']);
       },
     );
 

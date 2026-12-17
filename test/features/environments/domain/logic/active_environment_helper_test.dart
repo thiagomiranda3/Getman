@@ -26,10 +26,9 @@ void main() {
     });
 
     test('returns matching environment variables', () {
-      expect(
-        ActiveEnvironmentHelper.variablesFor(envs, 'b'),
-        {'host': 'api.example.com'},
-      );
+      expect(ActiveEnvironmentHelper.variablesFor(envs, 'b'), {
+        'host': 'api.example.com',
+      });
     });
 
     test('empty env list returns empty map', () {

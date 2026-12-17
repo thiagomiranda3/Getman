@@ -16,16 +16,15 @@
 // in the Stack (painted underneath, like every sibling ambient) — a past
 // regression put it after the child and drew motes over the app panels.
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/motion/ambient_signals.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:provider/provider.dart';
 
 BoxDecoration rpgPanelBox(
@@ -47,10 +46,7 @@ BoxDecoration rpgPanelBox(
     border: Border.all(color: border, width: borderWidth ?? layout.borderThin),
     boxShadow: [
       // Outer gold glow — the arcane aura.
-      BoxShadow(
-        color: RpgPalette.gold.withValues(alpha: 0.22),
-        blurRadius: 14,
-      ),
+      BoxShadow(color: RpgPalette.gold.withValues(alpha: 0.22), blurRadius: 14),
       // Inner deep shadow for depth.
       BoxShadow(
         color: Colors.black.withValues(alpha: 0.35),
@@ -157,7 +153,7 @@ Widget rpgStaticScaffoldBackground(
 /// Uses a single long-looping controller to keep cost near zero — particle
 /// positions are derived from `t` so there's no per-frame state churn.
 class _RpgAnimatedBackground extends StatefulWidget {
-  const _RpgAnimatedBackground({required this.child});
+  const new({required this.child});
   final Widget child;
 
   @override
@@ -190,7 +186,7 @@ class _RpgAnimatedBackgroundState extends State<_RpgAnimatedBackground>
       vsync: this,
       duration: const Duration(seconds: 60),
     );
-    unawaited(_controller.repeat());
+    _controller.repeat();
     _controller.addListener(() {
       // Quantize to 30 steps per second (60s loop × 30 steps/s = 1800 steps total).
       final q = (_controller.value * (60 * 30)).floorToDouble() / (60 * 30);
@@ -226,7 +222,7 @@ class _RpgAnimatedBackgroundState extends State<_RpgAnimatedBackground>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Don't burn CPU/battery animating the starfield while the app is hidden.
     if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) unawaited(_controller.repeat());
+      if (!_controller.isAnimating) _controller.repeat();
     } else {
       _controller.stop();
     }
@@ -324,7 +320,7 @@ class _RpgAnimatedBackgroundState extends State<_RpgAnimatedBackground>
 }
 
 class _Mote {
-  _Mote({
+  new({
     required this.seedX,
     required this.seedY,
     required this.speed,
@@ -365,7 +361,7 @@ class _Mote {
 }
 
 class _StarfieldPainter extends CustomPainter {
-  _StarfieldPainter({
+  new({
     required this.tListenable,
     required this.motes,
     required this.isDark,
@@ -396,11 +392,7 @@ class _StarfieldPainter extends CustomPainter {
     bool hasPulse,
   ) {
     if (signals == null) return t;
-    return Listenable.merge([
-      t,
-      signals.pointer,
-      if (hasPulse) signals.pulse,
-    ]);
+    return Listenable.merge([t, signals.pointer, if (hasPulse) signals.pulse]);
   }
 
   @override
@@ -425,11 +417,7 @@ class _StarfieldPainter extends CustomPainter {
       motes.map((m) {
         final dy = ((m.seedY + t * m.speed) % 1.0) * size.height;
         final dx =
-            ((m.seedX +
-                    math.sin(
-                          (t + m.twinkleOffset) * math.pi * 2,
-                        ) *
-                        0.01) %
+            ((m.seedX + math.sin((t + m.twinkleOffset) * math.pi * 2) * 0.01) %
                 1.0) *
             size.width;
         // Bigger motes shift more → depth illusion.
@@ -471,9 +459,8 @@ class _StarfieldPainter extends CustomPainter {
                       ));
       // C2: apply idle multiplier to the base alpha.
       final alphaBase = (isDark ? 0.55 : 0.18) * alphaMult;
-      final color = _colorFor(
-        m.hue,
-      ).withValues(alpha: (alphaBase * twinkle).clamp(0.0, 1.0));
+      final color = _colorFor(m.hue)
+          .withValues(alpha: (alphaBase * twinkle).clamp(0.0, 1.0));
 
       _glowPaint.color = color.withValues(alpha: color.a * 0.6);
       canvas.drawCircle(pos, m.size * 2, _glowPaint);

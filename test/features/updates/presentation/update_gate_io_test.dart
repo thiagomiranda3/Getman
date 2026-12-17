@@ -8,11 +8,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -35,16 +35,16 @@ class _FailingRepo implements UpdateRepository {
 }
 
 class _ReleaseRepo implements UpdateRepository {
-  _ReleaseRepo(this.release);
+  new(this.release);
   final ReleaseInfo release;
 
   @override
   Future<ReleaseInfo?> fetchLatestRelease(UpdatePlatform p) async => release;
 }
 
-class _MockSave extends Mock implements SaveSettingsUseCase {}
+class _MockSave extends Mock implements SaveSettingsUseCase;
 
-class _MockTabs extends Mock implements TabsBloc {}
+class _MockTabs extends Mock implements TabsBloc;
 
 void main() {
   setUpAll(() {
@@ -189,21 +189,20 @@ void main() {
           ReleaseInfo(version: '99.0.0', changelog: null, assetUrl: url),
         ),
       );
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        (call) async {
-          expect(call.method, 'launch');
-          final args = call.arguments as Map;
-          expect(
-            args['url'],
-            url ?? 'https://github.com/thiagomiranda3/Getman/releases/latest',
-          );
-          expect(args['useSafariVC'], isFalse);
-          expect(args['useWebView'], isFalse);
-          calls.add('launch');
-          return launch();
-        },
-      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        expect(call.method, 'launch');
+        final args = call.arguments as Map;
+        expect(
+          args['url'],
+          url ?? 'https://github.com/thiagomiranda3/Getman/releases/latest',
+        );
+        expect(args['useSafariVC'], isFalse);
+        expect(args['useWebView'], isFalse);
+        calls.add('launch');
+        return await launch();
+      });
       await tester.pumpWidget(
         MultiBlocProvider(
           providers: [
@@ -559,7 +558,7 @@ void main() {
 /// forever when [hang] is true — inside the widget test's fake async zone.
 /// Every other URL gets a 400, mirroring flutter_test's default mock client.
 class _AssetHttpOverrides extends HttpOverrides {
-  _AssetHttpOverrides({required this.assetUrl, required this.hang});
+  new({required this.assetUrl, required this.hang});
 
   final String assetUrl;
   final bool hang;
@@ -570,7 +569,7 @@ class _AssetHttpOverrides extends HttpOverrides {
 }
 
 class _FakeHttpClient extends Fake implements HttpClient {
-  _FakeHttpClient({required this.assetUrl, required this.hang});
+  new({required this.assetUrl, required this.hang});
 
   final String assetUrl;
   final bool hang;
@@ -589,7 +588,7 @@ class _FakeHttpClient extends Fake implements HttpClient {
 }
 
 class _FakeHttpClientRequest extends Fake implements HttpClientRequest {
-  _FakeHttpClientRequest({required this.statusCode, required this.hang});
+  new({required this.statusCode, required this.hang});
 
   final int statusCode;
   final bool hang;
@@ -615,12 +614,12 @@ class _FakeHttpClientRequest extends Fake implements HttpClientRequest {
   @override
   Future<HttpClientResponse> close() => hang
       ? Completer<HttpClientResponse>().future
-      : Future.value(_FakeHttpClientResponse(statusCode: statusCode));
+      : Future.syncValue(_FakeHttpClientResponse(statusCode: statusCode));
 }
 
 class _FakeHttpClientResponse extends Stream<List<int>>
     implements HttpClientResponse {
-  _FakeHttpClientResponse({required this.statusCode});
+  new({required this.statusCode});
 
   static const _bytes = <int>[0x47, 0x4d, 0x4e]; // arbitrary payload
 
@@ -692,7 +691,7 @@ final class _InstallerIOOverrides extends IOOverrides {
 }
 
 class _FakeInstallerFile extends Fake implements File {
-  _FakeInstallerFile(this.path);
+  new(this.path);
 
   @override
   final String path;

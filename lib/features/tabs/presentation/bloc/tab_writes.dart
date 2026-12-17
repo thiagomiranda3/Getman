@@ -12,7 +12,7 @@ import 'package:getman/features/tabs/domain/repositories/tabs_persistence.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 
 class TabWrites {
-  TabWrites(this._repository, this._current);
+  new(this._repository, this._current);
   final TabsPersistence _repository;
   final TabsState Function() _current;
   TabsState get _state => _current();

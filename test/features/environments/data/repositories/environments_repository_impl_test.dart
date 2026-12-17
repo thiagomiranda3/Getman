@@ -7,7 +7,7 @@ import 'package:getman/features/environments/data/repositories/environments_repo
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 
 class _FakeEnvironmentsDataSource implements EnvironmentsLocalDataSource {
-  _FakeEnvironmentsDataSource([this.stored = const []]);
+  new([this.stored = const []]);
   List<EnvironmentModel> stored;
   EnvironmentModel? putModel;
   String? deletedId;

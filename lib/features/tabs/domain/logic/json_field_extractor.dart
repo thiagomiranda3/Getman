@@ -103,8 +103,7 @@ Map<String, int> extractJsonFieldCounts(String text) {
 enum _Stage { key, colon, value, end }
 
 class _Container {
-  _Container({required this.isObject})
-    : stage = isObject ? _Stage.key : _Stage.value;
+  new({required this.isObject}) : stage = isObject ? _Stage.key : _Stage.value;
 
   final bool isObject;
   _Stage stage;

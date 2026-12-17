@@ -14,7 +14,6 @@
 // focused widgets inside every modal dialog (dialogs push onto the same
 // root Navigator) — that's how Cmd/Ctrl+N used to stack invisible tabs
 // behind an open dialog.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
@@ -32,6 +31,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/motion/theme_switch_transition.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/perf_trace.dart';
 import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
@@ -208,7 +208,7 @@ final Map<ShortcutActivator, Intent> appShortcuts = buildAppShortcuts(
 );
 
 class MyApp extends StatelessWidget {
-  const MyApp({required this.initialSettings, super.key});
+  const new({required this.initialSettings, super.key});
 
   // Part of the public constructor consumed by widget tests; the boot settings
   // are applied via SettingsBloc seeding in di.init(), so the field itself is

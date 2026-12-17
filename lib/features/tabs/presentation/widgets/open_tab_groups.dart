@@ -11,7 +11,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 
 /// One dropdown section: a panel plus the (query-filtered) tabs it owns.
 class OpenTabGroup extends Equatable {
-  const OpenTabGroup({required this.panel, required this.tabs});
+  const new({required this.panel, required this.tabs});
   final PanelEntity panel;
   final List<HttpRequestTabEntity> tabs;
 

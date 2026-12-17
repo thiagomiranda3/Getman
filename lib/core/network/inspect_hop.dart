@@ -1,11 +1,7 @@
 // Record the actual outgoing hop, respecting OAuth masking.
 part of 'package:getman/core/network/network_service.dart';
 
-void _inspect(
-  RequestInspection trace,
-  RequestOptions options,
-  int status,
-) {
+void _inspect(RequestInspection trace, RequestOptions options, int status) {
   final headers = <String, String>{
     for (final e in options.headers.entries)
       if (e.value != null)

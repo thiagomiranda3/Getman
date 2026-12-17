@@ -13,15 +13,14 @@
 // lifecycle discipline (build once in initState, start/stop rather than
 // dispose+recreate, resolve pulse unconditionally in didChangeDependencies).
 
-import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/motion/ambient_signals.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/themes/glass/glass_palette.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:provider/provider.dart';
 
 /// Gaussian blur radius for frosted panels. Single tunable so the whole theme's
@@ -228,7 +227,7 @@ Widget glassStaticScaffoldBackground(
 /// When [animate] is true a slow 40s controller drifts the blobs; when false it
 /// renders one static frame (no per-frame cost).
 class GlassWallpaper extends StatefulWidget {
-  const GlassWallpaper({required this.child, required this.animate, super.key});
+  const new({required this.child, required this.animate, super.key});
   final Widget child;
   final bool animate;
 
@@ -270,7 +269,7 @@ class _GlassWallpaperState extends State<GlassWallpaper>
     );
     if (widget.animate) {
       WidgetsBinding.instance.addObserver(this);
-      unawaited(_controller.repeat());
+      _controller.repeat();
     }
   }
 
@@ -291,7 +290,7 @@ class _GlassWallpaperState extends State<GlassWallpaper>
     if (old.animate == widget.animate) return;
     if (widget.animate) {
       WidgetsBinding.instance.addObserver(this);
-      unawaited(_controller.repeat());
+      _controller.repeat();
     } else {
       WidgetsBinding.instance.removeObserver(this);
       _controller.stop();
@@ -302,7 +301,7 @@ class _GlassWallpaperState extends State<GlassWallpaper>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!widget.animate) return;
     if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) unawaited(_controller.repeat());
+      if (!_controller.isAnimating) _controller.repeat();
     } else {
       _controller.stop();
     }
@@ -402,7 +401,7 @@ class _GlassWallpaperState extends State<GlassWallpaper>
 /// includes `t` then, so pointer moves and clicks never cause a repaint in
 /// static mode.
 class _GlassMeshPainter extends CustomPainter {
-  _GlassMeshPainter({
+  new({
     required this.t,
     required this.base,
     required this.blobs,
@@ -434,11 +433,7 @@ class _GlassMeshPainter extends CustomPainter {
     bool hasPulse,
   ) {
     if (signals == null) return t;
-    return Listenable.merge([
-      t,
-      signals.pointer,
-      if (hasPulse) signals.pulse,
-    ]);
+    return Listenable.merge([t, signals.pointer, if (hasPulse) signals.pulse]);
   }
 
   @override
@@ -485,10 +480,7 @@ class _GlassMeshPainter extends CustomPainter {
     // C2: idle dims blob opacity.
     // Base blob alpha 0.55; down to 0.33 on full idle.
     // Multiplier is cheap arithmetic — no per-frame alloc.
-    final blobAlpha = (0.55 * (1 - 0.4 * idleFactor)).clamp(
-      0.0,
-      1.0,
-    );
+    final blobAlpha = (0.55 * (1 - 0.4 * idleFactor)).clamp(0.0, 1.0);
     for (var i = 0; i < blobs.length; i++) {
       final blobRect = Rect.fromCircle(
         center: centers[i].alongSize(size),
@@ -517,10 +509,7 @@ class _GlassMeshPainter extends CustomPainter {
       final center = Offset(ptr.dx * size.width, ptr.dy * size.height);
       // C2: sheen alpha dims on idle (0.06 → 0.03). Cheap multiplier — no
       // per-frame alloc.
-      final sheenAlpha = (0.06 * (1 - 0.5 * idleFactor)).clamp(
-        0.0,
-        1.0,
-      );
+      final sheenAlpha = (0.06 * (1 - 0.5 * idleFactor)).clamp(0.0, 1.0);
       _sheenPaint.shader =
           RadialGradient(
             colors: [

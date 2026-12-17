@@ -4,12 +4,12 @@
 // responses in the history still highlight the picked row (G2).
 // Uses a real TabsBloc with mocked repository + use case.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
@@ -21,13 +21,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 const _response1 = HttpResponseEntity(
   statusCode: 200,
@@ -184,12 +184,7 @@ void main() {
     final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
-    await _pump(
-      tester,
-      bloc,
-      tabId: 'rh2',
-      history: [_entry1, _entry2],
-    );
+    await _pump(tester, bloc, tabId: 'rh2', history: [_entry1, _entry2]);
 
     expect(
       find.byKey(const ValueKey('response_history_button')),
@@ -199,9 +194,7 @@ void main() {
 
   testWidgets(
     'tapping an entry dispatches ViewResponseHistoryEntry and swaps response',
-    (
-      tester,
-    ) async {
+    (tester) async {
       // Seed the tab with pre-loaded history entries so the bloc can satisfy
       // ViewResponseHistoryEntry (it reads history from tab state).
       final tab = HttpRequestTabEntity(
@@ -213,12 +206,7 @@ void main() {
       final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
-      await _pump(
-        tester,
-        bloc,
-        tabId: 'rh3',
-        history: [_entry1, _entry2],
-      );
+      await _pump(tester, bloc, tabId: 'rh3', history: [_entry1, _entry2]);
 
       // Open the popup.
       await tester.tap(find.byKey(const ValueKey('response_history_button')));
@@ -277,12 +265,7 @@ void main() {
     final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
-    await _pump(
-      tester,
-      bloc,
-      tabId: 'rh4',
-      history: [_entry1, _entry2],
-    );
+    await _pump(tester, bloc, tabId: 'rh4', history: [_entry1, _entry2]);
 
     expect(tester.takeException(), isNull);
   });

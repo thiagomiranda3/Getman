@@ -1,8 +1,8 @@
 // General, appearance and workspace panes. Only options rendered by each
 // pane can refresh it. Numeric editors subscribe to their own values.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -14,7 +14,7 @@ import 'package:getman/features/updates/presentation/widgets/update_settings_sec
 import 'package:getman/l10n/l10n.dart';
 
 class SettingsGeneralTab extends StatelessWidget {
-  const SettingsGeneralTab({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext context) {
     final languageCode = context.select<SettingsBloc, String?>(
@@ -58,6 +58,7 @@ class SettingsGeneralTab extends StatelessWidget {
       ),
       SettingRow(
         title: context.l10n.historyLimit,
+        icon: Icons.history_toggle_off,
         trailing: SettingsNumberField(
           read: (s) => s.historyLimit,
           update: UpdateHistoryLimit.new,
@@ -67,6 +68,7 @@ class SettingsGeneralTab extends StatelessWidget {
       settingsToggle(
         context,
         title: context.l10n.saveResponseTitle,
+        icon: Icons.save_outlined,
         value: saveResponseInHistory,
         onChanged: (v) => bloc.add(UpdateSaveResponseInHistory(save: v)),
       ),
@@ -104,7 +106,7 @@ class SettingsGeneralTab extends StatelessWidget {
 }
 
 class SettingsAppearanceTab extends StatelessWidget {
-  const SettingsAppearanceTab({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext context) {
     final isDarkMode = context.select<SettingsBloc, bool>(
@@ -156,7 +158,7 @@ class SettingsAppearanceTab extends StatelessWidget {
 }
 
 class SettingsWorkspaceTab extends StatelessWidget {
-  const SettingsWorkspaceTab({super.key});
+  const new({super.key});
   @override
   Widget build(BuildContext context) {
     return settingsPane(context, const [

@@ -7,7 +7,7 @@ import 'package:getman/features/collections/domain/entities/pull_request.dart';
 enum PrStatus { initial, loading, ready, creating, error }
 
 class PullRequestsState extends Equatable {
-  const PullRequestsState({
+  const new({
     // `initial`, not `loading`: the load/create guard drops events while
     // `isBusy`, and a `loading` default would make it drop the very first load.
     this.status = PrStatus.initial,

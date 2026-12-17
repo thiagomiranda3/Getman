@@ -17,10 +17,10 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/debouncer.dart';
@@ -37,7 +37,7 @@ const String _openEnvEditorValue = '__open_env_editor__';
 /// Warning chip + popover for `{{vars}}` that resolve to nothing. Renders
 /// nothing when every referenced variable resolves in the active chain.
 class UnresolvedVarsChip extends StatefulWidget {
-  const UnresolvedVarsChip({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
 
   final String tabId;
 

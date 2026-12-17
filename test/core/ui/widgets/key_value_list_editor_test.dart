@@ -1,9 +1,9 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 
@@ -20,7 +20,7 @@ bool _orderedMapEquals(Map<String, String> a, Map<String, String> b) =>
 /// Harness that echoes every emission back into the editor, mimicking the
 /// BLoC round-trip the real editors live in.
 class _EchoHarness extends StatefulWidget {
-  const _EchoHarness({required this.initial, super.key, this.onEmit});
+  const new({required this.initial, super.key, this.onEmit});
   final Map<String, String> initial;
   final void Function(Map<String, String>)? onEmit;
 
@@ -346,53 +346,47 @@ void _rowEditingTests() {
     expect(find.text('token'), findsOneWidget);
   });
 
-  testWidgets(
-    'accepting a {{var}} suggestion persists via onChanged '
-    '(programmatic accept skips TextField.onChanged)',
-    (tester) async {
-      Map<String, String>? emitted;
+  testWidgets('accepting a {{var}} suggestion persists via onChanged '
+      '(programmatic accept skips TextField.onChanged)', (tester) async {
+    Map<String, String>? emitted;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          home: Scaffold(
-            body: KeyValueListEditor<Map<String, String>>(
-              items: const <String, String>{'X': ''},
-              decode: (map) => [for (final e in map.entries) (e.key, e.value)],
-              encode: (rows) => {
-                for (final (key, value) in rows)
-                  if (key.isNotEmpty) key: value,
-              },
-              equals: const MapEquality<String, String>().equals,
-              variableContext: const LayeredVariableContext(
-                environmentVariables: {'baseUrl': 'https://x'},
-                environmentName: 'Dev',
-              ),
-              onChanged: (map) => emitted = map,
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: KeyValueListEditor<Map<String, String>>(
+            items: const <String, String>{'X': ''},
+            decode: (map) => [for (final e in map.entries) (e.key, e.value)],
+            encode: (rows) => {
+              for (final (key, value) in rows)
+                if (key.isNotEmpty) key: value,
+            },
+            equals: const MapEquality<String, String>().equals,
+            variableContext: const LayeredVariableContext(
+              environmentVariables: {'baseUrl': 'https://x'},
+              environmentName: 'Dev',
             ),
+            onChanged: (map) => emitted = map,
           ),
         ),
-      );
+      ),
+    );
 
-      // The row for key 'X' is the first VALUE field (index 0).
-      await tester.enterText(
-        find.widgetWithText(TextField, 'VALUE').first,
-        '{{',
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('baseUrl'), findsOneWidget);
+    // The row for key 'X' is the first VALUE field (index 0).
+    await tester.enterText(find.widgetWithText(TextField, 'VALUE').first, '{{');
+    await tester.pumpAndSettle();
+    expect(find.text('baseUrl'), findsOneWidget);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
 
-      expect(
-        emitted,
-        {'X': '{{baseUrl}}'},
-        reason:
-            'accepting a suggestion must emit via onChanged (onAccepted path)',
-      );
-    },
-  );
+    expect(
+      emitted,
+      {'X': '{{baseUrl}}'},
+      reason:
+          'accepting a suggestion must emit via onChanged (onAccepted path)',
+    );
+  });
 }
 
 void _rowActionTests() {
@@ -602,11 +596,9 @@ void _rowActionTests() {
           500,
         );
 
-        expect(
-          calls,
-          [(0, 1)],
-          reason: 'newIndex must clamp to the last data row, never the blank',
-        );
+        expect(calls, [
+          (0, 1),
+        ], reason: 'newIndex must clamp to the last data row, never the blank');
         expect(_keyTextAt(tester, 0), 'b');
         expect(_keyTextAt(tester, 1), 'a');
       },
@@ -1063,37 +1055,36 @@ void _duplicateKeyTests() {
       },
     );
 
-    testWidgets(
-      'env-style trimming host: keys equal after trim collapse — the '
-      'translation derives that from the codec, not a hardcoded rule',
-      (tester) async {
-        final calls = <(int, int)>[];
-        await _pump(
-          tester,
-          _ReorderDuplicateHarness(
-            initial: const {'a': '1', 'b': '2', 'c': '3'},
-            onReorderCalls: calls,
-            orderedEquals: true,
-            trimKeys: true,
-          ),
-        );
+    testWidgets('env-style trimming host: keys equal after trim collapse — the '
+        'translation derives that from the codec, not a hardcoded rule', (
+      tester,
+    ) async {
+      final calls = <(int, int)>[];
+      await _pump(
+        tester,
+        _ReorderDuplicateHarness(
+          initial: const {'a': '1', 'b': '2', 'c': '3'},
+          onReorderCalls: calls,
+          orderedEquals: true,
+          trimKeys: true,
+        ),
+      );
 
-        // Rename b → ' a ' — trims to a duplicate of 'a', collapsing in
-        // encode exactly like the env editor's trimming codec.
-        await renameRowOneTo(tester, ' a ');
+      // Rename b → ' a ' — trims to a duplicate of 'a', collapsing in
+      // encode exactly like the env editor's trimming codec.
+      await renameRowOneTo(tester, ' a ');
 
-        await _dragHandleBy(
-          tester,
-          find.byIcon(Icons.drag_indicator).at(2),
-          -1000,
-        );
+      await _dragHandleBy(
+        tester,
+        find.byIcon(Icons.drag_indicator).at(2),
+        -1000,
+      );
 
-        expect(calls, [(1, 0)]);
-        expect(_keyTextAt(tester, 0), 'c');
-        expect(_keyTextAt(tester, 1), 'a');
-        expect(_valTextAt(tester, 1), '2');
-      },
-    );
+      expect(calls, [(1, 0)]);
+      expect(_keyTextAt(tester, 0), 'c');
+      expect(_keyTextAt(tester, 1), 'a');
+      expect(_valTextAt(tester, 1), '2');
+    });
 
     testWidgets(
       'env-style trimming host: a whitespace-only key row is editor-only — '
@@ -1164,6 +1155,36 @@ void _duplicateKeyTests() {
 }
 
 void _layoutTests() {
+  testWidgets(
+    'blank, enabled and disabled fields keep their column edges on edit',
+    (tester) async {
+      await _pump(
+        tester,
+        const _ReorderDuplicateHarness(
+          initial: {'A': '1', 'B': '2'},
+          disabledKeys: {'B'},
+        ),
+      );
+      (double, double) edges(String role, int index) {
+        final rect = tester.getRect(find.byKey(ValueKey('kv_${role}_$index')));
+        return (rect.left, rect.right);
+      }
+
+      final key = edges('key', 0);
+      final value = edges('val', 0);
+      for (final row in [1, 2]) {
+        expect(edges('key', row), key);
+        expect(edges('val', row), value);
+      }
+      await tester.enterText(find.byKey(const ValueKey('kv_key_2')), 'C');
+      await tester.pump();
+      for (final row in [2, 3]) {
+        expect(edges('key', row), key);
+        expect(edges('val', row), value);
+      }
+      await tester.pumpAndSettle();
+    },
+  );
   group('phone layout + row hover', () {
     testWidgets('phone width stacks the value field under the key row', (
       tester,
@@ -1213,32 +1234,29 @@ void _layoutTests() {
       },
     );
 
-    testWidgets(
-      'phone layout keeps the secret lock toggle on the key row '
-      '(env editor)',
-      (tester) async {
-        tester.view.physicalSize = const Size(600, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.reset);
-        await _pump(
-          tester,
-          const _SecretHarness(
-            initialVars: {'TOKEN': 'abc123'},
-            initialSecrets: {'TOKEN'},
-          ),
-        );
+    testWidgets('phone layout keeps the secret lock toggle on the key row '
+        '(env editor)', (tester) async {
+      tester.view.physicalSize = const Size(600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        const _SecretHarness(
+          initialVars: {'TOKEN': 'abc123'},
+          initialSecrets: {'TOKEN'},
+        ),
+      );
 
-        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
-        expect(find.byIcon(Icons.visibility), findsOneWidget);
-        expect(
-          tester
-              .widgetList<TextField>(find.byType(TextField))
-              .any((f) => f.obscureText),
-          isTrue,
-          reason: 'the secret value stays obscured on the phone layout too',
-        );
-      },
-    );
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.byIcon(Icons.visibility), findsOneWidget);
+      expect(
+        tester
+            .widgetList<TextField>(find.byType(TextField))
+            .any((f) => f.obscureText),
+        isTrue,
+        reason: 'the secret value stays obscured on the phone layout too',
+      );
+    });
 
     testWidgets(
       'hovering a row applies the hover decoration and exit clears it',
@@ -1279,7 +1297,7 @@ void _layoutTests() {
 }
 
 class _SecretHarness extends StatefulWidget {
-  const _SecretHarness({
+  const new({
     required this.initialVars,
     required this.initialSecrets,
     this.onSecrets,
@@ -1317,7 +1335,7 @@ class _SecretHarnessState extends State<_SecretHarness> {
 }
 
 class _ToggleHarness extends StatefulWidget {
-  const _ToggleHarness({
+  const new({
     required this.initial,
     required this.initiallyDisabled,
     this.readOnlyWhenDisabled = false,
@@ -1327,7 +1345,6 @@ class _ToggleHarness extends StatefulWidget {
   final Set<int> initiallyDisabled;
   final bool readOnlyWhenDisabled;
   // Positional `enabled` mirrors the widget's onToggleEnabled contract.
-  // ignore: avoid_positional_boolean_parameters
   final void Function(int index, String key, String value, bool enabled)?
   onToggle;
 
@@ -1368,7 +1385,7 @@ class _ToggleHarnessState extends State<_ToggleHarness> {
 /// `rowEnabled`/`onToggleEnabled` too, so a single harness covers the B1+B2
 /// interaction (a disabled row's affordance gating).
 class _ReorderDuplicateHarness extends StatefulWidget {
-  const _ReorderDuplicateHarness({
+  const new({
     required this.initial,
     this.onReorderCalls,
     this.onDuplicateCalls,
@@ -1440,10 +1457,7 @@ class _ReorderDuplicateHarnessState extends State<_ReorderDuplicateHarness> {
         final entries = items.entries.toList();
         if (index < 0 || index >= entries.length) return;
         final source = entries[index];
-        entries.insert(
-          index + 1,
-          MapEntry('${source.key}-copy', source.value),
-        );
+        entries.insert(index + 1, MapEntry('${source.key}-copy', source.value));
         setState(() => items = Map.fromEntries(entries));
       },
     );
@@ -1457,7 +1471,7 @@ class _ReorderDuplicateHarnessState extends State<_ReorderDuplicateHarness> {
 /// didUpdateWidget's full rebuild path (a map host's toggle leaves items
 /// untouched and never rebuilds).
 class _ParamsStyleToggleHarness extends StatefulWidget {
-  const _ParamsStyleToggleHarness({required this.initial});
+  const new({required this.initial});
   final List<(String, String, bool)> initial;
 
   @override
@@ -1490,7 +1504,7 @@ class _ParamsStyleToggleHarnessState extends State<_ParamsStyleToggleHarness> {
       onToggleEnabled: (index, key, value, enabled) => setState(() {
         items = [
           for (final (i, r) in items.indexed)
-            i == index ? (r.$1, r.$2, enabled) : r,
+            if (i == index) (r.$1, r.$2, enabled) else r,
         ];
       }),
       onChanged: (rows) => setState(() => items = rows),
@@ -1501,7 +1515,7 @@ class _ParamsStyleToggleHarnessState extends State<_ParamsStyleToggleHarness> {
 /// List-backed host (params-style): duplicate keys are all real host rows —
 /// locks `KeyValueHostIndexing.auto`'s list inference for non-Map items.
 class _ListHostReorderHarness extends StatefulWidget {
-  const _ListHostReorderHarness({required this.initial, this.onReorderCalls});
+  const new({required this.initial, this.onReorderCalls});
   final List<(String, String)> initial;
   final List<(int, int)>? onReorderCalls;
 

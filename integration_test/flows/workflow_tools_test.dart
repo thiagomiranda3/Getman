@@ -2,10 +2,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -358,9 +358,8 @@ void main() {
       await $('RENAME').tap();
       await enterPromptText($, 'customerId');
       await $(find.widgetWithText(TextButton, 'SAVE')).tap();
-      await $(
-        find.widgetWithText(TextButton, 'RENAME').hitTestable().last,
-      ).tap();
+      await $(find.widgetWithText(TextButton, 'RENAME').hitTestable().last)
+          .tap();
       expect(tabs.state.tabs.single.config.body, '{"user":"{{customerId}}"}');
     },
   );

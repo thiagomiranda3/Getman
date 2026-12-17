@@ -2,10 +2,10 @@
 // text/border pairs, the yellow primary + purple secondary accents, per-method
 // HTTP colors, and variable-highlight (resolved/unresolved) colors.
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class BrutalistPalette {
-  BrutalistPalette._();
+  new _();
 
   static const Color backgroundLight = Color(0xFFF3F4F6);
   static const Color surfaceLight = Color(0xFFFFFFFF);

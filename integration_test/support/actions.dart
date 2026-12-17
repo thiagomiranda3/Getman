@@ -1,8 +1,8 @@
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' show Finder, find;
+import 'package:getman/core/ui/material.dart' show Icons;
 import 'package:patrol_finders/patrol_finders.dart';
 
 /// Reusable interactions for driving Getman in E2E flows. These wrap the stable
@@ -57,9 +57,8 @@ String activeUrl(PatrolTester $) {
 /// continuously-animating shimmer, so settling here would never complete. The
 /// caller must wait for the response (e.g. `await waitForStatus($, 200)`).
 Future<void> tapSend(PatrolTester $) async {
-  await $(
-    find.byKey(const ValueKey('send')).hitTestable(),
-  ).tap(settlePolicy: SettlePolicy.noSettle);
+  await $(find.byKey(const ValueKey('send')).hitTestable())
+      .tap(settlePolicy: SettlePolicy.noSettle);
   await slowMo($);
 }
 
@@ -171,11 +170,7 @@ Future<void> enterPromptText(PatrolTester $, String text) async {
 /// under themes that animate forever (RPG starfield, glass shimmer) where
 /// `pumpAndSettle` never returns. Use after a `noSettle` tap to let a dialog /
 /// menu / theme transition land.
-Future<void> pumpFrames(
-  PatrolTester $, {
-  int frames = 12,
-  int ms = 40,
-}) async {
+Future<void> pumpFrames(PatrolTester $, {int frames = 12, int ms = 40}) async {
   for (var i = 0; i < frames; i++) {
     await $.tester.pump(Duration(milliseconds: ms));
   }
@@ -184,9 +179,8 @@ Future<void> pumpFrames(
 /// Opens the Settings dialog from the side-menu header. Animation-safe (the
 /// active theme may animate continuously, so we can't `pumpAndSettle`).
 Future<void> openSettings(PatrolTester $) async {
-  await $(
-    const ValueKey('settings_button'),
-  ).tap(settlePolicy: SettlePolicy.noSettle);
+  await $(const ValueKey('settings_button'))
+      .tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);
   await slowMo($);
 }
@@ -195,9 +189,8 @@ Future<void> openSettings(PatrolTester $) async {
 /// (`GENERAL`/`APPEARANCE`/`NETWORK`/`WORKSPACE`). Assumes Settings is open.
 /// Animation-safe (themes may animate forever, so no `pumpAndSettle`).
 Future<void> openSettingsTab(PatrolTester $, String label) async {
-  await $(
-    ValueKey('settingstab_tab_$label'),
-  ).tap(settlePolicy: SettlePolicy.noSettle);
+  await $(ValueKey('settingstab_tab_$label'))
+      .tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);
   await slowMo($);
 }
@@ -287,9 +280,8 @@ Future<void> sendShortcut(
 Future<void> setTheme(PatrolTester $, String displayName) async {
   await openSettings($);
   await openSettingsTab($, 'APPEARANCE');
-  await $(
-    const ValueKey('theme_dropdown'),
-  ).tap(settlePolicy: SettlePolicy.noSettle);
+  await $(const ValueKey('theme_dropdown'))
+      .tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);
   await $(displayName).tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);

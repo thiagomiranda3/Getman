@@ -3,12 +3,12 @@
 // constructor-captured config), and Disconnect dispatch. Uses a real TabsBloc
 // for the stale-URL test and a mock RealtimeBloc throughout.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
@@ -21,17 +21,17 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/realtime_button.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockRealtimeBloc extends Mock implements RealtimeBloc {}
+class MockRealtimeBloc extends Mock implements RealtimeBloc;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
-class _FakeRealtimeEvent extends Fake implements RealtimeEvent {}
+class _FakeRealtimeEvent extends Fake implements RealtimeEvent;
 
 Future<TabsBloc> _loadedTabsBloc(
   MockTabsRepository repository,
@@ -193,10 +193,7 @@ void main() {
         url: 'ws://initial',
         kind: RequestKind.webSocket,
       );
-      const tab = HttpRequestTabEntity(
-        tabId: tabId,
-        config: initialConfig,
-      );
+      const tab = HttpRequestTabEntity(tabId: tabId, config: initialConfig);
       final tabsBloc = await _loadedTabsBloc(
         repository,
         sendRequestUseCase,
@@ -316,48 +313,43 @@ void main() {
     },
   );
 
-  testWidgets(
-    'CONNECT excludes disabled headers from the handshake — FIX I2',
-    (tester) async {
-      const tabId = 'rt7';
-      const config = HttpRequestConfigEntity(
-        id: tabId,
-        url: 'ws://example.com',
-        kind: RequestKind.webSocket,
-        headers: {'X-Enabled': '1', 'X-Disabled': '2'},
-        disabledHeaderKeys: {'X-Disabled'},
-      );
-      const tab = HttpRequestTabEntity(tabId: tabId, config: config);
-      final tabsBloc = await _loadedTabsBloc(
-        repository,
-        sendRequestUseCase,
-        tab,
-      );
-      addTearDown(tabsBloc.close);
+  testWidgets('CONNECT excludes disabled headers from the handshake — FIX I2', (
+    tester,
+  ) async {
+    const tabId = 'rt7';
+    const config = HttpRequestConfigEntity(
+      id: tabId,
+      url: 'ws://example.com',
+      kind: RequestKind.webSocket,
+      headers: {'X-Enabled': '1', 'X-Disabled': '2'},
+      disabledHeaderKeys: {'X-Disabled'},
+    );
+    const tab = HttpRequestTabEntity(tabId: tabId, config: config);
+    final tabsBloc = await _loadedTabsBloc(repository, sendRequestUseCase, tab);
+    addTearDown(tabsBloc.close);
 
-      final realtimeBloc = _buildRealtimeBloc(tabId: tabId);
+    final realtimeBloc = _buildRealtimeBloc(tabId: tabId);
 
-      await _pump(
-        tester,
-        tabsBloc: tabsBloc,
-        realtimeBloc: realtimeBloc,
-        tabId: tabId,
-        config: config,
-      );
+    await _pump(
+      tester,
+      tabsBloc: tabsBloc,
+      realtimeBloc: realtimeBloc,
+      tabId: tabId,
+      config: config,
+    );
 
-      await tester.tap(find.byKey(const ValueKey('realtime_connect_button')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('realtime_connect_button')));
+    await tester.pumpAndSettle();
 
-      final captured = verify(() => realtimeBloc.add(captureAny())).captured;
-      final connectEvent = captured.whereType<Connect>().first;
-      expect(
-        connectEvent.headers.containsKey('X-Disabled'),
-        isFalse,
-        reason: 'a disabled header row must not go out on the handshake',
-      );
-      expect(connectEvent.headers, {'X-Enabled': '1'});
-    },
-  );
+    final captured = verify(() => realtimeBloc.add(captureAny())).captured;
+    final connectEvent = captured.whereType<Connect>().first;
+    expect(
+      connectEvent.headers.containsKey('X-Disabled'),
+      isFalse,
+      reason: 'a disabled header row must not go out on the handshake',
+    );
+    expect(connectEvent.headers, {'X-Enabled': '1'});
+  });
 
   testWidgets('no overflow', (tester) async {
     const tabId = 'rt5';

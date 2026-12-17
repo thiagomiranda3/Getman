@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/bulk_kv_editor.dart';
 import 'package:getman/core/utils/bulk_kv_codec.dart';
 
@@ -35,10 +35,7 @@ void main() {
 
   testWidgets('reports the raw edited text on change', (tester) async {
     final emissions = <String>[];
-    await pump(
-      tester,
-      BulkKvEditor(initialText: '', onChanged: emissions.add),
-    );
+    await pump(tester, BulkKvEditor(initialText: '', onChanged: emissions.add));
 
     await tester.enterText(find.byType(TextField), 'A: 1');
     await tester.pump();

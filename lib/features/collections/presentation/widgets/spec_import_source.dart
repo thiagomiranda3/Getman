@@ -1,6 +1,6 @@
 // FILE / PASTE / URL segmented source picker for the spec importer.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Where the spec text comes from: a picked file, a pasted string, or a remote
@@ -9,11 +9,7 @@ enum SpecImportSource { file, paste, url }
 
 /// The FILE / PASTE / URL segmented control.
 class SpecImportSourceSelector extends StatelessWidget {
-  const SpecImportSourceSelector({
-    required this.source,
-    required this.onChanged,
-    super.key,
-  });
+  const new({required this.source, required this.onChanged, super.key});
 
   final SpecImportSource source;
   final ValueChanged<SpecImportSource> onChanged;
@@ -44,11 +40,7 @@ class SpecImportSourceSelector extends StatelessWidget {
 }
 
 class _SourceButton extends StatelessWidget {
-  const _SourceButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  const new({required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;

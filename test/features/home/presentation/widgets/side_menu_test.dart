@@ -2,10 +2,10 @@
 // new-folder button opens a dialog, and the settings button opens settings.
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -26,20 +26,20 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 class MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
-class MockReviewService extends Mock implements ReviewService {}
+class MockReviewService extends Mock implements ReviewService;
 
-class MockHistoryRepository extends Mock implements HistoryRepository {}
+class MockHistoryRepository extends Mock implements HistoryRepository;
 
-class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 void main() {
   late MockCollectionsRepository collectionsRepo;
@@ -55,17 +55,11 @@ void main() {
 
   setUp(() {
     collectionsRepo = MockCollectionsRepository();
-    when(
-      () => collectionsRepo.getCollections(),
-    ).thenAnswer((_) async => []);
-    when(
-      () => collectionsRepo.saveCollections(any()),
-    ).thenAnswer((_) async {});
+    when(() => collectionsRepo.getCollections()).thenAnswer((_) async => []);
+    when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
 
     historyRepo = MockHistoryRepository();
-    when(
-      () => historyRepo.watchHistory(),
-    ).thenAnswer((_) => Stream.value([]));
+    when(() => historyRepo.watchHistory()).thenAnswer((_) => Stream.value([]));
 
     saveSettingsUseCase = MockSaveSettingsUseCase();
     when(() => saveSettingsUseCase(any())).thenAnswer((_) async {});
@@ -106,11 +100,7 @@ void main() {
                 create: (_) => ReviewBloc(service: MockReviewService()),
               ),
             ],
-            child: const SizedBox(
-              width: 320,
-              height: 600,
-              child: SideMenu(),
-            ),
+            child: const SizedBox(width: 320, height: 600, child: SideMenu()),
           ),
         ),
       ),
@@ -181,9 +171,7 @@ void main() {
 
   testWidgets(
     'tapping COLLECTIONS tab after HISTORY switches back to index 0',
-    (
-      tester,
-    ) async {
+    (tester) async {
       await tester.pumpWidget(buildHost());
       await tester.pump(const Duration(milliseconds: 50));
 

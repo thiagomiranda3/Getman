@@ -13,13 +13,13 @@
 // already covered by the per-theme component overflow guards in
 // test/core/theme/themes/*.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -44,19 +44,19 @@ import 'package:re_editor/re_editor.dart';
 // Mocks / fakes
 // ---------------------------------------------------------------------------
 
-class _MockTabsRepository extends Mock implements TabsRepository {}
+class _MockTabsRepository extends Mock implements TabsRepository;
 
-class _MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class _MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase {}
+class _MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
-class _FakeConfig extends Fake implements HttpRequestConfigEntity {}
+class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
-class _FakePanel extends Fake implements PanelEntity {}
+class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc() : super(CollectionsState());
+  new() : super(CollectionsState());
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -64,7 +64,7 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc() : super(const HistoryState());
+  new() : super(const HistoryState());
 }
 
 SettingsBloc _settingsBloc() {
@@ -135,73 +135,65 @@ void main() {
     kBrutalistThemeId,
     kAurisThemeId,
   ]) {
-    testWidgets(
-      'ResponseSection renders without overflow under $themeId '
-      '(motion wrappers active, 1400×900 desktop)',
-      (tester) async {
-        // Realistic desktop size so Expanded / Row layout constraints match
-        // production; the physicalSize-based override bypasses the default
-        // 800×600 test canvas.
-        tester.view.physicalSize = const Size(1400, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
+    testWidgets('ResponseSection renders without overflow under $themeId '
+        '(motion wrappers active, 1400×900 desktop)', (tester) async {
+      // Realistic desktop size so Expanded / Row layout constraints match
+      // production; the physicalSize-based override bypasses the default
+      // 800×600 test canvas.
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-        final tabId = '${themeId}_resp';
-        final repository = _MockTabsRepository();
-        final sendUseCase = _MockSendRequestUseCase();
-        when(() => repository.saveTabs(any())).thenAnswer((_) async {});
-        when(() => repository.putTab(any())).thenAnswer((_) async {});
-        when(() => repository.putPanel(any())).thenAnswer((_) async {});
-        when(
-          () => repository.savePanelMeta(any(), any()),
-        ).thenAnswer((_) async {});
+      final tabId = '${themeId}_resp';
+      final repository = _MockTabsRepository();
+      final sendUseCase = _MockSendRequestUseCase();
+      when(() => repository.saveTabs(any())).thenAnswer((_) async {});
+      when(() => repository.putTab(any())).thenAnswer((_) async {});
+      when(() => repository.putPanel(any())).thenAnswer((_) async {});
+      when(() => repository.savePanelMeta(any(), any()))
+          .thenAnswer((_) async {});
 
-        final bloc = await _loadedBloc(
-          repository,
-          sendUseCase,
-          _respondedTab(tabId),
-        );
-        addTearDown(bloc.close);
-        final controller = CodeLineEditingController();
-        addTearDown(controller.dispose);
+      final bloc = await _loadedBloc(
+        repository,
+        sendUseCase,
+        _respondedTab(tabId),
+      );
+      addTearDown(bloc.close);
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
 
-        final theme = appThemes[themeId]!.builder(Brightness.dark);
+      final theme = appThemes[themeId]!.builder(Brightness.dark);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: Scaffold(
-              body: MultiBlocProvider(
-                providers: [
-                  BlocProvider.value(value: bloc),
-                  BlocProvider<SettingsBloc>(
-                    create: (_) => _settingsBloc(),
-                  ),
-                  BlocProvider<CollectionsBloc>(
-                    create: (_) => _FakeCollectionsBloc(),
-                  ),
-                  BlocProvider<HistoryBloc>(
-                    create: (_) => _FakeHistoryBloc(),
-                  ),
-                ],
-                child: ResponseSection(
-                  tabId: tabId,
-                  responseController: controller,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: bloc),
+                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+                BlocProvider<CollectionsBloc>(
+                  create: (_) => _FakeCollectionsBloc(),
                 ),
+                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+              ],
+              child: ResponseSection(
+                tabId: tabId,
+                responseController: controller,
               ),
             ),
           ),
-        );
+        ),
+      );
 
-        // Let animations settle (motion overlays, pending shimmer, etc.).
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pump(const Duration(milliseconds: 700));
+      // Let animations settle (motion overlays, pending shimmer, etc.).
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 700));
 
-        // No RenderFlex overflow, no build/paint exception.
-        expect(tester.takeException(), isNull);
-        // Status code visible (metadata row rendered correctly).
-        expect(find.textContaining('200'), findsWidgets);
-      },
-    );
+      // No RenderFlex overflow, no build/paint exception.
+      expect(tester.takeException(), isNull);
+      // Status code visible (metadata row rendered correctly).
+      expect(find.textContaining('200'), findsWidgets);
+    });
   }
 }

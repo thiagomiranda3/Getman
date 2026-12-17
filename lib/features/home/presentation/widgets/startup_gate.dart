@@ -4,17 +4,13 @@
 // Failures keep the window visible instead of leaving an invisible failed boot.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class StartupGate extends StatefulWidget {
-  const StartupGate({
-    required this.settings,
-    required this.initialize,
-    super.key,
-  });
+  const new({required this.settings, required this.initialize, super.key});
 
   final SettingsEntity settings;
   final Future<Widget> Function() initialize;

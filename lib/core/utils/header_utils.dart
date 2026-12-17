@@ -10,7 +10,7 @@
 /// send-path serializer and the code-gen service, which previously each kept
 /// a verbatim private copy of these. Pure — no dependencies.
 class HeaderUtils {
-  HeaderUtils._();
+  new _();
 
   /// True when a header whose name case-insensitively equals [name] is present.
   static bool hasHeader(Map<String, String> headers, String name) {

@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/theme/themes/classic/classic_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 
 void main() {
@@ -28,6 +29,36 @@ void main() {
     expect(find.text('HEADERS'), findsOneWidget);
     expect(find.text('BODY'), findsOneWidget);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'Classic keeps the first section flush and marks it in ink ($brightness)',
+      (tester) async {
+        final theme = classicTheme(brightness);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const Scaffold(
+              body: DefaultTabController(
+                length: 2,
+                child: BrandedTabBar(
+                  labels: ['PARAMS', 'BODY'],
+                  isScrollable: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        final bar = tester.widget<TabBar>(find.byType(TabBar));
+        expect(bar.tabAlignment, TabAlignment.start);
+        expect(bar.labelColor, theme.colorScheme.primary);
+        final box = bar.indicator! as BoxDecoration;
+        expect(box.color!.a, 0);
+        expect((box.border! as Border).bottom.color, bar.labelColor);
+        expect(find.text('PARAMS').hitTestable(), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('uses an explicit controller when given one', (tester) async {
     final controller = TabController(length: 2, vsync: tester);

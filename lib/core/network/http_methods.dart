@@ -7,7 +7,7 @@
 // one-line change.
 
 class HttpMethods {
-  HttpMethods._();
+  new _();
 
   static const List<String> all = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
 }

@@ -6,13 +6,10 @@ import 'package:getman/features/mcp/domain/entities/mcp_tool_result.dart';
 void main() {
   group('McpSession.fromInitializeResult', () {
     test('reads server info + protocol version, sessionId from header', () {
-      final s = McpSession.fromInitializeResult(
-        const {
-          'protocolVersion': '2025-06-18',
-          'serverInfo': {'name': 'demo', 'version': '1.2.3'},
-        },
-        sessionId: 'abc-123',
-      );
+      final s = McpSession.fromInitializeResult(const {
+        'protocolVersion': '2025-06-18',
+        'serverInfo': {'name': 'demo', 'version': '1.2.3'},
+      }, sessionId: 'abc-123');
       expect(s.sessionId, 'abc-123');
       expect(s.protocolVersion, '2025-06-18');
       expect(s.serverName, 'demo');
@@ -75,22 +72,19 @@ void main() {
       expect(r.rawBlocks.single['type'], 'image');
     });
 
-    test(
-      'synthesizes a pretty-printed text block from structuredContent when '
-      'content yields no blocks (2025-06-18 structured output)',
-      () {
-        final r = McpToolResult.fromJson(const {
-          'structuredContent': {'temperature': 22.5, 'unit': 'C'},
-        });
-        expect(r.textBlocks, hasLength(1));
-        expect(r.textBlocks.single, contains('"temperature": 22.5'));
-        expect(r.textBlocks.single, contains('"unit": "C"'));
-        // The synthesized block rides rawBlocks as a normal text block so
-        // raw-JSON renderers show it too.
-        expect(r.rawBlocks.single['type'], 'text');
-        expect(r.rawBlocks.single['text'], r.textBlocks.single);
-      },
-    );
+    test('synthesizes a pretty-printed text block from structuredContent when '
+        'content yields no blocks (2025-06-18 structured output)', () {
+      final r = McpToolResult.fromJson(const {
+        'structuredContent': {'temperature': 22.5, 'unit': 'C'},
+      });
+      expect(r.textBlocks, hasLength(1));
+      expect(r.textBlocks.single, contains('"temperature": 22.5'));
+      expect(r.textBlocks.single, contains('"unit": "C"'));
+      // The synthesized block rides rawBlocks as a normal text block so
+      // raw-JSON renderers show it too.
+      expect(r.rawBlocks.single['type'], 'text');
+      expect(r.rawBlocks.single['text'], r.textBlocks.single);
+    });
 
     test(
       'does not synthesize from structuredContent when content blocks exist',

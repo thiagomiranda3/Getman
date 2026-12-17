@@ -18,9 +18,9 @@
 // with `!=` — identity-based, so it is trivially always-true given the bloc's
 // always-fresh lists; no gating bug there, unlike the headers case.)
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -41,7 +41,7 @@ bool _orderedVariablesEqual(Map<String, String> a, Map<String, String> b) =>
 /// Detail editor for a single environment: name field + a key/value variable
 /// editor with per-variable secret toggles. Emits UpdateEnvironment on change.
 class EnvironmentEditor extends StatefulWidget {
-  const EnvironmentEditor({required this.environment, super.key});
+  const new({required this.environment, super.key});
   final EnvironmentEntity environment;
 
   @override

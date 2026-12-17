@@ -10,10 +10,10 @@
 // triggering WorkspaceSyncListener's mirror (a reload -> mirror -> reload
 // loop). This relies on CollectionsBloc emitting synchronously before its
 // awaited save — see the inline comment before changing that ordering.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/app_messenger.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -38,7 +38,7 @@ import 'package:getman/l10n/l10n.dart';
 /// CollectionsBloc/TabsBloc (no bloc→bloc coupling), so the widget that holds
 /// them does the wiring — same shape as [WorkspaceSyncListener].
 class BranchSyncListener extends StatelessWidget {
-  const BranchSyncListener({required this.child, super.key});
+  const new({required this.child, super.key});
   final Widget child;
 
   @override

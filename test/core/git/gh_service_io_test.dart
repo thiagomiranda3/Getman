@@ -10,7 +10,7 @@ void main() {
   late GhService gh;
   late Directory tmp;
 
-  Future<bool> ghPresent() async => gh.isAvailable();
+  Future<bool> ghPresent() async => await gh.isAvailable();
 
   setUp(() async {
     gh = createGhService();
@@ -70,10 +70,7 @@ void main() {
 
   test('listPrs outside a repo throws a GhException', () async {
     if (!await ghPresent()) return;
-    await expectLater(
-      gh.listPrs(tmp.path),
-      throwsA(isA<GhException>()),
-    );
+    await expectLater(gh.listPrs(tmp.path), throwsA(isA<GhException>()));
   });
 
   test(

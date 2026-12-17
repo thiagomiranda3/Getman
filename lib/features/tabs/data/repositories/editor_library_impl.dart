@@ -5,7 +5,7 @@ import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 
 class BackgroundEditorLibrary implements EditorLibraryRepository {
-  const BackgroundEditorLibrary(this.storage);
+  const new(this.storage);
   final StorageConnection storage;
   @override
   Future<EditorLibrary> load() async {

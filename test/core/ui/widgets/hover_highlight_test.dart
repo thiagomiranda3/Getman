@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_highlight.dart';
 
 void main() {
@@ -9,7 +9,6 @@ void main() {
   const idleColor = Color(0xFF0000FF);
 
   // HoverHighlight.decoration is positional-bool by design (see source ignore).
-  // ignore: avoid_positional_boolean_parameters
   BoxDecoration testDecoration(bool hovered) =>
       BoxDecoration(color: hovered ? hoveredColor : idleColor);
 
@@ -55,10 +54,7 @@ void main() {
     final hoveredContainer = tester.widget<AnimatedContainer>(
       find.byType(AnimatedContainer),
     );
-    expect(
-      (hoveredContainer.decoration! as BoxDecoration).color,
-      hoveredColor,
-    );
+    expect((hoveredContainer.decoration! as BoxDecoration).color, hoveredColor);
 
     // Move pointer away.
     await gesture.moveTo(const Offset(500, 500));
@@ -67,10 +63,7 @@ void main() {
     final idleContainer = tester.widget<AnimatedContainer>(
       find.byType(AnimatedContainer),
     );
-    expect(
-      (idleContainer.decoration! as BoxDecoration).color,
-      idleColor,
-    );
+    expect((idleContainer.decoration! as BoxDecoration).color, idleColor);
     expect(tester.takeException(), isNull);
   });
 

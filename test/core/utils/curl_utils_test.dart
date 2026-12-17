@@ -84,19 +84,16 @@ void main() {
       expect(config.body, 'q=a%20b');
     });
 
-    test(
-      '--data-urlencode with a leading = encodes the content and drops '
-      'the =',
-      () {
-        // curl docs: `=content` encodes content, the leading `=` is not
-        // included in the posted data (unlike `name=content`).
-        final config = CurlUtils.parse(
-          "curl https://api.dev --data-urlencode '=a b'",
-          id: 'a',
-        );
-        expect(config!.body, 'a%20b');
-      },
-    );
+    test('--data-urlencode with a leading = encodes the content and drops '
+        'the =', () {
+      // curl docs: `=content` encodes content, the leading `=` is not
+      // included in the posted data (unlike `name=content`).
+      final config = CurlUtils.parse(
+        "curl https://api.dev --data-urlencode '=a b'",
+        id: 'a',
+      );
+      expect(config!.body, 'a%20b');
+    });
 
     test('-G moves accumulated data into the query string and stays GET', () {
       final config = CurlUtils.parse(
@@ -120,11 +117,9 @@ void main() {
       },
     );
 
-    test(
-      'FLAGSHIP: multiline --location + headers + multiline JSON --data '
-      'infers POST and captures the body intact in the raw editor',
-      () {
-        const command = r'''
+    test('FLAGSHIP: multiline --location + headers + multiline JSON --data '
+        'infers POST and captures the body intact in the raw editor', () {
+      const command = r'''
 curl --location 'http://test.com/dynamics/websocket-metric' \
   --header 'async: true' \
   --header 'Content-Type: application/json' \
@@ -142,31 +137,30 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
 }'
 ''';
 
-        final config = CurlUtils.parse(command, id: 'flagship');
-        expect(config, isNotNull, reason: 'command must parse');
+      final config = CurlUtils.parse(command, id: 'flagship');
+      expect(config, isNotNull, reason: 'command must parse');
 
-        // (a) method inferred from --data with no -X.
-        expect(config!.method, 'POST');
+      // (a) method inferred from --data with no -X.
+      expect(config!.method, 'POST');
 
-        // URL captured (quotes stripped).
-        expect(config.url, 'http://test.com/dynamics/websocket-metric');
+      // URL captured (quotes stripped).
+      expect(config.url, 'http://test.com/dynamics/websocket-metric');
 
-        // Both headers present.
-        expect(config.headers['async'], 'true');
-        expect(config.headers['Content-Type'], 'application/json');
+      // Both headers present.
+      expect(config.headers['async'], 'true');
+      expect(config.headers['Content-Type'], 'application/json');
 
-        // (b) The multiline single-quoted body is captured intact and lands in
-        // the raw editor (Content-Type is JSON -> bodyType raw).
-        expect(config.bodyType, BodyType.raw);
-        expect(config.body.contains('"account": "ACCOUNT"'), isTrue);
-        expect(config.body.contains('"limit": 3'), isTrue);
-        // The body is valid JSON and round-trips structurally.
-        final decoded = jsonDecode(config.body) as Map<String, dynamic>;
-        expect(decoded['limit'], 3);
-        expect((decoded['filter'] as Map)['account'], 'ACCOUNT');
-        expect(((decoded['filter'] as Map)['tags'] as List).first, 'TAG');
-      },
-    );
+      // (b) The multiline single-quoted body is captured intact and lands in
+      // the raw editor (Content-Type is JSON -> bodyType raw).
+      expect(config.bodyType, BodyType.raw);
+      expect(config.body.contains('"account": "ACCOUNT"'), isTrue);
+      expect(config.body.contains('"limit": 3'), isTrue);
+      // The body is valid JSON and round-trips structurally.
+      final decoded = jsonDecode(config.body) as Map<String, dynamic>;
+      expect(decoded['limit'], 3);
+      expect((decoded['filter'] as Map)['account'], 'ACCOUNT');
+      expect(((decoded['filter'] as Map)['tags'] as List).first, 'TAG');
+    });
 
     test('tokenizer handles backslash line continuations', () {
       const command =
@@ -180,32 +174,29 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
       expect(config.body, 'payload');
     });
 
-    test(
-      'parses when line-continuation newlines are collapsed to spaces '
-      '(single-line text field paste on web/Windows)',
-      () {
-        // A single-line TextField on web/Windows collapses pasted newlines to
-        // spaces, so each trailing `\` line continuation arrives as `\ `
-        // (backslash-space). macOS keeps the newline. The parser must treat the
-        // collapsed form identically — otherwise every flag after the URL is
-        // swallowed (only the URL survives) and the method falls back to GET.
-        const multiline =
-            "curl --location 'https://api.dev/orders' \\\n"
-            "--header 'Content-Type: application/json' \\\n"
-            '--data \'{"id": 1, "name": "widget"}\'';
-        final collapsed = multiline.replaceAll('\n', ' ');
+    test('parses when line-continuation newlines are collapsed to spaces '
+        '(single-line text field paste on web/Windows)', () {
+      // A single-line TextField on web/Windows collapses pasted newlines to
+      // spaces, so each trailing `\` line continuation arrives as `\ `
+      // (backslash-space). macOS keeps the newline. The parser must treat the
+      // collapsed form identically — otherwise every flag after the URL is
+      // swallowed (only the URL survives) and the method falls back to GET.
+      const multiline =
+          "curl --location 'https://api.dev/orders' \\\n"
+          "--header 'Content-Type: application/json' \\\n"
+          '--data \'{"id": 1, "name": "widget"}\'';
+      final collapsed = multiline.replaceAll('\n', ' ');
 
-        final config = CurlUtils.parse(collapsed, id: 'collapsed');
-        expect(config, isNotNull);
-        expect(config!.method, 'POST');
-        expect(config.url, 'https://api.dev/orders');
-        expect(config.headers['Content-Type'], 'application/json');
-        expect(config.bodyType, BodyType.raw);
-        final decoded = jsonDecode(config.body) as Map<String, dynamic>;
-        expect(decoded['id'], 1);
-        expect(decoded['name'], 'widget');
-      },
-    );
+      final config = CurlUtils.parse(collapsed, id: 'collapsed');
+      expect(config, isNotNull);
+      expect(config!.method, 'POST');
+      expect(config.url, 'https://api.dev/orders');
+      expect(config.headers['Content-Type'], 'application/json');
+      expect(config.bodyType, BodyType.raw);
+      final decoded = jsonDecode(config.body) as Map<String, dynamic>;
+      expect(decoded['id'], 1);
+      expect(decoded['name'], 'widget');
+    });
 
     test(
       'mid-token escaped space stays a literal space (not a continuation)',
@@ -239,33 +230,27 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
       expect(config!.headers['X-Raw'], r'a\nb');
     });
 
-    test(
-      r"ANSI-C $'...' quoting is honored (Chrome/Firefox 'Copy as cURL' "
-      'escapes an apostrophe in the body this way)',
-      () {
-        // Chrome/Firefox emit `--data-raw $'{"name":"O\'Brien"}'` whenever
-        // the captured body contains an apostrophe. Before the fix this
-        // corrupted the body: a leading `$`, truncated at the escaped
-        // quote, and trailing garbage from the rest of the string.
-        const command =
-            r'''curl https://api.dev --data-raw $'{"name":"O\'Brien"}' ''';
-        final config = CurlUtils.parse(command, id: 'a');
-        expect(config, isNotNull);
-        expect(config!.body, '{"name":"O\'Brien"}');
-      },
-    );
+    test(r"ANSI-C $'...' quoting is honored (Chrome/Firefox 'Copy as cURL' "
+        'escapes an apostrophe in the body this way)', () {
+      // Chrome/Firefox emit `--data-raw $'{"name":"O\'Brien"}'` whenever
+      // the captured body contains an apostrophe. Before the fix this
+      // corrupted the body: a leading `$`, truncated at the escaped
+      // quote, and trailing garbage from the rest of the string.
+      const command =
+          r'''curl https://api.dev --data-raw $'{"name":"O\'Brien"}' ''';
+      final config = CurlUtils.parse(command, id: 'a');
+      expect(config, isNotNull);
+      expect(config!.body, '{"name":"O\'Brien"}');
+    });
 
-    test(
-      r"ANSI-C $'...' honors backslash escapes "
-      '(n, t, r, backslash, and quote)',
-      () {
-        final config = CurlUtils.parse(
-          r'''curl https://api.dev -d $'line1\nline2\ttab\rcr\\slash\"quote' ''',
-          id: 'a',
-        );
-        expect(config!.body, 'line1\nline2\ttab\rcr\\slash"quote');
-      },
-    );
+    test(r"ANSI-C $'...' honors backslash escapes "
+        '(n, t, r, backslash, and quote)', () {
+      final config = CurlUtils.parse(
+        r'''curl https://api.dev -d $'line1\nline2\ttab\rcr\\slash\"quote' ''',
+        id: 'a',
+      );
+      expect(config!.body, 'line1\nline2\ttab\rcr\\slash"quote');
+    });
 
     test(r"ANSI-C $'...' keeps unknown escapes verbatim (e.g. \q)", () {
       final config = CurlUtils.parse(
@@ -469,10 +454,7 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
     });
 
     test('method is clamped to a supported method (HttpMethods.all)', () {
-      final config = CurlUtils.parse(
-        'curl -X PATCH https://api.dev',
-        id: 'a',
-      );
+      final config = CurlUtils.parse('curl -X PATCH https://api.dev', id: 'a');
       expect(config!.method, 'PATCH');
     });
 
@@ -530,18 +512,15 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
 
     // ---- F1: value-taking flags whose argument stole the URL slot ----
 
-    test(
-      '--oauth2-bearer consumes its token — the JWT (domain-ish a.b.c '
-      'shape) is not mistaken for the URL',
-      () {
-        final config = CurlUtils.parse(
-          'curl --oauth2-bearer eyJhbG.ciOiJI.xxx https://api.example.com/v1',
-          id: 'a',
-        )!;
-        expect(config.url, 'https://api.example.com/v1');
-        expect(config.method, 'GET');
-      },
-    );
+    test('--oauth2-bearer consumes its token — the JWT (domain-ish a.b.c '
+        'shape) is not mistaken for the URL', () {
+      final config = CurlUtils.parse(
+        'curl --oauth2-bearer eyJhbG.ciOiJI.xxx https://api.example.com/v1',
+        id: 'a',
+      )!;
+      expect(config.url, 'https://api.example.com/v1');
+      expect(config.method, 'GET');
+    });
 
     test('newly covered value-taking flags consume their values', () {
       const commands = [
@@ -565,41 +544,32 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
       }
     });
 
-    test(
-      'after an UNKNOWN flag, a bare domain token is not trusted as the '
-      'URL — the schemed token wins',
-      () {
-        // `--future-token-flag` isn't modeled; it might be value-taking and
-        // its value looks domain-ish. The real URL carries a scheme, so it
-        // is still recognized.
-        final config = CurlUtils.parse(
-          'curl --future-token-flag abc.def.ghi https://api.dev/real',
-          id: 'a',
-        )!;
-        expect(config.url, 'https://api.dev/real');
-      },
-    );
+    test('after an UNKNOWN flag, a bare domain token is not trusted as the '
+        'URL — the schemed token wins', () {
+      // `--future-token-flag` isn't modeled; it might be value-taking and
+      // its value looks domain-ish. The real URL carries a scheme, so it
+      // is still recognized.
+      final config = CurlUtils.parse(
+        'curl --future-token-flag abc.def.ghi https://api.dev/real',
+        id: 'a',
+      )!;
+      expect(config.url, 'https://api.dev/real');
+    });
 
-    test(
-      'localhost URLs are still accepted after an unknown flag '
-      '(explicit-scheme guard exempts the localhost prefix)',
-      () {
-        final config = CurlUtils.parse(
-          'curl --future-flag localhost:8080/x',
-          id: 'a',
-        )!;
-        expect(config.url, 'localhost:8080/x');
-      },
-    );
+    test('localhost URLs are still accepted after an unknown flag '
+        '(explicit-scheme guard exempts the localhost prefix)', () {
+      final config = CurlUtils.parse(
+        'curl --future-flag localhost:8080/x',
+        id: 'a',
+      )!;
+      expect(config.url, 'localhost:8080/x');
+    });
 
-    test(
-      'known boolean flags do not engage the strict-URL guard — bare '
-      'domain still accepted',
-      () {
-        final config = CurlUtils.parse('curl -sL example.com/api', id: 'a')!;
-        expect(config.url, 'example.com/api');
-      },
-    );
+    test('known boolean flags do not engage the strict-URL guard — bare '
+        'domain still accepted', () {
+      final config = CurlUtils.parse('curl -sL example.com/api', id: 'a')!;
+      expect(config.url, 'example.com/api');
+    });
 
     test(
       'unknown flag + bare-domain-only command yields null (deliberate)',
@@ -642,10 +612,7 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
     // ---- F3: short bundles with a trailing value-taking letter ----
 
     test('-sX POST bundle: boolean prefix split off, X takes next token', () {
-      final config = CurlUtils.parse(
-        'curl -sX POST https://api.dev',
-        id: 'a',
-      )!;
+      final config = CurlUtils.parse('curl -sX POST https://api.dev', id: 'a')!;
       expect(config.method, 'POST');
       expect(config.url, 'https://api.dev');
     });
@@ -700,48 +667,36 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
       expect(config.url, 'https://x');
     });
 
-    test(
-      '-Gd bundle: d takes the next token and -G folds it into the query, '
-      'matching -G -d',
-      () {
-        final config = CurlUtils.parse("curl -Gd 'a=1' https://x", id: 'a')!;
-        expect(config.method, 'GET');
-        expect(config.url, 'https://x?a=1');
-        expect(config.body, isEmpty);
-      },
-    );
+    test('-Gd bundle: d takes the next token and -G folds it into the query, '
+        'matching -G -d', () {
+      final config = CurlUtils.parse("curl -Gd 'a=1' https://x", id: 'a')!;
+      expect(config.method, 'GET');
+      expect(config.url, 'https://x?a=1');
+      expect(config.body, isEmpty);
+    });
 
-    test(
-      'a bundle containing an unknown letter stays ONE unknown flag '
-      '(no partial expansion; scheme guard engaged)',
-      () {
-        // `M` is not a modeled/ignored/value-taking letter, so `-sMx` must
-        // NOT expand into `-s -M -x` (the trailing -x would swallow the next
-        // token). It reads as one unknown boolean-ish flag: the next token
-        // is not consumed, and the URL scheme guard engages — a schemed URL
-        // still imports, a bare domain no longer does.
-        final schemed = CurlUtils.parse(
-          'curl -sMx https://api.dev/x',
-          id: 'a',
-        )!;
-        expect(schemed.url, 'https://api.dev/x');
-        expect(CurlUtils.parse('curl -sMx example.com', id: 'b'), isNull);
-      },
-    );
+    test('a bundle containing an unknown letter stays ONE unknown flag '
+        '(no partial expansion; scheme guard engaged)', () {
+      // `M` is not a modeled/ignored/value-taking letter, so `-sMx` must
+      // NOT expand into `-s -M -x` (the trailing -x would swallow the next
+      // token). It reads as one unknown boolean-ish flag: the next token
+      // is not consumed, and the URL scheme guard engages — a schemed URL
+      // still imports, a bare domain no longer does.
+      final schemed = CurlUtils.parse('curl -sMx https://api.dev/x', id: 'a')!;
+      expect(schemed.url, 'https://api.dev/x');
+      expect(CurlUtils.parse('curl -sMx example.com', id: 'b'), isNull);
+    });
 
-    test(
-      '-sZx bundle: every letter is known (-Z --parallel is an ignored '
-      'boolean), so the trailing -x consumes the next token as its proxy '
-      'value — unchanged from the old scan',
-      () {
-        final config = CurlUtils.parse(
-          'curl -sZx proxy.local:8080 https://api.dev/x',
-          id: 'a',
-        )!;
-        expect(config.url, 'https://api.dev/x');
-        expect(config.method, 'GET');
-      },
-    );
+    test('-sZx bundle: every letter is known (-Z --parallel is an ignored '
+        'boolean), so the trailing -x consumes the next token as its proxy '
+        'value — unchanged from the old scan', () {
+      final config = CurlUtils.parse(
+        'curl -sZx proxy.local:8080 https://api.dev/x',
+        id: 'a',
+      )!;
+      expect(config.url, 'https://api.dev/x');
+      expect(config.method, 'GET');
+    });
 
     // ---- F4: --json (curl >= 7.82) ----
 

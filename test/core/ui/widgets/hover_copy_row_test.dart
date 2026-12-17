@@ -2,11 +2,11 @@
 // tapping it must copy `value` to the clipboard and show the 'Value copied'
 // snackbar, and the icon must hide again once the pointer leaves.
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 
 void main() {
@@ -80,10 +80,7 @@ void main() {
     addTearDown(gesture.removePointer);
     await gesture.moveTo(tester.getCenter(find.byType(HoverCopyRow)));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('row_copy_value_button')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('row_copy_value_button')), findsOneWidget);
 
     // Move well outside the row's bounds — the Scaffold has no AppBar, so
     // the row's rect starts at Offset.zero itself; moving back to

@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:patrol_finders/patrol_finders.dart';
@@ -61,13 +61,11 @@ void main() {
     await $(const ValueKey('media_preview_csv')).waitUntilVisible();
 
     // The PREVIEW/RAW toggle switches to the binary card without crashing.
-    await $(
-      const ValueKey('media_toggle_RAW'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('media_toggle_RAW'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
     await pumpFrames($);
-    await $(
-      const ValueKey('media_toggle_PREVIEW'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('media_toggle_PREVIEW'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
     await pumpFrames($);
     await $(const ValueKey('media_preview_csv')).waitUntilVisible();
   });

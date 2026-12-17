@@ -10,13 +10,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -41,24 +41,26 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class MockCollectionsRepository extends Mock implements CollectionsRepository {}
+import '../../../../support/test_file_picker.dart';
+
+class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
 class MockWorkspaceDataSource extends Mock
-    implements WorkspaceCollectionsDataSource {}
+    implements WorkspaceCollectionsDataSource;
 
-class MockReviewService extends Mock implements ReviewService {}
+class MockReviewService extends Mock implements ReviewService;
 
-class MockNetworkService extends Mock implements NetworkService {}
+class MockNetworkService extends Mock implements NetworkService;
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 class MockEnvironmentsBloc
     extends MockBloc<EnvironmentsEvent, EnvironmentsState>
-    implements EnvironmentsBloc {}
+    implements EnvironmentsBloc;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
 HttpRequestTabEntity _tab(String tabId, {String? linkedNodeId}) =>
     HttpRequestTabEntity(
@@ -70,6 +72,7 @@ HttpRequestTabEntity _tab(String tabId, {String? linkedNodeId}) =>
 TabsState _stateWith(HttpRequestTabEntity tab) => TabsState(tabs: [tab]);
 
 void main() {
+  installTestFilePicker();
   late MockCollectionsRepository repo;
 
   setUpAll(() {
@@ -97,18 +100,16 @@ void main() {
     TabsState tabsInitial = const TabsState(),
     List<TabsState> tabsStates = const [],
   }) {
-    when(() => tabs.state).thenReturn(
-      tabsStates.isNotEmpty ? tabsStates.last : tabsInitial,
-    );
+    when(() => tabs.state)
+        .thenReturn(tabsStates.isNotEmpty ? tabsStates.last : tabsInitial);
     whenListen(
       tabs,
       Stream<TabsState>.fromIterable(tabsStates),
       initialState: tabsInitial,
     );
     final settings = MockSettingsBloc();
-    when(() => settings.state).thenReturn(
-      const SettingsState(settings: SettingsEntity()),
-    );
+    when(() => settings.state)
+        .thenReturn(const SettingsState(settings: SettingsEntity()));
     when(() => settings.stream).thenAnswer((_) => const Stream.empty());
     final environments = MockEnvironmentsBloc();
     whenListen(
@@ -554,9 +555,7 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-    gate.complete(const [
-      CollectionNodeEntity(id: 'F', name: 'Loaded'),
-    ]);
+    gate.complete(const [CollectionNodeEntity(id: 'F', name: 'Loaded')]);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -633,54 +632,53 @@ void main() {
     expect(find.text('InsideReq'), findsNothing);
   });
 
-  testWidgets(
-    'dropping a node on the list-level target moves it to the root',
-    (tester) async {
-      final bloc = build();
-      addTearDown(bloc.close);
-      final tabs = MockTabsBloc();
-      addTearDown(tabs.close);
+  testWidgets('dropping a node on the list-level target moves it to the root', (
+    tester,
+  ) async {
+    final bloc = build();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
 
-      const child = CollectionNodeEntity(
-        id: 'C6',
-        name: 'NestedReq',
-        isFolder: false,
-        config: HttpRequestConfigEntity(id: 'C6'),
-      );
-      const folder = CollectionNodeEntity(
-        id: 'F6',
-        name: 'HoldingFolder',
-        children: [child],
-      );
+    const child = CollectionNodeEntity(
+      id: 'C6',
+      name: 'NestedReq',
+      isFolder: false,
+      config: HttpRequestConfigEntity(id: 'C6'),
+    );
+    const folder = CollectionNodeEntity(
+      id: 'F6',
+      name: 'HoldingFolder',
+      children: [child],
+    );
 
-      bloc.add(const ReplaceCollections([folder]));
-      await bloc.stream.first;
+    bloc.add(const ReplaceCollections([folder]));
+    await bloc.stream.first;
 
-      await tester.pumpWidget(host(bloc, tabs));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(host(bloc, tabs));
+    await tester.pumpAndSettle();
 
-      // The list-level root drop target is the outermost DragTarget (the
-      // rows' own targets are its descendants).
-      final rootTarget = tester.widget<DragTarget<NodeDragData>>(
-        find.byType(DragTarget<NodeDragData>).first,
-      );
-      rootTarget.onAcceptWithDetails!(
-        DragTargetDetails<NodeDragData>(
-          data: const NodeDragData('C6'),
-          offset: Offset.zero,
-        ),
-      );
-      await tester.pumpAndSettle();
+    // The list-level root drop target is the outermost DragTarget (the
+    // rows' own targets are its descendants).
+    final rootTarget = tester.widget<DragTarget<NodeDragData>>(
+      find.byType(DragTarget<NodeDragData>).first,
+    );
+    rootTarget.onAcceptWithDetails!(
+      DragTargetDetails<NodeDragData>(
+        data: const NodeDragData('C6'),
+        offset: Offset.zero,
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      expect(
-        bloc.state.collections.map((n) => n.id),
-        containsAll(<String>['F6', 'C6']),
-        reason: 'the nested request should now sit at the root',
-      );
-      final holding = bloc.state.collections.firstWhere((n) => n.id == 'F6');
-      expect(holding.children, isEmpty);
-    },
-  );
+    expect(
+      bloc.state.collections.map((n) => n.id),
+      containsAll(<String>['F6', 'C6']),
+      reason: 'the nested request should now sit at the root',
+    );
+    final holding = bloc.state.collections.firstWhere((n) => n.id == 'F6');
+    expect(holding.children, isEmpty);
+  });
 
   testWidgets(
     'FROM POSTMAN imports a collection with empty script placeholders',
@@ -713,21 +711,20 @@ void main() {
         }),
       );
       const channel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        (call) async {
-          if (call.method != 'custom') return null;
-          return [
-            {
-              'path': null,
-              'name': 'imported.postman_collection.json',
-              'bytes': fileBytes,
-              'size': fileBytes.length,
-              'identifier': null,
-            },
-          ];
-        },
-      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method != 'custom') return null;
+        return [
+          {
+            'path': null,
+            'name': 'imported.postman_collection.json',
+            'bytes': fileBytes,
+            'size': fileBytes.length,
+            'identifier': null,
+          },
+        ];
+      });
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           channel,

@@ -4,11 +4,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
@@ -22,7 +22,7 @@ import 'package:getman/l10n/l10n.dart';
 /// (passed in by [show]) and dispatches the existing
 /// [UpdateActiveEnvironmentId] event — no new bloc.
 class QuickEnvSwitcher extends StatefulWidget {
-  const QuickEnvSwitcher({
+  const new({
     required this.environments,
     required this.activeId,
     required this.settingsBloc,
@@ -102,7 +102,7 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
   void _invoke(int index) {
     final row = _rows[index.clamp(0, _rows.length - 1)];
     widget.settingsBloc.add(UpdateActiveEnvironmentId(row.envId));
-    unawaited(Navigator.of(context).maybePop());
+    Navigator.of(context).maybePop();
   }
 
   @override
@@ -149,9 +149,8 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
           child: ValueListenableBuilder<int>(
             valueListenable: _selected,
             builder: (context, selected, _) {
-              final highlight = Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: 0.14);
+              final highlight = Theme.of(context).colorScheme.primary
+                  .withValues(alpha: 0.14);
               return ListView.builder(
                 shrinkWrap: true,
                 itemCount: _rows.length,
@@ -204,21 +203,17 @@ class _QuickEnvSwitcherState extends State<QuickEnvSwitcher> {
 /// saved environment. A small union so selection is a single index with no
 /// magic-string sentinels in the keyboard code.
 class _EnvRow {
-  const _EnvRow({
-    required this.label,
-    required this.envId,
-    required this.isActive,
-  });
+  const new({required this.label, required this.envId, required this.isActive});
   final String label;
   final String? envId;
   final bool isActive;
 }
 
 class _MoveSelectionIntent extends Intent {
-  const _MoveSelectionIntent(this.delta);
+  const new(this.delta);
   final int delta;
 }
 
 class _RunSelectionIntent extends Intent {
-  const _RunSelectionIntent();
+  const new();
 }

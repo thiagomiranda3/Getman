@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
@@ -12,9 +13,9 @@ void main() {
   group('PostmanCollectionMapper.toJson', () {
     test('emits v2.1 schema and collection name', () {
       const root = CollectionNodeEntity(id: 'root', name: 'My API');
-      final decoded =
-          jsonDecode(PostmanCollectionMapper.toJson(root))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanCollectionMapper.toJson(root),
+      ) as Map<String, dynamic>;
       final info = decoded['info'] as Map<String, dynamic>;
       expect(info['name'], 'My API');
       expect(info['schema'], contains('v2.1'));
@@ -37,9 +38,9 @@ void main() {
         name: 'API',
         children: [child],
       );
-      final decoded =
-          jsonDecode(PostmanCollectionMapper.toJson(root))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanCollectionMapper.toJson(root),
+      ) as Map<String, dynamic>;
       final items = decoded['item'] as List;
       expect(items, hasLength(1));
       final item = items.first as Map<String, dynamic>;
@@ -65,14 +66,11 @@ void main() {
         id: 'leaf',
         name: 'Dup',
         isFolder: false,
-        config: HttpRequestConfigEntity(
-          id: 'cfg',
-          url: 'https://x.y?a=1&a=2',
-        ),
+        config: HttpRequestConfigEntity(id: 'cfg', url: 'https://x.y?a=1&a=2'),
       );
-      final decoded =
-          jsonDecode(PostmanCollectionMapper.toJson(leaf))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanCollectionMapper.toJson(leaf),
+      ) as Map<String, dynamic>;
       final item = (decoded['item'] as List).first as Map<String, dynamic>;
       final request = item['request'] as Map<String, dynamic>;
       final url = request['url'] as Map<String, dynamic>;
@@ -99,9 +97,9 @@ void main() {
           isFolder: false,
           config: config,
         );
-        final decoded =
-            jsonDecode(PostmanCollectionMapper.toJson(leaf))
-                as Map<String, dynamic>;
+        final decoded = jsonDecode(
+          PostmanCollectionMapper.toJson(leaf),
+        ) as Map<String, dynamic>;
         final item = (decoded['item'] as List).first as Map<String, dynamic>;
         final request = item['request'] as Map<String, dynamic>;
         final body = request['body'] as Map<String, dynamic>;
@@ -125,9 +123,9 @@ void main() {
             url: 'https://api.com/x?v=%2520',
           ),
         );
-        final decoded =
-            jsonDecode(PostmanCollectionMapper.toJson(leaf))
-                as Map<String, dynamic>;
+        final decoded = jsonDecode(
+          PostmanCollectionMapper.toJson(leaf),
+        ) as Map<String, dynamic>;
         final item = (decoded['item'] as List).first as Map<String, dynamic>;
         final request = item['request'] as Map<String, dynamic>;
         final url = request['url'] as Map<String, dynamic>;
@@ -149,9 +147,9 @@ void main() {
         name: 'My API',
         description: 'Top-level notes.',
       );
-      final decoded =
-          jsonDecode(PostmanCollectionMapper.toJson(root))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanCollectionMapper.toJson(root),
+      ) as Map<String, dynamic>;
       final info = decoded['info'] as Map<String, dynamic>;
       expect(info['description'], 'Top-level notes.');
     });
@@ -163,9 +161,9 @@ void main() {
         isFolder: false,
         config: HttpRequestConfigEntity(id: 'cfg', url: 'https://example.com'),
       );
-      final decoded =
-          jsonDecode(PostmanCollectionMapper.toJson(leaf))
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        PostmanCollectionMapper.toJson(leaf),
+      ) as Map<String, dynamic>;
       final items = decoded['item'] as List;
       expect(items, hasLength(1));
       expect((items.first as Map)['name'], 'Ping');
@@ -188,9 +186,9 @@ void main() {
             ],
           ),
         );
-        final decoded =
-            jsonDecode(PostmanCollectionMapper.toJson(leaf))
-                as Map<String, dynamic>;
+        final decoded = jsonDecode(
+          PostmanCollectionMapper.toJson(leaf),
+        ) as Map<String, dynamic>;
         final item = (decoded['item'] as List).first as Map<String, dynamic>;
         final request = item['request'] as Map<String, dynamic>;
 
@@ -243,41 +241,39 @@ void main() {
       },
     );
 
-    test(
-      'a later ENABLED duplicate header clears an earlier occurrence’s '
-      'disabled flag (parked-variant-above-live Postman pattern)',
-      () {
-        final source = jsonEncode({
-          'info': {
-            'name': 'dup',
-            'schema':
-                'https://schema.getpostman.com/json/collection/v2.1.0/'
-                'collection.json',
-          },
-          'item': [
-            {
-              'name': 'req',
-              'request': {
-                'method': 'GET',
-                'url': {'raw': 'https://x.y/a'},
-                'header': [
-                  {'key': 'X-Trace', 'value': 'off', 'disabled': true},
-                  {'key': 'X-Trace', 'value': 'on'},
-                ],
-              },
+    test('a later ENABLED duplicate header clears an earlier occurrence’s '
+        'disabled flag (parked-variant-above-live Postman pattern)', () {
+      final source = jsonEncode({
+        'info': {
+          'name': 'dup',
+          'schema':
+              'https://schema.getpostman.com/json/collection/v2.1.0/'
+              'collection.json',
+        },
+        'item': [
+          {
+            'name': 'req',
+            'request': {
+              'method': 'GET',
+              'url': {'raw': 'https://x.y/a'},
+              'header': [
+                {'key': 'X-Trace', 'value': 'off', 'disabled': true},
+                {'key': 'X-Trace', 'value': 'on'},
+              ],
             },
-          ],
-        });
-        final config = PostmanCollectionMapper.fromJson(
-          source,
-        ).children.first.config!;
-        // The surviving (last) value is the enabled one — it must not
-        // inherit the earlier row's disabled mark, or the header is
-        // silently never sent.
-        expect(config.headers, {'X-Trace': 'on'});
-        expect(config.disabledHeaderKeys, isEmpty);
-      },
-    );
+          },
+        ],
+      });
+      final config = PostmanCollectionMapper.fromJson(source)
+          .children
+          .first
+          .config!;
+      // The surviving (last) value is the enabled one — it must not
+      // inherit the earlier row's disabled mark, or the header is
+      // silently never sent.
+      expect(config.headers, {'X-Trace': 'on'});
+      expect(config.disabledHeaderKeys, isEmpty);
+    });
 
     test(
       'tied rowIndexes export in stable (non-reversed) order (Finding 1)',
@@ -295,9 +291,9 @@ void main() {
             ],
           ),
         );
-        final decoded =
-            jsonDecode(PostmanCollectionMapper.toJson(leaf))
-                as Map<String, dynamic>;
+        final decoded = jsonDecode(
+          PostmanCollectionMapper.toJson(leaf),
+        ) as Map<String, dynamic>;
         final item = (decoded['item'] as List).first as Map<String, dynamic>;
         final request = item['request'] as Map<String, dynamic>;
         final query = (request['url'] as Map<String, dynamic>)['query'] as List;
@@ -313,94 +309,89 @@ void main() {
       },
     );
 
-    test(
-      'display order is round-trip lossless for tied rowIndexes '
-      '(Finding 1)',
-      () {
-        const originalParams = [
-          QueryParamEntity(key: 'a', value: '1'),
-          QueryParamEntity(key: 'b', value: '2'),
-          QueryParamEntity(key: 'c', value: '3'),
-          QueryParamEntity(key: 'd', value: '4'),
-          QueryParamEntity(key: 'e', value: '5'),
-        ];
-        const originalParked = [
-          ParkedParamEntity(key: 'p1', value: '10', rowIndex: 1),
-          ParkedParamEntity(key: 'p2', value: '20', rowIndex: 1),
-        ];
-        const leaf = CollectionNodeEntity(
-          id: 'leaf',
-          name: 'Tied',
-          isFolder: false,
-          config: HttpRequestConfigEntity(
-            id: 'cfg',
-            url: 'https://x.y?a=1&b=2&c=3&d=4&e=5',
-            disabledParams: originalParked,
-          ),
-        );
-        final back = PostmanCollectionMapper.fromJson(
-          PostmanCollectionMapper.toJson(leaf),
-        ).children.first.config!;
+    test('display order is round-trip lossless for tied rowIndexes '
+        '(Finding 1)', () {
+      const originalParams = [
+        QueryParamEntity(key: 'a', value: '1'),
+        QueryParamEntity(key: 'b', value: '2'),
+        QueryParamEntity(key: 'c', value: '3'),
+        QueryParamEntity(key: 'd', value: '4'),
+        QueryParamEntity(key: 'e', value: '5'),
+      ];
+      const originalParked = [
+        ParkedParamEntity(key: 'p1', value: '10', rowIndex: 1),
+        ParkedParamEntity(key: 'p2', value: '20', rowIndex: 1),
+      ];
+      const leaf = CollectionNodeEntity(
+        id: 'leaf',
+        name: 'Tied',
+        isFolder: false,
+        config: HttpRequestConfigEntity(
+          id: 'cfg',
+          url: 'https://x.y?a=1&b=2&c=3&d=4&e=5',
+          disabledParams: originalParked,
+        ),
+      );
+      final back = PostmanCollectionMapper.fromJson(
+        PostmanCollectionMapper.toJson(leaf),
+      ).children.first.config!;
 
-        final originalDisplay = ParamRowComposer.compose(
-          params: originalParams,
-          parked: originalParked,
-        );
-        final importedDisplay = ParamRowComposer.compose(
-          params: back.params,
-          parked: back.disabledParams,
-        );
+      final originalDisplay = ParamRowComposer.compose(
+        params: originalParams,
+        parked: originalParked,
+      );
+      final importedDisplay = ParamRowComposer.compose(
+        params: back.params,
+        parked: back.disabledParams,
+      );
 
-        expect(
-          importedDisplay,
-          originalDisplay,
-          reason:
-              'raw rowIndex values may legitimately differ across the '
-              'round trip (1,1 -> 1,2) — display order/content is the '
-              'actual invariant',
-        );
-      },
-    );
+      expect(
+        importedDisplay,
+        originalDisplay,
+        reason:
+            'raw rowIndex values may legitimately differ across the '
+            'round trip (1,1 -> 1,2) — display order/content is the '
+            'actual invariant',
+      );
+    });
 
-    test(
-      'duplicate key with one occurrence disabled exports and round-trips '
-      'in place (Finding 1)',
-      () {
-        const leaf = CollectionNodeEntity(
-          id: 'leaf',
-          name: 'DupDisabled',
-          isFolder: false,
-          config: HttpRequestConfigEntity(
-            id: 'cfg',
-            url: 'https://x.y?a=1&a=2',
-            disabledParams: [
-              ParkedParamEntity(key: 'a', value: '3', rowIndex: 1),
-            ],
-          ),
-        );
-        final exportedJson = PostmanCollectionMapper.toJson(leaf);
-        final decoded = jsonDecode(exportedJson) as Map<String, dynamic>;
-        final item = (decoded['item'] as List).first as Map<String, dynamic>;
-        final request = item['request'] as Map<String, dynamic>;
-        final query = (request['url'] as Map<String, dynamic>)['query'] as List;
-        expect(query, [
-          {'key': 'a', 'value': '1'},
-          {'key': 'a', 'value': '3', 'disabled': true},
-          {'key': 'a', 'value': '2'},
-        ]);
+    test('duplicate key with one occurrence disabled exports and round-trips '
+        'in place (Finding 1)', () {
+      const leaf = CollectionNodeEntity(
+        id: 'leaf',
+        name: 'DupDisabled',
+        isFolder: false,
+        config: HttpRequestConfigEntity(
+          id: 'cfg',
+          url: 'https://x.y?a=1&a=2',
+          disabledParams: [
+            ParkedParamEntity(key: 'a', value: '3', rowIndex: 1),
+          ],
+        ),
+      );
+      final exportedJson = PostmanCollectionMapper.toJson(leaf);
+      final decoded = jsonDecode(exportedJson) as Map<String, dynamic>;
+      final item = (decoded['item'] as List).first as Map<String, dynamic>;
+      final request = item['request'] as Map<String, dynamic>;
+      final query = (request['url'] as Map<String, dynamic>)['query'] as List;
+      expect(query, [
+        {'key': 'a', 'value': '1'},
+        {'key': 'a', 'value': '3', 'disabled': true},
+        {'key': 'a', 'value': '2'},
+      ]);
 
-        final back = PostmanCollectionMapper.fromJson(
-          exportedJson,
-        ).children.first.config!;
-        expect(back.params, [
-          const QueryParamEntity(key: 'a', value: '1'),
-          const QueryParamEntity(key: 'a', value: '2'),
-        ]);
-        expect(back.disabledParams, [
-          const ParkedParamEntity(key: 'a', value: '3', rowIndex: 1),
-        ]);
-      },
-    );
+      final back = PostmanCollectionMapper.fromJson(exportedJson)
+          .children
+          .first
+          .config!;
+      expect(back.params, [
+        const QueryParamEntity(key: 'a', value: '1'),
+        const QueryParamEntity(key: 'a', value: '2'),
+      ]);
+      expect(back.disabledParams, [
+        const ParkedParamEntity(key: 'a', value: '3', rowIndex: 1),
+      ]);
+    });
   });
 
   group('PostmanCollectionMapper.fromJson', () {
@@ -446,10 +437,9 @@ void main() {
       expect(leaf.config!.method, 'GET');
       expect(leaf.config!.url, 'https://example.com/a?x=1');
       expect(leaf.config!.headers['X-Test'], 'y');
-      expect(
-        leaf.config!.params,
-        [const QueryParamEntity(key: 'x', value: '1')],
-      );
+      expect(leaf.config!.params, [
+        const QueryParamEntity(key: 'x', value: '1'),
+      ]);
     });
 
     test('accepts url as plain string', () {
@@ -466,11 +456,9 @@ void main() {
       expect(node.children.first.config!.method, 'POST');
     });
 
-    test(
-      'reconstructs a structured url (no raw) with protocol, host, port '
-      'and path',
-      () {
-        const source = '''
+    test('reconstructs a structured url (no raw) with protocol, host, port '
+        'and path', () {
+      const source = '''
 {
   "info": {"name": "S", "schema": "v2.1.0"},
   "item": [
@@ -489,12 +477,12 @@ void main() {
   ]
 }
 ''';
-        final config = PostmanCollectionMapper.fromJson(
-          source,
-        ).children.first.config!;
-        expect(config.url, 'https://api.example.com:8443/v1/users');
-      },
-    );
+      final config = PostmanCollectionMapper.fromJson(source)
+          .children
+          .first
+          .config!;
+      expect(config.url, 'https://api.example.com:8443/v1/users');
+    });
 
     test('defaults to https when a structured url omits the protocol', () {
       const source = '''
@@ -511,9 +499,10 @@ void main() {
   ]
 }
 ''';
-      final config = PostmanCollectionMapper.fromJson(
-        source,
-      ).children.first.config!;
+      final config = PostmanCollectionMapper.fromJson(source)
+          .children
+          .first
+          .config!;
       expect(config.url, 'https://api.example.com/x');
     });
 
@@ -542,9 +531,10 @@ void main() {
   ]
 }
 ''';
-      final config = PostmanCollectionMapper.fromJson(
-        source,
-      ).children.first.config!;
+      final config = PostmanCollectionMapper.fromJson(source)
+          .children
+          .first
+          .config!;
       expect(config.headers, {'A': '1', 'B': '2'});
       expect(config.disabledHeaderKeys, {'B'});
       expect(config.url, 'https://x.y?k1=v1');
@@ -572,14 +562,12 @@ void main() {
   ]
 }
 ''';
-      final config = PostmanCollectionMapper.fromJson(
-        source,
-      ).children.first.config!;
+      final config = PostmanCollectionMapper.fromJson(source)
+          .children
+          .first
+          .config!;
       expect(config.url, 'https://x.y?new=2');
-      expect(
-        config.params,
-        [const QueryParamEntity(key: 'new', value: '2')],
-      );
+      expect(config.params, [const QueryParamEntity(key: 'new', value: '2')]);
     });
 
     test(
@@ -596,9 +584,10 @@ void main() {
             {'name': 'Ping', 'request': 'https://shorthand.example.com/ping'},
           ],
         });
-        final config = PostmanCollectionMapper.fromJson(
-          source,
-        ).children.single.config!;
+        final config = PostmanCollectionMapper.fromJson(source)
+            .children
+            .single
+            .config!;
         expect(
           config.url,
           'https://shorthand.example.com/ping',
@@ -610,102 +599,94 @@ void main() {
       },
     );
 
-    test(
-      'coerces numeric names instead of aborting the whole import (F2)',
-      () {
-        final source = jsonEncode({
-          'info': {
-            'name': 123,
-            'schema':
-                'https://schema.getpostman.com/json/collection/v2.1.0/'
-                'collection.json',
+    test('coerces numeric names instead of aborting the whole import (F2)', () {
+      final source = jsonEncode({
+        'info': {
+          'name': 123,
+          'schema':
+              'https://schema.getpostman.com/json/collection/v2.1.0/'
+              'collection.json',
+        },
+        'item': [
+          {
+            'name': 42,
+            'request': {'method': null, 'url': 'https://x.y/a'},
           },
-          'item': [
-            {
-              'name': 42,
-              'request': {'method': null, 'url': 'https://x.y/a'},
-            },
-          ],
-        });
-        final node = PostmanCollectionMapper.fromJson(source);
-        expect(node.name, '123');
-        final leaf = node.children.single;
-        expect(leaf.name, '42');
-        expect(leaf.config!.method, 'GET');
-        expect(leaf.config!.url, 'https://x.y/a');
-      },
-    );
+        ],
+      });
+      final node = PostmanCollectionMapper.fromJson(source);
+      expect(node.name, '123');
+      final leaf = node.children.single;
+      expect(leaf.name, '42');
+      expect(leaf.config!.method, 'GET');
+      expect(leaf.config!.url, 'https://x.y/a');
+    });
 
-    test(
-      'reads string "true" disabled flags on headers, query, form rows '
-      'and variables (F3)',
-      () {
-        final source = jsonEncode({
-          'info': {
-            'name': 'S',
-            'schema':
-                'https://schema.getpostman.com/json/collection/v2.1.0/'
-                'collection.json',
-          },
-          'variable': [
-            {'key': 'off', 'value': '1', 'disabled': 'true'},
-            {'key': 'on', 'value': '2'},
-          ],
-          'item': [
-            {
-              'name': 'R',
-              'request': {
-                'method': 'POST',
-                'header': [
-                  {'key': 'A', 'value': '1', 'disabled': 'true'},
-                  {'key': 'B', 'value': '2'},
+    test('reads string "true" disabled flags on headers, query, form rows '
+        'and variables (F3)', () {
+      final source = jsonEncode({
+        'info': {
+          'name': 'S',
+          'schema':
+              'https://schema.getpostman.com/json/collection/v2.1.0/'
+              'collection.json',
+        },
+        'variable': [
+          {'key': 'off', 'value': '1', 'disabled': 'true'},
+          {'key': 'on', 'value': '2'},
+        ],
+        'item': [
+          {
+            'name': 'R',
+            'request': {
+              'method': 'POST',
+              'header': [
+                {'key': 'A', 'value': '1', 'disabled': 'true'},
+                {'key': 'B', 'value': '2'},
+              ],
+              'url': {
+                'raw': 'https://x.y?k1=v1&k2=v2',
+                'query': [
+                  {'key': 'k1', 'value': 'v1', 'disabled': 'true'},
+                  {'key': 'k2', 'value': 'v2'},
                 ],
-                'url': {
-                  'raw': 'https://x.y?k1=v1&k2=v2',
-                  'query': [
-                    {'key': 'k1', 'value': 'v1', 'disabled': 'true'},
-                    {'key': 'k2', 'value': 'v2'},
-                  ],
-                },
-                'body': {
-                  'mode': 'formdata',
-                  'formdata': [
-                    {
-                      'key': 'skip',
-                      'type': 'text',
-                      'value': 'x',
-                      'disabled': 'true',
-                    },
-                    {'key': 'keep', 'type': 'text', 'value': 'y'},
-                  ],
-                },
+              },
+              'body': {
+                'mode': 'formdata',
+                'formdata': [
+                  {
+                    'key': 'skip',
+                    'type': 'text',
+                    'value': 'x',
+                    'disabled': 'true',
+                  },
+                  {'key': 'keep', 'type': 'text', 'value': 'y'},
+                ],
               },
             },
-          ],
-        });
-        final node = PostmanCollectionMapper.fromJson(source);
-        expect(
-          node.variables,
-          {'on': '2'},
-          reason: 'a variable disabled with the string "true" must not load',
-        );
-        final config = node.children.single.config!;
-        expect(
-          config.disabledHeaderKeys,
-          {'A'},
-          reason:
-              'a header disabled with the string "true" must not import '
-              'as enabled and get sent',
-        );
-        expect(config.url, 'https://x.y?k2=v2');
-        expect(config.disabledParams, [
-          const ParkedParamEntity(key: 'k1', value: 'v1', rowIndex: 0),
-        ]);
-        expect(config.formFields, [
-          const MultipartFieldEntity(name: 'keep', value: 'y'),
-        ]);
-      },
-    );
+          },
+        ],
+      });
+      final node = PostmanCollectionMapper.fromJson(source);
+      expect(node.variables, {
+        'on': '2',
+      }, reason: 'a variable disabled with the string "true" must not load');
+      final config = node.children.single.config!;
+      expect(
+        config.disabledHeaderKeys,
+        {'A'},
+        reason:
+            'a header disabled with the string "true" must not import '
+            'as enabled and get sent',
+      );
+      expect(config.url, 'https://x.y?k2=v2');
+      expect(config.disabledParams, [
+        const ParkedParamEntity(key: 'k1', value: 'v1', rowIndex: 0),
+      ]);
+      expect(config.formFields, [
+        const MultipartFieldEntity(name: 'keep', value: 'y'),
+      ]);
+    });
 
     test('throws FormatException on malformed JSON', () {
       expect(
@@ -835,17 +816,13 @@ void main() {
 
     test('urlencoded / formdata / file / graphql get their defaults', () {
       expect(
-        import({
-          'mode': 'urlencoded',
-          'urlencoded': <Object>[],
-        }).headers['Content-Type'],
+        import({'mode': 'urlencoded', 'urlencoded': <Object>[]})
+            .headers['Content-Type'],
         'application/x-www-form-urlencoded',
       );
       expect(
-        import({
-          'mode': 'formdata',
-          'formdata': <Object>[],
-        }).headers['Content-Type'],
+        import({'mode': 'formdata', 'formdata': <Object>[]})
+            .headers['Content-Type'],
         'multipart/form-data',
       );
       expect(

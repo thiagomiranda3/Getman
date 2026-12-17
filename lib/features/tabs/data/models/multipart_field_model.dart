@@ -11,7 +11,7 @@ part 'multipart_field_model.g.dart';
 /// history, collections, and tabs automatically.
 @HiveType(typeId: 5)
 class MultipartFieldModel extends HiveObject {
-  MultipartFieldModel({
+  new({
     required this.name,
     this.value = '',
     this.isFile = false,
@@ -19,14 +19,13 @@ class MultipartFieldModel extends HiveObject {
     this.contentType,
   });
 
-  factory MultipartFieldModel.fromEntity(MultipartFieldEntity e) =>
-      MultipartFieldModel(
-        name: e.name,
-        value: e.value,
-        isFile: e.isFile,
-        filePath: e.filePath,
-        contentType: e.contentType,
-      );
+  factory fromEntity(MultipartFieldEntity e) => MultipartFieldModel(
+    name: e.name,
+    value: e.value,
+    isFile: e.isFile,
+    filePath: e.filePath,
+    contentType: e.contentType,
+  );
   @HiveField(0)
   String name;
 

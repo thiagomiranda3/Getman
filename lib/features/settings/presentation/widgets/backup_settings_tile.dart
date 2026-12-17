@@ -3,9 +3,9 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -17,7 +17,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class BackupSettingsTile extends StatefulWidget {
-  const BackupSettingsTile({super.key});
+  const new({super.key});
   @override
   State<BackupSettingsTile> createState() => _BackupSettingsTileState();
 }
@@ -63,14 +63,13 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
   }
 
   Future<void> _restore(BackupRepository backups) async {
-    final selected = await FilePicker.pickFiles(
-      withData: true,
+    final selected = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['getman'],
     );
     if (selected == null || !mounted) return;
-    final file = selected.files.single.bytes;
-    if (file == null) throw const FormatException();
+    final file = await selected.readAsBytes();
+    if (!mounted) return;
     final password = await _password(create: false);
     if (!mounted || password == null) return;
     var confirmed = false;
@@ -153,7 +152,7 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
 }
 
 class _PasswordDialog extends StatefulWidget {
-  const _PasswordDialog({required this.create});
+  const new({required this.create});
   final bool create;
   @override
   State<_PasswordDialog> createState() => _PasswordDialogState();

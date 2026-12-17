@@ -14,7 +14,7 @@ import 'package:getman/features/tabs/data/repositories/oauth2_repository_impl.da
 import 'package:getman/features/tabs/data/repositories/tabs_repository_impl.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _Local extends Mock implements TabsLocalDataSource {}
+class _Local extends Mock implements TabsLocalDataSource;
 
 void main() {
   late HttpServer server;

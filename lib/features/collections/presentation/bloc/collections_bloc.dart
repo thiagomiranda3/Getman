@@ -32,7 +32,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_state.
 import 'package:uuid/uuid.dart';
 
 class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
-  CollectionsBloc({
+  new({
     required this._getCollectionsUseCase,
     required this._saveCollectionsUseCase,
     this._library,
@@ -180,7 +180,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   @override
   Future<void> close() async {
     await _flush();
-    return super.close();
+    return await super.close();
   }
 
   /// Persists a pending debounced tree save NOW. Called by `ExitFlushGuard`
@@ -555,9 +555,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   /// recency (Dart maps are insertion-ordered), and the oldest entries are
   /// evicted past [_localOnlyStoreCap].
   void _harvestLocalOnly() {
-    final harvested = CollectionsTreeHelper.harvestLocalOnly(
-      state.collections,
-    );
+    final harvested = CollectionsTreeHelper.harvestLocalOnly(state.collections);
     for (final entry in harvested.entries) {
       _localOnlyStore
         ..remove(entry.key)

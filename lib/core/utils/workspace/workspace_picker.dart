@@ -14,13 +14,14 @@ import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
 Future<WorkspaceLocation?> pickWorkspaceDirectory() async {
   if (kIsWeb) return null;
   if (WorkspaceBookmarks.supported) {
-    return WorkspaceBookmarks.pickDirectory();
+    return await WorkspaceBookmarks.pickDirectory();
   }
   try {
-    final path = await FilePicker.getDirectoryPath(
+    final uri = await FilePicker.pickDirectory(
       dialogTitle: 'Choose workspace folder',
     );
-    return path == null ? null : WorkspaceLocation(path);
+    if (uri == null || uri.scheme != 'file') return null;
+    return WorkspaceLocation(uri.toFilePath());
   } on Object catch (e) {
     debugPrint('Workspace picker failed: $e');
     return null;

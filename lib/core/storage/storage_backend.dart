@@ -134,14 +134,13 @@ class StorageBackend {
       case StorageOperation.libraryGet:
         return Hive.box<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1');
       case StorageOperation.libraryPut:
-        await Hive.box<dynamic>(
-          HiveBoxes.tabsMeta,
-        ).put('editor_library_v1', args! as String);
+        await Hive.box<dynamic>(HiveBoxes.tabsMeta)
+            .put('editor_library_v1', args! as String);
         return null;
       case StorageOperation.backupApply:
-        return BackupCodec.read(args! as Uint8List, apply: true);
+        return await BackupCodec.read(args! as Uint8List, apply: true);
       case StorageOperation.revisions:
-        return journal.revisions(args! as String);
+        return await journal.revisions(args! as String);
       case StorageOperation.checkpoint:
         final (config, name) = args! as (HttpRequestConfigEntity, String?);
         await journal.checkpoint(config, name: name);
@@ -150,13 +149,13 @@ class StorageBackend {
         await journal.clearRevisions(args! as String);
         return null;
       case StorageOperation.baseline:
-        return journal.baseline(args! as String);
+        return await journal.baseline(args! as String);
       case StorageOperation.setBaseline:
         final (id, response) = args! as (String, HttpResponseEntity?);
         await journal.setBaseline(id, response);
         return null;
       case StorageOperation.tabsGet:
-        return tabs.getTabs();
+        return await tabs.getTabs();
       case StorageOperation.tabsSave:
         await tabs.saveTabs(args! as List<HttpRequestTabEntity>);
         return null;
@@ -170,9 +169,9 @@ class StorageBackend {
         await tabs.saveTabOrder(args! as List<String>);
         return null;
       case StorageOperation.panelsGet:
-        return tabs.getPanels();
+        return await tabs.getPanels();
       case StorageOperation.panelActive:
-        return tabs.getActivePanelId();
+        return await tabs.getActivePanelId();
       case StorageOperation.panelPut:
         final (id, name, ids, active) =
             args! as (String, String, List<String>, String);
@@ -195,7 +194,7 @@ class StorageBackend {
         );
         return null;
       case StorageOperation.collectionsGet:
-        return collections.getCollections();
+        return await collections.getCollections();
       case StorageOperation.collectionsSave:
         await collections.saveCollections(args! as List<CollectionNodeEntity>);
         return null;
@@ -217,7 +216,7 @@ class StorageBackend {
         );
         return null;
       case StorageOperation.environmentsGet:
-        return environments.getEnvironments();
+        return await environments.getEnvironments();
       case StorageOperation.environmentPut:
         await environments.putEnvironment(args! as EnvironmentEntity);
         return null;
@@ -259,7 +258,7 @@ class StorageBackend {
         await dictionary.recordUsage(args! as Map<String, int>);
         return dictionary.entries;
       case StorageOperation.trustCheck:
-        return trust.isTrusted(
+        return await trust.isTrusted(
           (args! as (String, RequestScripts)).$1,
           (args as (String, RequestScripts)).$2,
         );

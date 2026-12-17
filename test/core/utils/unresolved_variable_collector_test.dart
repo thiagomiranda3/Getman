@@ -99,11 +99,9 @@ void main() {
 
   test('scans a raw body; skips none/urlencoded/multipart/binary bodies', () {
     const body = '{"account": "{{bvar}}"}';
-    expect(
-      collect(const HttpRequestConfigEntity(id: 'c', body: body)),
-      ['bvar'],
-      reason: 'default bodyType is raw',
-    );
+    expect(collect(const HttpRequestConfigEntity(id: 'c', body: body)), [
+      'bvar',
+    ], reason: 'default bodyType is raw');
     for (final type in [
       BodyType.none,
       BodyType.urlencoded,
@@ -111,9 +109,7 @@ void main() {
       BodyType.binary,
     ]) {
       expect(
-        collect(
-          HttpRequestConfigEntity(id: 'c', body: body, bodyType: type),
-        ),
+        collect(HttpRequestConfigEntity(id: 'c', body: body, bodyType: type)),
         isEmpty,
         reason: '$type body must not be scanned',
       );
@@ -180,24 +176,21 @@ void main() {
     }
   });
 
-  test(
-    'form-field vars dedupe with other sources, first-occurrence order',
-    () {
-      expect(
-        collect(
-          const HttpRequestConfigEntity(
-            id: 'c',
-            url: '{{shared}}/x',
-            bodyType: BodyType.multipart,
-            formFields: [
-              MultipartFieldEntity(name: '{{shared}}', value: '{{fonly}}'),
-            ],
-          ),
+  test('form-field vars dedupe with other sources, first-occurrence order', () {
+    expect(
+      collect(
+        const HttpRequestConfigEntity(
+          id: 'c',
+          url: '{{shared}}/x',
+          bodyType: BodyType.multipart,
+          formFields: [
+            MultipartFieldEntity(name: '{{shared}}', value: '{{fonly}}'),
+          ],
         ),
-        ['shared', 'fonly'],
-      );
-    },
-  );
+      ),
+      ['shared', 'fonly'],
+    );
+  });
 
   test("a binary body's bodyFilePath is never scanned (not a formField)", () {
     expect(
@@ -229,9 +222,7 @@ void main() {
 
   test('a clean config yields an empty list', () {
     expect(
-      collect(
-        const HttpRequestConfigEntity(id: 'c', url: 'https://plain.dev'),
-      ),
+      collect(const HttpRequestConfigEntity(id: 'c', url: 'https://plain.dev')),
       isEmpty,
     );
   });

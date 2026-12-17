@@ -1,13 +1,13 @@
 // Builds the Liquid Glass ThemeData (see the function doc below); attaches
 // Getman's eight theme extensions via ThemeData.copyWith.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_components.dart';
 import 'package:getman/core/theme/themes/glass/glass_decorations.dart';
 import 'package:getman/core/theme/themes/glass/glass_motion.dart';
 import 'package:getman/core/theme/themes/glass/glass_palette.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Apple "Liquid Glass" theme. Translucent frosted panels (real backdrop blur),

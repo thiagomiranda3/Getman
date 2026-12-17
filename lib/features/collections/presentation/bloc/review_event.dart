@@ -7,7 +7,7 @@
 import 'package:equatable/equatable.dart';
 
 abstract class ReviewEvent extends Equatable {
-  const ReviewEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
@@ -19,18 +19,18 @@ abstract class ReviewEvent extends Equatable {
 /// becomes a silent no-op. Read paths (LoadReview/SelectEntry) stay outside
 /// the channel.
 sealed class ReviewMutation extends ReviewEvent {
-  const ReviewMutation();
+  const new();
 }
 
 class LoadReview extends ReviewEvent {
-  const LoadReview(this.root);
+  const new(this.root);
   final String root;
   @override
   List<Object?> get props => [root];
 }
 
 class StageNode extends ReviewMutation {
-  const StageNode(this.root, this.path);
+  const new(this.root, this.path);
   final String root;
   final String path;
   @override
@@ -38,7 +38,7 @@ class StageNode extends ReviewMutation {
 }
 
 class UnstageNode extends ReviewMutation {
-  const UnstageNode(this.root, this.path);
+  const new(this.root, this.path);
   final String root;
   final String path;
   @override
@@ -47,7 +47,7 @@ class UnstageNode extends ReviewMutation {
 
 /// Stages every currently-unstaged entry (the select-all action).
 class StageAll extends ReviewMutation {
-  const StageAll(this.root);
+  const new(this.root);
   final String root;
   @override
   List<Object?> get props => [root];
@@ -55,21 +55,21 @@ class StageAll extends ReviewMutation {
 
 /// Unstages every currently-staged entry (the clear-selection action).
 class UnstageAll extends ReviewMutation {
-  const UnstageAll(this.root);
+  const new(this.root);
   final String root;
   @override
   List<Object?> get props => [root];
 }
 
 class SelectEntry extends ReviewEvent {
-  const SelectEntry(this.path);
+  const new(this.path);
   final String path;
   @override
   List<Object?> get props => [path];
 }
 
 class Commit extends ReviewMutation {
-  const Commit(this.root, this.message, {this.authorName, this.authorEmail});
+  const new(this.root, this.message, {this.authorName, this.authorEmail});
   final String root;
   final String message;
 
@@ -83,7 +83,7 @@ class Commit extends ReviewMutation {
 }
 
 class InitRepo extends ReviewMutation {
-  const InitRepo(this.root);
+  const new(this.root);
   final String root;
   @override
   List<Object?> get props => [root];

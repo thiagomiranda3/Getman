@@ -11,7 +11,7 @@ part 'stored_cookie_model.g.dart';
 /// Hive model for a persisted cookie. typeId 6 (first free after 0–5).
 @HiveType(typeId: 6)
 class StoredCookieModel extends HiveObject {
-  StoredCookieModel({
+  new({
     required this.name,
     required this.value,
     required this.domain,
@@ -22,7 +22,7 @@ class StoredCookieModel extends HiveObject {
     this.hostOnly = false,
   });
 
-  factory StoredCookieModel.fromCookie(NetworkCookie c) => StoredCookieModel(
+  factory fromCookie(NetworkCookie c) => StoredCookieModel(
     name: c.name,
     value: c.value,
     domain: c.domain,

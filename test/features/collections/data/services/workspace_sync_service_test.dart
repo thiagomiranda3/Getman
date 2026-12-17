@@ -7,7 +7,7 @@ import 'package:getman/features/collections/data/services/workspace_sync_service
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource {}
+class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource;
 
 void main() {
   setUpAll(() => registerFallbackValue(<CollectionNodeEntity>[]));
@@ -214,37 +214,34 @@ void main() {
     expect(resolved, isTrue);
   });
 
-  test(
-    'flushPending awaits a write already in flight from the debounce '
-    'timer, not just a not-yet-started pending write',
-    () async {
-      final completer = Completer<void>();
-      when(() => ds.write(any(), any())).thenAnswer((_) => completer.future);
-      final service = WorkspaceSyncService(
-        ds,
-        debounce: const Duration(milliseconds: 5),
-      );
-      addTearDown(service.dispose);
+  test('flushPending awaits a write already in flight from the debounce '
+      'timer, not just a not-yet-started pending write', () async {
+    final completer = Completer<void>();
+    when(() => ds.write(any(), any())).thenAnswer((_) => completer.future);
+    final service = WorkspaceSyncService(
+      ds,
+      debounce: const Duration(milliseconds: 5),
+    );
+    addTearDown(service.dispose);
 
-      service.scheduleMirror('/ws', const []);
-      // Let the debounce timer fire so the write moves from "pending" to
-      // "in flight" (started, not yet complete) before flushPending runs.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      verify(() => ds.write('/ws', any())).called(1);
+    service.scheduleMirror('/ws', const []);
+    // Let the debounce timer fire so the write moves from "pending" to
+    // "in flight" (started, not yet complete) before flushPending runs.
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    verify(() => ds.write('/ws', any())).called(1);
 
-      var resolved = false;
-      final flush = service.flushPending();
-      unawaited(flush.then((_) => resolved = true));
+    var resolved = false;
+    final flush = service.flushPending();
+    unawaited(flush.then((_) => resolved = true));
 
-      await pumpEventQueue();
-      expect(resolved, isFalse);
+    await pumpEventQueue();
+    expect(resolved, isFalse);
 
-      completer.complete();
-      await flush;
+    completer.complete();
+    await flush;
 
-      expect(resolved, isTrue);
-    },
-  );
+    expect(resolved, isTrue);
+  });
 
   test('flushPending is a no-op when nothing is pending', () async {
     final service = WorkspaceSyncService(ds);
@@ -269,157 +266,147 @@ void main() {
     verify(() => ds.write('/ws', any())).called(1);
   });
 
-  test(
-    'flushPending awaits a write started by an overlapping debounce cycle, '
-    'even after the older write has already completed',
-    () async {
-      final completerA = Completer<void>();
-      final completerB = Completer<void>();
-      final completers = [completerA, completerB];
-      when(() => ds.write(any(), any())).thenAnswer(
-        (_) => completers.removeAt(0).future,
-      );
-      final service = WorkspaceSyncService(
-        ds,
-        debounce: const Duration(milliseconds: 5),
-      );
-      addTearDown(service.dispose);
+  test('flushPending awaits a write started by an overlapping debounce cycle, '
+      'even after the older write has already completed', () async {
+    final completerA = Completer<void>();
+    final completerB = Completer<void>();
+    final completers = [completerA, completerB];
+    when(() => ds.write(any(), any()))
+        .thenAnswer((_) => completers.removeAt(0).future);
+    final service = WorkspaceSyncService(
+      ds,
+      debounce: const Duration(milliseconds: 5),
+    );
+    addTearDown(service.dispose);
 
-      // First debounce cycle: write A starts and stays in flight (its
-      // completer is not resolved yet).
-      service.scheduleMirror('/ws', const []);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      verify(() => ds.write('/ws', any())).called(1);
+    // First debounce cycle: write A starts and stays in flight (its
+    // completer is not resolved yet).
+    service.scheduleMirror('/ws', const []);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    verify(() => ds.write('/ws', any())).called(1);
 
-      // Second debounce cycle fires while A is still writing — this is the
-      // overlap that used to drop the reference to A, then to B.
-      service.scheduleMirror('/ws', const []);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+    // Second debounce cycle fires while A is still writing — this is the
+    // overlap that used to drop the reference to A, then to B.
+    service.scheduleMirror('/ws', const []);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      // A finishes *before* flushPending is called. In the old buggy code
-      // this is exactly what wiped the reference to the still-writing B:
-      // A's completion unconditionally cleared the single `_inFlight`
-      // field, even though `_inFlight` had already moved on to B.
-      completerA.complete();
-      await pumpEventQueue();
+    // A finishes *before* flushPending is called. In the old buggy code
+    // this is exactly what wiped the reference to the still-writing B:
+    // A's completion unconditionally cleared the single `_inFlight`
+    // field, even though `_inFlight` had already moved on to B.
+    completerA.complete();
+    await pumpEventQueue();
 
-      var resolved = false;
-      final flush = service.flushPending();
-      unawaited(flush.then((_) => resolved = true));
-      await pumpEventQueue();
+    var resolved = false;
+    final flush = service.flushPending();
+    unawaited(flush.then((_) => resolved = true));
+    await pumpEventQueue();
 
-      // B must still be outstanding, and flushPending must not have
-      // resolved while it is — a branch switch right here must not be
-      // allowed to proceed.
-      expect(resolved, isFalse);
+    // B must still be outstanding, and flushPending must not have
+    // resolved while it is — a branch switch right here must not be
+    // allowed to proceed.
+    expect(resolved, isFalse);
 
-      completerB.complete();
-      await flush;
+    completerB.complete();
+    await flush;
 
-      expect(resolved, isTrue);
-    },
-  );
+    expect(resolved, isTrue);
+  });
 
-  test(
-    'flushPending drains a write chained onto the tail DURING its own '
-    'await, not just the tail captured when it started',
-    () async {
-      // The A1 race: user edit arms the debounce → PULL calls flushPending →
-      // W1 starts (slow) → a second edit's debounce fires mid-flush and
-      // chains W2. The old single-await flushPending resolved after W1 only,
-      // certifying the tree while W2 was still queued to write the pre-pull
-      // forest over whatever git checked out.
-      final completerA = Completer<void>();
-      final completerB = Completer<void>();
-      final completers = [completerA, completerB];
-      var started = 0;
-      final done = <int>[];
-      when(() => ds.write(any(), any())).thenAnswer((_) {
-        started++;
-        final id = started;
-        return completers.removeAt(0).future.then((_) => done.add(id));
-      });
-      final service = WorkspaceSyncService(
-        ds,
-        debounce: const Duration(milliseconds: 5),
-      );
-      addTearDown(service.dispose);
+  test('flushPending drains a write chained onto the tail DURING its own '
+      'await, not just the tail captured when it started', () async {
+    // The A1 race: user edit arms the debounce → PULL calls flushPending →
+    // W1 starts (slow) → a second edit's debounce fires mid-flush and
+    // chains W2. The old single-await flushPending resolved after W1 only,
+    // certifying the tree while W2 was still queued to write the pre-pull
+    // forest over whatever git checked out.
+    final completerA = Completer<void>();
+    final completerB = Completer<void>();
+    final completers = [completerA, completerB];
+    var started = 0;
+    final done = <int>[];
+    when(() => ds.write(any(), any())).thenAnswer((_) {
+      started++;
+      final id = started;
+      return completers.removeAt(0).future.then((_) => done.add(id));
+    });
+    final service = WorkspaceSyncService(
+      ds,
+      debounce: const Duration(milliseconds: 5),
+    );
+    addTearDown(service.dispose);
 
-      // Arm the debounce, then flush: W1 starts and stays in flight.
-      service.scheduleMirror('/ws', const []);
-      var resolved = false;
-      final flush = service.flushPending();
-      unawaited(flush.then((_) => resolved = true));
-      await pumpEventQueue();
-      expect(started, 1);
+    // Arm the debounce, then flush: W1 starts and stays in flight.
+    service.scheduleMirror('/ws', const []);
+    var resolved = false;
+    final flush = service.flushPending();
+    unawaited(flush.then((_) => resolved = true));
+    await pumpEventQueue();
+    expect(started, 1);
 
-      // Second edit lands while flushPending awaits W1; its debounce fires
-      // (W1 is slower than the debounce) and chains W2 onto the tail.
-      service.scheduleMirror('/ws', const []);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(started, 1, reason: 'W2 must be chained behind W1, not started');
-      expect(resolved, isFalse);
+    // Second edit lands while flushPending awaits W1; its debounce fires
+    // (W1 is slower than the debounce) and chains W2 onto the tail.
+    service.scheduleMirror('/ws', const []);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(started, 1, reason: 'W2 must be chained behind W1, not started');
+    expect(resolved, isFalse);
 
-      // W1 completes. This is exactly where the buggy flushPending resolved.
-      completerA.complete();
-      await pumpEventQueue();
-      expect(started, 2, reason: 'W2 starts once W1 lands');
-      expect(
-        resolved,
-        isFalse,
-        reason: 'flushPending must also await the write chained mid-flush',
-      );
+    // W1 completes. This is exactly where the buggy flushPending resolved.
+    completerA.complete();
+    await pumpEventQueue();
+    expect(started, 2, reason: 'W2 starts once W1 lands');
+    expect(
+      resolved,
+      isFalse,
+      reason: 'flushPending must also await the write chained mid-flush',
+    );
 
-      completerB.complete();
-      await flush;
-      expect(resolved, isTrue);
-      expect(done, [1, 2], reason: 'both writes landed, in order');
-      verify(() => ds.write('/ws', any())).called(2);
-    },
-  );
+    completerB.complete();
+    await flush;
+    expect(resolved, isTrue);
+    expect(done, [1, 2], reason: 'both writes landed, in order');
+    verify(() => ds.write('/ws', any())).called(2);
+  });
 
-  test(
-    'a chained write that reaches its turn while mirroring is suspended is '
-    'dropped — no disk write, and flushPending is not poisoned',
-    () async {
-      final completerA = Completer<void>();
-      var writes = 0;
-      when(() => ds.write(any(), any())).thenAnswer((_) {
-        writes++;
-        return writes == 1 ? completerA.future : Future<void>.value();
-      });
-      final service = WorkspaceSyncService(
-        ds,
-        debounce: const Duration(milliseconds: 5),
-      );
-      addTearDown(service.dispose);
+  test('a chained write that reaches its turn while mirroring is suspended is '
+      'dropped — no disk write, and flushPending is not poisoned', () async {
+    final completerA = Completer<void>();
+    var writes = 0;
+    when(() => ds.write(any(), any())).thenAnswer((_) {
+      writes++;
+      return writes == 1 ? completerA.future : Future<void>.value();
+    });
+    final service = WorkspaceSyncService(
+      ds,
+      debounce: const Duration(milliseconds: 5),
+    );
+    addTearDown(service.dispose);
 
-      // W1 starts and stays in flight; W2 chains behind it.
-      service.scheduleMirror('/ws', const []);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(writes, 1);
-      service.scheduleMirror('/ws', const []);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(writes, 1, reason: 'W2 queued behind W1, not started');
+    // W1 starts and stays in flight; W2 chains behind it.
+    service.scheduleMirror('/ws', const []);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(writes, 1);
+    service.scheduleMirror('/ws', const []);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(writes, 1, reason: 'W2 queued behind W1, not started');
 
-      // The git op suspends mirroring while W2 is still queued — the window
-      // the schedule-time check in scheduleMirror cannot see. When W1 lands
-      // and W2's turn comes, its forest predates the git op: it must be
-      // dropped at execution time, never written.
-      service.suspendMirroring();
-      completerA.complete();
-      await pumpEventQueue();
-      expect(writes, 1, reason: 'the suspended W2 must not touch disk');
-      verify(() => ds.write('/ws', any())).called(1);
+    // The git op suspends mirroring while W2 is still queued — the window
+    // the schedule-time check in scheduleMirror cannot see. When W1 lands
+    // and W2's turn comes, its forest predates the git op: it must be
+    // dropped at execution time, never written.
+    service.suspendMirroring();
+    completerA.complete();
+    await pumpEventQueue();
+    expect(writes, 1, reason: 'the suspended W2 must not touch disk');
+    verify(() => ds.write('/ws', any())).called(1);
 
-      // Dropping a suspended write is not a failure: the tree belongs to
-      // git now, so flushPending must still certify it.
-      expect(await service.flushPending(), isTrue);
-      expect(writes, 1);
+    // Dropping a suspended write is not a failure: the tree belongs to
+    // git now, so flushPending must still certify it.
+    expect(await service.flushPending(), isTrue);
+    expect(writes, 1);
 
-      service.resumeMirroring();
-    },
-  );
+    service.resumeMirroring();
+  });
 
   test('overlapping writes are serialized, never run concurrently', () async {
     final completerA = Completer<void>();
@@ -570,24 +557,21 @@ void main() {
       return service;
     }
 
-    test(
-      'scheduleMirror never writes after a failed read — even once the '
-      'debounce elapses (disk holds state Hive could not load)',
-      () async {
-        when(() => ds.read('/ws')).thenThrow(Exception('malformed req'));
-        final service = build();
+    test('scheduleMirror never writes after a failed read — even once the '
+        'debounce elapses (disk holds state Hive could not load)', () async {
+      when(() => ds.read('/ws')).thenThrow(Exception('malformed req'));
+      final service = build();
 
-        await expectLater(service.read('/ws'), throwsException);
-        expect(service.isReloadBlocked('/ws'), isTrue);
+      await expectLater(service.read('/ws'), throwsException);
+      expect(service.isReloadBlocked('/ws'), isTrue);
 
-        // Mirroring the stale in-memory forest here would silently revert
-        // the files git just changed on disk.
-        service.scheduleMirror('/ws', const []);
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Mirroring the stale in-memory forest here would silently revert
+      // the files git just changed on disk.
+      service.scheduleMirror('/ws', const []);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        verifyNever(() => ds.write(any(), any()));
-      },
-    );
+      verifyNever(() => ds.write(any(), any()));
+    });
 
     test(
       'a later successful read clears the block and mirroring resumes',

@@ -5,20 +5,20 @@
 import 'package:equatable/equatable.dart';
 
 abstract class GitSyncEvent extends Equatable {
-  const GitSyncEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
 
 class LoadBranchStatus extends GitSyncEvent {
-  const LoadBranchStatus(this.root);
+  const new(this.root);
   final String root;
   @override
   List<Object?> get props => [root];
 }
 
 class SwitchBranch extends GitSyncEvent {
-  const SwitchBranch(this.root, this.branch);
+  const new(this.root, this.branch);
   final String root;
   final String branch;
   @override
@@ -26,7 +26,7 @@ class SwitchBranch extends GitSyncEvent {
 }
 
 class CreateBranch extends GitSyncEvent {
-  const CreateBranch(this.root, this.branch);
+  const new(this.root, this.branch);
   final String root;
   final String branch;
   @override
@@ -34,12 +34,7 @@ class CreateBranch extends GitSyncEvent {
 }
 
 class PullChanges extends GitSyncEvent {
-  const PullChanges(
-    this.root, {
-    this.authorName,
-    this.authorEmail,
-    this.addRemoteUrl,
-  });
+  const new(this.root, {this.authorName, this.authorEmail, this.addRemoteUrl});
   final String root;
 
   /// Getman-owned commit identity from Settings (see
@@ -57,7 +52,7 @@ class PullChanges extends GitSyncEvent {
 }
 
 class PushChanges extends GitSyncEvent {
-  const PushChanges(this.root, {this.addRemoteUrl});
+  const new(this.root, {this.addRemoteUrl});
   final String root;
 
   /// When non-null (and non-blank), the bloc adds this URL as the `origin`
@@ -69,7 +64,7 @@ class PushChanges extends GitSyncEvent {
 }
 
 class StashChanges extends GitSyncEvent {
-  const StashChanges(this.root, this.message);
+  const new(this.root, this.message);
   final String root;
   final String message;
   @override
@@ -77,7 +72,7 @@ class StashChanges extends GitSyncEvent {
 }
 
 class PopStash extends GitSyncEvent {
-  const PopStash(this.root, this.index);
+  const new(this.root, this.index);
   final String root;
   final int index;
   @override
@@ -85,7 +80,7 @@ class PopStash extends GitSyncEvent {
 }
 
 class DropStash extends GitSyncEvent {
-  const DropStash(this.root, this.index);
+  const new(this.root, this.index);
   final String root;
   final int index;
   @override
@@ -99,7 +94,7 @@ class DropStash extends GitSyncEvent {
 /// manual FETCH menu selection leaves it `false` so a real failure (e.g. auth)
 /// still shows the GIT ERROR dialog.
 class FetchRemote extends GitSyncEvent {
-  const FetchRemote(this.root, {this.silent = false, this.addRemoteUrl});
+  const new(this.root, {this.silent = false, this.addRemoteUrl});
   final String root;
   final bool silent;
 
@@ -117,7 +112,7 @@ class FetchRemote extends GitSyncEvent {
 /// resolved files sit on disk while the app's Hive tree stays pre-pull, and
 /// the next edit's debounced mirror silently reverts the merge.
 class ConflictsResolved extends GitSyncEvent {
-  const ConflictsResolved(this.root);
+  const new(this.root);
   final String root;
   @override
   List<Object?> get props => [root];

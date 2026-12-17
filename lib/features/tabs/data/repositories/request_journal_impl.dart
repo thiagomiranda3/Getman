@@ -12,7 +12,7 @@ import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:hive_ce/hive.dart';
 
 class BackgroundRequestJournal implements RequestJournal {
-  const BackgroundRequestJournal(this.connection);
+  const new(this.connection);
   final StorageConnection connection;
   @override
   Future<List<RequestRevision>> revisions(String id) =>
@@ -35,7 +35,7 @@ class BackgroundRequestJournal implements RequestJournal {
 }
 
 class HiveRequestJournal implements RequestJournal {
-  const HiveRequestJournal(this.box);
+  const new(this.box);
   final Box<dynamic> box;
   String _key(String id) => sha256.convert(utf8.encode(id)).toString();
   static RequestRevision _revision(dynamic raw) {

@@ -1,8 +1,8 @@
 // Cross-theme layout checks for editor tools and import previews.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/logic/request_files.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_file_dialog.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
@@ -95,9 +95,7 @@ void main() {
           locale: const Locale('pt'),
           home: ToolDialog(
             'Histórico',
-            [
-              for (var i = 0; i < 80; i++) ListTile(title: Text('Item $i')),
-            ],
+            [for (var i = 0; i < 80; i++) ListTile(title: Text('Item $i'))],
             actions: [
               FilledButton(
                 onPressed: () => applied = true,

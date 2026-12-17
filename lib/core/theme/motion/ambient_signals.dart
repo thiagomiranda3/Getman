@@ -13,11 +13,7 @@ import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 /// reduced-effects static variant passes `null` so nothing subscribes.
 @immutable
 class AmbientSignals {
-  const AmbientSignals({
-    required this.pointer,
-    required this.pulse,
-    required this.isDark,
-  });
+  const new({required this.pointer, required this.pulse, required this.isDark});
 
   /// Normalized pointer position (theme-specific convention: rpg uses -1..1
   /// from centre, glass uses 0..1). Widget keeps its convention.

@@ -19,7 +19,7 @@ import 'package:getman/features/tabs/domain/logic/script_execution_registry.dart
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 
 class ExecuteRequestUseCase {
-  ExecuteRequestUseCase({
+  new({
     required this.sendRequest,
     required this.runtime,
     required this.environments,
@@ -57,7 +57,7 @@ class ExecuteRequestUseCase {
 
 // One execution owns its working copy. Concurrent sends never share patches.
 class _Execution {
-  _Execution(
+  new(
     this.useCase,
     this.executionId,
     this.tabId,
@@ -262,9 +262,7 @@ class _Execution {
         ),
       );
     for (final key in patch.headerUnsets) {
-      headers.removeWhere(
-        (name, _) => name.toLowerCase() == key.toLowerCase(),
-      );
+      headers.removeWhere((name, _) => name.toLowerCase() == key.toLowerCase());
     }
     effective = config.copyWith(
       url: patch.url ?? config.url,

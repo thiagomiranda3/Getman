@@ -8,13 +8,13 @@ import 'package:equatable/equatable.dart';
 /// items (the common case); [rawBlocks] preserves every content item verbatim
 /// so non-text blocks (images, resources) can still be shown as raw JSON.
 class McpToolResult extends Equatable {
-  const McpToolResult({
+  const new({
     required this.isError,
     required this.textBlocks,
     required this.rawBlocks,
   });
 
-  factory McpToolResult.fromJson(Map<String, dynamic> result) {
+  factory fromJson(Map<String, dynamic> result) {
     final content = (result['content'] as List?) ?? const [];
     var raw = content
         .whereType<Map<dynamic, dynamic>>()

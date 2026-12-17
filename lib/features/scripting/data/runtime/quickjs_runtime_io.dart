@@ -24,11 +24,7 @@ ScriptRuntimeRepository createScriptRuntime({
 );
 
 class QuickJsRuntime implements ScriptRuntimeRepository {
-  QuickJsRuntime({
-    this.bootstrapSource = '',
-    this.encodeInput,
-    this.decodeOutput,
-  });
+  new({this.bootstrapSource = '', this.encodeInput, this.decodeOutput});
   final String bootstrapSource;
   final String Function(ScriptInput, ScriptLimits)? encodeInput;
   final ScriptOutput Function(String, ScriptInput, ScriptLimits)? decodeOutput;
@@ -171,9 +167,8 @@ class QuickJsRuntime implements ScriptRuntimeRepository {
               ? ScriptErrorKind.syntax
               : ScriptErrorKind.runtime,
       };
-      final match = RegExp(
-        r'getman-[^:]+:(\d+)(?::(\d+))?',
-      ).firstMatch(result.$2);
+      final match = RegExp(r'getman-[^:]+:(\d+)(?::(\d+))?')
+          .firstMatch(result.$2);
       final line = match == null
           ? null
           : int.parse(match.group(1)!) - lineOffset;

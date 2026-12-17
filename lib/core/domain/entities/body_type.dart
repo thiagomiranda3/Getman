@@ -13,7 +13,7 @@ enum BodyType {
   binary('binary'),
   graphql('graphql');
 
-  const BodyType(this.wire);
+  new(this.wire);
 
   final String wire;
 

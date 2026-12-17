@@ -9,17 +9,17 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 
 abstract class CollectionsEvent extends Equatable {
-  const CollectionsEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
 
 class LoadCollections extends CollectionsEvent {
-  const LoadCollections();
+  const new();
 }
 
 class AddFolder extends CollectionsEvent {
-  const AddFolder(this.name, {this.parentId, this.id});
+  const new(this.name, {this.parentId, this.id});
   final String? id;
   final String name;
   final String? parentId;
@@ -28,12 +28,7 @@ class AddFolder extends CollectionsEvent {
 }
 
 class SaveRequestToCollection extends CollectionsEvent {
-  const SaveRequestToCollection(
-    this.name,
-    this.config, {
-    this.parentId,
-    this.id,
-  });
+  const new(this.name, this.config, {this.parentId, this.id});
   final String name;
   final HttpRequestConfigEntity config;
   final String? parentId;
@@ -50,7 +45,7 @@ class SaveRequestToCollection extends CollectionsEvent {
 }
 
 class UpdateNodeRequest extends CollectionsEvent {
-  const UpdateNodeRequest(this.id, this.config);
+  const new(this.id, this.config);
   final String id;
   final HttpRequestConfigEntity config;
   @override
@@ -58,14 +53,14 @@ class UpdateNodeRequest extends CollectionsEvent {
 }
 
 class DeleteNode extends CollectionsEvent {
-  const DeleteNode(this.id);
+  const new(this.id);
   final String id;
   @override
   List<Object?> get props => [id];
 }
 
 class RenameNode extends CollectionsEvent {
-  const RenameNode(this.id, this.newName);
+  const new(this.id, this.newName);
   final String id;
   final String newName;
   @override
@@ -74,7 +69,7 @@ class RenameNode extends CollectionsEvent {
 
 /// Sets the free-text description on a node. An empty string clears it.
 class UpdateNodeDescription extends CollectionsEvent {
-  const UpdateNodeDescription(this.id, this.description);
+  const new(this.id, this.description);
   final String id;
   final String description;
   @override
@@ -83,7 +78,7 @@ class UpdateNodeDescription extends CollectionsEvent {
 
 /// Sets the collection-scoped variables (and their secret flags) on a folder.
 class UpdateNodeVariables extends CollectionsEvent {
-  const UpdateNodeVariables(this.id, this.variables, this.secretKeys);
+  const new(this.id, this.variables, this.secretKeys);
   final String id;
   final Map<String, String> variables;
   final Set<String> secretKeys;
@@ -92,7 +87,7 @@ class UpdateNodeVariables extends CollectionsEvent {
 }
 
 class ToggleFavorite extends CollectionsEvent {
-  const ToggleFavorite(this.id);
+  const new(this.id);
   final String id;
   @override
   List<Object?> get props => [id];
@@ -100,7 +95,7 @@ class ToggleFavorite extends CollectionsEvent {
 
 /// Appends a saved request+response snapshot to a leaf (request) node.
 class SaveExampleToNode extends CollectionsEvent {
-  const SaveExampleToNode(this.nodeId, this.example);
+  const new(this.nodeId, this.example);
   final String nodeId;
   final SavedExampleEntity example;
   @override
@@ -109,7 +104,7 @@ class SaveExampleToNode extends CollectionsEvent {
 
 /// Removes a saved example from a node.
 class DeleteExample extends CollectionsEvent {
-  const DeleteExample(this.nodeId, this.exampleId);
+  const new(this.nodeId, this.exampleId);
   final String nodeId;
   final String exampleId;
   @override
@@ -118,7 +113,7 @@ class DeleteExample extends CollectionsEvent {
 
 /// Renames a saved example.
 class RenameExample extends CollectionsEvent {
-  const RenameExample(this.nodeId, this.exampleId, this.newName);
+  const new(this.nodeId, this.exampleId, this.newName);
   final String nodeId;
   final String exampleId;
   final String newName;
@@ -127,7 +122,7 @@ class RenameExample extends CollectionsEvent {
 }
 
 class MoveNode extends CollectionsEvent {
-  const MoveNode(this.nodeId, this.newParentId);
+  const new(this.nodeId, this.newParentId);
   final String nodeId;
   final String? newParentId;
   @override
@@ -135,7 +130,7 @@ class MoveNode extends CollectionsEvent {
 }
 
 class ImportCollections extends CollectionsEvent {
-  const ImportCollections(this.rootNodes);
+  const new(this.rootNodes);
   final List<CollectionNodeEntity> rootNodes;
   @override
   List<Object?> get props => [rootNodes];
@@ -143,7 +138,7 @@ class ImportCollections extends CollectionsEvent {
 
 /// Replaces the entire collection tree (used when opening a workspace folder).
 class ReplaceCollections extends CollectionsEvent {
-  const ReplaceCollections(this.rootNodes);
+  const new(this.rootNodes);
   final List<CollectionNodeEntity> rootNodes;
   @override
   List<Object?> get props => [rootNodes];
@@ -156,7 +151,7 @@ class ReplaceCollections extends CollectionsEvent {
 /// restores under the NEAREST SURVIVING ancestor, falling back to root when
 /// none survive (never crashes). No-op when the node id already exists.
 class RestoreNodeSubtree extends CollectionsEvent {
-  const RestoreNodeSubtree({
+  const new({
     required this.node,
     required this.ancestorIds,
     required this.siblingIndex,
@@ -172,7 +167,7 @@ class RestoreNodeSubtree extends CollectionsEvent {
 /// UNDO side of [DeleteExample]. No-op when the owning node is gone (an
 /// example cannot outlive its request node).
 class RestoreExample extends CollectionsEvent {
-  const RestoreExample({
+  const new({
     required this.nodeId,
     required this.example,
     required this.exampleIndex,
@@ -185,7 +180,7 @@ class RestoreExample extends CollectionsEvent {
 }
 
 class SetNodeTags extends CollectionsEvent {
-  const SetNodeTags(this.id, this.tags);
+  const new(this.id, this.tags);
   final String id;
   final Set<String> tags;
   @override
@@ -193,7 +188,7 @@ class SetNodeTags extends CollectionsEvent {
 }
 
 class SaveSmartCollection extends CollectionsEvent {
-  const SaveSmartCollection(this.name, this.expression);
+  const new(this.name, this.expression);
   final String name;
   final String? expression;
   @override
@@ -201,7 +196,7 @@ class SaveSmartCollection extends CollectionsEvent {
 }
 
 class PurgeTrash extends CollectionsEvent {
-  const PurgeTrash(this.ids);
+  const new(this.ids);
   final Set<String> ids;
   @override
   List<Object?> get props => [ids];

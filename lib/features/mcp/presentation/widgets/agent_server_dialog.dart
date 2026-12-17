@@ -1,11 +1,11 @@
 // Desktop MCP sharing controls, local approval workflow and persistent banner.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -22,7 +22,7 @@ import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class AgentBanner extends StatefulWidget {
-  const AgentBanner({super.key});
+  const new({super.key});
   @override
   State<AgentBanner> createState() => _AgentBannerState();
 }

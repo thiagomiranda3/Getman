@@ -14,9 +14,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
@@ -35,7 +35,7 @@ import 'package:getman/l10n/l10n.dart';
 /// collections feature (it coordinates CollectionsBloc + the sync service); the
 /// settings dialog just embeds it. Desktop/mobile only.
 class WorkspaceSettingsTile extends StatelessWidget {
-  const WorkspaceSettingsTile({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -158,10 +158,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final flushed = await sync.flushPending();
     final currentPath = settings.state.settings.workspacePath;
     if (!flushed && picked.path == currentPath) {
-      showAppSnackBarVia(
-        messenger,
-        strings.workspaceWriteFailed,
-      );
+      showAppSnackBarVia(messenger, strings.workspaceWriteFailed);
       return;
     }
 
@@ -176,10 +173,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
       // A failed read must never masquerade as an empty workspace — the
       // empty-folder branch would overwrite the folder's existing content
       // with the current collections.
-      showAppSnackBarVia(
-        messenger,
-        strings.folderFailed,
-      );
+      showAppSnackBarVia(messenger, strings.folderFailed);
       return;
     }
     if (!context.mounted) return;
@@ -242,10 +236,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     // mixed old/new forest — which the next mirror would then write back
     // over the user's newest edit.
     if (!await sync.flushPending()) {
-      showAppSnackBarVia(
-        messenger,
-        strings.reloadWriteFailed,
-      );
+      showAppSnackBarVia(messenger, strings.reloadWriteFailed);
       return;
     }
     // The disk read + ReplaceCollections dispatch run with mirroring gated
@@ -264,10 +255,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
         // as an empty workspace: ReplaceCollections(const []) would wipe the
         // in-app tree, and the next mirror would delete the files on disk
         // too.
-        showAppSnackBarVia(
-          messenger,
-          strings.reloadReadFailed,
-        );
+        showAppSnackBarVia(messenger, strings.reloadReadFailed);
         return null;
       }
       if (!context.mounted) return null;

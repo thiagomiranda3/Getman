@@ -9,7 +9,7 @@ import 'package:getman/features/scripting/domain/repositories/script_trust_repos
 import 'package:hive_ce/hive.dart';
 
 class ScriptTrustRepositoryImpl implements ScriptTrustRepository {
-  ScriptTrustRepositoryImpl(this._box);
+  new(this._box);
   final Box<String> _box;
 
   String _digest(RequestScripts scripts) => sha256

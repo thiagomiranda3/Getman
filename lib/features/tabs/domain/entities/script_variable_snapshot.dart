@@ -4,7 +4,7 @@ import 'package:equatable/equatable.dart';
 const _unchanged = Object();
 
 class ScriptVariableSnapshot extends Equatable {
-  ScriptVariableSnapshot({
+  new({
     this.environmentId,
     Map<String, String> environmentVariables = const {},
     Map<String, String> collectionVariables = const {},

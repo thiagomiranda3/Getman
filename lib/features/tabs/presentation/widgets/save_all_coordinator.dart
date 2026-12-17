@@ -103,9 +103,7 @@ void _save(BuildContext context, SaveAllPlan plan, {bool single = false}) {
     return;
   }
   for (final entry in plan.toSave) {
-    collectionsBloc.add(
-      UpdateNodeRequest(entry.nodeId, entry.config),
-    );
+    collectionsBloc.add(UpdateNodeRequest(entry.nodeId, entry.config));
   }
   showAppSnackBar(
     context,

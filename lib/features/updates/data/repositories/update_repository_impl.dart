@@ -9,7 +9,7 @@ import 'package:getman/features/updates/domain/entities/release_info.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
 
 class UpdateRepositoryImpl implements UpdateRepository {
-  UpdateRepositoryImpl(this.dataSource);
+  new(this.dataSource);
 
   final GithubReleaseDataSource dataSource;
 

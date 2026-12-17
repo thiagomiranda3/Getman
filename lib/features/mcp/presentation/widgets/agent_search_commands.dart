@@ -53,8 +53,7 @@ extension _SearchCommands on _Editor {
         if (filter == null) {
           throw const FormatException('Unknown smart collection');
         }
-        final bloc = collections;
-        bloc.add(SaveSmartCollection(label, null));
+        final bloc = collections..add(SaveSmartCollection(label, null));
         showAppSnackBar(
           ctx,
           ctx.l10n.deletedNamed(label),

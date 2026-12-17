@@ -8,7 +8,7 @@ import 'package:equatable/equatable.dart';
 
 /// The first syntax error, with one-based line/column and UTF-16 offset.
 class JsonBodyValidationError extends Equatable {
-  const JsonBodyValidationError({
+  const new({
     required this.message,
     required this.offset,
     required this.line,

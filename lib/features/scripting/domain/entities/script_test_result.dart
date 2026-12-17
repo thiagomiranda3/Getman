@@ -5,7 +5,7 @@ import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 const _unchanged = Object();
 
 class ScriptTestResult extends Equatable {
-  const ScriptTestResult({
+  const new({
     required this.id,
     required this.name,
     required this.phase,

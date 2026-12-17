@@ -23,7 +23,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 /// causes one state emission (and one list copy) per window instead of per
 /// frame. Private to this file — never part of the public event API.
 class _FramesBatchReceived extends RealtimeEvent {
-  const _FramesBatchReceived(this.tabId, this.frames, this.epoch);
+  const new(this.tabId, this.frames, this.epoch);
   final String tabId;
   final List<RealtimeFrame> frames;
 
@@ -41,7 +41,7 @@ class _FramesBatchReceived extends RealtimeEvent {
 /// the TabsBloc request-manager teardown discipline: every connection is closed
 /// on disconnect, on a new connect for the same tab, and on bloc close.
 class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
-  RealtimeBloc({required this._service}) : super(const RealtimeState()) {
+  new({required this._service}) : super(const RealtimeState()) {
     on<Connect>(_onConnect);
     on<SendRealtimeMessage>(_onSend);
     on<Disconnect>(_onDisconnect);
@@ -167,10 +167,7 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     final session = state.sessionFor(event.tabId);
     final frames = [...session.frames, ...pending];
     emit(
-      state.withSession(
-        event.tabId,
-        RealtimeSession(frames: _capped(frames)),
-      ),
+      state.withSession(event.tabId, RealtimeSession(frames: _capped(frames))),
     );
   }
 
@@ -300,6 +297,6 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     for (final conn in conns) {
       await conn.close();
     }
-    return super.close();
+    return await super.close();
   }
 }

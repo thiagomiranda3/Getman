@@ -1,9 +1,9 @@
 // One row of the key/value editor. The list owns controller identity and
 // ordering. Focus and reveal state stay local, while hover repaints the
 // frame without rebuilding the text fields or their autocomplete overlays.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
@@ -11,7 +11,7 @@ import 'package:getman/features/developer_toolbox/presentation/contextual_toolbo
 import 'package:getman/l10n/l10n.dart';
 
 class KeyValueEditorRow extends StatefulWidget {
-  const KeyValueEditorRow({
+  const new({
     required this.keyController,
     required this.valController,
     required this.recentValues,
@@ -31,6 +31,8 @@ class KeyValueEditorRow extends StatefulWidget {
     this.isRowEnabled = true,
     this.onToggleEnabled,
     this.readOnlyWhenDisabled = false,
+    this.reserveDragHandle = false,
+    this.reserveDuplicate = false,
     this.showDragHandle = false,
     this.onDuplicate,
   });
@@ -39,6 +41,9 @@ class KeyValueEditorRow extends StatefulWidget {
   final bool isRowEnabled;
   final VoidCallback? onToggleEnabled;
   final bool readOnlyWhenDisabled;
+  // Keep columns aligned when a blank or disabled row gains actions.
+  final bool reserveDragHandle;
+  final bool reserveDuplicate;
   final bool showDragHandle;
   final VoidCallback? onDuplicate;
   final int rowIndex;
@@ -113,7 +118,10 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       children: [
-        if (widget.showDragHandle) _dragHandle(context),
+        if (widget.showDragHandle)
+          _dragHandle(context)
+        else if (widget.reserveDragHandle)
+          SizedBox(width: layout.kvHandleSize + layout.tabSpacing),
         if (widget.showToggleColumn) _enabledToggle(context),
         Expanded(child: _cell(context, keyField)),
         if (!isPhone) ...[
@@ -160,6 +168,10 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       isDense: true,
       contentPadding: fieldPadding,
 
+      suffixIconConstraints: BoxConstraints(
+        minWidth: context.appLayout.kvButtonExtent,
+        minHeight: context.appLayout.kvButtonExtent,
+      ),
       suffixIcon: _suffix(context),
     );
     final ctx = widget.variableContext;
@@ -224,10 +236,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
                   child: Text(context.l10n.noRecentValues),
                 ),
               for (final suggestion in suggestions)
-                PopupMenuItem(
-                  value: suggestion,
-                  child: Text(suggestion),
-                ),
+                PopupMenuItem(value: suggestion, child: Text(suggestion)),
             ];
           },
 
@@ -289,11 +298,16 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       Color color,
       VoidCallback? onPressed, {
       String? tooltip,
-    }) => context.appDecoration.wrapInteractive(
-      child: IconButton(
-        icon: Icon(icon, size: context.appLayout.kvActionSize, color: color),
-        onPressed: onPressed,
-        tooltip: tooltip,
+    }) => SizedBox.square(
+      dimension: context.isPhone
+          ? context.touchTargetMin
+          : context.appLayout.kvButtonExtent,
+      child: context.appDecoration.wrapInteractive(
+        child: IconButton(
+          icon: Icon(icon, size: context.appLayout.kvActionSize, color: color),
+          onPressed: onPressed,
+          tooltip: tooltip,
+        ),
       ),
     );
     return [
@@ -314,14 +328,25 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
           colors.secondary,
           widget.onDuplicate,
           tooltip: context.l10n.duplicateRow,
+        )
+      else if (widget.reserveDuplicate)
+        SizedBox(
+          width: context.isPhone
+              ? context.touchTargetMin
+              : context.appLayout.kvButtonExtent,
         ),
-      button(Icons.delete_outline, colors.error, widget.onDelete),
+      button(
+        Icons.delete_outline,
+        colors.onSurfaceVariant,
+        widget.onDelete,
+        tooltip: context.l10n.delete,
+      ),
     ];
   }
 }
 
 class _HoverFrame extends StatefulWidget {
-  const _HoverFrame({required this.child});
+  const new({required this.child});
   final Widget child;
   @override
   State<_HoverFrame> createState() => _HoverFrameState();
@@ -340,7 +365,9 @@ class _HoverFrameState extends State<_HoverFrame> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
 
-        margin: EdgeInsets.only(bottom: layout.controlSpacing),
+        margin: EdgeInsets.only(
+          bottom: isPhone ? layout.controlSpacing : layout.tabSpacing,
+        ),
         padding: layout.kvRowInsets(phone: isPhone),
         decoration: BoxDecoration(
           color: _isHovered

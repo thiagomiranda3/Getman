@@ -110,32 +110,29 @@ void main() {
     expect(parsed.items.single.config.body, 'ok');
     expect(parsed.items.single.config.headers, isEmpty);
     expect(
-      readRequests((
-        text: text,
-        har: true,
-        sensitive: true,
-      )).items.single.config.headers['Authorization'],
+      readRequests((text: text, har: true, sensitive: true))
+          .items
+          .single
+          .config
+          .headers['Authorization'],
       'secret',
     );
   });
-  test(
-    'http and rest requests preserve names, templates and multiline bodies',
-    () {
-      const text =
-          '@host = api.test\n### One\nGET https://{{host}}/one HTTP/1.1\n### Two\nPOST https://api.test/two\nX: {{id}}\n\nabc\ndef\n### Three\nPOST https://api.test\n\n< ./file';
-      final parsed = readRequests((text: text, har: false, sensitive: false));
-      expect(parsed.skipped, 1);
-      expect(parsed.items.first.config.url, 'https://api.test/one');
-      final round = readRequests((
-        text: writeHttp(parsed.items),
-        har: false,
-        sensitive: false,
-      ));
-      expect(round.items.last.name, 'Two');
-      expect(round.items.last.config.body, 'abc\ndef');
-      expect(round.items.last.config.headers, {'X': '{{id}}'});
-    },
-  );
+  test('HTTP files preserve names, templates and multiline bodies', () {
+    const text =
+        '@host = api.test\n### One\nGET https://{{host}}/one HTTP/1.1\n### Two\nPOST https://api.test/two\nX: {{id}}\n\nabc\ndef\n### Three\nPOST https://api.test\n\n< ./file';
+    final parsed = readRequests((text: text, har: false, sensitive: false));
+    expect(parsed.skipped, 1);
+    expect(parsed.items.first.config.url, 'https://api.test/one');
+    final round = readRequests((
+      text: writeHttp(parsed.items),
+      har: false,
+      sensitive: false,
+    ));
+    expect(round.items.last.name, 'Two');
+    expect(round.items.last.config.body, 'abc\ndef');
+    expect(round.items.last.config.headers, {'X': '{{id}}'});
+  });
   test('GraphQL resolves nested types and generates a typed operation', () {
     final doc = jsonEncode({
       'data': {

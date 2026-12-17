@@ -3,7 +3,7 @@
 import 'package:equatable/equatable.dart';
 
 class RequestScripts extends Equatable {
-  const RequestScripts({
+  const new({
     this.apiVersion = 1,
     this.preRequest = '',
     this.postResponse = '',

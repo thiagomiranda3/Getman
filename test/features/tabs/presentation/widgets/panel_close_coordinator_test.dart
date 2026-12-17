@@ -5,11 +5,11 @@
 //   (d) dirty + "REVIEW & SAVE…" → "CANCEL REVIEW" → no RemovePanel
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -27,14 +27,14 @@ import 'package:mocktail/mocktail.dart';
 // Mocks / fakes
 // ---------------------------------------------------------------------------
 
-class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
+class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
 class MockCollectionsBloc extends MockBloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {}
+    implements CollectionsBloc;
 
-class _FakeTabsEvent extends Fake implements TabsEvent {}
+class _FakeTabsEvent extends Fake implements TabsEvent;
 
-class _FakeCollectionsEvent extends Fake implements CollectionsEvent {}
+class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,7 +54,7 @@ HttpRequestTabEntity _tab(String id, {String? nodeId, String? name}) =>
 /// A [TabDirtyChecker] that delegates to a callback so each test controls the
 /// dirty verdict per tab.
 class _FakeDirtyChecker implements TabDirtyChecker {
-  _FakeDirtyChecker({required this.isDirty});
+  new({required this.isDirty});
   final bool Function(HttpRequestTabEntity) isDirty;
 
   @override
@@ -142,9 +142,7 @@ void main() {
     final p1 = _panel(_panelId, [tab1]);
     final p2 = _panel(_panel2Id, [_tab('t2')]);
 
-    when(() => tabsBloc.state).thenReturn(
-      _state(panels: [p1, p2]),
-    );
+    when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
     final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => false);
 
@@ -239,9 +237,7 @@ void main() {
   );
 
   // (d) dirty + CANCEL from summary dialog → no RemovePanel -----------------
-  testWidgets('dirty tabs: CANCEL on summary → no RemovePanel', (
-    tester,
-  ) async {
+  testWidgets('dirty tabs: CANCEL on summary → no RemovePanel', (tester) async {
     final p1 = _panel(_panelId, [_tab('t1')]);
     final p2 = _panel(_panel2Id, [_tab('t2')]);
 
@@ -315,11 +311,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // UpdateNodeRequest dispatched
-      verify(
-        () => collectionsBloc.add(
-          any(that: isA<UpdateNodeRequest>()),
-        ),
-      ).called(1);
+      verify(() => collectionsBloc.add(any(that: isA<UpdateNodeRequest>())))
+          .called(1);
 
       // Panel closed
       verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
@@ -327,74 +320,72 @@ void main() {
   );
 
   // (c) dirty + REVIEW & SAVE → DISCARD → RemovePanel ----------------------
-  testWidgets(
-    'dirty + REVIEW & SAVE: discard single dirty tab → RemovePanel',
-    (tester) async {
-      final tab1 = _tab('t1');
-      final p1 = _panel(_panelId, [tab1]);
-      final p2 = _panel(_panel2Id, [_tab('t2')]);
-      when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
+  testWidgets('dirty + REVIEW & SAVE: discard single dirty tab → RemovePanel', (
+    tester,
+  ) async {
+    final tab1 = _tab('t1');
+    final p1 = _panel(_panelId, [tab1]);
+    final p2 = _panel(_panel2Id, [_tab('t2')]);
+    when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
-      final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
+    final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
 
-      await tester.pumpWidget(
-        _host(
-          tester,
-          tabsBloc: tabsBloc,
-          collectionsBloc: collectionsBloc,
-          dirtyChecker: dirtyChecker,
-          panelId: _panelId,
-        ),
-      );
+    await tester.pumpWidget(
+      _host(
+        tester,
+        tabsBloc: tabsBloc,
+        collectionsBloc: collectionsBloc,
+        dirtyChecker: dirtyChecker,
+        panelId: _panelId,
+      ),
+    );
 
-      await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('REVIEW & SAVE…'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('REVIEW & SAVE…'));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('DISCARD'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('DISCARD'));
+    await tester.pumpAndSettle();
 
-      verifyNever(() => collectionsBloc.add(any()));
-      verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
-    },
-  );
+    verifyNever(() => collectionsBloc.add(any()));
+    verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+  });
 
   // (d) dirty + REVIEW & SAVE → CANCEL REVIEW → no RemovePanel -------------
-  testWidgets(
-    'dirty + REVIEW & SAVE: CANCEL REVIEW → panel not removed',
-    (tester) async {
-      final tab1 = _tab('t1');
-      final p1 = _panel(_panelId, [tab1]);
-      final p2 = _panel(_panel2Id, [_tab('t2')]);
-      when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
+  testWidgets('dirty + REVIEW & SAVE: CANCEL REVIEW → panel not removed', (
+    tester,
+  ) async {
+    final tab1 = _tab('t1');
+    final p1 = _panel(_panelId, [tab1]);
+    final p2 = _panel(_panel2Id, [_tab('t2')]);
+    when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
-      final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
+    final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
 
-      await tester.pumpWidget(
-        _host(
-          tester,
-          tabsBloc: tabsBloc,
-          collectionsBloc: collectionsBloc,
-          dirtyChecker: dirtyChecker,
-          panelId: _panelId,
-        ),
-      );
+    await tester.pumpWidget(
+      _host(
+        tester,
+        tabsBloc: tabsBloc,
+        collectionsBloc: collectionsBloc,
+        dirtyChecker: dirtyChecker,
+        panelId: _panelId,
+      ),
+    );
 
-      await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('REVIEW & SAVE…'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('REVIEW & SAVE…'));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('CANCEL REVIEW'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('CANCEL REVIEW'));
+    await tester.pumpAndSettle();
 
-      verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
-      verifyNever(() => collectionsBloc.add(any()));
-    },
-  );
+    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+    verifyNever(() => collectionsBloc.add(any()));
+  });
 
   // bail: only one panel → no dialog shown ----------------------------------
   testWidgets('only one panel: bails silently without any dialog', (
@@ -448,106 +439,97 @@ void main() {
   });
 
   // (new) unlinked tab: SAVE → CONFIRM name prompt → RemovePanel -----------
-  testWidgets(
-    'dirty + REVIEW & SAVE: unlinked tab, confirm name prompt → '
-    'SaveRequestToCollection + UpdateTab + RemovePanel',
-    (tester) async {
-      // Tab with no collectionNodeId (unlinked)
-      final tab1 = _tab('t1');
-      final p1 = _panel(_panelId, [tab1]);
-      final p2 = _panel(_panel2Id, [_tab('t2')]);
-      when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
+  testWidgets('dirty + REVIEW & SAVE: unlinked tab, confirm name prompt → '
+      'SaveRequestToCollection + UpdateTab + RemovePanel', (tester) async {
+    // Tab with no collectionNodeId (unlinked)
+    final tab1 = _tab('t1');
+    final p1 = _panel(_panelId, [tab1]);
+    final p2 = _panel(_panel2Id, [_tab('t2')]);
+    when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
-      final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
+    final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
 
-      await tester.pumpWidget(
-        _host(
-          tester,
-          tabsBloc: tabsBloc,
-          collectionsBloc: collectionsBloc,
-          dirtyChecker: dirtyChecker,
-          panelId: _panelId,
-        ),
-      );
+    await tester.pumpWidget(
+      _host(
+        tester,
+        tabsBloc: tabsBloc,
+        collectionsBloc: collectionsBloc,
+        dirtyChecker: dirtyChecker,
+        panelId: _panelId,
+      ),
+    );
 
-      await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
+    await tester.pumpAndSettle();
 
-      // Summary dialog → REVIEW & SAVE
-      await tester.tap(find.text('REVIEW & SAVE…'));
-      await tester.pumpAndSettle();
+    // Summary dialog → REVIEW & SAVE
+    await tester.tap(find.text('REVIEW & SAVE…'));
+    await tester.pumpAndSettle();
 
-      // Per-tab dialog → SAVE
-      await tester.tap(find.text('SAVE'));
-      await tester.pumpAndSettle();
+    // Per-tab dialog → SAVE
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
 
-      // Name prompt appears — clear pre-filled text, enter a name, confirm
-      expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('name_prompt_field')),
-        'My New Request',
-      );
-      await tester.tap(find.text('SAVE'));
-      await tester.pumpAndSettle();
+    // Name prompt appears — clear pre-filled text, enter a name, confirm
+    expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('name_prompt_field')),
+      'My New Request',
+    );
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
 
-      // SaveRequestToCollection and UpdateTab must have been dispatched
-      verify(
-        () => collectionsBloc.add(any(that: isA<SaveRequestToCollection>())),
-      ).called(1);
-      verify(
-        () => tabsBloc.add(any(that: isA<UpdateTab>())),
-      ).called(1);
+    // SaveRequestToCollection and UpdateTab must have been dispatched
+    verify(() => collectionsBloc.add(any(that: isA<SaveRequestToCollection>())))
+        .called(1);
+    verify(() => tabsBloc.add(any(that: isA<UpdateTab>()))).called(1);
 
-      // Panel must be closed
-      verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
-    },
-  );
+    // Panel must be closed
+    verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+  });
 
   // (new) unlinked tab: SAVE → CANCEL name prompt → panel stays ------------
-  testWidgets(
-    'dirty + REVIEW & SAVE: unlinked tab, cancel name prompt → '
-    'no SaveRequestToCollection and no RemovePanel',
-    (tester) async {
-      // Tab with no collectionNodeId (unlinked)
-      final tab1 = _tab('t1');
-      final p1 = _panel(_panelId, [tab1]);
-      final p2 = _panel(_panel2Id, [_tab('t2')]);
-      when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
+  testWidgets('dirty + REVIEW & SAVE: unlinked tab, cancel name prompt → '
+      'no SaveRequestToCollection and no RemovePanel', (tester) async {
+    // Tab with no collectionNodeId (unlinked)
+    final tab1 = _tab('t1');
+    final p1 = _panel(_panelId, [tab1]);
+    final p2 = _panel(_panel2Id, [_tab('t2')]);
+    when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
-      final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
+    final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
 
-      await tester.pumpWidget(
-        _host(
-          tester,
-          tabsBloc: tabsBloc,
-          collectionsBloc: collectionsBloc,
-          dirtyChecker: dirtyChecker,
-          panelId: _panelId,
-        ),
-      );
+    await tester.pumpWidget(
+      _host(
+        tester,
+        tabsBloc: tabsBloc,
+        collectionsBloc: collectionsBloc,
+        dirtyChecker: dirtyChecker,
+        panelId: _panelId,
+      ),
+    );
 
-      await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
+    await tester.pumpAndSettle();
 
-      // Summary dialog → REVIEW & SAVE
-      await tester.tap(find.text('REVIEW & SAVE…'));
-      await tester.pumpAndSettle();
+    // Summary dialog → REVIEW & SAVE
+    await tester.tap(find.text('REVIEW & SAVE…'));
+    await tester.pumpAndSettle();
 
-      // Per-tab dialog → SAVE
-      await tester.tap(find.text('SAVE'));
-      await tester.pumpAndSettle();
+    // Per-tab dialog → SAVE
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
 
-      // Name prompt appears — CANCEL it
-      expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
-      await tester.tap(find.text('CANCEL'));
-      await tester.pumpAndSettle();
+    // Name prompt appears — CANCEL it
+    expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
+    await tester.tap(find.text('CANCEL'));
+    await tester.pumpAndSettle();
 
-      // No save dispatched to collectionsBloc
-      verifyNever(
-        () => collectionsBloc.add(any(that: isA<SaveRequestToCollection>())),
-      );
-      // Panel must NOT be closed
-      verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
-    },
-  );
+    // No save dispatched to collectionsBloc
+    verifyNever(
+      () => collectionsBloc.add(any(that: isA<SaveRequestToCollection>())),
+    );
+    // Panel must NOT be closed
+    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+  });
 }

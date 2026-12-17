@@ -16,7 +16,7 @@ import 'package:getman/features/collections/domain/review_service.dart';
 /// Composes [GitService] + the workspace serializer into a reviewable change
 /// set. Pure of `dart:io` — all filesystem/git access goes through [GitService].
 class WorkspaceReviewService implements ReviewService {
-  WorkspaceReviewService(this._git, this._sync);
+  new(this._git, this._sync);
   final GitService _git;
   final WorkspaceSyncService _sync;
 

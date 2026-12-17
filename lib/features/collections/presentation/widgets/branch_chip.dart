@@ -15,9 +15,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -52,7 +52,7 @@ const Duration kAutoFetchInterval = Duration(minutes: 5);
 /// [LoadBranchStatus] in a post-frame callback and refresh it whenever the
 /// Hive → disk mirror lands (mirroring `ReviewChangesButton`).
 class BranchChip extends StatefulWidget {
-  const BranchChip({super.key});
+  const new({super.key});
 
   @override
   State<BranchChip> createState() => _BranchChipState();
@@ -382,10 +382,7 @@ class _BranchChipState extends State<BranchChip> {
               // transition would fire a phantom "Rebase aborted." — so tell
               // the user to retry instead of dispatching into the void.
               if (conflictBloc.state.isBusy) {
-                showAppSnackBar(
-                  context,
-                  context.l10n.gitRunning,
-                );
+                showAppSnackBar(context, context.l10n.gitRunning);
                 return;
               }
               _abortingViaChip = true;
@@ -504,9 +501,7 @@ class _BranchChipState extends State<BranchChip> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(context.l10n.uncommittedTitle),
-          content: Text(
-            context.l10n.commitFirst,
-          ),
+          content: Text(context.l10n.commitFirst),
           actions: [
             TextButton(
               onPressed: () {

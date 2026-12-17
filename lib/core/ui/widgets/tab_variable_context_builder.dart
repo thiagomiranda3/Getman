@@ -3,8 +3,8 @@
 // CollectionsBloc state, rebuilding only when the fields that actually feed
 // it change; shared by params, headers, auth, form-data, and the body
 // editor so every field offers identical suggestions.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -20,11 +20,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 /// Shared by params, headers, auth, form-data, and the body editor so every
 /// field offers identical suggestions.
 class TabVariableContextBuilder extends StatelessWidget {
-  const TabVariableContextBuilder({
-    required this.tabId,
-    required this.builder,
-    super.key,
-  });
+  const new({required this.tabId, required this.builder, super.key});
 
   final String tabId;
   final Widget Function(BuildContext, LayeredVariableContext) builder;
@@ -60,10 +56,7 @@ LayeredVariableContext readTabVariables(BuildContext context, String tabId) {
       .byId(tabId)
       ?.variableNodeId;
   final collected = nodeId == null
-      ? (
-          variables: const <String, String>{},
-          secretKeys: const <String>{},
-        )
+      ? (variables: const <String, String>{}, secretKeys: const <String>{})
       : CollectionsTreeHelper.collectVariables(
           context.read<CollectionsBloc>().state.collections,
           nodeId,

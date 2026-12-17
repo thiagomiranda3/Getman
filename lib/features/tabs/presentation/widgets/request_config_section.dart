@@ -1,9 +1,9 @@
 // Split-pane request editor: PARAMS/AUTH/HEADERS/BODY/SCRIPTS tab strip, shown
 // beside ResponseSection on wide layouts. The strip's selection is
 // workspace-global (RequestSectionIndex), two-way synced per instance.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
@@ -24,7 +24,7 @@ import 'package:re_editor/re_editor.dart';
 /// synced with the shared notifier, so switching request tabs keeps the same
 /// section focused.
 class RequestConfigSection extends StatefulWidget {
-  const RequestConfigSection({
+  const new({
     required this.tabId,
     required this.bodyController,
     required this.variablesController,

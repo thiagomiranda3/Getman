@@ -1,9 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_decorations.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_theme.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 void main() {
@@ -23,9 +23,7 @@ void main() {
 
     testWidgets(
       'reduced effects: static background + SubtlePress not animated',
-      (
-        tester,
-      ) async {
+      (tester) async {
         final d = rpgTheme(
           Brightness.dark,
           reduceEffects: true,

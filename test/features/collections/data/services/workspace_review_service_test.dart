@@ -7,9 +7,9 @@ import 'package:getman/features/collections/data/services/workspace_sync_service
 import 'package:getman/features/collections/domain/entities/review_entry.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockGit extends Mock implements GitService {}
+class _MockGit extends Mock implements GitService;
 
-class _MockSync extends Mock implements WorkspaceSyncService {}
+class _MockSync extends Mock implements WorkspaceSyncService;
 
 String reqJson(
   String name, {
@@ -100,12 +100,10 @@ void main() {
           ),
         ],
       );
-      when(
-        () => git.headContent(root, 'get-user.req.json'),
-      ).thenAnswer((_) async => reqJson('Get User'));
-      when(
-        () => git.workingContent(root, 'get-user.req.json'),
-      ).thenAnswer((_) async => reqJson('Get User', method: 'POST'));
+      when(() => git.headContent(root, 'get-user.req.json'))
+          .thenAnswer((_) async => reqJson('Get User'));
+      when(() => git.workingContent(root, 'get-user.req.json'))
+          .thenAnswer((_) async => reqJson('Get User', method: 'POST'));
 
       final r = await service.review(root);
       final entry = r.entries.single;
@@ -129,12 +127,10 @@ void main() {
           ),
         ],
       );
-      when(
-        () => git.headContent(root, 'new.req.json'),
-      ).thenAnswer((_) async => null);
-      when(
-        () => git.workingContent(root, 'new.req.json'),
-      ).thenAnswer((_) async => reqJson('New'));
+      when(() => git.headContent(root, 'new.req.json'))
+          .thenAnswer((_) async => null);
+      when(() => git.workingContent(root, 'new.req.json'))
+          .thenAnswer((_) async => reqJson('New'));
 
       final entry = (await service.review(root)).entries.single;
       expect(entry.changeType, ChangeType.added);
@@ -165,10 +161,7 @@ void main() {
       expect(entry.nodeKind, NodeKind.folder);
       expect(entry.changeType, ChangeType.modified);
       expect(entry.diff.changes, isNotEmpty);
-      expect(
-        entry.diff.changes.any((c) => c.field == 'child order'),
-        isTrue,
-      );
+      expect(entry.diff.changes.any((c) => c.field == 'child order'), isTrue);
     },
   );
 
@@ -185,33 +178,30 @@ void main() {
       ).thenAnswer((_) async {});
     });
 
-    test(
-      'a staged entry edited again after staging (MM) is re-staged '
-      'before the commit records the older index blob',
-      () async {
-        when(() => git.status(root)).thenAnswer(
-          (_) async => const [
-            GitStatusEntry(
-              indexStatus: 'M',
-              worktreeStatus: 'M',
-              path: 'a.req.json',
-            ),
-          ],
-        );
-
-        await service.commit(root, 'msg');
-
-        verifyInOrder([
-          () => git.stage(root, ['a.req.json']),
-          () => git.commit(
-            root,
-            'msg',
-            authorName: any(named: 'authorName'),
-            authorEmail: any(named: 'authorEmail'),
+    test('a staged entry edited again after staging (MM) is re-staged '
+        'before the commit records the older index blob', () async {
+      when(() => git.status(root)).thenAnswer(
+        (_) async => const [
+          GitStatusEntry(
+            indexStatus: 'M',
+            worktreeStatus: 'M',
+            path: 'a.req.json',
           ),
-        ]);
-      },
-    );
+        ],
+      );
+
+      await service.commit(root, 'msg');
+
+      verifyInOrder([
+        () => git.stage(root, ['a.req.json']),
+        () => git.commit(
+          root,
+          'msg',
+          authorName: any(named: 'authorName'),
+          authorEmail: any(named: 'authorEmail'),
+        ),
+      ]);
+    });
 
     test('a staged-only entry (no later edit) is not re-staged', () async {
       when(() => git.status(root)).thenAnswer(

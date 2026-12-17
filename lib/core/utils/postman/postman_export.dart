@@ -36,9 +36,7 @@ Map<String, dynamic> _nodeToItem(CollectionNodeEntity node) {
   };
 }
 
-Map<String, dynamic> _configToRequest(
-  HttpRequestConfigEntity? config,
-) {
+Map<String, dynamic> _configToRequest(HttpRequestConfigEntity? config) {
   if (config == null) {
     return {
       'method': 'GET',

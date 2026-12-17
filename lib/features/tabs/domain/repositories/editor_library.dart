@@ -8,7 +8,7 @@ enum SnippetKind { body, headers, pre, post, graphql }
 typedef Snippet = ({SnippetKind kind, String text});
 
 class EditorLibrary extends Equatable {
-  const EditorLibrary({
+  const new({
     this.groups = const {},
     this.colors = const {},
     this.collapsed = const {},

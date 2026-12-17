@@ -204,7 +204,7 @@ gating in `glass_decorations.dart`).
    if the theme animates its background, and — if you ship `<name>Components()` —
    a `<name>_components_test.dart` (each overridden slot renders under the theme
    + an under-theme render/overflow guard for the panels & metadata row; §10).
-5. **Done-bar**: `fvm flutter analyze` + `fvm dart run custom_lint` +
+5. **Done-bar**: `fvm flutter analyze` + `fvm dart analyze --fatal-infos lib test integration_test` +
    `fvm dart run bloc_tools:bloc lint lib` all 0 issues, `fvm dart format` clean,
    `fvm flutter test` green.
 6. **Sync the wiki** (CLAUDE.md "Mandatory rules") — the Themes page must
@@ -233,14 +233,14 @@ also swap in its own *widgets*. **When authoring (or upgrading) a theme, always
 try to give it original components that express its personality**, not just a
 recoloured default. AURIS was the proof: a sci-fi-HUD panel, a chamfered switch, a
 live terminal-style log, and status "badges" read as a different *product*, not a
-re-skin. As of VM-F1 **every theme except Classic ships a bespoke set** — study
+re-skin. Each theme customizes a subset of the slots — study
 the one nearest your new theme's tone as a reference: `brutalist_components.dart`
 (ink-press, the cleanest hand-authored example), `rpg_components.dart` (runic
 panels + a faceted-gem `CustomPainter`), `glass_components.dart` (reuses the
 theme's real `frost`), `editorial_components.dart` (fully static / calm),
 `dracula_components.dart` (a ≤1.5 Hz blinking cursor — the flash-safe animated
-example), and `auris_components.dart` (composes an external kit). Classic stays on
-`defaultAppComponents()` by design (the calm native default).
+example), and `auris_components.dart` (composes an external kit). Classic overrides
+only the panel surface and HTTP method tag in `classic_components.dart`.
 
 **The seam — `AppComponents`** (`lib/core/theme/extensions/app_components.dart`,
 read via `context.appComponents`): per-theme widget builders for the slottable

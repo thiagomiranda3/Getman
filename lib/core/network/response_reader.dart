@@ -2,7 +2,7 @@
 part of 'package:getman/core/network/network_service.dart';
 
 class _ResponseReader {
-  _ResponseReader(
+  new(
     this._maxResponseBytes,
     this._contentDecoder,
     this.response,
@@ -79,7 +79,7 @@ class _ResponseReader {
     stopwatch.stop();
 
     if (overflow) return _overflow(builder.length);
-    return _decode(builder.takeBytes());
+    return await _decode(builder.takeBytes());
   }
 
   Future<HttpResponseEntity> _decode(Uint8List raw) async {
@@ -134,7 +134,7 @@ class _ResponseReader {
       }
     }
 
-    return _render(bytes);
+    return await _render(bytes);
   }
 
   Future<HttpResponseEntity> _render(Uint8List bytes) async {

@@ -13,8 +13,7 @@ import 'package:getman/features/scripting/domain/logic/script_output_validator.d
 import 'package:getman/features/scripting/domain/repositories/script_runtime_repository.dart';
 
 class ScriptRuntimeRepositoryImpl implements ScriptRuntimeRepository {
-  ScriptRuntimeRepositoryImpl({AssetBundle? assetBundle})
-    : _assetBundle = assetBundle ?? rootBundle;
+  new({AssetBundle? assetBundle}) : _assetBundle = assetBundle ?? rootBundle;
 
   final AssetBundle _assetBundle;
   Future<ScriptRuntimeRepository>? _runtime;

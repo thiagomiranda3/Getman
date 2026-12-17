@@ -3,11 +3,11 @@
 //   - editorialTabShape        → BoxDecoration, bottom border varies by state
 //   - editorialScaffoldBackground → Stack with dot-grid overlay over child
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_decorations.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 void main() {
@@ -40,24 +40,23 @@ void main() {
         expect(result!.boxShadow, anyOf(isNull, isEmpty));
       });
 
-      testWidgets(
-        'accepts optional color override in $brightness mode',
-        (tester) async {
-          BoxDecoration? result;
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: editorialTheme(brightness),
-              home: Builder(
-                builder: (ctx) {
-                  result = editorialPanelBox(ctx, color: Colors.amber);
-                  return const SizedBox.shrink();
-                },
-              ),
+      testWidgets('accepts optional color override in $brightness mode', (
+        tester,
+      ) async {
+        BoxDecoration? result;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: editorialTheme(brightness),
+            home: Builder(
+              builder: (ctx) {
+                result = editorialPanelBox(ctx, color: Colors.amber);
+                return const SizedBox.shrink();
+              },
             ),
-          );
-          expect(result!.color, Colors.amber);
-        },
-      );
+          ),
+        );
+        expect(result!.color, Colors.amber);
+      });
 
       testWidgets(
         'accepts optional borderRadius override in $brightness mode',
@@ -80,69 +79,65 @@ void main() {
       );
     }
 
-    testWidgets(
-      'does not throw under reduceEffects=true',
-      (tester) async {
-        BoxDecoration? deco;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: editorialTheme(Brightness.light, reduceEffects: true),
-            home: Builder(
-              builder: (ctx) {
-                deco = editorialPanelBox(ctx);
-                return const SizedBox.shrink();
-              },
-            ),
+    testWidgets('does not throw under reduceEffects=true', (tester) async {
+      BoxDecoration? deco;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: editorialTheme(Brightness.light, reduceEffects: true),
+          home: Builder(
+            builder: (ctx) {
+              deco = editorialPanelBox(ctx);
+              return const SizedBox.shrink();
+            },
           ),
-        );
-        expect(deco, isNotNull);
-        expect(deco!.border, isNotNull);
-        expect(tester.takeException(), isNull);
-      },
-    );
+        ),
+      );
+      expect(deco, isNotNull);
+      expect(deco!.border, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   // ── editorialTabShape ─────────────────────────────────────────────────────
 
   group('editorialTabShape', () {
-    testWidgets(
-      'active tab has a thicker bottom border in light mode',
-      (tester) async {
-        BoxDecoration? active;
-        BoxDecoration? inactive;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: editorialTheme(Brightness.light),
-            home: Builder(
-              builder: (ctx) {
-                final layout = ctx.appLayout;
-                active = editorialTabShape(
-                  ctx,
-                  active: true,
-                  hovered: false,
-                  isFirst: false,
-                );
-                inactive = editorialTabShape(
-                  ctx,
-                  active: false,
-                  hovered: false,
-                  isFirst: false,
-                );
-                // Validate the context is themed correctly.
-                expect(layout.borderThick, greaterThan(layout.borderThin));
-                return const SizedBox.shrink();
-              },
-            ),
+    testWidgets('active tab has a thicker bottom border in light mode', (
+      tester,
+    ) async {
+      BoxDecoration? active;
+      BoxDecoration? inactive;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: editorialTheme(Brightness.light),
+          home: Builder(
+            builder: (ctx) {
+              final layout = ctx.appLayout;
+              active = editorialTabShape(
+                ctx,
+                active: true,
+                hovered: false,
+                isFirst: false,
+              );
+              inactive = editorialTabShape(
+                ctx,
+                active: false,
+                hovered: false,
+                isFirst: false,
+              );
+              // Validate the context is themed correctly.
+              expect(layout.borderThick, greaterThan(layout.borderThin));
+              return const SizedBox.shrink();
+            },
           ),
-        );
-        // Active tab → thick bottom border (borderThick).
-        final activeBottom = (active!.border as Border?)?.bottom;
-        final inactiveBottom = (inactive!.border as Border?)?.bottom;
-        expect(activeBottom, isNotNull);
-        expect(inactiveBottom, isNotNull);
-        expect(activeBottom!.width, greaterThan(inactiveBottom!.width));
-      },
-    );
+        ),
+      );
+      // Active tab → thick bottom border (borderThick).
+      final activeBottom = (active!.border as Border?)?.bottom;
+      final inactiveBottom = (inactive!.border as Border?)?.bottom;
+      expect(activeBottom, isNotNull);
+      expect(inactiveBottom, isNotNull);
+      expect(activeBottom!.width, greaterThan(inactiveBottom!.width));
+    });
 
     testWidgets('isFirst=true adds a left border, isFirst=false does not', (
       tester,
@@ -259,10 +254,7 @@ void main() {
           MaterialApp(
             theme: editorialTheme(Brightness.light),
             home: Builder(
-              builder: (ctx) => editorialScaffoldBackground(
-                ctx,
-                child: child,
-              ),
+              builder: (ctx) => editorialScaffoldBackground(ctx, child: child),
             ),
           ),
         );

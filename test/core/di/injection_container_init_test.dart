@@ -72,9 +72,8 @@ void main() {
     () async {
       await di.initSettings(storageDirectoryOverride: tempDir.path);
       const saved = SettingsEntity(themeId: 'dracula', isDarkMode: true);
-      await Hive.box<SettingsModel>(
-        HiveBoxes.settings,
-      ).put('current', SettingsModel.fromEntity(saved));
+      await Hive.box<SettingsModel>(HiveBoxes.settings)
+          .put('current', SettingsModel.fromEntity(saved));
       await di.reset();
       final settings = await di.initSettings(
         storageDirectoryOverride: tempDir.path,

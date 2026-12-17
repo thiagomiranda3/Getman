@@ -15,7 +15,7 @@ import 'package:getman/features/collections/domain/entities/file_conflict.dart';
 import 'package:getman/features/collections/domain/logic/three_way_merge.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockGit extends Mock implements GitService {}
+class _MockGit extends Mock implements GitService;
 
 /// A real [WorkspaceSyncService] over a no-op data source: `resolve` and
 /// `continueRebase` wrap their bodies in `withMirroringSuspended` (FIX I1),
@@ -108,16 +108,14 @@ void main() {
         ),
       );
       for (var stage = 1; stage <= 3; stage++) {
-        when(() => git.showStage(root, 'a.req.json', stage)).thenAnswer(
-          (_) async => _reqStage(scripted('source $stage')),
-        );
+        when(() => git.showStage(root, 'a.req.json', stage))
+            .thenAnswer((_) async => _reqStage(scripted('source $stage')));
       }
       String? written;
-      when(() => git.writeWorkingFile(root, 'a.req.json', any())).thenAnswer((
-        i,
-      ) async {
-        written = i.positionalArguments[2] as String;
-      });
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
       when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
       await service.resolve(root, const [
         FileResolution(
@@ -146,20 +144,14 @@ void main() {
 
   group('currentConflicts / classify', () {
     test('a .req.json changed on both sides classifies as request', () async {
-      when(() => git.conflictedPaths(root)).thenAnswer(
-        (_) async => [
-          'a.req.json',
-        ],
-      );
-      when(
-        () => git.showStage(root, 'a.req.json', 1),
-      ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://a')));
-      when(
-        () => git.showStage(root, 'a.req.json', 2),
-      ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://b')));
-      when(
-        () => git.showStage(root, 'a.req.json', 3),
-      ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://c')));
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['a.req.json']);
+      when(() => git.showStage(root, 'a.req.json', 1))
+          .thenAnswer((_) async => _reqStage(_leaf(url: 'https://a')));
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => _reqStage(_leaf(url: 'https://b')));
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => _reqStage(_leaf(url: 'https://c')));
 
       final conflicts = await service.currentConflicts(root);
 
@@ -171,100 +163,67 @@ void main() {
       expect(c.node!.conflicts.map((f) => f.field), contains('url'));
     });
 
-    test(
-      'a .req.json missing the incoming stage is deleteModify with '
-      'deletedSide=incoming (upstream deleted)',
-      () async {
-        when(() => git.conflictedPaths(root)).thenAnswer(
-          (_) async => [
-            'a.req.json',
-          ],
-        );
-        when(
-          () => git.showStage(root, 'a.req.json', 1),
-        ).thenAnswer((_) async => _reqStage(_leaf()));
-        when(
-          () => git.showStage(root, 'a.req.json', 2),
-        ).thenAnswer((_) async => null);
-        when(
-          () => git.showStage(root, 'a.req.json', 3),
-        ).thenAnswer((_) async => _reqStage(_leaf()));
+    test('a .req.json missing the incoming stage is deleteModify with '
+        'deletedSide=incoming (upstream deleted)', () async {
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['a.req.json']);
+      when(() => git.showStage(root, 'a.req.json', 1))
+          .thenAnswer((_) async => _reqStage(_leaf()));
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => null);
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => _reqStage(_leaf()));
 
-        final conflicts = await service.currentConflicts(root);
+      final conflicts = await service.currentConflicts(root);
 
-        expect(conflicts.single.kind, ConflictKind.deleteModify);
-        expect(conflicts.single.node, isNull);
-        expect(conflicts.single.deletedSide, FileSide.incoming);
-      },
-    );
+      expect(conflicts.single.kind, ConflictKind.deleteModify);
+      expect(conflicts.single.node, isNull);
+      expect(conflicts.single.deletedSide, FileSide.incoming);
+    });
 
-    test(
-      'a .req.json missing the yours stage is deleteModify with '
-      'deletedSide=yours (you deleted it)',
-      () async {
-        when(() => git.conflictedPaths(root)).thenAnswer(
-          (_) async => [
-            'a.req.json',
-          ],
-        );
-        when(
-          () => git.showStage(root, 'a.req.json', 1),
-        ).thenAnswer((_) async => _reqStage(_leaf()));
-        when(
-          () => git.showStage(root, 'a.req.json', 2),
-        ).thenAnswer((_) async => _reqStage(_leaf()));
-        when(
-          () => git.showStage(root, 'a.req.json', 3),
-        ).thenAnswer((_) async => null);
+    test('a .req.json missing the yours stage is deleteModify with '
+        'deletedSide=yours (you deleted it)', () async {
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['a.req.json']);
+      when(() => git.showStage(root, 'a.req.json', 1))
+          .thenAnswer((_) async => _reqStage(_leaf()));
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => _reqStage(_leaf()));
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => null);
 
-        final conflicts = await service.currentConflicts(root);
+      final conflicts = await service.currentConflicts(root);
 
-        expect(conflicts.single.kind, ConflictKind.deleteModify);
-        expect(conflicts.single.deletedSide, FileSide.yours);
-      },
-    );
+      expect(conflicts.single.kind, ConflictKind.deleteModify);
+      expect(conflicts.single.deletedSide, FileSide.yours);
+    });
 
-    test(
-      'a .folder.json missing the yours stage is deleteModify with '
-      'deletedSide=yours (you deleted the folder)',
-      () async {
-        when(() => git.conflictedPaths(root)).thenAnswer(
-          (_) async => [
-            'x/.folder.json',
-          ],
-        );
-        when(
-          () => git.showStage(root, 'x/.folder.json', 1),
-        ).thenAnswer((_) async => _folderStage(_folder(), ['a']));
-        when(
-          () => git.showStage(root, 'x/.folder.json', 2),
-        ).thenAnswer((_) async => _folderStage(_folder(), ['a']));
-        when(
-          () => git.showStage(root, 'x/.folder.json', 3),
-        ).thenAnswer((_) async => null);
+    test('a .folder.json missing the yours stage is deleteModify with '
+        'deletedSide=yours (you deleted the folder)', () async {
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['x/.folder.json']);
+      when(() => git.showStage(root, 'x/.folder.json', 1))
+          .thenAnswer((_) async => _folderStage(_folder(), ['a']));
+      when(() => git.showStage(root, 'x/.folder.json', 2))
+          .thenAnswer((_) async => _folderStage(_folder(), ['a']));
+      when(() => git.showStage(root, 'x/.folder.json', 3))
+          .thenAnswer((_) async => null);
 
-        final conflicts = await service.currentConflicts(root);
+      final conflicts = await service.currentConflicts(root);
 
-        expect(conflicts.single.kind, ConflictKind.deleteModify);
-        expect(conflicts.single.deletedSide, FileSide.yours);
-      },
-    );
+      expect(conflicts.single.kind, ConflictKind.deleteModify);
+      expect(conflicts.single.deletedSide, FileSide.yours);
+    });
 
     test('a .req.json with no base stage (add/add) is addAdd', () async {
-      when(() => git.conflictedPaths(root)).thenAnswer(
-        (_) async => [
-          'a.req.json',
-        ],
-      );
-      when(
-        () => git.showStage(root, 'a.req.json', 1),
-      ).thenAnswer((_) async => null);
-      when(
-        () => git.showStage(root, 'a.req.json', 2),
-      ).thenAnswer((_) async => _reqStage(_leaf(name: 'Incoming')));
-      when(
-        () => git.showStage(root, 'a.req.json', 3),
-      ).thenAnswer((_) async => _reqStage(_leaf(name: 'Yours')));
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['a.req.json']);
+      when(() => git.showStage(root, 'a.req.json', 1))
+          .thenAnswer((_) async => null);
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => _reqStage(_leaf(name: 'Incoming')));
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => _reqStage(_leaf(name: 'Yours')));
 
       final conflicts = await service.currentConflicts(root);
 
@@ -273,20 +232,14 @@ void main() {
     });
 
     test('a .req.json with unparseable content is structural', () async {
-      when(() => git.conflictedPaths(root)).thenAnswer(
-        (_) async => [
-          'a.req.json',
-        ],
-      );
-      when(
-        () => git.showStage(root, 'a.req.json', 1),
-      ).thenAnswer((_) async => null);
-      when(
-        () => git.showStage(root, 'a.req.json', 2),
-      ).thenAnswer((_) async => 'not json');
-      when(
-        () => git.showStage(root, 'a.req.json', 3),
-      ).thenAnswer((_) async => _reqStage(_leaf()));
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['a.req.json']);
+      when(() => git.showStage(root, 'a.req.json', 1))
+          .thenAnswer((_) async => null);
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => 'not json');
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => _reqStage(_leaf()));
 
       final conflicts = await service.currentConflicts(root);
 
@@ -295,11 +248,8 @@ void main() {
     });
 
     test('a .folder.json changed on both sides classifies as folder', () async {
-      when(() => git.conflictedPaths(root)).thenAnswer(
-        (_) async => [
-          'x/.folder.json',
-        ],
-      );
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['x/.folder.json']);
       when(() => git.showStage(root, 'x/.folder.json', 1)).thenAnswer(
         (_) async => _folderStage(_folder(variables: {'k': 'base'}), ['a']),
       );
@@ -322,11 +272,8 @@ void main() {
     });
 
     test('workspace.json (neither req nor folder) is structural', () async {
-      when(() => git.conflictedPaths(root)).thenAnswer(
-        (_) async => [
-          '.getman/workspace.json',
-        ],
-      );
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => ['.getman/workspace.json']);
 
       final conflicts = await service.currentConflicts(root);
 
@@ -340,12 +287,10 @@ void main() {
     test(
       'coarse wholeFile: incoming writes stage-2 content and stages it',
       () async {
-        when(
-          () => git.showStage(root, 'a.req.json', 2),
-        ).thenAnswer((_) async => 'INCOMING CONTENT');
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((_) async {});
+        when(() => git.showStage(root, 'a.req.json', 2))
+            .thenAnswer((_) async => 'INCOMING CONTENT');
+        when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+            .thenAnswer((_) async {});
         when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
@@ -360,94 +305,73 @@ void main() {
       },
     );
 
-    test(
-      'coarse wholeFile: keeping the deleting side removes the file, not '
-      'an empty write',
-      () async {
-        // Delete/modify: incoming deleted the file (stage 2 absent), yours
-        // kept editing it (stage 3 present). The user picks "incoming"
-        // (i.e. keep the deletion).
-        when(
-          () => git.showStage(root, 'a.req.json', 2),
-        ).thenAnswer((_) async => null);
-        when(() => git.removeFile(root, 'a.req.json')).thenAnswer(
-          (
-            _,
-          ) async {},
-        );
+    test('coarse wholeFile: keeping the deleting side removes the file, not '
+        'an empty write', () async {
+      // Delete/modify: incoming deleted the file (stage 2 absent), yours
+      // kept editing it (stage 3 present). The user picks "incoming"
+      // (i.e. keep the deletion).
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => null);
+      when(() => git.removeFile(root, 'a.req.json')).thenAnswer((_) async {});
 
-        await service.resolve(root, const [
-          FileResolution(path: 'a.req.json', wholeFile: FileSide.incoming),
-        ]);
+      await service.resolve(root, const [
+        FileResolution(path: 'a.req.json', wholeFile: FileSide.incoming),
+      ]);
 
-        verify(() => git.removeFile(root, 'a.req.json')).called(1);
-        verifyNever(() => git.writeWorkingFile(root, 'a.req.json', any()));
-        verifyNever(() => git.add(root, 'a.req.json'));
-      },
-    );
+      verify(() => git.removeFile(root, 'a.req.json')).called(1);
+      verifyNever(() => git.writeWorkingFile(root, 'a.req.json', any()));
+      verifyNever(() => git.add(root, 'a.req.json'));
+    });
 
-    test(
-      'coarse wholeFile: keeping the modified side writes its content and '
-      'stages it',
-      () async {
-        // Same delete/modify conflict, but the user picks "yours" (the
-        // side that still has content) — content is written + staged.
-        when(
-          () => git.showStage(root, 'a.req.json', 3),
-        ).thenAnswer((_) async => 'YOURS CONTENT');
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((_) async {});
-        when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
-
-        await service.resolve(root, const [
-          FileResolution(path: 'a.req.json', wholeFile: FileSide.yours),
-        ]);
-
-        verify(
-          () => git.writeWorkingFile(root, 'a.req.json', 'YOURS CONTENT'),
-        ).called(1);
-        verify(() => git.add(root, 'a.req.json')).called(1);
-        verifyNever(() => git.removeFile(root, 'a.req.json'));
-      },
-    );
-
-    test('coarse wholeFile: yours writes stage-3 content', () async {
-      when(
-        () => git.showStage(root, 'a.req.json', 3),
-      ).thenAnswer((_) async => 'YOURS CONTENT');
-      when(
-        () => git.writeWorkingFile(root, 'a.req.json', any()),
-      ).thenAnswer((_) async {});
+    test('coarse wholeFile: keeping the modified side writes its content and '
+        'stages it', () async {
+      // Same delete/modify conflict, but the user picks "yours" (the
+      // side that still has content) — content is written + staged.
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => 'YOURS CONTENT');
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((_) async {});
       when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
       await service.resolve(root, const [
         FileResolution(path: 'a.req.json', wholeFile: FileSide.yours),
       ]);
 
-      verify(
-        () => git.writeWorkingFile(root, 'a.req.json', 'YOURS CONTENT'),
-      ).called(1);
+      verify(() => git.writeWorkingFile(root, 'a.req.json', 'YOURS CONTENT'))
+          .called(1);
+      verify(() => git.add(root, 'a.req.json')).called(1);
+      verifyNever(() => git.removeFile(root, 'a.req.json'));
+    });
+
+    test('coarse wholeFile: yours writes stage-3 content', () async {
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => 'YOURS CONTENT');
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((_) async {});
+      when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
+
+      await service.resolve(root, const [
+        FileResolution(path: 'a.req.json', wholeFile: FileSide.yours),
+      ]);
+
+      verify(() => git.writeWorkingFile(root, 'a.req.json', 'YOURS CONTENT'))
+          .called(1);
     });
 
     test(
       'field-level resolution writes the merged node with picks applied',
       () async {
-        when(
-          () => git.showStage(root, 'a.req.json', 1),
-        ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://a')));
-        when(
-          () => git.showStage(root, 'a.req.json', 2),
-        ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://b')));
-        when(
-          () => git.showStage(root, 'a.req.json', 3),
-        ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://c')));
+        when(() => git.showStage(root, 'a.req.json', 1))
+            .thenAnswer((_) async => _reqStage(_leaf(url: 'https://a')));
+        when(() => git.showStage(root, 'a.req.json', 2))
+            .thenAnswer((_) async => _reqStage(_leaf(url: 'https://b')));
+        when(() => git.showStage(root, 'a.req.json', 3))
+            .thenAnswer((_) async => _reqStage(_leaf(url: 'https://c')));
         String? written;
-        when(() => git.writeWorkingFile(root, 'a.req.json', any())).thenAnswer((
-          i,
-        ) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
@@ -482,11 +406,10 @@ void main() {
           ),
         );
         String? written;
-        when(() => git.writeWorkingFile(root, 'a.req.json', any())).thenAnswer((
-          i,
-        ) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
@@ -508,65 +431,60 @@ void main() {
     // incoming/yours/base whenever any OTHER field on the same request also
     // conflicted, applying a resolution. This is the reviewer's exact
     // scenario end to end through `resolve()`.
-    test(
-      'C1 regression: resolving an unrelated url conflict does not drop a '
-      'param parked on only one side',
-      () async {
-        when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-          (_) async => _reqStage(_leaf(url: 'https://api.dev?X=1')),
-        );
-        // Incoming (upstream) changed the url — collides with yours below.
-        when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
-          (_) async => _reqStage(_leaf(url: 'https://api.dev/v2?X=1')),
-        );
-        // Yours parked X (removed from url, recorded in disabledParams) and
-        // also changed the url differently — a true url conflict.
-        when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
-          (_) async => _reqStage(
-            _leaf(
-              url: 'https://api.dev/v3',
-              disabledParams: const [
-                ParkedParamEntity(key: 'X', value: '1', rowIndex: 0),
-              ],
-            ),
+    test('C1 regression: resolving an unrelated url conflict does not drop a '
+        'param parked on only one side', () async {
+      when(
+        () => git.showStage(root, 'a.req.json', 1),
+      ).thenAnswer((_) async => _reqStage(_leaf(url: 'https://api.dev?X=1')));
+      // Incoming (upstream) changed the url — collides with yours below.
+      when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
+        (_) async => _reqStage(_leaf(url: 'https://api.dev/v2?X=1')),
+      );
+      // Yours parked X (removed from url, recorded in disabledParams) and
+      // also changed the url differently — a true url conflict.
+      when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
+        (_) async => _reqStage(
+          _leaf(
+            url: 'https://api.dev/v3',
+            disabledParams: const [
+              ParkedParamEntity(key: 'X', value: '1', rowIndex: 0),
+            ],
           ),
-        );
-        String? written;
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
-        when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
+        ),
+      );
+      String? written;
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
+      when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
-        // Only the url conflict is explicitly resolved — disabledParams
-        // auto-merges (only yours touched it) and must survive untouched.
-        await service.resolve(root, const [
-          FileResolution(
-            path: 'a.req.json',
-            fieldChoices: {'url': 'https://api.dev/v2?X=1'},
-          ),
-        ]);
+      // Only the url conflict is explicitly resolved — disabledParams
+      // auto-merges (only yours touched it) and must survive untouched.
+      await service.resolve(root, const [
+        FileResolution(
+          path: 'a.req.json',
+          fieldChoices: {'url': 'https://api.dev/v2?X=1'},
+        ),
+      ]);
 
-        final node = WorkspaceCollectionSerializer.requestFromJson(
-          jsonDecode(written!) as Map<String, dynamic>,
-        );
-        expect(
-          node.config!.disabledParams,
-          const [ParkedParamEntity(key: 'X', value: '1', rowIndex: 0)],
-          reason:
-              'the park must not vanish when an unrelated field '
-              'conflict is resolved',
-        );
-      },
-    );
+      final node = WorkspaceCollectionSerializer.requestFromJson(
+        jsonDecode(written!) as Map<String, dynamic>,
+      );
+      expect(
+        node.config!.disabledParams,
+        const [ParkedParamEntity(key: 'X', value: '1', rowIndex: 0)],
+        reason:
+            'the park must not vanish when an unrelated field '
+            'conflict is resolved',
+      );
+    });
 
     test(
       'a "disabled params" whole-field pick takes the chosen side',
       () async {
-        when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-          (_) async => _reqStage(_leaf()),
-        );
+        when(() => git.showStage(root, 'a.req.json', 1))
+            .thenAnswer((_) async => _reqStage(_leaf()));
         when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
           (_) async => _reqStage(
             _leaf(
@@ -586,11 +504,10 @@ void main() {
           ),
         );
         String? written;
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
@@ -603,19 +520,17 @@ void main() {
         final node = WorkspaceCollectionSerializer.requestFromJson(
           jsonDecode(written!) as Map<String, dynamic>,
         );
-        expect(
-          node.config!.disabledParams,
-          const [ParkedParamEntity(key: 'b', value: '2', rowIndex: 0)],
-        );
+        expect(node.config!.disabledParams, const [
+          ParkedParamEntity(key: 'b', value: '2', rowIndex: 0),
+        ]);
       },
     );
 
     test(
       'a "disabled headers" whole-field pick takes the chosen side',
       () async {
-        when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-          (_) async => _reqStage(_leaf()),
-        );
+        when(() => git.showStage(root, 'a.req.json', 1))
+            .thenAnswer((_) async => _reqStage(_leaf()));
         when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
           (_) async => _reqStage(_leaf(disabledHeaderKeys: const {'B'})),
         );
@@ -623,11 +538,10 @@ void main() {
           (_) async => _reqStage(_leaf(disabledHeaderKeys: const {'A'})),
         );
         String? written;
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
@@ -648,68 +562,58 @@ void main() {
     // _applyRequestChoices/_applyFolderChoices had no branch for either, so
     // a pick was silently dropped — and with no merge branch at all, the
     // resolved file took the INCOMING value even when only yours changed it.
-    test(
-      'regression: resolving an unrelated url conflict keeps a description '
-      'only yours changed',
-      () async {
-        when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-          (_) async =>
-              _reqStage(_leaf(url: 'https://a', description: 'committed')),
-        );
-        // Incoming changed the url only — collides with yours' url change.
-        when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
-          (_) async =>
-              _reqStage(_leaf(url: 'https://b', description: 'committed')),
-        );
-        // Yours changed the url AND the description.
-        when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
-          (_) async =>
-              _reqStage(_leaf(url: 'https://c', description: 'improved')),
-        );
-        String? written;
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
-        when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
+    test('regression: resolving an unrelated url conflict keeps a description '
+        'only yours changed', () async {
+      when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
+        (_) async =>
+            _reqStage(_leaf(url: 'https://a', description: 'committed')),
+      );
+      // Incoming changed the url only — collides with yours' url change.
+      when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
+        (_) async =>
+            _reqStage(_leaf(url: 'https://b', description: 'committed')),
+      );
+      // Yours changed the url AND the description.
+      when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
+        (_) async =>
+            _reqStage(_leaf(url: 'https://c', description: 'improved')),
+      );
+      String? written;
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
+      when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
-        await service.resolve(root, const [
-          FileResolution(
-            path: 'a.req.json',
-            fieldChoices: {'url': 'https://b'},
-          ),
-        ]);
+      await service.resolve(root, const [
+        FileResolution(path: 'a.req.json', fieldChoices: {'url': 'https://b'}),
+      ]);
 
-        final node = WorkspaceCollectionSerializer.requestFromJson(
-          jsonDecode(written!) as Map<String, dynamic>,
-        );
-        expect(
-          node.description,
-          'improved',
-          reason:
-              'a description only yours changed must auto-merge, not be '
-              "silently overwritten by incoming's copy",
-        );
-      },
-    );
+      final node = WorkspaceCollectionSerializer.requestFromJson(
+        jsonDecode(written!) as Map<String, dynamic>,
+      );
+      expect(
+        node.description,
+        'improved',
+        reason:
+            'a description only yours changed must auto-merge, not be '
+            "silently overwritten by incoming's copy",
+      );
+    });
 
     test("a 'description' pick is applied to the resolved request", () async {
-      when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-        (_) async => _reqStage(_leaf(description: 'base notes')),
-      );
+      when(() => git.showStage(root, 'a.req.json', 1))
+          .thenAnswer((_) async => _reqStage(_leaf(description: 'base notes')));
       when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
         (_) async => _reqStage(_leaf(description: 'incoming notes')),
       );
-      when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
-        (_) async => _reqStage(_leaf(description: 'your notes')),
-      );
+      when(() => git.showStage(root, 'a.req.json', 3))
+          .thenAnswer((_) async => _reqStage(_leaf(description: 'your notes')));
       String? written;
-      when(
-        () => git.writeWorkingFile(root, 'a.req.json', any()),
-      ).thenAnswer((i) async {
-        written = i.positionalArguments[2] as String;
-      });
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
       when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
       await service.resolve(root, const [
@@ -728,28 +632,22 @@ void main() {
     test(
       "a 'kind' pick is parsed leniently from the serialized enum name",
       () async {
-        when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-          (_) async => _reqStage(_leaf()),
-        );
+        when(() => git.showStage(root, 'a.req.json', 1))
+            .thenAnswer((_) async => _reqStage(_leaf()));
         when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
           (_) async => _reqStage(_leaf(kind: RequestKind.webSocket)),
         );
-        when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
-          (_) async => _reqStage(_leaf(kind: RequestKind.sse)),
-        );
+        when(() => git.showStage(root, 'a.req.json', 3))
+            .thenAnswer((_) async => _reqStage(_leaf(kind: RequestKind.sse)));
         String? written;
-        when(
-          () => git.writeWorkingFile(root, 'a.req.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
-          FileResolution(
-            path: 'a.req.json',
-            fieldChoices: {'kind': 'sse'},
-          ),
+          FileResolution(path: 'a.req.json', fieldChoices: {'kind': 'sse'}),
         ]);
 
         final node = WorkspaceCollectionSerializer.requestFromJson(
@@ -772,11 +670,10 @@ void main() {
           (_) async => _folderStage(_folder(description: 'yours'), ['a']),
         );
         String? written;
-        when(
-          () => git.writeWorkingFile(root, 'x/.folder.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'x/.folder.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
 
         await service.resolve(root, const [
@@ -802,11 +699,10 @@ void main() {
         (_) async => _folderStage(_folder(variables: {'k': 'yours'}), ['a']),
       );
       String? written;
-      when(
-        () => git.writeWorkingFile(root, 'x/.folder.json', any()),
-      ).thenAnswer((i) async {
-        written = i.positionalArguments[2] as String;
-      });
+      when(() => git.writeWorkingFile(root, 'x/.folder.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
       when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
 
       await service.resolve(root, const [
@@ -824,21 +720,17 @@ void main() {
     test(
       'a folder "child order" pick round-trips the chosen side\'s order',
       () async {
-        when(() => git.showStage(root, 'x/.folder.json', 1)).thenAnswer(
-          (_) async => _folderStage(_folder(), ['a']),
-        );
-        when(() => git.showStage(root, 'x/.folder.json', 2)).thenAnswer(
-          (_) async => _folderStage(_folder(), ['a', 'b']),
-        );
-        when(() => git.showStage(root, 'x/.folder.json', 3)).thenAnswer(
-          (_) async => _folderStage(_folder(), ['a', 'c']),
-        );
+        when(() => git.showStage(root, 'x/.folder.json', 1))
+            .thenAnswer((_) async => _folderStage(_folder(), ['a']));
+        when(() => git.showStage(root, 'x/.folder.json', 2))
+            .thenAnswer((_) async => _folderStage(_folder(), ['a', 'b']));
+        when(() => git.showStage(root, 'x/.folder.json', 3))
+            .thenAnswer((_) async => _folderStage(_folder(), ['a', 'c']));
         String? written;
-        when(
-          () => git.writeWorkingFile(root, 'x/.folder.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
+        when(() => git.writeWorkingFile(root, 'x/.folder.json', any()))
+            .thenAnswer((i) async {
+              written = i.positionalArguments[2] as String;
+            });
         when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
 
         // The user picks yours' order, rendered by ThreeWayMerge as the
@@ -851,135 +743,117 @@ void main() {
         ]);
 
         final decoded = jsonDecode(written!) as Map<String, dynamic>;
-        expect(
-          WorkspaceCollectionSerializer.childOrder(decoded),
-          ['a', 'c'],
-        );
+        expect(WorkspaceCollectionSerializer.childOrder(decoded), ['a', 'c']);
       },
     );
 
-    test(
-      'picking the deleting side of a header removes the key '
-      '(no empty-value resurrection)',
-      () async {
-        when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
-          (_) async => _reqStage(_leaf(headers: const {'X-Api': '1'})),
-        );
-        // Incoming DELETED the header; yours changed it.
-        when(() => git.showStage(root, 'a.req.json', 2)).thenAnswer(
-          (_) async => _reqStage(_leaf()),
-        );
-        when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
-          (_) async => _reqStage(_leaf(headers: const {'X-Api': '2'})),
-        );
-        String? written;
-        when(() => git.writeWorkingFile(root, 'a.req.json', any())).thenAnswer(
-          (i) async {
+    test('picking the deleting side of a header removes the key '
+        '(no empty-value resurrection)', () async {
+      when(() => git.showStage(root, 'a.req.json', 1)).thenAnswer(
+        (_) async => _reqStage(_leaf(headers: const {'X-Api': '1'})),
+      );
+      // Incoming DELETED the header; yours changed it.
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => _reqStage(_leaf()));
+      when(() => git.showStage(root, 'a.req.json', 3)).thenAnswer(
+        (_) async => _reqStage(_leaf(headers: const {'X-Api': '2'})),
+      );
+      String? written;
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((i) async {
             written = i.positionalArguments[2] as String;
-          },
-        );
-        when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
+          });
+      when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {});
 
-        await service.resolve(root, const [
-          FileResolution(
-            path: 'a.req.json',
-            fieldChoices: {"header 'X-Api'": kFieldDeletedMarker},
-          ),
-        ]);
+      await service.resolve(root, const [
+        FileResolution(
+          path: 'a.req.json',
+          fieldChoices: {"header 'X-Api'": kFieldDeletedMarker},
+        ),
+      ]);
 
-        final node = WorkspaceCollectionSerializer.requestFromJson(
-          jsonDecode(written!) as Map<String, dynamic>,
-        );
-        expect(
-          node.config!.headers.containsKey('X-Api'),
-          isFalse,
-          reason: 'accepting the deletion must not resurrect the key empty',
-        );
-      },
-    );
+      final node = WorkspaceCollectionSerializer.requestFromJson(
+        jsonDecode(written!) as Map<String, dynamic>,
+      );
+      expect(
+        node.config!.headers.containsKey('X-Api'),
+        isFalse,
+        reason: 'accepting the deletion must not resurrect the key empty',
+      );
+    });
 
-    test(
-      'picking the deleting side of a folder variable removes it '
-      'and prunes its secret flag',
-      () async {
-        when(() => git.showStage(root, 'x/.folder.json', 1)).thenAnswer(
-          (_) async => _folderStage(
-            _folder(variables: {'token': 'a'}, secretKeys: {'token'}),
-            ['a'],
-          ),
-        );
-        when(() => git.showStage(root, 'x/.folder.json', 2)).thenAnswer(
-          (_) async => _folderStage(_folder(), ['a']),
-        );
-        when(() => git.showStage(root, 'x/.folder.json', 3)).thenAnswer(
-          (_) async => _folderStage(
-            _folder(variables: {'token': 'b'}, secretKeys: {'token'}),
-            ['a'],
-          ),
-        );
-        String? written;
-        when(
-          () => git.writeWorkingFile(root, 'x/.folder.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
-        when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
+    test('picking the deleting side of a folder variable removes it '
+        'and prunes its secret flag', () async {
+      when(() => git.showStage(root, 'x/.folder.json', 1)).thenAnswer(
+        (_) async => _folderStage(
+          _folder(variables: {'token': 'a'}, secretKeys: {'token'}),
+          ['a'],
+        ),
+      );
+      when(() => git.showStage(root, 'x/.folder.json', 2))
+          .thenAnswer((_) async => _folderStage(_folder(), ['a']));
+      when(() => git.showStage(root, 'x/.folder.json', 3)).thenAnswer(
+        (_) async => _folderStage(
+          _folder(variables: {'token': 'b'}, secretKeys: {'token'}),
+          ['a'],
+        ),
+      );
+      String? written;
+      when(() => git.writeWorkingFile(root, 'x/.folder.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
+      when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
 
-        await service.resolve(root, const [
-          FileResolution(
-            path: 'x/.folder.json',
-            fieldChoices: {"variable 'token'": kFieldDeletedMarker},
-          ),
-        ]);
+      await service.resolve(root, const [
+        FileResolution(
+          path: 'x/.folder.json',
+          fieldChoices: {"variable 'token'": kFieldDeletedMarker},
+        ),
+      ]);
 
-        final decoded = jsonDecode(written!) as Map<String, dynamic>;
-        expect(
-          (decoded['variables'] as Map?) ?? const {},
-          isNot(contains('token')),
-        );
-        expect((decoded['secretKeys'] as List?) ?? const [], isEmpty);
-      },
-    );
+      final decoded = jsonDecode(written!) as Map<String, dynamic>;
+      expect(
+        (decoded['variables'] as Map?) ?? const {},
+        isNot(contains('token')),
+      );
+      expect((decoded['secretKeys'] as List?) ?? const [], isEmpty);
+    });
 
-    test(
-      'an auto-merged child order keeps YOUR committed reorder when only '
-      'another field conflicted (incoming left the order at base)',
-      () async {
-        when(() => git.showStage(root, 'x/.folder.json', 1)).thenAnswer(
-          (_) async => _folderStage(_folder(name: 'Base'), ['a', 'b']),
-        );
-        // Incoming renamed the folder but left the order at base.
-        when(() => git.showStage(root, 'x/.folder.json', 2)).thenAnswer(
-          (_) async => _folderStage(_folder(name: 'Incoming'), ['a', 'b']),
-        );
-        // Yours reordered the children (and renamed differently → conflict).
-        when(() => git.showStage(root, 'x/.folder.json', 3)).thenAnswer(
-          (_) async => _folderStage(_folder(name: 'Yours'), ['b', 'a']),
-        );
-        String? written;
-        when(
-          () => git.writeWorkingFile(root, 'x/.folder.json', any()),
-        ).thenAnswer((i) async {
-          written = i.positionalArguments[2] as String;
-        });
-        when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
+    test('an auto-merged child order keeps YOUR committed reorder when only '
+        'another field conflicted (incoming left the order at base)', () async {
+      when(() => git.showStage(root, 'x/.folder.json', 1)).thenAnswer(
+        (_) async => _folderStage(_folder(name: 'Base'), ['a', 'b']),
+      );
+      // Incoming renamed the folder but left the order at base.
+      when(() => git.showStage(root, 'x/.folder.json', 2)).thenAnswer(
+        (_) async => _folderStage(_folder(name: 'Incoming'), ['a', 'b']),
+      );
+      // Yours reordered the children (and renamed differently → conflict).
+      when(() => git.showStage(root, 'x/.folder.json', 3)).thenAnswer(
+        (_) async => _folderStage(_folder(name: 'Yours'), ['b', 'a']),
+      );
+      String? written;
+      when(() => git.writeWorkingFile(root, 'x/.folder.json', any()))
+          .thenAnswer((i) async {
+            written = i.positionalArguments[2] as String;
+          });
+      when(() => git.add(root, 'x/.folder.json')).thenAnswer((_) async {});
 
-        // Only the name was explicitly chosen — order auto-resolves.
-        await service.resolve(root, const [
-          FileResolution(
-            path: 'x/.folder.json',
-            fieldChoices: {'name': 'Incoming'},
-          ),
-        ]);
+      // Only the name was explicitly chosen — order auto-resolves.
+      await service.resolve(root, const [
+        FileResolution(
+          path: 'x/.folder.json',
+          fieldChoices: {'name': 'Incoming'},
+        ),
+      ]);
 
-        final decoded = jsonDecode(written!) as Map<String, dynamic>;
-        expect(
-          WorkspaceCollectionSerializer.childOrder(decoded),
-          ['b', 'a'],
-          reason: 'incoming did not touch the order — the reorder is yours',
-        );
-      },
-    );
+      final decoded = jsonDecode(written!) as Map<String, dynamic>;
+      expect(WorkspaceCollectionSerializer.childOrder(decoded), [
+        'b',
+        'a',
+      ], reason: 'incoming did not touch the order — the reorder is yours');
+    });
 
     // FIX I1: the mirror-suspension gate must be held while resolve() writes
     // to the working tree, so a debounced Hive→disk mirror can't fire mid-way
@@ -987,14 +861,12 @@ void main() {
     test('holds mirroring suspended for its whole duration', () async {
       final sync = WorkspaceSyncService(_NoopWorkspaceDataSource());
       final svc = GitConflictService(git, sync);
-      when(
-        () => git.showStage(root, 'a.req.json', 2),
-      ).thenAnswer((_) async => 'INCOMING CONTENT');
-      when(
-        () => git.writeWorkingFile(root, 'a.req.json', any()),
-      ).thenAnswer((_) async {
-        expect(sync.isMirroringSuspended, isTrue);
-      });
+      when(() => git.showStage(root, 'a.req.json', 2))
+          .thenAnswer((_) async => 'INCOMING CONTENT');
+      when(() => git.writeWorkingFile(root, 'a.req.json', any()))
+          .thenAnswer((_) async {
+            expect(sync.isMirroringSuspended, isTrue);
+          });
       when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {
         expect(sync.isMirroringSuspended, isTrue);
       });
@@ -1042,29 +914,25 @@ void main() {
       expect(await service.continueRebase(root), RebaseStep.done);
     });
 
-    test(
-      'a finished rebase whose autostash re-apply conflicted restores the '
-      'clean tree and maps to doneEditsStashed',
-      () async {
-        when(
-          () => git.rebaseContinue(
-            root,
-            authorName: any(named: 'authorName'),
-            authorEmail: any(named: 'authorEmail'),
-          ),
-        ).thenAnswer((_) async {});
-        when(() => git.isRebaseInProgress(root)).thenAnswer((_) async => false);
-        // `rebase --continue` exits 0, but the tree was left with an unmerged
-        // index ("Applying autostash resulted in conflicts").
-        when(
-          () => git.conflictedPaths(root),
-        ).thenAnswer((_) async => const ['a.req.json']);
-        when(() => git.resetHard(root)).thenAnswer((_) async {});
+    test('a finished rebase whose autostash re-apply conflicted restores the '
+        'clean tree and maps to doneEditsStashed', () async {
+      when(
+        () => git.rebaseContinue(
+          root,
+          authorName: any(named: 'authorName'),
+          authorEmail: any(named: 'authorEmail'),
+        ),
+      ).thenAnswer((_) async {});
+      when(() => git.isRebaseInProgress(root)).thenAnswer((_) async => false);
+      // `rebase --continue` exits 0, but the tree was left with an unmerged
+      // index ("Applying autostash resulted in conflicts").
+      when(() => git.conflictedPaths(root))
+          .thenAnswer((_) async => const ['a.req.json']);
+      when(() => git.resetHard(root)).thenAnswer((_) async {});
 
-        expect(await service.continueRebase(root), RebaseStep.doneEditsStashed);
-        verify(() => git.resetHard(root)).called(1);
-      },
-    );
+      expect(await service.continueRebase(root), RebaseStep.doneEditsStashed);
+      verify(() => git.resetHard(root)).called(1);
+    });
 
     // FIX I1: same gate must be held across `rebase --continue`.
     test('holds mirroring suspended for its whole duration', () async {

@@ -47,9 +47,7 @@ void main() {
     await sendTo($, server.url('/slow'));
 
     await $('CANCEL').waitUntilVisible();
-    await $(
-      const ValueKey('cancel'),
-    ).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('cancel')).tap(settlePolicy: SettlePolicy.noSettle);
     await pumpFrames($);
 
     expect($('SEND'), findsWidgets);

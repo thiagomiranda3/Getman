@@ -37,14 +37,11 @@ import 'package:getman/core/utils/url_query_utils.dart';
 const Object _unset = Object();
 
 class HttpRequestConfigEntity extends Equatable {
-  const HttpRequestConfigEntity({
+  const new({
     required this.id,
     this.method = 'GET',
     this.url = '',
-    this.headers = const {
-      'Content-Type': 'application/json',
-      'Accept': '*/*',
-    },
+    this.headers = const {'Content-Type': 'application/json', 'Accept': '*/*'},
     this.body = '',
     this.auth = const {},
     this.bodyType = BodyType.raw,

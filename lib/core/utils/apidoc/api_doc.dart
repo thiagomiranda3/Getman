@@ -11,7 +11,7 @@ import 'package:getman/core/utils/apidoc/json_schema.dart';
 /// A format-agnostic description of an API, built from a collection subtree.
 /// Both `OpenApiSerializer` and `MarkdownDocSerializer` consume this.
 class ApiDoc extends Equatable {
-  const ApiDoc({
+  const new({
     required this.title,
     this.version = '1.0.0',
     this.servers = const [],
@@ -30,7 +30,7 @@ class ApiDoc extends Equatable {
 }
 
 class ApiServer extends Equatable {
-  const ApiServer({required this.url, this.variables = const {}});
+  const new({required this.url, this.variables = const {}});
 
   /// May contain `{var}` templates for unresolved server variables.
   final String url;
@@ -43,7 +43,7 @@ class ApiServer extends Equatable {
 }
 
 class ApiParam extends Equatable {
-  const ApiParam({
+  const new({
     required this.name,
     this.example,
     this.isRequired = false,
@@ -60,7 +60,7 @@ class ApiParam extends Equatable {
 }
 
 class ApiBody extends Equatable {
-  const ApiBody({required this.contentType, this.schema, this.example});
+  const new({required this.contentType, this.schema, this.example});
 
   final String contentType;
   final JsonSchema? schema;
@@ -73,11 +73,7 @@ class ApiBody extends Equatable {
 }
 
 class ApiResponse extends Equatable {
-  const ApiResponse({
-    required this.statusCode,
-    this.description = '',
-    this.body,
-  });
+  const new({required this.statusCode, this.description = '', this.body});
 
   final int statusCode;
   final String description;
@@ -88,7 +84,7 @@ class ApiResponse extends Equatable {
 }
 
 class ApiOperation extends Equatable {
-  const ApiOperation({
+  const new({
     required this.method,
     required this.path,
     required this.summary,

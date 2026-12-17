@@ -1,9 +1,9 @@
 // test/core/ui/widgets/variable_autocomplete_test.dart
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_autocomplete.dart';
 import 'package:getman/core/utils/url_suggestion_source.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
@@ -142,42 +142,41 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
-  testWidgets(
-    'Ctrl+Space notifies onAccepted with the inserted {{}} token — '
-    'regression guard (A3): the programmatic insert must reach the owner',
-    (tester) async {
-      String? accepted;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          home: Scaffold(
-            body: VariableAutocomplete(
-              controller: controller,
-              focusNode: focusNode,
-              suggestionsFor: _suggest,
-              onAccepted: (value) => accepted = value,
-              child: TextField(controller: controller, focusNode: focusNode),
-            ),
+  testWidgets('Ctrl+Space notifies onAccepted with the inserted {{}} token — '
+      'regression guard (A3): the programmatic insert must reach the owner', (
+    tester,
+  ) async {
+    String? accepted;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: VariableAutocomplete(
+            controller: controller,
+            focusNode: focusNode,
+            suggestionsFor: _suggest,
+            onAccepted: (value) => accepted = value,
+            child: TextField(controller: controller, focusNode: focusNode),
           ),
         ),
-      );
-      focusNode.requestFocus();
-      await tester.pump();
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pumpAndSettle();
+      ),
+    );
+    focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
 
-      expect(
-        accepted,
-        '{{}}',
-        reason:
-            'onAccepted must fire with the controller text after the '
-            'shortcut inserts the {{}} token, or the visible text never '
-            'reaches the bloc',
-      );
-    },
-  );
+    expect(
+      accepted,
+      '{{}}',
+      reason:
+          'onAccepted must fire with the controller text after the '
+          'shortcut inserts the {{}} token, or the visible text never '
+          'reaches the bloc',
+    );
+  });
 
   testWidgets('Tab accepts the first suggestion, same as Enter', (
     tester,

@@ -15,7 +15,7 @@ typedef _Token = ({String access, String? refresh, DateTime? expiry});
 typedef _Key = ({String id, String origin, OAuth2Config config});
 
 class OAuth2RepositoryImpl implements OAuth2Repository {
-  OAuth2RepositoryImpl({
+  new({
     NetworkService? network,
     DateTime Function()? now,
     Future<String> Function(Uri, Uri, NetworkCancelHandle?)? authorize,
@@ -193,7 +193,7 @@ class OAuth2RepositoryImpl implements OAuth2Repository {
       if (refresh != null &&
           response.statusCode == 400 &&
           _invalidGrant(response.body)) {
-        return _exchange(config, null, cancel);
+        return await _exchange(config, null, cancel);
       }
       throw const FormatException();
     }

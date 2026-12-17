@@ -2,10 +2,10 @@
 // for drag/drop and Ctrl+number even while a group is collapsed.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -104,7 +104,7 @@ Future<void> showTabGroups(BuildContext context, String id) async {
 }
 
 class GroupRow extends StatelessWidget {
-  const GroupRow(this.library, this.tabs, {super.key});
+  const new(this.library, this.tabs, {super.key});
   final EditorLibrary library;
   final List<HttpRequestTabEntity> tabs;
   @override

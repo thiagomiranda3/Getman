@@ -4,11 +4,11 @@
 // eviction, and ExcludeFocus logic (the production [RequestView] path is
 // covered by integration/smoke tests elsewhere).
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -28,7 +28,7 @@ final ThemeData _testTheme = resolveThemeData(
 // ---------------------------------------------------------------------------
 
 class _FakeTabsBloc extends Cubit<TabsState> implements TabsBloc {
-  _FakeTabsBloc() : super(const TabsState());
+  new() : super(const TabsState());
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
@@ -48,7 +48,7 @@ List<HttpRequestTabEntity> _tabs(List<String> ids) => ids.map(_tab).toList();
 /// A counter widget whose int state persists across rebuilds as long as the
 /// widget's State is alive (same element in the tree).
 class _CounterWidget extends StatefulWidget {
-  const _CounterWidget({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -68,7 +68,7 @@ class _CounterWidgetState extends State<_CounterWidget> {
 
 /// A widget that records its own disposal via a callback.
 class _DisposeSpy extends StatefulWidget {
-  const _DisposeSpy({required this.tabId, required this.onDisposed, super.key});
+  const new({required this.tabId, required this.onDisposed, super.key});
   final String tabId;
   final VoidCallback onDisposed;
 
@@ -93,7 +93,7 @@ class _DisposeSpyState extends State<_DisposeSpy> {
 
 /// Mutable harness that lets us pump [TabContentStack] and change tabs/list.
 class _Harness extends StatefulWidget {
-  const _Harness({
+  const new({
     required this.initialTabs,
     required this.initialIndex,
     required this.builder,

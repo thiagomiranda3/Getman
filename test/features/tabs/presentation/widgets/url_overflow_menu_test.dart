@@ -2,9 +2,9 @@
 // variations driven by isSaved / isVerticalLayout flags. Pure StatelessWidget
 // with no bloc dependency — no repository / use-case mocking needed.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_overflow_menu.dart';
 
 Widget _build({
@@ -34,9 +34,7 @@ Widget _build({
 void main() {
   testWidgets(
     'shows SAVE TO COLLECTION, GENERATE CODE and VERTICAL LAYOUT items',
-    (
-      tester,
-    ) async {
+    (tester) async {
       await tester.pumpWidget(_build());
       await tester.pumpAndSettle();
 
@@ -83,9 +81,7 @@ void main() {
 
   testWidgets(
     'isSaved=true shows UPDATE REQUEST instead of SAVE TO COLLECTION',
-    (
-      tester,
-    ) async {
+    (tester) async {
       await tester.pumpWidget(_build(isSaved: true));
       await tester.pumpAndSettle();
 

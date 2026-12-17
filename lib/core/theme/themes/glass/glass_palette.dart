@@ -1,13 +1,13 @@
 // Raw Color constants for the Liquid Glass theme (see class doc below).
 
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Apple "Liquid Glass" palette. Light = "Clear" (pastel wallpaper, near-white
 /// frosted panels), dark = "Smoked" (deep jewel wallpaper, charcoal panels).
 /// Panel/border/code surfaces are intentionally translucent — the theme's
 /// wallpaper shows through and real backdrop blur frosts them.
 class GlassPalette {
-  GlassPalette._();
+  new _();
 
   // ── Accent (Apple system blue) ─────────────────────────────────────────────
   static const Color accentLight = Color(0xFF007AFF);

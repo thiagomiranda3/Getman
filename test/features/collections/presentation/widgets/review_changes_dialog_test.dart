@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/review_entry.dart';
 import 'package:getman/features/collections/domain/logic/semantic_diff.dart';
@@ -22,12 +22,12 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockReviewBloc extends MockBloc<ReviewEvent, ReviewState>
-    implements ReviewBloc {}
+    implements ReviewBloc;
 
-class _MockSettingsBloc extends Mock implements SettingsBloc {}
+class _MockSettingsBloc extends Mock implements SettingsBloc;
 
 class _MockGitSyncBloc extends MockBloc<GitSyncEvent, GitSyncState>
-    implements GitSyncBloc {}
+    implements GitSyncBloc;
 
 void main() {
   late _MockReviewBloc bloc;
@@ -61,9 +61,8 @@ void main() {
     bloc = _MockReviewBloc();
     settingsBloc = _MockSettingsBloc();
     gitSyncBloc = _MockGitSyncBloc();
-    when(
-      () => settingsBloc.state,
-    ).thenReturn(const SettingsState(settings: SettingsEntity()));
+    when(() => settingsBloc.state)
+        .thenReturn(const SettingsState(settings: SettingsEntity()));
     when(() => settingsBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => gitSyncBloc.state).thenReturn(
       const GitSyncState(
@@ -378,10 +377,7 @@ void main() {
       expect(commitButton().onPressed, isNull);
       expect(find.text('COMMIT (1)'), findsOneWidget);
 
-      await tester.enterText(
-        find.byType(TextField),
-        '  add user request  ',
-      );
+      await tester.enterText(find.byType(TextField), '  add user request  ');
       await tester.pump();
       expect(commitButton().onPressed, isNotNull);
 
@@ -497,81 +493,73 @@ void main() {
     },
   );
 
-  testWidgets(
-    'pressing PUSH with no remote prompts for a URL before pushing',
-    (tester) async {
-      when(() => gitSyncBloc.state).thenReturn(
-        const GitSyncState(
-          status: GitSyncStatus.ready,
-          branch: BranchStatus(
-            isRepo: true,
-            current: 'main',
-            branches: ['main'],
-          ),
+  testWidgets('pressing PUSH with no remote prompts for a URL before pushing', (
+    tester,
+  ) async {
+    when(() => gitSyncBloc.state).thenReturn(
+      const GitSyncState(
+        status: GitSyncStatus.ready,
+        branch: BranchStatus(isRepo: true, current: 'main', branches: ['main']),
+      ),
+    );
+
+    await tester.pumpWidget(
+      host(const ReviewState(status: ReviewStatus.ready)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('review_push_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ADD REMOTE'), findsWidgets);
+    expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('name_prompt_field')),
+      'https://example.invalid/x/y.git',
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, 'ADD REMOTE'));
+    await tester.pumpAndSettle();
+
+    verify(
+      () => gitSyncBloc.add(
+        const PushChanges(
+          '/ws',
+          addRemoteUrl: 'https://example.invalid/x/y.git',
         ),
-      );
+      ),
+    ).called(1);
+  });
 
-      await tester.pumpWidget(
-        host(const ReviewState(status: ReviewStatus.ready)),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const ValueKey('review_push_button')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('ADD REMOTE'), findsWidgets);
-      expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('name_prompt_field')),
-        'https://example.invalid/x/y.git',
-      );
-      await tester.pump();
-      await tester.tap(find.widgetWithText(TextButton, 'ADD REMOTE'));
-      await tester.pumpAndSettle();
-
-      verify(
-        () => gitSyncBloc.add(
-          const PushChanges(
-            '/ws',
-            addRemoteUrl: 'https://example.invalid/x/y.git',
-          ),
+  testWidgets('pressing PUSH while git is busy shows a snack bar and does not '
+      'dispatch or pop', (tester) async {
+    when(() => gitSyncBloc.state).thenReturn(
+      const GitSyncState(
+        status: GitSyncStatus.busy,
+        branch: BranchStatus(
+          isRepo: true,
+          current: 'main',
+          branches: ['main'],
+          hasRemote: true,
         ),
-      ).called(1);
-    },
-  );
+      ),
+    );
 
-  testWidgets(
-    'pressing PUSH while git is busy shows a snack bar and does not '
-    'dispatch or pop',
-    (tester) async {
-      when(() => gitSyncBloc.state).thenReturn(
-        const GitSyncState(
-          status: GitSyncStatus.busy,
-          branch: BranchStatus(
-            isRepo: true,
-            current: 'main',
-            branches: ['main'],
-            hasRemote: true,
-          ),
-        ),
-      );
+    await tester.pumpWidget(
+      hostAsRoute(const ReviewState(status: ReviewStatus.ready)),
+    );
+    await tester.tap(find.text('open review'));
+    await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        hostAsRoute(const ReviewState(status: ReviewStatus.ready)),
-      );
-      await tester.tap(find.text('open review'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review_push_button')));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('review_push_button')));
-      await tester.pumpAndSettle();
-
-      verifyNever(() => gitSyncBloc.add(any()));
-      expect(find.text('Git is busy — try again in a moment.'), findsOneWidget);
-      // The dialog route was NOT popped.
-      expect(find.byKey(const ValueKey('review_push_button')), findsOneWidget);
-    },
-  );
+    verifyNever(() => gitSyncBloc.add(any()));
+    expect(find.text('Git is busy — try again in a moment.'), findsOneWidget);
+    // The dialog route was NOT popped.
+    expect(find.byKey(const ValueKey('review_push_button')), findsOneWidget);
+  });
 
   testWidgets('surfaces the error message after a failed commit', (
     tester,

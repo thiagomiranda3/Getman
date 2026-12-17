@@ -3,11 +3,11 @@
 // with the Open environment editor… action, and env-resolution through the
 // active environment.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -29,15 +29,15 @@ import 'package:mocktail/mocktail.dart';
 // used for the keystroke-burst recompute (see the widget's own class doc).
 Duration get _debounce => UnresolvedVarsChip.debounceDuration;
 
-class MockTabsRepository extends Mock implements TabsRepository {}
+class MockTabsRepository extends Mock implements TabsRepository;
 
-class MockSendRequestUseCase extends Mock implements SendRequestUseCase {}
+class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
 
-class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc {}
+class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
 
-class MockSettingsBloc extends Mock implements SettingsBloc {}
+class MockSettingsBloc extends Mock implements SettingsBloc;
 
-class MockCollectionsBloc extends Mock implements CollectionsBloc {}
+class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
 const ValueKey<String> _chipKey = ValueKey('unresolved_vars_chip');
 
@@ -72,9 +72,8 @@ Future<void> _pump(
   String? activeEnvironmentId,
 }) async {
   final envBloc = MockEnvironmentsBloc();
-  when(
-    () => envBloc.state,
-  ).thenReturn(EnvironmentsState(environments: environments));
+  when(() => envBloc.state)
+      .thenReturn(EnvironmentsState(environments: environments));
   when(() => envBloc.stream).thenAnswer((_) => const Stream.empty());
 
   final settingsBloc = MockSettingsBloc();
@@ -119,9 +118,7 @@ void main() {
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(
-      () => repository.savePanelMeta(any(), any()),
-    ).thenAnswer((_) async {});
+    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
   setUpAll(() {
@@ -203,9 +200,7 @@ void main() {
   testWidgets('caps the listing at 10 names with a +N more row', (
     tester,
   ) async {
-    final url = [
-      for (var i = 0; i < 12; i++) '{{var$i}}',
-    ].join('/');
+    final url = [for (var i = 0; i < 12; i++) '{{var$i}}'].join('/');
     final tab = HttpRequestTabEntity(
       tabId: 'v4',
       config: HttpRequestConfigEntity(id: 'v4', url: url),
@@ -263,9 +258,7 @@ void main() {
 
       // Simulate a keystroke editing the URL to add an unresolved var.
       final updated = tab.copyWith(
-        config: tab.config.copyWith(
-          url: 'https://ok.example.com/{{token}}',
-        ),
+        config: tab.config.copyWith(url: 'https://ok.example.com/{{token}}'),
       );
       bloc.add(UpdateTab(updated));
       await tester.pump(); // let TabsBloc emit; no debounce time has elapsed

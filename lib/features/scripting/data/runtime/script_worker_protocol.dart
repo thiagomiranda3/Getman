@@ -43,9 +43,8 @@ String encodeScriptInput(ScriptInput input, ScriptLimits limits) => jsonEncode({
 ScriptOutput normalizeScriptDiagnostics(ScriptOutput output, int lineOffset) {
   final error = output.error;
   if (error == null) return output;
-  final match = RegExp(
-    r'getman-[^:]+:(\d+)(?::(\d+))?',
-  ).firstMatch(error.message);
+  final match = RegExp(r'getman-[^:]+:(\d+)(?::(\d+))?')
+      .firstMatch(error.message);
   if (match == null) return output;
   final line = int.parse(match.group(1)!) - lineOffset;
   return output.copyWith(

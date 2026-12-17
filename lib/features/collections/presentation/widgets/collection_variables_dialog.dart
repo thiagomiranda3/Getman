@@ -2,9 +2,9 @@
 // secret toggles (KeyValueListEditor). Local state is only committed to
 // CollectionsBloc via UpdateNodeVariables when SAVE is pressed; stale
 // secret flags for removed keys are pruned before dispatch.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/equality.dart';
@@ -16,7 +16,7 @@ import 'package:getman/l10n/l10n.dart';
 /// Editor for a folder's collection-scoped variables (with per-row secret
 /// toggles). Local state is committed on SAVE via [UpdateNodeVariables].
 class CollectionVariablesDialog extends StatefulWidget {
-  const CollectionVariablesDialog({required this.node, super.key});
+  const new({required this.node, super.key});
   final CollectionNodeEntity node;
 
   static Future<void> show(BuildContext context, CollectionNodeEntity node) {

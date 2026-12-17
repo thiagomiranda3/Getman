@@ -1,7 +1,7 @@
 // Read-only render of a SemanticDiff: one block per changed field, with
 // multi-line scalar values (e.g. body) shown as a per-line add/remove diff.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/line_diff.dart';
 import 'package:getman/features/collections/domain/logic/semantic_diff.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -9,7 +9,7 @@ import 'package:getman/l10n/l10n.dart';
 /// Read-only render of a [SemanticDiff]: one block per changed field.
 /// Multi-line scalar values (e.g. body) render as a per-line add/remove diff.
 class SemanticDiffView extends StatelessWidget {
-  const SemanticDiffView({required this.diff, super.key});
+  const new({required this.diff, super.key});
   final SemanticDiff diff;
 
   @override
@@ -34,7 +34,7 @@ class SemanticDiffView extends StatelessWidget {
 }
 
 class _FieldBlock extends StatelessWidget {
-  const _FieldBlock({required this.change});
+  const new({required this.change});
   final FieldChange change;
 
   @override

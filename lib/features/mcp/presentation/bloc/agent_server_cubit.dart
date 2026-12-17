@@ -22,7 +22,7 @@ typedef _Review = ({
 });
 
 class AgentServerState extends Equatable {
-  const AgentServerState({
+  const new({
     required this.supported,
     this.busy = false,
     this.failed = false,
@@ -70,8 +70,7 @@ class AgentServerState extends Equatable {
 }
 
 class AgentServerCubit extends Cubit<AgentServerState> {
-  AgentServerCubit(this._server)
-    : super(AgentServerState(supported: _server.supported));
+  new(this._server) : super(AgentServerState(supported: _server.supported));
   final AgentServerRepository _server;
   AgentWorkspace? _workspace;
   AgentEvents? _events;
@@ -92,17 +91,6 @@ class AgentServerCubit extends Cubit<AgentServerState> {
   AgentApproval? _pending;
   _Review? _review;
   String _decision = '';
-
-  String connectionToken() => _endpoint?.token ?? '';
-  String configuration() => jsonEncode({
-    'mcpServers': {
-      'getman': {
-        'type': 'http',
-        'url': state.url,
-        'headers': {'Authorization': 'Bearer ${connectionToken()}'},
-      },
-    },
-  });
 
   void _publish() {
     emit(
@@ -175,7 +163,9 @@ class AgentServerCubit extends Cubit<AgentServerState> {
           : (command, args) async {
               bool active() => generation == _generation && _endpoint != null;
               if (!active()) return {'error': 'Session ended'};
-              if (command == AgentCommand.wait) return _events!.wait(args);
+              if (command == AgentCommand.wait) {
+                return await _events!.wait(args);
+              }
               final cursor = _events!.cursor;
               final data = await _execute(
                 generation,
@@ -263,7 +253,7 @@ class AgentServerCubit extends Cubit<AgentServerState> {
       if (_workspace!.lookup(alias) == null) {
         return {'error': 'Tab unavailable'};
       }
-      return _execute(generation, tool.wire, () async {
+      return await _execute(generation, tool.wire, () async {
         _workspace!.focus(alias);
         return {'focused': alias};
       }, target: alias);
@@ -271,7 +261,7 @@ class AgentServerCubit extends Cubit<AgentServerState> {
     if (tool != AgentTool.tabs && _lookup(alias!) == null) {
       return {'error': 'Tab unavailable'};
     }
-    return _execute(
+    return await _execute(
       generation,
       alias == null || _full ? tool.wire : '${tool.wire} · $alias',
       () => _run(generation, _workspace!, tool, alias),
@@ -333,7 +323,7 @@ class AgentServerCubit extends Cubit<AgentServerState> {
           'issues': await workspace.preflight(tab, workspace.snapshot(tab)),
         };
       case AgentTool.compare:
-        return workspace.compare(tab);
+        return await workspace.compare(tab);
       case AgentTool.focus:
         workspace.focus(tab.tabId);
         return {'focused': alias};
@@ -394,12 +384,6 @@ class AgentServerCubit extends Cubit<AgentServerState> {
           'next': 'Wait for local approval, then use getman_diagnose',
         };
     }
-  }
-
-  String reviewLabel(AgentApproval approval) {
-    if (approval != _pending) return '';
-    final config = _review!.tab.config;
-    return '${config.method} ${config.url}';
   }
 
   void deny(AgentApproval approval) => _finish(approval, 'denied');
@@ -474,6 +458,27 @@ class AgentServerCubit extends Cubit<AgentServerState> {
   Future<void> close() async {
     _reset();
     await _server.stop();
-    return super.close();
+    return await super.close();
+  }
+}
+
+/// Read-only dialog values. Keep the pairing secret out of emitted state
+/// and diagnostics, and never display a stale approval's request.
+extension AgentServerPresentation on AgentServerCubit {
+  String connectionToken() => _endpoint?.token ?? '';
+  String configuration() => jsonEncode({
+    'mcpServers': {
+      'getman': {
+        'type': 'http',
+        'url': state.url,
+        'headers': {'Authorization': 'Bearer ${connectionToken()}'},
+      },
+    },
+  });
+
+  String reviewLabel(AgentApproval approval) {
+    if (approval != _pending) return '';
+    final config = _review!.tab.config;
+    return '${config.method} ${config.url}';
   }
 }

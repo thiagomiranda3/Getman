@@ -31,7 +31,7 @@ const _missingIdentityMessage =
 /// mirror first and throws when that write failed (workspace not writable), so
 /// those failures land in the error state through the same paths as git's own.
 class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
-  GitSyncBloc({required this._service}) : super(const GitSyncState()) {
+  new({required this._service}) : super(const GitSyncState()) {
     on<LoadBranchStatus>(_onLoad);
     on<SwitchBranch>(_onSwitch);
     on<CreateBranch>(_onCreate);
@@ -166,10 +166,7 @@ class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
     );
   }
 
-  Future<void> _onCreate(
-    CreateBranch event,
-    Emitter<GitSyncState> emit,
-  ) async {
+  Future<void> _onCreate(CreateBranch event, Emitter<GitSyncState> emit) async {
     if (_dropWhileBusy('create')) return;
     await _run(
       event.root,
@@ -208,9 +205,7 @@ class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
           ),
         );
       } else {
-        emit(
-          state.copyWith(status: GitSyncStatus.error, errorMessage: '$e'),
-        );
+        emit(state.copyWith(status: GitSyncStatus.error, errorMessage: '$e'));
       }
       return;
     }

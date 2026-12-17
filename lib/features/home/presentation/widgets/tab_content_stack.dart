@@ -2,9 +2,9 @@
 // switching tabs doesn't rebuild the editor tree from scratch; see class doc
 // below for the reconciliation algorithm and per-tab focus-scope handling.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
@@ -36,7 +36,7 @@ const int kMaxLiveTabViews = 5;
 /// [childBuilder] is exposed for testing — production code leaves it null so
 /// the default [RequestView] builder is used.
 class TabContentStack extends StatefulWidget {
-  const TabContentStack({
+  const new({
     required this.tabs,
     required this.activeIndex,
     super.key,
@@ -366,7 +366,7 @@ class _TabContentStackState extends State<TabContentStack> {
 }
 
 class _SplitHandle extends StatelessWidget {
-  const _SplitHandle({
+  const new({
     required this.ratio,
     required this.available,
     required this.minRatio,

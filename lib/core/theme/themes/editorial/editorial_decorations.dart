@@ -7,8 +7,9 @@
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 BoxDecoration editorialPanelBox(
   BuildContext context, {
@@ -81,7 +82,7 @@ Widget editorialScaffoldBackground(
 }
 
 class _DotGridPainter extends CustomPainter {
-  _DotGridPainter({required this.color});
+  new({required this.color});
 
   final Color color;
   static const double _spacing = 4;

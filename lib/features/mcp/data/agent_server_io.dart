@@ -16,7 +16,7 @@ AgentServerRepository createAgentServer({String? profilePath}) => _NativeServer(
 );
 
 class _NativeServer implements AgentServerRepository {
-  _NativeServer(this._file);
+  new(this._file);
   final File? _file;
   HttpServer? _server;
 
@@ -73,9 +73,7 @@ class _NativeServer implements AgentServerRepository {
     final random = Random.secure();
     final token = resume != null
         ? ''
-        : base64Url.encode(
-            List.generate(32, (_) => random.nextInt(256)),
-          );
+        : base64Url.encode(List.generate(32, (_) => random.nextInt(256)));
     final digest = resume?.digest ?? _hash(token);
     final server = await HttpServer.bind(
       InternetAddress.loopbackIPv4,
@@ -130,9 +128,8 @@ class _NativeServer implements AgentServerRepository {
           )) {
             response.statusCode = 400;
           } else {
-            final body = await _read(
-              request,
-            ).timeout(const Duration(seconds: 10));
+            final body = await _read(request)
+                .timeout(const Duration(seconds: 10));
             if (body == null) {
               response.statusCode = 413;
             } else {

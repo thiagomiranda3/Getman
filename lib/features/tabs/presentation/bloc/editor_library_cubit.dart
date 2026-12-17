@@ -6,7 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 
 class LibraryState extends Equatable {
-  const LibraryState(this.data, {this.zen = false, this.error = false});
+  const new(this.data, {this.zen = false, this.error = false});
   final EditorLibrary data;
   final bool zen;
   final bool error;
@@ -15,8 +15,7 @@ class LibraryState extends Equatable {
 }
 
 class EditorLibraryCubit extends Cubit<LibraryState> {
-  EditorLibraryCubit(this._repository, EditorLibrary initial)
-    : super(LibraryState(initial));
+  new(this._repository, EditorLibrary initial) : super(LibraryState(initial));
   final EditorLibraryRepository _repository;
   Future<void> _writes = Future.value();
   void toggleZen() =>

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/file_conflict.dart';
 import 'package:getman/features/collections/domain/logic/three_way_merge.dart';
@@ -21,16 +21,16 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockConflictBloc extends MockBloc<ConflictEvent, ConflictState>
-    implements ConflictBloc {}
+    implements ConflictBloc;
 
 class _MockGitSyncBloc extends MockBloc<GitSyncEvent, GitSyncState>
-    implements GitSyncBloc {}
+    implements GitSyncBloc;
 
-class _MockSettingsBloc extends Mock implements SettingsBloc {}
+class _MockSettingsBloc extends Mock implements SettingsBloc;
 
-class _FakeConflictEvent extends Fake implements ConflictEvent {}
+class _FakeConflictEvent extends Fake implements ConflictEvent;
 
-class _FakeGitSyncEvent extends Fake implements GitSyncEvent {}
+class _FakeGitSyncEvent extends Fake implements GitSyncEvent;
 
 const _node = CollectionNodeEntity(
   id: 'r1',
@@ -55,9 +55,8 @@ void main() {
     gitBloc = _MockGitSyncBloc();
     when(() => gitBloc.state).thenReturn(const GitSyncState());
     settingsBloc = _MockSettingsBloc();
-    when(
-      () => settingsBloc.state,
-    ).thenReturn(const SettingsState(settings: SettingsEntity()));
+    when(() => settingsBloc.state)
+        .thenReturn(const SettingsState(settings: SettingsEntity()));
     when(() => settingsBloc.stream).thenAnswer((_) => const Stream.empty());
   });
 
@@ -141,10 +140,7 @@ void main() {
         ),
       ];
       when(() => conflictBloc.state).thenReturn(
-        const ConflictState(
-          status: ConflictStatus.ready,
-          conflicts: conflicts,
-        ),
+        const ConflictState(status: ConflictStatus.ready, conflicts: conflicts),
       );
 
       await openDialog(tester);
@@ -188,10 +184,7 @@ void main() {
         ),
       ];
       when(() => conflictBloc.state).thenReturn(
-        const ConflictState(
-          status: ConflictStatus.ready,
-          conflicts: conflicts,
-        ),
+        const ConflictState(status: ConflictStatus.ready, conflicts: conflicts),
       );
 
       await openDialog(tester);
@@ -234,36 +227,33 @@ void main() {
         ? 'Case A (upstream deleted)'
         : 'Case B (you deleted)';
 
-    testWidgets(
-      '$orientation: tapping "Accept the deletion" resolves to the '
-      'deleting side ($side)',
-      (tester) async {
-        final conflicts = [
-          FileConflict(
-            path: 'r2.req.json',
-            kind: ConflictKind.deleteModify,
-            deletedSide: side,
-          ),
-        ];
-        when(() => conflictBloc.state).thenReturn(
-          ConflictState(status: ConflictStatus.ready, conflicts: conflicts),
-        );
+    testWidgets('$orientation: tapping "Accept the deletion" resolves to the '
+        'deleting side ($side)', (tester) async {
+      final conflicts = [
+        FileConflict(
+          path: 'r2.req.json',
+          kind: ConflictKind.deleteModify,
+          deletedSide: side,
+        ),
+      ];
+      when(() => conflictBloc.state).thenReturn(
+        ConflictState(status: ConflictStatus.ready, conflicts: conflicts),
+      );
 
-        await openDialog(tester);
-        await tester.tap(find.text('Accept the deletion'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('conflict_resolve')));
-        await tester.pumpAndSettle();
+      await openDialog(tester);
+      await tester.tap(find.text('Accept the deletion'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('conflict_resolve')));
+      await tester.pumpAndSettle();
 
-        verify(
-          () => conflictBloc.add(
-            ResolveAndContinue(root, [
-              FileResolution(path: 'r2.req.json', wholeFile: side),
-            ]),
-          ),
-        ).called(1);
-      },
-    );
+      verify(
+        () => conflictBloc.add(
+          ResolveAndContinue(root, [
+            FileResolution(path: 'r2.req.json', wholeFile: side),
+          ]),
+        ),
+      ).called(1);
+    });
 
     testWidgets(
       '$orientation: tapping "Keep the edited request" resolves to the '
@@ -329,9 +319,7 @@ void main() {
     );
     expect(resolveButton().onPressed, isNull);
 
-    await tester.tap(
-      find.byKey(const ValueKey('keep_yours_r1.req.json_url')),
-    );
+    await tester.tap(find.byKey(const ValueKey('keep_yours_r1.req.json_url')));
     await tester.pumpAndSettle();
     expect(resolveButton().onPressed, isNull); // r2 still unpicked
 
@@ -367,9 +355,7 @@ void main() {
 
     verify(
       () => conflictBloc.add(
-        const ResolveAndContinue(root, [
-          FileResolution(path: 'r1.req.json'),
-        ]),
+        const ResolveAndContinue(root, [FileResolution(path: 'r1.req.json')]),
       ),
     ).called(1);
   });
@@ -537,33 +523,28 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a done status (non-abort) closes the dialog, shows the resolved '
-    'snackbar, and dispatches ConflictsResolved — FIX C2: this must reload '
-    'the tree, not just refresh branch status',
-    (tester) async {
-      final controller = StreamController<ConflictState>();
-      whenListen(
-        conflictBloc,
-        controller.stream,
-        initialState: const ConflictState(status: ConflictStatus.ready),
-      );
+  testWidgets('a done status (non-abort) closes the dialog, shows the resolved '
+      'snackbar, and dispatches ConflictsResolved — FIX C2: this must reload '
+      'the tree, not just refresh branch status', (tester) async {
+    final controller = StreamController<ConflictState>();
+    whenListen(
+      conflictBloc,
+      controller.stream,
+      initialState: const ConflictState(status: ConflictStatus.ready),
+    );
 
-      await openDialog(tester);
-      controller.add(const ConflictState(status: ConflictStatus.done));
-      await tester.pumpAndSettle();
+    await openDialog(tester);
+    controller.add(const ConflictState(status: ConflictStatus.done));
+    await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('conflict_cancel')), findsNothing);
-      expect(find.text('Conflicts resolved.'), findsOneWidget);
-      verify(() => gitBloc.add(const ConflictsResolved(root))).called(1);
-      verifyNever(() => gitBloc.add(const LoadBranchStatus(root)));
-      await controller.close();
-    },
-  );
+    expect(find.byKey(const ValueKey('conflict_cancel')), findsNothing);
+    expect(find.text('Conflicts resolved.'), findsOneWidget);
+    verify(() => gitBloc.add(const ConflictsResolved(root))).called(1);
+    verifyNever(() => gitBloc.add(const LoadBranchStatus(root)));
+    await controller.close();
+  });
 
-  testWidgets('an error status surfaces the GIT ERROR dialog', (
-    tester,
-  ) async {
+  testWidgets('an error status surfaces the GIT ERROR dialog', (tester) async {
     final controller = StreamController<ConflictState>();
     whenListen(
       conflictBloc,

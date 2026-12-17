@@ -3,9 +3,9 @@
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -16,7 +16,7 @@ import 'package:getman/l10n/l10n.dart';
 /// SecurityContext from these. Desktop/mobile only — browsers own TLS, so the
 /// web build shows a notice instead.
 class ClientCertificateTile extends StatefulWidget {
-  const ClientCertificateTile({super.key});
+  const new({super.key});
 
   @override
   State<ClientCertificateTile> createState() => _ClientCertificateTileState();
@@ -45,11 +45,11 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
   Future<void> _pick(BuildContext context, {required bool isCert}) async {
     final settings = context.read<SettingsBloc>();
     final current = settings.state.settings;
-    final result = await FilePicker.pickFiles(
+    final result = await FilePicker.pickFile(
       dialogTitle: isCert ? context.l10n.pickCert : context.l10n.pickKey,
     );
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.first.path;
+    if (result == null) return;
+    final path = result.path;
     if (path == null) return;
     settings.add(
       UpdateClientCertificate(

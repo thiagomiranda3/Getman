@@ -206,9 +206,8 @@ void main() {
     });
 
     test(r'findVariables captures $-prefixed names', () {
-      final matches = EnvironmentResolver.findVariables(
-        r'{{$timestamp}}',
-      ).toList();
+      final matches = EnvironmentResolver.findVariables(r'{{$timestamp}}')
+          .toList();
       expect(matches, hasLength(1));
       expect(matches.first.name, r'$timestamp');
     });
@@ -238,9 +237,8 @@ void main() {
     });
 
     test('finds all variable positions and names', () {
-      final matches = EnvironmentResolver.findVariables(
-        '{{a}}/static/{{b}}',
-      ).toList();
+      final matches = EnvironmentResolver.findVariables('{{a}}/static/{{b}}')
+          .toList();
       expect(matches.length, 2);
       expect(matches[0].name, 'a');
       expect(matches[0].start, 0);
@@ -249,9 +247,8 @@ void main() {
     });
 
     test('finds names even when braces contain whitespace', () {
-      final matches = EnvironmentResolver.findVariables(
-        '{{ baseUrl }}',
-      ).toList();
+      final matches = EnvironmentResolver.findVariables('{{ baseUrl }}')
+          .toList();
       expect(matches, hasLength(1));
       expect(matches.first.name, 'baseUrl');
     });

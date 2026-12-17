@@ -11,7 +11,7 @@ import 'package:getman/features/collections/domain/pull_request_service.dart';
 /// duplicated mirror-race handling — PR creation itself never touches the
 /// working tree).
 class GhPullRequestService implements PullRequestService {
-  GhPullRequestService(this._gh, this._branch);
+  new(this._gh, this._branch);
 
   final GhService _gh;
   final BranchService _branch;

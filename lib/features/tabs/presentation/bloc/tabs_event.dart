@@ -13,17 +13,17 @@ import 'package:getman/features/tabs/domain/logic/request_edits.dart';
 import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 
 abstract class TabsEvent extends Equatable {
-  const TabsEvent();
+  const new();
   @override
   List<Object?> get props => [];
 }
 
 class LoadTabs extends TabsEvent {
-  const LoadTabs();
+  const new();
 }
 
 class AddTab extends TabsEvent {
-  const AddTab({
+  const new({
     this.config,
     this.collectionNodeId,
     this.collectionName,
@@ -46,7 +46,7 @@ class AddTab extends TabsEvent {
 }
 
 class ToggleTabPin extends TabsEvent {
-  const ToggleTabPin(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
@@ -54,28 +54,28 @@ class ToggleTabPin extends TabsEvent {
 
 /// Open a second editor beside the active one, or return to one editor.
 class SetSplitView extends TabsEvent {
-  const SetSplitView(this.tabId);
+  const new(this.tabId);
   final String? tabId;
   @override
   List<Object?> get props => [tabId];
 }
 
 class ActivateTab extends TabsEvent {
-  const ActivateTab(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
 }
 
 class RemoveTab extends TabsEvent {
-  const RemoveTab(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
 }
 
 class SetActiveIndex extends TabsEvent {
-  const SetActiveIndex(this.index);
+  const new(this.index);
   final int index;
   @override
   List<Object?> get props => [index];
@@ -85,7 +85,7 @@ class SetActiveIndex extends TabsEvent {
 /// docs/architecture/tabs-and-panels.md), but anchored to the panel the drag
 /// happened in via [panelId].
 class ReorderTabs extends TabsEvent {
-  const ReorderTabs(this.oldIndex, this.newIndex, {this.panelId});
+  const new(this.oldIndex, this.newIndex, {this.panelId});
   final int oldIndex;
   final int newIndex;
 
@@ -106,7 +106,7 @@ class ReorderTabs extends TabsEvent {
 }
 
 class StartPlayground extends TabsEvent {
-  const StartPlayground(this.tabId, {this.pageUrl, this.createdTabId});
+  const new(this.tabId, {this.pageUrl, this.createdTabId});
   final String? createdTabId;
   final String? pageUrl;
   final String tabId;
@@ -115,7 +115,7 @@ class StartPlayground extends TabsEvent {
 }
 
 class ApplyPlayground extends TabsEvent {
-  const ApplyPlayground(this.tabId, {this.parts});
+  const new(this.tabId, {this.parts});
   final Set<RequestPart>? parts;
   final String tabId;
   @override
@@ -123,7 +123,7 @@ class ApplyPlayground extends TabsEvent {
 }
 
 class RestoreRevision extends TabsEvent {
-  const RestoreRevision(this.tabId, this.config);
+  const new(this.tabId, this.config);
   final String tabId;
   final HttpRequestConfigEntity config;
   @override
@@ -131,14 +131,14 @@ class RestoreRevision extends TabsEvent {
 }
 
 class UpdateTab extends TabsEvent {
-  const UpdateTab(this.tab);
+  const new(this.tab);
   final HttpRequestTabEntity tab;
   @override
   List<Object?> get props => [tab];
 }
 
 sealed class CloseRelatedTabs extends TabsEvent {
-  const CloseRelatedTabs(this.tabId);
+  const new(this.tabId);
   final String tabId;
   TabCloseScope get scope;
   Set<String> targets(List<HttpRequestTabEntity> tabs) =>
@@ -148,25 +148,25 @@ sealed class CloseRelatedTabs extends TabsEvent {
 }
 
 class CloseOtherTabs extends CloseRelatedTabs {
-  const CloseOtherTabs(super.tabId);
+  const new(super.tabId);
   @override
   TabCloseScope get scope => TabCloseScope.others;
 }
 
 class CloseTabsToTheRight extends CloseRelatedTabs {
-  const CloseTabsToTheRight(super.tabId);
+  const new(super.tabId);
   @override
   TabCloseScope get scope => TabCloseScope.right;
 }
 
 class CloseTabsToTheLeft extends CloseRelatedTabs {
-  const CloseTabsToTheLeft(super.tabId);
+  const new(super.tabId);
   @override
   TabCloseScope get scope => TabCloseScope.left;
 }
 
 class DuplicateTab extends TabsEvent {
-  const DuplicateTab(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
@@ -179,7 +179,7 @@ class DuplicateTab extends TabsEvent {
 /// `ActiveEnvironmentHelper.variablesFor(...)` — an empty map sends `{{var}}`
 /// placeholders to the network verbatim.
 class SendRequest extends TabsEvent {
-  const SendRequest({
+  const new({
     required this.tabId,
     this.envVars = const {},
     this.variables,
@@ -216,7 +216,7 @@ class SendRequest extends TabsEvent {
 /// Identity-addressed like every other tab event (see
 /// docs/architecture/tabs-and-panels.md).
 class ViewResponseHistoryEntry extends TabsEvent {
-  const ViewResponseHistoryEntry({required this.tabId, required this.entryId});
+  const new({required this.tabId, required this.entryId});
   final String tabId;
   final String entryId;
   @override
@@ -224,28 +224,28 @@ class ViewResponseHistoryEntry extends TabsEvent {
 }
 
 class CancelRequest extends TabsEvent {
-  const CancelRequest(this.tabId);
+  const new(this.tabId);
   final String tabId;
   @override
   List<Object?> get props => [tabId];
 }
 
 class AddPanel extends TabsEvent {
-  const AddPanel({this.name});
+  const new({this.name});
   final String? name;
   @override
   List<Object?> get props => [name];
 }
 
 class RemovePanel extends TabsEvent {
-  const RemovePanel(this.panelId);
+  const new(this.panelId);
   final String panelId;
   @override
   List<Object?> get props => [panelId];
 }
 
 class RenamePanel extends TabsEvent {
-  const RenamePanel(this.panelId, this.name);
+  const new(this.panelId, this.name);
   final String panelId;
   final String name;
   @override
@@ -253,14 +253,14 @@ class RenamePanel extends TabsEvent {
 }
 
 class SetActivePanel extends TabsEvent {
-  const SetActivePanel(this.panelId);
+  const new(this.panelId);
   final String panelId;
   @override
   List<Object?> get props => [panelId];
 }
 
 class ReorderPanels extends TabsEvent {
-  const ReorderPanels(this.oldIndex, this.newIndex);
+  const new(this.oldIndex, this.newIndex);
   final int oldIndex;
   final int newIndex;
   @override
@@ -268,7 +268,7 @@ class ReorderPanels extends TabsEvent {
 }
 
 class MoveTabToPanel extends TabsEvent {
-  const MoveTabToPanel(this.tabId, this.targetPanelId);
+  const new(this.tabId, this.targetPanelId);
   final String tabId;
   final String targetPanelId;
   @override
@@ -276,7 +276,7 @@ class MoveTabToPanel extends TabsEvent {
 }
 
 class MoveTabToNewPanel extends TabsEvent {
-  const MoveTabToNewPanel(this.tabId, {this.name});
+  const new(this.tabId, {this.name});
   final String tabId;
   final String? name;
   @override
@@ -287,7 +287,7 @@ class MoveTabToNewPanel extends TabsEvent {
 /// TabsBloc._closedTabs). No payload: the stack itself is the state. Bound
 /// to Cmd/Ctrl+Shift+T and the tab-chip context menu.
 class ReopenClosedTab extends TabsEvent {
-  const ReopenClosedTab();
+  const new();
 }
 
 /// Closes every NON-dirty tab in [panelId] ("CLOSE SAVED TABS" — A3). Never
@@ -295,7 +295,7 @@ class ReopenClosedTab extends TabsEvent {
 /// is the dispatcher-resolved id→config index from CollectionsState — the
 /// bloc holds no collections reference, same pattern as [SendRequest.envVars].
 class CloseSavedTabs extends TabsEvent {
-  const CloseSavedTabs({required this.panelId, required this.savedConfigs});
+  const new({required this.panelId, required this.savedConfigs});
   final String panelId;
   final Map<String, HttpRequestConfigEntity> savedConfigs;
   @override
@@ -309,7 +309,7 @@ class CloseSavedTabs extends TabsEvent {
 /// displayed response and the time-travel history are untouched. No-op for
 /// unlinked or missing tabs.
 class RevertTab extends TabsEvent {
-  const RevertTab({required this.tabId, required this.savedConfig});
+  const new({required this.tabId, required this.savedConfig});
   final String tabId;
   final HttpRequestConfigEntity savedConfig;
   @override

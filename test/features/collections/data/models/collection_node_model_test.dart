@@ -175,10 +175,7 @@ void main() {
 
     test('CollectionNodeEntity.copyWith replaces variables and secretKeys', () {
       const entity = CollectionNodeEntity(id: 'f1', name: 'API');
-      final next = entity.copyWith(
-        variables: {'k': 'v'},
-        secretKeys: {'k'},
-      );
+      final next = entity.copyWith(variables: {'k': 'v'}, secretKeys: {'k'});
       expect(next.variables, {'k': 'v'});
       expect(next.secretKeys, {'k'});
       expect(entity.variables, isEmpty); // original untouched

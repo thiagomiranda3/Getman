@@ -1,6 +1,6 @@
 // Shared row and bulk modes. Each host owns its ordering and key semantics.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/bulk_kv_editor.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
@@ -12,7 +12,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/bulk_mode_toggle.dart';
 
 class RequestRows<T extends Object> extends StatefulWidget {
-  const RequestRows({
+  const new({
     required this.tabId,
     required this.items,
     required this.decode,

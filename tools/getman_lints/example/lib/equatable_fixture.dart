@@ -26,7 +26,7 @@ class GoodState extends Equatable {
 // directly above the class declaration (a field-level ignore would not
 // suppress a class-anchored report).
 // id is deliberately outside equality.
-// ignore: equatable_props_complete
+// ignore: getman_lints/equatable_props_complete
 class ExcludedState extends Equatable {
   const ExcludedState(this.a, this.id);
   final int a;
@@ -48,7 +48,7 @@ class Plain {
 class FieldLevelIgnoreState extends Equatable {
   const FieldLevelIgnoreState(this.a, this.b);
   final int a;
-  // ignore: equatable_props_complete  ← field-level; does NOT suppress the class lint
+  // ignore: getman_lints/equatable_props_complete  ← field-level; does NOT suppress the class lint
   final int b;
   @override
   List<Object?> get props => [a];

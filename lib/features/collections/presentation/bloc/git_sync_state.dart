@@ -9,7 +9,7 @@ import 'package:getman/features/collections/domain/entities/branch_status.dart';
 enum GitSyncStatus { initial, loading, ready, busy, error }
 
 class GitSyncState extends Equatable {
-  const GitSyncState({
+  const new({
     this.status = GitSyncStatus.initial,
     this.branch = BranchStatus.none,
     this.errorMessage,

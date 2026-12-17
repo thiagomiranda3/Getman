@@ -3,10 +3,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/response_diff_view.dart';
@@ -20,7 +20,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/request_inspe
 import 'package:getman/l10n/l10n.dart';
 
 class ResponseTools extends StatefulWidget {
-  const ResponseTools({required this.tab, super.key});
+  const new({required this.tab, super.key});
   final HttpRequestTabEntity tab;
   @override
   State<ResponseTools> createState() => _ResponseToolsState();

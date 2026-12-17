@@ -1,11 +1,11 @@
 // Script stage progress stays inspectable before HTTP has returned.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/scripting/domain/entities/script_error.dart';
 import 'package:getman/features/scripting/domain/entities/script_error_kind.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
@@ -22,9 +22,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:re_editor/re_editor.dart';
 
-class _Tabs extends Mock implements TabsBloc {}
+class _Tabs extends Mock implements TabsBloc;
 
-class _Settings extends Mock implements SettingsBloc {}
+class _Settings extends Mock implements SettingsBloc;
 
 void main() {
   testWidgets('compact layout opens response diagnostics on pre-HTTP failure', (
@@ -82,12 +82,7 @@ void main() {
     stream.add(state);
     await tester.pump();
     state = TabsState(
-      tabs: [
-        tab.copyWith(
-          isSending: false,
-          scriptExecutionResult: result,
-        ),
-      ],
+      tabs: [tab.copyWith(isSending: false, scriptExecutionResult: result)],
     );
     stream.add(state);
     await tester.pump();
@@ -118,9 +113,8 @@ void main() {
           ],
         ),
       );
-      when(
-        () => tabs.stream,
-      ).thenAnswer((_) => const Stream<TabsState>.empty());
+      when(() => tabs.stream)
+          .thenAnswer((_) => const Stream<TabsState>.empty());
       final controller = CodeLineEditingController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(
@@ -161,13 +155,11 @@ void main() {
           ],
         ),
       );
-      when(
-        () => tabs.stream,
-      ).thenAnswer((_) => const Stream<TabsState>.empty());
+      when(() => tabs.stream)
+          .thenAnswer((_) => const Stream<TabsState>.empty());
       when(() => settings.state).thenReturn(SettingsState.initial());
-      when(
-        () => settings.stream,
-      ).thenAnswer((_) => const Stream<SettingsState>.empty());
+      when(() => settings.stream)
+          .thenAnswer((_) => const Stream<SettingsState>.empty());
       final controller = CodeLineEditingController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(

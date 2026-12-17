@@ -262,9 +262,7 @@ Future<void> _registerEnvironments(StorageConnection storage) async {
     ..registerLazySingleton(() => SaveEnvironmentsUseCase(sl()))
     ..registerLazySingleton(() => PutEnvironmentUseCase(sl()))
     ..registerLazySingleton(() => DeleteEnvironmentUseCase(sl()))
-    ..registerLazySingleton<EnvironmentsRepository>(
-      () => environments,
-    );
+    ..registerLazySingleton<EnvironmentsRepository>(() => environments);
 }
 
 void _registerScripting(StorageConnection storage) {

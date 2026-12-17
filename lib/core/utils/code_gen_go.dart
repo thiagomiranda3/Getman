@@ -14,9 +14,7 @@ String _goNetHttp(_Effective e) {
     case BodyType.graphql:
       if (e.rawBody.isNotEmpty) {
         imports.add('strings');
-        body.write(
-          '\tpayload := strings.NewReader(${_dqString(e.rawBody)})\n',
-        );
+        body.write('\tpayload := strings.NewReader(${_dqString(e.rawBody)})\n');
         reqBodyArg = 'payload';
       }
     case BodyType.urlencoded:

@@ -1,7 +1,5 @@
-# `custom_lint_core` 0.8.x still types its public surface with the analyzer's
-# pre-rename aliases (`ErrorReporter`, `ErrorSeverity`) — the LintCode ctor and
-# the LintRule.run() signature. This plugin must match that surface, so these
-# deprecation hints are unavoidable and not actionable on our side.
+# Keep plugin analysis independent of the app that loads this plugin.
 analyzer:
-  errors:
-    deprecated_member_use: ignore
+  language:
+    strict-casts: true
+    strict-raw-types: true

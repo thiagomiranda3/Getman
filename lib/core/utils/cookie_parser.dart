@@ -8,11 +8,7 @@ import 'package:equatable/equatable.dart';
 
 /// One cookie parsed from a `Set-Cookie` response header.
 class ParsedCookie extends Equatable {
-  const ParsedCookie({
-    required this.name,
-    required this.value,
-    this.attributes = '',
-  });
+  const new({required this.name, required this.value, this.attributes = ''});
   final String name;
   final String value;
 
@@ -31,7 +27,7 @@ class ParsedCookie extends Equatable {
 /// comma that is followed by a `token=` — the start of the next cookie.
 /// Best-effort: see CLAUDE.md notes on the lossy header join.
 class CookieParser {
-  CookieParser._();
+  new _();
 
   // Split before `, name=` but not before `, 21 Oct ...` (no `=` follows).
   static final RegExp _between = RegExp(r',(?=\s*[^=;,\s]+=)');

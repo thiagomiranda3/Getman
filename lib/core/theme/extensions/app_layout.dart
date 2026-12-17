@@ -2,10 +2,10 @@
 // extents that widgets pull via context.appLayout instead of hardcoded
 // literals. Ships two presets, `normal` and `compact`, selected by
 // SettingsEntity.isCompactMode.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 class AppLayout extends ThemeExtension<AppLayout> {
-  const AppLayout({
+  const new({
     required this.isCompact,
     required this.pagePadding,
     required this.sectionSpacing,
@@ -94,7 +94,8 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// capped at 70% of the screen height by the dialog itself.
   final double settingsDialogHeight;
 
-  double get kvActionSize => isCompact ? 20 : 24;
+  double get kvActionSize => iconSize;
+  double get kvButtonExtent => isCompact ? 32 : 40;
   double get kvHandleSize => isCompact ? 18 : 20;
   EdgeInsets kvRowInsets({required bool phone}) => phone
       ? const EdgeInsets.all(8)
@@ -118,6 +119,8 @@ class AppLayout extends ThemeExtension<AppLayout> {
 
   /// Minimum inner width for the full request toolbar.
   double get urlOverflowWidth => 560;
+  double methodSelectorWidth({required bool narrow}) =>
+      narrow ? 56 : (isCompact ? 64 : 76);
 
   /// Room between related controls, including floating field labels.
   double get controlSpacing => isCompact ? 8 : 12;

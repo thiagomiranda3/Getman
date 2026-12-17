@@ -1,12 +1,12 @@
 // Live WebSocket/SSE view for one tab; see class doc below. The composer
 // (send box) only renders for WebSocket — SSE is receive-only.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
@@ -26,7 +26,7 @@ AppLogLineKind _logKindFor(RealtimeDirection d) => switch (d) {
 /// log (direction shown by icon + label, not color alone), and — for
 /// WebSocket — a composer to send messages.
 class RealtimePanel extends StatefulWidget {
-  const RealtimePanel({required this.tabId, super.key});
+  const new({required this.tabId, super.key});
   final String tabId;
 
   @override
@@ -110,9 +110,8 @@ class _RealtimePanelState extends State<RealtimePanel> {
                           style: TextStyle(
                             fontSize: layout.fontSizeNormal,
                             fontWeight: context.appTypography.titleWeight,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: 0.5),
+                            color: Theme.of(context).colorScheme.onSurface
+                                .withValues(alpha: 0.5),
                           ),
                         ),
                       );

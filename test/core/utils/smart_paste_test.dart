@@ -62,9 +62,8 @@ void main() {
     expect(edited.url, 'host/path?old=a&k=2&k=3#frag');
   });
   test('headers replace case insensitively and enable pasted rows', () {
-    final headers = SmartPaste.parse(
-      'Accept: text/plain\r\nX-Key: a:b',
-    )!.apply(request)!;
+    final headers = SmartPaste.parse('Accept: text/plain\r\nX-Key: a:b')!
+        .apply(request)!;
     expect(headers.enabledHeaders, {
       'Accept': 'text/plain',
       'X-Key': 'a:b',
@@ -80,9 +79,8 @@ void main() {
     }
   });
   test('JSON changes the body and keeps the request method', () {
-    final next = SmartPaste.parse(
-      '[{"id":1}]',
-    )!.apply(request.withBodyType(BodyType.binary))!;
+    final next = SmartPaste.parse('[{"id":1}]')!
+        .apply(request.withBodyType(BodyType.binary))!;
     expect(next.bodyType, BodyType.raw);
     expect(next.body, '[{"id":1}]');
     expect(next.method, 'PUT');
@@ -90,9 +88,8 @@ void main() {
   });
   test('env, specs, URLs and cURL are distinct', () {
     expect(
-      SmartPaste.parse(
-        '# config\nexport TOKEN="x=y"\nbase=example.org',
-      )!.values,
+      SmartPaste.parse('# config\nexport TOKEN="x=y"\nbase=example.org')!
+          .values,
       {'TOKEN': 'x=y', 'base': 'example.org'},
     );
     expect(SmartPaste.parse('openapi: 3.1.0\npaths: {}')!.kind, PasteKind.spec);

@@ -3,9 +3,9 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -19,7 +19,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dar
 import 'package:getman/l10n/l10n.dart';
 
 class SideMenu extends StatelessWidget {
-  const SideMenu({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -29,9 +29,7 @@ class SideMenu extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Container(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-        ),
+        decoration: BoxDecoration(color: theme.colorScheme.surface),
         child: Column(
           children: [
             const _SideMenuHeader(),
@@ -55,12 +53,7 @@ class SideMenu extends StatelessWidget {
               ),
             ),
             const Expanded(
-              child: TabBarView(
-                children: [
-                  CollectionsList(),
-                  HistoryList(),
-                ],
-              ),
+              child: TabBarView(children: [CollectionsList(), HistoryList()]),
             ),
           ],
         ),
@@ -70,18 +63,16 @@ class SideMenu extends StatelessWidget {
 }
 
 class _SideMenuHeader extends StatelessWidget {
-  const _SideMenuHeader();
+  const new();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.inputPadding,
-        vertical: layout.headerPaddingVertical,
-      ),
+    return Container(
+      constraints: BoxConstraints(minHeight: layout.tabBarHeight),
+      padding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -102,7 +93,7 @@ class _SideMenuHeader extends StatelessWidget {
                       fontWeight: context.appTypography.displayWeight,
                       fontSize: layout.headerFontSize,
                       color: theme.colorScheme.onSurface,
-                      letterSpacing: -1,
+                      letterSpacing: 0,
                     ),
                   ),
                 ],

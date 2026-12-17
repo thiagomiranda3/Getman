@@ -1,7 +1,7 @@
 // Bounded, redacted diagnostics for both JavaScript execution stages.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 import 'package:getman/features/scripting/domain/logic/script_diagnostic_redactor.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
@@ -14,7 +14,7 @@ String scriptPhaseLabel(BuildContext context, ScriptPhase phase) =>
     : context.l10n.postResponse;
 
 class ScriptConsoleView extends StatelessWidget {
-  const ScriptConsoleView({
+  const new({
     required this.result,
     this.tabId,
     this.secretValues = const {},
@@ -82,11 +82,7 @@ class ScriptConsoleView extends StatelessWidget {
 }
 
 class ScriptTestsView extends StatelessWidget {
-  const ScriptTestsView({
-    required this.result,
-    this.secretValues = const {},
-    super.key,
-  });
+  const new({required this.result, this.secretValues = const {}, super.key});
   final ExecuteRequestResult result;
   final Set<String> secretValues;
   @override

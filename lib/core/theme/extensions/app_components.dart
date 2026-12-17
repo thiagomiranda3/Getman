@@ -11,28 +11,28 @@
 // inline chip (sits in the metadata Wrap). Animated slots build their
 // CustomPainter once and drive it via `repaint:` (no per-frame allocation),
 // and must degrade to a static rendering under reduceEffects.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Mirrors realtime frame directions (the log view's only consumer).
 enum AppLogLineKind { outgoing, incoming, open, close, error }
 
 @immutable
 class AppLogLine {
-  const AppLogLine({required this.text, required this.kind});
+  const new({required this.text, required this.kind});
   final String text;
   final AppLogLineKind kind;
 }
 
 @immutable
 class AppSelectItem {
-  const AppSelectItem({required this.label, this.leading});
+  const new({required this.label, this.leading});
   final String label;
   final Widget? leading;
 }
 
 @immutable
 class AppSelectSpec {
-  const AppSelectSpec({
+  const new({
     required this.items,
     required this.selectedIndex,
     required this.onSelected,
@@ -46,73 +46,63 @@ class AppSelectSpec {
 
 enum AppBannerState { info, success, warning, error }
 
-typedef SurfaceBuilder =
-    Widget Function(
-      BuildContext context, {
-      required Widget child,
-      String? title,
-      String? code,
-      bool accent,
-    });
-typedef MethodBadgeBuilder =
-    Widget Function(
-      BuildContext context, {
-      required String method,
-      bool small,
-    });
-typedef StatusBadgeBuilder =
-    Widget Function(
-      BuildContext context, {
-      required int statusCode,
-    });
-typedef MetricBuilder =
-    Widget Function(
-      BuildContext context, {
-      required String label,
-      required String value,
-      String? unit,
-      String? delta,
-    });
-typedef ToggleBuilder =
-    Widget Function(
-      BuildContext context, {
-      required bool value,
-      required ValueChanged<bool> onChanged,
-      String? label,
-    });
-typedef LogViewBuilder =
-    Widget Function(
-      BuildContext context, {
-      required List<AppLogLine> lines,
-      String? title,
-      ScrollController? controller,
-    });
-typedef DataRowBuilder =
-    Widget Function(
-      BuildContext context, {
-      required String label,
-      required String value,
-      bool highlight,
-    });
-typedef SelectBuilder =
-    Widget Function(
-      BuildContext context,
-      AppSelectSpec spec,
-    );
-typedef PendingIndicatorBuilder =
-    Widget Function(
-      BuildContext context, {
-      String? label,
-    });
-typedef StatusBannerBuilder =
-    Widget Function(
-      BuildContext context, {
-      required AppBannerState state,
-      required String message,
-    });
+typedef SurfaceBuilder = Widget Function(
+  BuildContext context, {
+  required Widget child,
+  String? title,
+  String? code,
+  bool accent,
+});
+typedef MethodBadgeBuilder = Widget Function(
+  BuildContext context, {
+  required String method,
+  bool small,
+});
+typedef StatusBadgeBuilder = Widget Function(
+  BuildContext context, {
+  required int statusCode,
+});
+typedef MetricBuilder = Widget Function(
+  BuildContext context, {
+  required String label,
+  required String value,
+  String? unit,
+  String? delta,
+});
+typedef ToggleBuilder = Widget Function(
+  BuildContext context, {
+  required bool value,
+  required ValueChanged<bool> onChanged,
+  String? label,
+});
+typedef LogViewBuilder = Widget Function(
+  BuildContext context, {
+  required List<AppLogLine> lines,
+  String? title,
+  ScrollController? controller,
+});
+typedef DataRowBuilder = Widget Function(
+  BuildContext context, {
+  required String label,
+  required String value,
+  bool highlight,
+});
+typedef SelectBuilder = Widget Function(
+  BuildContext context,
+  AppSelectSpec spec,
+);
+typedef PendingIndicatorBuilder = Widget Function(
+  BuildContext context, {
+  String? label,
+});
+typedef StatusBannerBuilder = Widget Function(
+  BuildContext context, {
+  required AppBannerState state,
+  required String message,
+});
 
 class AppComponents extends ThemeExtension<AppComponents> {
-  const AppComponents({
+  const new({
     required this.surface,
     required this.methodBadge,
     required this.statusBadge,

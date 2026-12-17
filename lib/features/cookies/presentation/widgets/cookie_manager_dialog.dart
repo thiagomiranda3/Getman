@@ -4,11 +4,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -18,7 +18,7 @@ import 'package:getman/l10n/l10n.dart';
 /// delete individual cookies (or clear the whole jar). Reads the live
 /// [CookieStore] snapshot; re-reads on each mutation.
 class CookieManagerDialog extends StatefulWidget {
-  const CookieManagerDialog({super.key});
+  const new({super.key});
 
   static Future<void> show(BuildContext context) {
     final store = context.read<CookieStore>();
@@ -49,9 +49,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
         return byName != 0 ? byName : a.path.compareTo(b.path);
       });
     }
-    return {
-      for (final key in groups.keys.toList()..sort()) key: groups[key]!,
-    };
+    return {for (final key in groups.keys.toList()..sort()) key: groups[key]!};
   }
 
   Future<void> _delete(NetworkCookie cookie) async {

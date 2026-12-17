@@ -4,70 +4,70 @@
 import 'package:equatable/equatable.dart';
 
 abstract class SettingsEvent extends Equatable {
-  const SettingsEvent();
+  const new();
 
   @override
   List<Object?> get props => [];
 }
 
 class UpdateDarkMode extends SettingsEvent {
-  const UpdateDarkMode({required this.isDarkMode});
+  const new({required this.isDarkMode});
   final bool isDarkMode;
   @override
   List<Object?> get props => [isDarkMode];
 }
 
 class UpdateCompactMode extends SettingsEvent {
-  const UpdateCompactMode({required this.isCompactMode});
+  const new({required this.isCompactMode});
   final bool isCompactMode;
   @override
   List<Object?> get props => [isCompactMode];
 }
 
 class UpdateVerticalLayout extends SettingsEvent {
-  const UpdateVerticalLayout({required this.isVerticalLayout});
+  const new({required this.isVerticalLayout});
   final bool isVerticalLayout;
   @override
   List<Object?> get props => [isVerticalLayout];
 }
 
 class UpdateHistoryLimit extends SettingsEvent {
-  const UpdateHistoryLimit(this.historyLimit);
+  const new(this.historyLimit);
   final int historyLimit;
   @override
   List<Object?> get props => [historyLimit];
 }
 
 class UpdateSaveResponseInHistory extends SettingsEvent {
-  const UpdateSaveResponseInHistory({required this.save});
+  const new({required this.save});
   final bool save;
   @override
   List<Object?> get props => [save];
 }
 
 class UpdateAlwaysPrettifyLargeResponses extends SettingsEvent {
-  const UpdateAlwaysPrettifyLargeResponses({required this.value});
+  const new({required this.value});
   final bool value;
   @override
   List<Object?> get props => [value];
 }
 
 class UpdateResponseHistoryLimit extends SettingsEvent {
-  const UpdateResponseHistoryLimit(this.limit);
+  const new(this.limit);
   final int limit;
   @override
   List<Object?> get props => [limit];
 }
 
 class UpdateSaveLargeResponsesInHistory extends SettingsEvent {
-  const UpdateSaveLargeResponsesInHistory({required this.value});
+  const new({required this.value});
   final bool value;
   @override
   List<Object?> get props => [value];
 }
 
 class UpdateSplitRatio extends SettingsEvent {
-  const UpdateSplitRatio(this.ratio);
+  const new(this.ratio);
   final double ratio;
   @override
   List<Object?> get props => [ratio];
@@ -75,70 +75,70 @@ class UpdateSplitRatio extends SettingsEvent {
 
 /// Width of the left request editor in split view.
 class UpdateTabSplitRatio extends SettingsEvent {
-  const UpdateTabSplitRatio(this.ratio);
+  const new(this.ratio);
   final double ratio;
   @override
   List<Object?> get props => [ratio];
 }
 
 class UpdateSideMenuWidth extends SettingsEvent {
-  const UpdateSideMenuWidth(this.width);
+  const new(this.width);
   final double width;
   @override
   List<Object?> get props => [width];
 }
 
 class UpdateThemeId extends SettingsEvent {
-  const UpdateThemeId(this.themeId);
+  const new(this.themeId);
   final String themeId;
   @override
   List<Object?> get props => [themeId];
 }
 
 class UpdateActiveEnvironmentId extends SettingsEvent {
-  const UpdateActiveEnvironmentId(this.id);
+  const new(this.id);
   final String? id;
   @override
   List<Object?> get props => [id];
 }
 
 class UpdateConnectTimeout extends SettingsEvent {
-  const UpdateConnectTimeout(this.ms);
+  const new(this.ms);
   final int ms;
   @override
   List<Object?> get props => [ms];
 }
 
 class UpdateSendTimeout extends SettingsEvent {
-  const UpdateSendTimeout(this.ms);
+  const new(this.ms);
   final int ms;
   @override
   List<Object?> get props => [ms];
 }
 
 class UpdateReceiveTimeout extends SettingsEvent {
-  const UpdateReceiveTimeout(this.ms);
+  const new(this.ms);
   final int ms;
   @override
   List<Object?> get props => [ms];
 }
 
 class UpdateFollowRedirects extends SettingsEvent {
-  const UpdateFollowRedirects({required this.value});
+  const new({required this.value});
   final bool value;
   @override
   List<Object?> get props => [value];
 }
 
 class UpdateMaxRedirects extends SettingsEvent {
-  const UpdateMaxRedirects(this.value);
+  const new(this.value);
   final int value;
   @override
   List<Object?> get props => [value];
 }
 
 class UpdateVerifySsl extends SettingsEvent {
-  const UpdateVerifySsl({required this.value});
+  const new({required this.value});
   final bool value;
   @override
   List<Object?> get props => [value];
@@ -148,7 +148,7 @@ class UpdateVerifySsl extends SettingsEvent {
 /// explicitly (null clears it), so callers send the whole current trio with one
 /// field changed, or all-null to disconnect.
 class UpdateClientCertificate extends SettingsEvent {
-  const UpdateClientCertificate({this.certPath, this.keyPath, this.passphrase});
+  const new({this.certPath, this.keyPath, this.passphrase});
   final String? certPath;
   final String? keyPath;
   final String? passphrase;
@@ -157,14 +157,14 @@ class UpdateClientCertificate extends SettingsEvent {
 }
 
 class UpdateProxyUrl extends SettingsEvent {
-  const UpdateProxyUrl(this.url);
+  const new(this.url);
   final String? url;
   @override
   List<Object?> get props => [url];
 }
 
 class UpdateWorkspacePath extends SettingsEvent {
-  const UpdateWorkspacePath(this.path, {this.bookmark});
+  const new(this.path, {this.bookmark});
   final String? path;
 
   /// macOS security-scoped bookmark (base64) for [path], captured at pick time.
@@ -176,14 +176,14 @@ class UpdateWorkspacePath extends SettingsEvent {
 }
 
 class UpdateCheckForUpdatesOnStartup extends SettingsEvent {
-  const UpdateCheckForUpdatesOnStartup({required this.enabled});
+  const new({required this.enabled});
   final bool enabled;
   @override
   List<Object?> get props => [enabled];
 }
 
 class SetSkippedUpdateVersion extends SettingsEvent {
-  const SetSkippedUpdateVersion(this.version);
+  const new(this.version);
   final String? version;
   @override
   List<Object?> get props => [version];
@@ -194,7 +194,7 @@ class SetSkippedUpdateVersion extends SettingsEvent {
 /// never written to the user's global git config. Either field may be
 /// `null` to clear it.
 class UpdateGitIdentity extends SettingsEvent {
-  const UpdateGitIdentity({this.name, this.email});
+  const new({this.name, this.email});
   final String? name;
   final String? email;
   @override
@@ -202,7 +202,7 @@ class UpdateGitIdentity extends SettingsEvent {
 }
 
 class UpdateLanguageCode extends SettingsEvent {
-  const UpdateLanguageCode(this.languageCode);
+  const new(this.languageCode);
   final String? languageCode;
   @override
   List<Object?> get props => [languageCode];

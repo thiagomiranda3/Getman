@@ -11,63 +11,60 @@ import 'package:getman/features/scripting/domain/logic/script_cancellation.dart'
 import 'script_actions.dart';
 
 void registerScriptRuntimeContracts() {
-  test(
-    'real public runtime interrupts corpus quotas and cancellation '
-    'then recovers',
-    () async {
-      final runtime = ScriptRuntimeRepositoryImpl();
-      addTearDown(runtime.close);
-      ScriptInput input(String source) => ScriptInput(
-        executionId: 'quota',
-        tabId: 'quota-tab',
-        source: source,
-        phase: ScriptPhase.preRequest,
-        config: const HttpRequestConfigEntity(id: 'quota'),
-      );
-      for (final fixture in [
-        'infinite_loop.js',
-        'pending_promise.js',
-        'memory_limit.js',
-      ]) {
-        final result = await runtime.execute(
-          input(await loadScriptFixture(fixture)),
-          cancellation: ScriptCancellation(),
-          limits: ScriptLimits(
-            timeout: Duration(
-              milliseconds: fixture == 'memory_limit.js' ? 3000 : 150,
-            ),
-            memoryBytes: 2 * 1024 * 1024,
-          ),
-        );
-        expect(
-          result.error?.kind,
-          fixture == 'memory_limit.js'
-              ? ScriptErrorKind.memoryLimit
-              : ScriptErrorKind.timeout,
-          reason: '$fixture: ${result.error?.message}',
-        );
-        expect(
-          (await runtime.execute(
-            input(await loadScriptFixture('console_limit.js')),
-            cancellation: ScriptCancellation(),
-          )).error,
-          isNull,
-        );
-      }
-      final cancellation = ScriptCancellation();
-      final running = runtime.execute(
-        input(await loadScriptFixture('infinite_loop.js')),
-        cancellation: cancellation,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      cancellation.cancel();
-      expect((await running).error?.kind, ScriptErrorKind.cancelled);
-      final recovered = await runtime.execute(
-        input(await loadScriptFixture('console_limit.js')),
+  test('real public runtime interrupts corpus quotas and cancellation '
+      'then recovers', () async {
+    final runtime = ScriptRuntimeRepositoryImpl();
+    addTearDown(runtime.close);
+    ScriptInput input(String source) => ScriptInput(
+      executionId: 'quota',
+      tabId: 'quota-tab',
+      source: source,
+      phase: ScriptPhase.preRequest,
+      config: const HttpRequestConfigEntity(id: 'quota'),
+    );
+    for (final fixture in [
+      'infinite_loop.js',
+      'pending_promise.js',
+      'memory_limit.js',
+    ]) {
+      final result = await runtime.execute(
+        input(await loadScriptFixture(fixture)),
         cancellation: ScriptCancellation(),
+        limits: ScriptLimits(
+          timeout: Duration(
+            milliseconds: fixture == 'memory_limit.js' ? 3000 : 150,
+          ),
+          memoryBytes: 2 * 1024 * 1024,
+        ),
       );
-      expect(recovered.error, isNull);
-      expect(recovered.logs.length, lessThan(1000));
-    },
-  );
+      expect(
+        result.error?.kind,
+        fixture == 'memory_limit.js'
+            ? ScriptErrorKind.memoryLimit
+            : ScriptErrorKind.timeout,
+        reason: '$fixture: ${result.error?.message}',
+      );
+      expect(
+        (await runtime.execute(
+          input(await loadScriptFixture('console_limit.js')),
+          cancellation: ScriptCancellation(),
+        )).error,
+        isNull,
+      );
+    }
+    final cancellation = ScriptCancellation();
+    final running = runtime.execute(
+      input(await loadScriptFixture('infinite_loop.js')),
+      cancellation: cancellation,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    cancellation.cancel();
+    expect((await running).error?.kind, ScriptErrorKind.cancelled);
+    final recovered = await runtime.execute(
+      input(await loadScriptFixture('console_limit.js')),
+      cancellation: ScriptCancellation(),
+    );
+    expect(recovered.error, isNull);
+    expect(recovered.logs.length, lessThan(1000));
+  });
 }

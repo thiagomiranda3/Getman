@@ -2,10 +2,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -52,7 +52,7 @@ HttpResponseEntity _document(HttpRequestConfigEntity c) => HttpResponseEntity(
 );
 
 class RequestTimeMachine extends StatefulWidget {
-  const RequestTimeMachine({
+  const new({
     required this.journal,
     required this.bloc,
     required this.tabId,
@@ -108,9 +108,12 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
     }
   }
 
-  String _date(RequestRevision version) => DateTime.fromMillisecondsSinceEpoch(
-    version.capturedAt,
-  ).toLocal().toString().split('.').first;
+  String _date(RequestRevision version) =>
+      DateTime.fromMillisecondsSinceEpoch(version.capturedAt)
+          .toLocal()
+          .toString()
+          .split('.')
+          .first;
   Future<void> _compare(RequestRevision version) async {
     final tab = _tab;
     if (tab == null) return;
@@ -183,9 +186,10 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
                   '· ${sent.response.durationMs} ms',
                 ),
                 subtitle: Text(
-                  DateTime.fromMillisecondsSinceEpoch(
-                    event.at,
-                  ).toString().split('.').first,
+                  DateTime.fromMillisecondsSinceEpoch(event.at)
+                      .toString()
+                      .split('.')
+                      .first,
                 ),
                 onTap: () {
                   widget.bloc.add(
@@ -239,11 +243,7 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
                         widget.bloc.add(
                           RestoreRevision(
                             live.tabId,
-                            mergeRequest(
-                              live.config,
-                              item.config,
-                              selected,
-                            ),
+                            mergeRequest(live.config, item.config, selected),
                           ),
                         );
                         Navigator.pop(context);

@@ -2,8 +2,7 @@
 // (muted-indigo accent, tight paddings, thin borders, no ambient motion). The
 // default theme for fresh installs. Attaches Getman's eight theme extensions
 // (layout/palette/shape/typography/decoration/motion/copy/components) via
-// ThemeData.copyWith; uses calmMotion (identity) and defaultAppComponents()
-// since Classic is the one theme with no bespoke component-slot set.
+// ThemeData.copyWith; uses calmMotion (identity) and tonal method tags.
 //
 // Gotcha: listTileTheme pins titleTextStyle/subtitleTextStyle to inherit:true
 // (leaving leadingAndTrailingTextStyle unset) — this is the convention every
@@ -11,14 +10,15 @@
 // `inherit` values and crashes (see the AURIS text-lerp fix for the failure
 // mode this avoids).
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_switch_theme.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/themes/classic/classic_components.dart';
 import 'package:getman/core/theme/themes/classic/classic_decorations.dart';
 import 'package:getman/core/theme/themes/classic/classic_palette.dart';
 import 'package:getman/core/theme/themes/shared/calm_motion.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 ThemeData classicTheme(
@@ -57,8 +57,13 @@ ThemeData classicTheme(
     buttonPaddingVertical: isCompact ? 8 : 10,
     inputPadding: isCompact ? 10 : 12,
     headerPaddingVertical: isCompact ? 10 : 12,
+    iconSize: isCompact ? 18 : 20,
+    tabFontSize: isCompact ? 11 : 12,
+    fontSizeSmall: 11,
+    badgePaddingHorizontal: isCompact ? 5 : 7,
+    badgePaddingVertical: 3,
     headerFontSize: isCompact ? 17 : 18,
-    tabBarHeight: isCompact ? 38 : 44,
+    tabBarHeight: isCompact ? 44 : 48,
     cardOffset: 0,
     borderThin: 1,
     borderThick: 1.5,
@@ -66,10 +71,10 @@ ThemeData classicTheme(
   );
 
   const shape = AppShape(
-    panelRadius: 6,
-    buttonRadius: 6,
-    inputRadius: 6,
-    dialogRadius: 10,
+    panelRadius: 10,
+    buttonRadius: 8,
+    inputRadius: 7,
+    dialogRadius: 14,
     sheetRadius: 12,
   );
 
@@ -87,18 +92,26 @@ ThemeData classicTheme(
   );
 
   final palette = AppPalette(
-    methodColors: ClassicPalette.methodColors,
+    methodColors: isDark
+        ? ClassicPalette.darkMethodColors
+        : ClassicPalette.methodColors,
     methodFallback: inkSoft,
     statusSuccess: ClassicPalette.statusSuccess,
     statusWarning: ClassicPalette.statusWarning,
     statusError: ClassicPalette.statusError,
-    statusAccentSuccess: ClassicPalette.statusAccentSuccess,
-    statusAccentWarning: ClassicPalette.statusAccentWarning,
-    statusAccentError: ClassicPalette.statusAccentError,
+    statusAccentSuccess: isDark
+        ? ClassicPalette.successDark
+        : ClassicPalette.statusAccentSuccess,
+    statusAccentWarning: isDark
+        ? ClassicPalette.warningDark
+        : ClassicPalette.statusAccentWarning,
+    statusAccentError: isDark
+        ? ClassicPalette.errorDark
+        : ClassicPalette.statusAccentError,
     codeBackground: code,
     variableResolved: ClassicPalette.statusAccentSuccess,
     variableUnresolved: ClassicPalette.statusAccentError,
-    selectorActive: accent,
+    selectorActive: Color.alphaBlend(accent.withValues(alpha: .15), surface),
     findMatchHighlight: accent.withValues(alpha: 0.3),
     findMatchActiveHighlight: accent.withValues(alpha: 0.65),
     diffAddedForeground: ClassicPalette.statusSuccess,
@@ -112,6 +125,7 @@ ThemeData classicTheme(
   final onError = palette.onColor(ClassicPalette.statusError);
 
   final decoration = AppDecoration(
+    useTabBarTheme: true,
     panelBox: classicPanelBox,
     tabShape: classicTabShape,
     wrapInteractive: ({required child, onTap, scaleDown}) => SubtlePress(
@@ -134,6 +148,10 @@ ThemeData classicTheme(
     useMaterial3: true,
     brightness: brightness,
     primaryColor: accent,
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: inkSoft),
+    ),
+
     switchTheme: accentSwitchTheme(thumbWhenOn: surface, trackWhenOn: accent),
     scaffoldBackgroundColor: scaffold,
     canvasColor: scaffold,
@@ -149,6 +167,10 @@ ThemeData classicTheme(
           onSecondary: surface,
           surface: surface,
           onSurface: ink,
+          onSurfaceVariant: inkSoft,
+          surfaceContainerHighest: scaffold,
+          outline: inkSoft,
+          outlineVariant: border,
           error: ClassicPalette.statusError,
           onError: onError,
         ),
@@ -173,12 +195,19 @@ ThemeData classicTheme(
       unselectedLabelColor: inkSoft,
       indicatorSize: TabBarIndicatorSize.tab,
       indicator: BoxDecoration(
+        color: accent.withValues(alpha: 0),
         border: Border(
-          bottom: BorderSide(color: accent, width: layout.borderThick),
+          bottom: BorderSide(color: accent, width: layout.borderHeavy),
         ),
       ),
-      labelStyle: labelStyle.copyWith(color: accent),
-      unselectedLabelStyle: labelStyle.copyWith(color: inkSoft),
+      labelStyle: labelStyle.copyWith(
+        color: accent,
+        fontSize: layout.fontSizeSmall,
+      ),
+      unselectedLabelStyle: labelStyle.copyWith(
+        color: inkSoft,
+        fontSize: layout.fontSizeSmall,
+      ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -231,7 +260,7 @@ ThemeData classicTheme(
         borderSide: BorderSide(color: accent, width: layout.borderThick),
       ),
       labelStyle: TextStyle(color: inkSoft),
-      hintStyle: TextStyle(color: inkSoft.withValues(alpha: 0.6)),
+      hintStyle: TextStyle(color: inkSoft),
       contentPadding: EdgeInsets.symmetric(
         horizontal: layout.inputPadding,
         vertical: layout.inputPaddingVertical,
@@ -273,10 +302,7 @@ ThemeData classicTheme(
         fontWeight: typography.titleWeight,
         color: ink,
       ),
-      subtitleTextStyle: TextStyle(
-        fontFamily: interFamily,
-        color: inkSoft,
-      ),
+      subtitleTextStyle: TextStyle(fontFamily: interFamily, color: inkSoft),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: surface,
@@ -296,7 +322,10 @@ ThemeData classicTheme(
       decoration,
       calmMotion(reduceEffects: reduceEffects),
       AppCopy(emptyResponse: (strings) => strings.noResponse),
-      defaultAppComponents(),
+      defaultAppComponents().copyWith(
+        methodBadge: classicMethodBadge,
+        surface: classicSurface,
+      ),
     ],
   );
 }

@@ -17,14 +17,14 @@ part 'saved_example_model.g.dart';
 /// reconstructed as UTC.
 @HiveType(typeId: 10)
 class SavedExampleModel extends HiveObject {
-  SavedExampleModel({
+  new({
     required this.name,
     required this.capturedAtMs,
     required this.config,
     String? id,
   }) : id = id ?? const Uuid().v4();
 
-  factory SavedExampleModel.fromEntity(SavedExampleEntity entity) {
+  factory fromEntity(SavedExampleEntity entity) {
     // Cap an over-limit captured response body on disk (mirrors the tab/history
     // paths) so a huge example can't bloat the collections box or stall the UI
     // isolate when L12's per-root diff re-serializes its root.

@@ -10,7 +10,6 @@
 // ThemeDescriptor entry here and an id constant in theme_ids.dart — read
 // docs/THEME_AUTHORING.md first, since a theme is motion + components, not
 // just colors.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
@@ -20,18 +19,18 @@ import 'package:getman/core/theme/themes/dracula/dracula_theme.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
-typedef AppThemeBuilder =
-    ThemeData Function(
-      Brightness brightness, {
-      bool isCompact,
-      bool reduceEffects,
-    });
+typedef AppThemeBuilder = ThemeData Function(
+  Brightness brightness, {
+  bool isCompact,
+  bool reduceEffects,
+});
 
 /// Everything a theme registration needs: identity (persisted in settings),
 /// a display name for the UI picker, and the actual builder.
 class ThemeDescriptor {
-  const ThemeDescriptor({
+  const new({
     required this.id,
     required this.displayName,
     required this.builder,
@@ -106,25 +105,22 @@ ThemeData resolveThemeData(
   // fallback theme rather than creating a separate (never-reused) entry.
   final resolvedId = resolveThemeDescriptor(themeId).id;
   final key = (resolvedId, brightness, isCompact, reduceEffects);
-  return _themeDataCache.putIfAbsent(
-    key,
-    () {
-      final base = resolveTheme(resolvedId)(
-        brightness,
-        isCompact: isCompact,
-        reduceEffects: reduceEffects,
-      );
-      final theme = brightness == Brightness.dark ? _darkText(base) : base;
-      // Use the theme's primary action shape and padding for both Material
-      // constructors. Preserve a theme's own filled style if it defines one.
-      return theme.copyWith(
-        textButtonTheme: _readableTextButtons(theme),
-        filledButtonTheme: theme.filledButtonTheme.style != null
-            ? theme.filledButtonTheme
-            : FilledButtonThemeData(style: theme.elevatedButtonTheme.style),
-      );
-    },
-  );
+  return _themeDataCache.putIfAbsent(key, () {
+    final base = resolveTheme(resolvedId)(
+      brightness,
+      isCompact: isCompact,
+      reduceEffects: reduceEffects,
+    );
+    final theme = brightness == Brightness.dark ? _darkText(base) : base;
+    // Use the theme's primary action shape and padding for both Material
+    // constructors. Preserve a theme's own filled style if it defines one.
+    return theme.copyWith(
+      textButtonTheme: _readableTextButtons(theme),
+      filledButtonTheme: theme.filledButtonTheme.style != null
+          ? theme.filledButtonTheme
+          : FilledButtonThemeData(style: theme.elevatedButtonTheme.style),
+    );
+  });
 }
 
 // Accent colors designed for filled controls (notably gold on parchment)
@@ -142,9 +138,8 @@ TextButtonThemeData _readableTextButtons(ThemeData theme) {
   if (color == accent) return buttons;
   return TextButtonThemeData(
     style: style.copyWith(
-      foregroundColor: TextButton.styleFrom(
-        foregroundColor: color,
-      ).foregroundColor,
+      foregroundColor: TextButton.styleFrom(foregroundColor: color)
+          .foregroundColor,
     ),
   );
 }

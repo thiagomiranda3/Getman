@@ -6,10 +6,9 @@
 // degradation rule. Each widget bails to its plain child when AurisScheme is
 // absent from the active theme (transitional theme-switch guard).
 
-import 'dart:async';
 import 'package:auris/auris_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_motion.dart';
+import 'package:getman/core/ui/material.dart';
 
 // ---------------------------------------------------------------------------
 // Public entry point
@@ -38,7 +37,7 @@ AppMotion aurisMotion({required bool reduceEffects}) {
 /// HUD chip shown under cursor while dragging a tree node.
 /// Bails to identity when [AurisScheme] is absent.
 class _AurisTreeDragFeedback extends StatelessWidget {
-  const _AurisTreeDragFeedback({required this.child});
+  const new({required this.child});
   final Widget child;
 
   @override
@@ -50,9 +49,7 @@ class _AurisTreeDragFeedback extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: scheme.primaryActive.withValues(alpha: 0.15),
-          border: Border.all(
-            color: scheme.borderActive,
-          ),
+          border: Border.all(color: scheme.borderActive),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -66,10 +63,7 @@ class _AurisTreeDragFeedback extends StatelessWidget {
 /// HUD lock-on: corner bracket border animates in/out while [active].
 /// Bails to identity when [AurisScheme] is absent.
 class _AurisTreeDropHighlight extends StatefulWidget {
-  const _AurisTreeDropHighlight({
-    required this.active,
-    required this.child,
-  });
+  const new({required this.active, required this.child});
   final bool active;
   final Widget child;
 
@@ -95,9 +89,9 @@ class _AurisTreeDropHighlightState extends State<_AurisTreeDropHighlight>
   void didUpdateWidget(_AurisTreeDropHighlight old) {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) {
-      unawaited(_c.forward(from: 0));
+      _c.forward(from: 0);
     } else if (!widget.active && old.active) {
-      unawaited(_c.reverse());
+      _c.reverse();
     }
   }
 
@@ -124,10 +118,7 @@ class _AurisTreeDropHighlightState extends State<_AurisTreeDropHighlight>
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
-                  painter: _AurisHudBracketPainter(
-                    t: _c.value,
-                    color: color,
-                  ),
+                  painter: _AurisHudBracketPainter(t: _c.value, color: color),
                 ),
               ),
             ),
@@ -141,7 +132,7 @@ class _AurisTreeDropHighlightState extends State<_AurisTreeDropHighlight>
 /// Draws four HUD corner brackets (lock-on style) with opacity = [t].
 /// Reuses Paint in constructor — no per-frame alloc.
 class _AurisHudBracketPainter extends CustomPainter {
-  _AurisHudBracketPainter({required this.t, required this.color});
+  new({required this.t, required this.color});
   final double t;
   final Color color;
 
@@ -175,16 +166,8 @@ class _AurisHudBracketPainter extends CustomPainter {
         _paint,
       )
       // bottom-left
-      ..drawLine(
-        Offset(0, size.height),
-        Offset(leg, size.height),
-        _paint,
-      )
-      ..drawLine(
-        Offset(0, size.height),
-        Offset(0, size.height - leg),
-        _paint,
-      );
+      ..drawLine(Offset(0, size.height), Offset(leg, size.height), _paint)
+      ..drawLine(Offset(0, size.height), Offset(0, size.height - leg), _paint);
   }
 
   @override
@@ -195,10 +178,7 @@ class _AurisHudBracketPainter extends CustomPainter {
 /// Teal glow flourish around the expand icon on expand/collapse.
 /// Bails to identity when [AurisScheme] is absent.
 class _AurisTreeExpandFlourish extends StatelessWidget {
-  const _AurisTreeExpandFlourish({
-    required this.expanded,
-    required this.child,
-  });
+  const new({required this.expanded, required this.child});
   final bool expanded;
   final Widget child;
 

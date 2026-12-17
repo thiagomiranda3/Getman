@@ -17,7 +17,6 @@
 // title/subtitle or textTheme, which are already aligned.
 
 import 'package:auris/auris.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_copy.dart';
 import 'package:getman/core/theme/extensions/app_decoration.dart';
 import 'package:getman/core/theme/extensions/app_layout.dart';
@@ -30,6 +29,7 @@ import 'package:getman/core/theme/themes/auris/auris_decorations.dart';
 import 'package:getman/core/theme/themes/auris/auris_motion.dart';
 import 'package:getman/core/theme/themes/auris/auris_palette.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Builds [ThemeData] for the AURIS theme.
 ///

@@ -7,10 +7,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
@@ -62,7 +62,7 @@ class NodeActionSheet {
 }
 
 class _SheetBody extends StatelessWidget {
-  const _SheetBody({required this.node});
+  const new({required this.node});
   final CollectionNodeEntity node;
 
   @override
@@ -249,7 +249,7 @@ class _SheetBody extends StatelessWidget {
 }
 
 class _Action extends StatelessWidget {
-  const _Action({
+  const new({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -409,7 +409,7 @@ class _MoveToSheet {
 }
 
 class _FolderEntry {
-  const _FolderEntry({required this.node, required this.depth});
+  const new({required this.node, required this.depth});
   final CollectionNodeEntity node;
   final int depth;
 }

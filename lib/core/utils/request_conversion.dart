@@ -1,6 +1,7 @@
 // Compute large conversions from immutable input. Never send a widget,
 // bloc, resolver closure or cached response into a worker.
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
@@ -55,5 +56,5 @@ HttpRequestConfigEntity? _parseCurl((String, String) input) =>
 
 Future<HttpRequestConfigEntity?> importCurl(String text, String id) async {
   if (text.length < _workerThreshold) return CurlUtils.parse(text, id: id);
-  return compute(_parseCurl, (text, id), debugLabel: 'request.curl');
+  return await compute(_parseCurl, (text, id), debugLabel: 'request.curl');
 }

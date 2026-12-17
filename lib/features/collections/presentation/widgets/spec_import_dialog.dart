@@ -5,10 +5,10 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
@@ -36,7 +36,7 @@ import 'package:getman/l10n/l10n.dart';
 /// [NetworkService]; this widget only needs the service (for URL fetch) and a
 /// plain callback (see plan "Design decisions locked in" #5).
 class SpecImportDialog extends StatefulWidget {
-  const SpecImportDialog({
+  const new({
     required this.networkService,
     required this.onImport,
     this.initialText,
@@ -163,14 +163,13 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
 
   Future<void> _pickFile() async {
     try {
-      final result = await FilePicker.pickFiles(
+      final result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['json', 'yaml', 'yml'],
-        withData: true,
       );
       if (!mounted) return;
-      if (result == null || result.files.isEmpty) return;
-      final content = await readPickedFile(result.files.first);
+      if (result == null) return;
+      final content = await readPickedFile(result);
       if (!mounted) return;
       if (content == null) {
         setState(() => _error = context.l10n.readFailed);
@@ -346,9 +345,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
               minLines: 6,
               maxLines: 12,
               keyboardType: TextInputType.multiline,
-              decoration: InputDecoration(
-                hintText: context.l10n.pasteSpec,
-              ),
+              decoration: InputDecoration(hintText: context.l10n.pasteSpec),
             ),
             SizedBox(height: layout.tabSpacing),
             Align(

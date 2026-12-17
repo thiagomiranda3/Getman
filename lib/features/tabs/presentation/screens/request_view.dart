@@ -5,11 +5,11 @@
 // SettingsBloc, CollectionsBloc.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
@@ -47,11 +47,7 @@ int _ratioToFlex(double ratio) =>
     (ratio.clamp(_splitMin, _splitMax) * _splitFlexUnits).toInt();
 
 class RequestView extends StatefulWidget {
-  const RequestView({
-    required this.tabId,
-    this.independentSections = false,
-    super.key,
-  });
+  const new({required this.tabId, this.independentSections = false, super.key});
   final bool independentSections;
   final String tabId;
 
@@ -160,9 +156,7 @@ class _RequestViewState extends State<RequestView> {
     if (tab.config.body == newText) return;
 
     tabsBloc.add(
-      UpdateTab(
-        tab.copyWith(config: tab.config.copyWith(body: newText)),
-      ),
+      UpdateTab(tab.copyWith(config: tab.config.copyWith(body: newText))),
     );
   }
 
@@ -226,9 +220,7 @@ class _RequestViewState extends State<RequestView> {
               return const Center(child: CircularProgressIndicator());
             }
             if (_bodyLoader.error != null || _graphqlLoader.error != null) {
-              return Center(
-                child: Text(context.l10n.editorFailed),
-              );
+              return Center(child: Text(context.l10n.editorFailed));
             }
             final tab = tabsState.tabs.byId(widget.tabId);
             if (tab == null) return const SizedBox.shrink();
@@ -414,10 +406,7 @@ class _RequestViewState extends State<RequestView> {
 
     if (savedNode != null) {
       collectionsBloc.add(
-        UpdateNodeRequest(
-          tab.collectionNodeId!,
-          tab.config.copyWith(),
-        ),
+        UpdateNodeRequest(tab.collectionNodeId!, tab.config.copyWith()),
       );
       showAppSnackBar(
         context,
@@ -431,9 +420,7 @@ class _RequestViewState extends State<RequestView> {
       // Node was deleted while the tab was open — drop the stale link
       // (copyWith's sentinel pattern lets `null` actually clear the fields).
       tabsBloc.add(
-        UpdateTab(
-          tab.copyWith(collectionNodeId: null, collectionName: null),
-        ),
+        UpdateTab(tab.copyWith(collectionNodeId: null, collectionName: null)),
       );
     }
     _showSaveDialog(context, tab);

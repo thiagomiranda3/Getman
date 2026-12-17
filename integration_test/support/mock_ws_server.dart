@@ -14,7 +14,7 @@ import 'dart:io';
 /// // ... drive the app to connect to ws.wsUrl and send a frame ...
 /// ```
 class MockWebSocketServer {
-  MockWebSocketServer._(this._server) {
+  new _(this._server) {
     _server.listen(_handle);
   }
 

@@ -22,12 +22,9 @@ void main() {
       expect(isWorkspacePath('README.md'), isFalse);
     });
 
-    test(
-      'rejects a file merely ending in ".folder.json" — folder metas are '
-      'exactly "/.folder.json"',
-      () {
-        expect(isWorkspacePath('foo.folder.json'), isFalse);
-      },
-    );
+    test('rejects a file merely ending in ".folder.json" — folder metas are '
+        'exactly "/.folder.json"', () {
+      expect(isWorkspacePath('foo.folder.json'), isFalse);
+    });
   });
 }

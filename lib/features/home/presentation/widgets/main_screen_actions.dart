@@ -3,10 +3,10 @@
 // in the same frame. RequestView can override Save when it owns focus.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -42,7 +42,7 @@ Future<bool> confirmTabClose(BuildContext context, String tabId) async {
 }
 
 class MainScreenActions extends StatefulWidget {
-  const MainScreenActions({required this.child, super.key});
+  const new({required this.child, super.key});
   final Widget child;
   @override
   State<MainScreenActions> createState() => _MainScreenActionsState();

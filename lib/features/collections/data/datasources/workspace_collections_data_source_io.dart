@@ -216,7 +216,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
             .cast<String, dynamic>(),
       );
     }
-    return _readNodes(root, order, <String>{});
+    return await _readNodes(root, order, <String>{});
   }
 
   Future<List<CollectionNodeEntity>> _readNodes(

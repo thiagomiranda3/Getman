@@ -39,7 +39,7 @@ const int kTreeExpandAllDepthCap = 3;
 
 /// Result of a [filterJsonTree] walk, in JsonPathBuilder path ids.
 class JsonTreeFilterResult extends Equatable {
-  const JsonTreeFilterResult({
+  const new({
     required this.matchedPaths,
     required this.ancestorPaths,
     required this.matchCount,
@@ -105,7 +105,7 @@ JsonTreeFilterResult filterJsonTree({
 }
 
 class _JsonFilter {
-  _JsonFilter(this.q, this.maxRevealed, this.maxDepth);
+  new(this.q, this.maxRevealed, this.maxDepth);
   final String q;
   final int maxRevealed;
   final int maxDepth;
@@ -211,10 +211,7 @@ class _JsonFilter {
 
 /// The container paths EXPAND ALL should add to the expansion set.
 class JsonTreeExpandAllPlan extends Equatable {
-  const JsonTreeExpandAllPlan({
-    required this.containerPaths,
-    required this.limitedToDepth,
-  });
+  const new({required this.containerPaths, required this.limitedToDepth});
 
   /// Every container path to expand (possibly depth-limited).
   final Set<String> containerPaths;

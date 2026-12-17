@@ -2,9 +2,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
@@ -78,7 +78,7 @@ Future<void> showInsights(
 }
 
 class _Measure extends StatelessWidget {
-  const _Measure(this.label, this.value, {this.color});
+  const new(this.label, this.value, {this.color});
   final String label;
   final double value;
   final Color? color;

@@ -49,9 +49,8 @@ void main() {
 
     await $(find.text('Bulk edit').hitTestable()).tap();
     await $.pumpAndSettle();
-    await $(
-      const ValueKey('header_bulk'),
-    ).enterText('X-One: alpha\nX-Two: beta');
+    await $(const ValueKey('header_bulk'))
+        .enterText('X-One: alpha\nX-Two: beta');
     await $.pumpAndSettle();
 
     await tapSend($);

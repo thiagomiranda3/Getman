@@ -24,7 +24,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:uuid/uuid.dart';
 
 class EditorWorkspace implements AgentWorkspace {
-  EditorWorkspace(BuildContext ctx)
+  new(BuildContext ctx)
     : _realtime = ctx.read<RealtimeBloc>(),
       _mcp = ctx.read<McpBloc>(),
       _tabs = ctx.read<TabsBloc>(),

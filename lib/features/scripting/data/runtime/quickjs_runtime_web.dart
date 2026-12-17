@@ -26,7 +26,7 @@ ScriptRuntimeRepository createScriptRuntime({
 );
 
 class QuickJsRuntime implements ScriptRuntimeRepository {
-  QuickJsRuntime({
+  new({
     this.bootstrapSource = '',
     this.workerUrl,
     this.encodeInput,
@@ -164,9 +164,7 @@ class QuickJsRuntime implements ScriptRuntimeRepository {
       final url =
           workerUrl ??
           Uri.parse(web.document.baseURI)
-              .resolve(
-                'assets/assets/scripting/quickjs_worker.js',
-              )
+              .resolve('assets/assets/scripting/quickjs_worker.js')
               .toString();
       worker = web.Worker(url.toJS)
         ..onmessage = ((web.MessageEvent event) {
@@ -216,9 +214,8 @@ class QuickJsRuntime implements ScriptRuntimeRepository {
         orElse: () => ScriptErrorKind.runtime,
       );
       final message = result['message'] as String? ?? 'Script runtime failed';
-      final match = RegExp(
-        r'getman-[^:]+:(\d+)(?::(\d+))?',
-      ).firstMatch(message);
+      final match = RegExp(r'getman-[^:]+:(\d+)(?::(\d+))?')
+          .firstMatch(message);
       final line = match == null
           ? null
           : int.parse(match.group(1)!) - lineOffset;

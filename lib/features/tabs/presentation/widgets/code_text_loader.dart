@@ -24,7 +24,7 @@ Future<bool> replaceCodeText(
 }
 
 class CodeTextLoader {
-  CodeTextLoader(this.controller, this.onReady, {this.prepare = _prepare})
+  new(this.controller, this.onReady, {this.prepare = _prepare})
     : _lines = controller.codeLines;
 
   final CodeLineEditingController controller;

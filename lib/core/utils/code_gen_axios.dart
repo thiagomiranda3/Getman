@@ -25,9 +25,7 @@ String _nodeAxios(_Effective e) {
         opts.write('  data: ${_jsString(e.rawBody)},\n');
       }
     case BodyType.urlencoded:
-      opts.write(
-        '  data: new URLSearchParams(${_jsObject(e.formFields)}),\n',
-      );
+      opts.write('  data: new URLSearchParams(${_jsObject(e.formFields)}),\n');
     case BodyType.multipart:
       opts.write('  data: form,\n');
     case BodyType.binary:

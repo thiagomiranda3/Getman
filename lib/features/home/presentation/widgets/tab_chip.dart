@@ -1,8 +1,8 @@
 // Narrow-layout stand-in for the full tab strip; see class doc below.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -12,7 +12,7 @@ import 'package:getman/l10n/l10n.dart';
 /// Compact tab indicator for narrow layouts: shows "active/total" + the active
 /// tab title, and opens the [TabSwitcherSheet] on tap.
 class TabChip extends StatelessWidget {
-  const TabChip({required this.onRequestClose, super.key});
+  const new({required this.onRequestClose, super.key});
   final Future<bool> Function(BuildContext, String) onRequestClose;
 
   @override

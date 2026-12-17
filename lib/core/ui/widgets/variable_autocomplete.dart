@@ -6,28 +6,29 @@
 // urlSuggestionsFor (B4) adds a URL mode: whenever the caret is NOT inside
 // a {{ token, whole-URL rows are offered and accepting one replaces the
 // ENTIRE field text (variable mode always wins inside a {{ token).
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/variable_autocomplete_query.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
 import 'package:getman/l10n/l10n.dart';
 
-typedef VariableSuggestionsProvider =
-    List<VariableSuggestion> Function(String query);
+typedef VariableSuggestionsProvider = List<VariableSuggestion> Function(
+  String query,
+);
 
 class _NextSuggestionIntent extends Intent {
-  const _NextSuggestionIntent();
+  const new();
 }
 
 class _PrevSuggestionIntent extends Intent {
-  const _PrevSuggestionIntent();
+  const new();
 }
 
 class _AcceptSuggestionIntent extends Intent {
-  const _AcceptSuggestionIntent();
+  const new();
 }
 
 // FIX I4: Enter has its own intent, distinct from Tab's _AcceptSuggestionIntent
@@ -37,22 +38,22 @@ class _AcceptSuggestionIntent extends Intent {
 // open, in both modes. Variable mode is unaffected: Enter always accepts
 // there, same as before.
 class _EnterAcceptIntent extends Intent {
-  const _EnterAcceptIntent();
+  const new();
 }
 
 class _DismissSuggestionIntent extends Intent {
-  const _DismissSuggestionIntent();
+  const new();
 }
 
 class _OpenSuggestionIntent extends Intent {
-  const _OpenSuggestionIntent();
+  const new();
 }
 
 /// An [Action] whose enablement is read live from [isEnabledCallback] at
 /// key-event time. When disabled, the key event is not consumed and falls
 /// through to the default text-editing shortcuts.
 class _GatedAction extends Action<Intent> {
-  _GatedAction({required this.isEnabledCallback, required this.onInvoke});
+  new({required this.isEnabledCallback, required this.onInvoke});
   final bool Function() isEnabledCallback;
   final VoidCallback onInvoke;
 
@@ -81,7 +82,7 @@ class _GatedAction extends Action<Intent> {
 /// otherwise only see programmatic controller mutations via
 /// [TextField.onChanged].
 class VariableAutocomplete extends StatefulWidget {
-  const VariableAutocomplete({
+  const new({
     required this.controller,
     required this.focusNode,
     required this.suggestionsFor,

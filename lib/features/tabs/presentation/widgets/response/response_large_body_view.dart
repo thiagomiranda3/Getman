@@ -3,9 +3,9 @@
 // scrollable body content stays with the caller so the editor widget keeps a
 // stable tree position across small/large-mode switches (avoids tearing down
 // re_editor state).
-import 'package:flutter/material.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -17,7 +17,7 @@ import 'package:getman/l10n/l10n.dart';
 /// below the banner is owned by the caller so the editor widget stays at a
 /// consistent tree position across mode switches (preserving re_editor state).
 class ResponseLargeBodyView extends StatelessWidget {
-  const ResponseLargeBodyView({
+  const new({
     required this.body,
     required this.showFullPreview,
     required this.highlightingOptedIn,

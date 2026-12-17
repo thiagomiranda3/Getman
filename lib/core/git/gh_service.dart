@@ -40,7 +40,7 @@ GhService createGhService() => createGhServiceImpl();
 /// One open pull request as reported by `gh pr list --json`. Primitive/string
 /// fields only — the domain layer maps [state]/[checks] to its own enums.
 class PullRequestInfo {
-  const PullRequestInfo({
+  const new({
     required this.number,
     required this.title,
     required this.state,
@@ -62,7 +62,7 @@ class PullRequestInfo {
 }
 
 class GhException implements Exception {
-  GhException(this.message, {this.exitCode});
+  new(this.message, {this.exitCode});
   final String message;
   final int? exitCode;
 

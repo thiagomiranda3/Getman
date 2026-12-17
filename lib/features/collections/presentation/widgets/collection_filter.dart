@@ -5,7 +5,7 @@ part of 'package:getman/features/collections/presentation/widgets/collections_li
 final _searchFields = Expando<({String name, String url, String method})>();
 
 class _CollectionFilter {
-  _CollectionFilter(String query, this.tags) : lowerQuery = query.toLowerCase();
+  new(String query, this.tags) : lowerQuery = query.toLowerCase();
   final String lowerQuery;
   final Map<String, Set<String>> tags;
   late final String tagQuery = lowerQuery.startsWith('#')

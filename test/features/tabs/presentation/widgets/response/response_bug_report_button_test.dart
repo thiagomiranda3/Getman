@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +5,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -28,7 +28,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  _FakeTabsBloc(super.initialState);
+  new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
@@ -39,7 +39,7 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  _FakeCollectionsBloc(super.initialState);
+  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -47,17 +47,17 @@ class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
-  _FakeHistoryBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
-  _FakeSettingsBloc(super.initialState);
+  new(super._state);
 }
 
 class _FakeEnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState>
     implements EnvironmentsBloc {
-  _FakeEnvironmentsBloc(super.initialState);
+  new(super._state);
 }
 
 const _tabId = 'tab-bug-report';
@@ -82,10 +82,7 @@ Future<void> _pump(
   final env = EnvironmentEntity(
     id: 'env-1',
     name: 'Prod',
-    variables: const {
-      'host': 'api.example.com',
-      'token': 'super-secret-token',
-    },
+    variables: const {'host': 'api.example.com', 'token': 'super-secret-token'},
     secretKeys: const {'token'},
   );
   await tester.pumpWidget(
@@ -206,10 +203,7 @@ void main() {
         config: HttpRequestConfigEntity(
           id: 'cfg-bug-collection',
           url: 'https://{{host}}/login',
-          headers: {
-            'X-Token': 'Bearer {{token}}',
-            'X-Api-Key': '{{apiKey}}',
-          },
+          headers: {'X-Token': 'Bearer {{token}}', 'X-Api-Key': '{{apiKey}}'},
         ),
         response: HttpResponseEntity(
           statusCode: 200,

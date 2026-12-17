@@ -5,10 +5,9 @@
 // identity (const AppMotion()) when reduceEffects is true, per
 // THEME_AUTHORING's mandatory degradation rule.
 
-import 'dart:async';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/extensions/app_motion.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// Arcane Quest motion: tree drag/drop/expand juice only. Identity when
 /// [reduceEffects].
@@ -30,7 +29,7 @@ AppMotion rpgMotion({required bool reduceEffects}) {
 
 /// Rune-glow chip shown under the cursor while dragging a tree node.
 class _RpgTreeDragFeedback extends StatelessWidget {
-  const _RpgTreeDragFeedback({required this.child});
+  const new({required this.child});
   final Widget child;
 
   @override
@@ -41,9 +40,7 @@ class _RpgTreeDragFeedback extends StatelessWidget {
         decoration: BoxDecoration(
           color: RpgPalette.gold.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: RpgPalette.gold.withValues(alpha: 0.7),
-          ),
+          border: Border.all(color: RpgPalette.gold.withValues(alpha: 0.7)),
           boxShadow: [
             BoxShadow(
               color: RpgPalette.gold.withValues(alpha: 0.25),
@@ -63,10 +60,7 @@ class _RpgTreeDragFeedback extends StatelessWidget {
 
 /// Gold glow-pull border around drop targets while [active].
 class _RpgTreeDropHighlight extends StatefulWidget {
-  const _RpgTreeDropHighlight({
-    required this.active,
-    required this.child,
-  });
+  const new({required this.active, required this.child});
   final bool active;
   final Widget child;
 
@@ -91,9 +85,9 @@ class _RpgTreeDropHighlightState extends State<_RpgTreeDropHighlight>
   void didUpdateWidget(_RpgTreeDropHighlight old) {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) {
-      unawaited(_c.forward(from: 0));
+      _c.forward(from: 0);
     } else if (!widget.active && old.active) {
-      unawaited(_c.reverse());
+      _c.reverse();
     }
   }
 
@@ -144,10 +138,7 @@ class _RpgTreeDropHighlightState extends State<_RpgTreeDropHighlight>
 
 /// Gold glow flourish around the expand icon on expand/collapse.
 class _RpgTreeExpandFlourish extends StatelessWidget {
-  const _RpgTreeExpandFlourish({
-    required this.expanded,
-    required this.child,
-  });
+  const new({required this.expanded, required this.child});
   final bool expanded;
   final Widget child;
 

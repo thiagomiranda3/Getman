@@ -271,7 +271,7 @@ uses 1800 seconds). Native profiles use isolated temporary directories; the web
 runner starts a disposable ChromeDriver session and a random Flutter origin.
 
 The web runner needs Chrome and a compatible `chromedriver` on `PATH`. It
-installs PDF.js 4.6.82 into a temporary harness directory before starting
+installs PDF.js 6.5.438 into a temporary harness directory before starting
 the browser so pdfx can open PDF documents locally. Its EXIT
 trap restores the original `web/index.html`, removes the temporary files and
 stops ChromeDriver and the local server. Browser test traffic uses localhost.

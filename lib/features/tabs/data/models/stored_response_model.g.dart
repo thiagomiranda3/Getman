@@ -13,17 +13,35 @@ class StoredResponseModelAdapter extends TypeAdapter<StoredResponseModel> {
   @override
   StoredResponseModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    final fields = <int, dynamic>{
-      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
-    };
+    dynamic field0, field1, field2, field3, field4, field5, field6;
+    for (var i = 0; i < numOfFields; i++) {
+      switch (reader.readByte()) {
+        case 0:
+          field0 = reader.read();
+        case 1:
+          field1 = reader.read();
+        case 2:
+          field2 = reader.read();
+        case 3:
+          field3 = reader.read();
+        case 4:
+          field4 = reader.read();
+        case 5:
+          field5 = reader.read();
+        case 6:
+          field6 = reader.read();
+        default:
+          reader.read();
+      }
+    }
     return StoredResponseModel(
-      id: fields[0] as String,
-      statusCode: (fields[1] as num).toInt(),
-      body: fields[2] as String,
-      headers: (fields[3] as Map).cast<String, String>(),
-      durationMs: (fields[4] as num).toInt(),
-      capturedAt: (fields[5] as num).toInt(),
-      timingUs: (fields[6] as List?)?.cast<int>(),
+      id: field0 as String,
+      statusCode: (field1 as num).toInt(),
+      body: field2 as String,
+      headers: (field3 as Map).cast<String, String>(),
+      durationMs: (field4 as num).toInt(),
+      capturedAt: (field5 as num).toInt(),
+      timingUs: (field6 as List?)?.cast<int>(),
     );
   }
 

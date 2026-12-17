@@ -7,7 +7,7 @@ import 'package:getman/core/utils/variable_resolution_helper.dart';
 /// One row in the variable autocomplete menu: the [name] to insert plus its
 /// [classification] (kind/value/source) for the preview. Pure Dart.
 class VariableSuggestion {
-  const VariableSuggestion({required this.name, required this.classification});
+  const new({required this.name, required this.classification});
   final String name;
   final ResolvedVariable classification;
 }

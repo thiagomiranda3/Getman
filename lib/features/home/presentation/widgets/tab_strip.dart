@@ -1,12 +1,10 @@
 // Desktop tab strip and compact switcher. Group membership changes rebuild
 // this strip only. Tab identity stays on each direct reorderable child.
-import 'dart:async';
-
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/environments/presentation/widgets/environment_selector.dart';
 import 'package:getman/features/home/presentation/widgets/add_tab_button.dart';
 import 'package:getman/features/home/presentation/widgets/main_screen_actions.dart';
@@ -25,11 +23,7 @@ import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class TabStrip extends StatefulWidget {
-  const TabStrip({
-    required this.state,
-    required this.includeMenuButton,
-    super.key,
-  });
+  const new({required this.state, required this.includeMenuButton, super.key});
   final TabsState state;
   final bool includeMenuButton;
   @override
@@ -79,12 +73,11 @@ class _TabStripState extends State<TabStrip> {
         dest = targetEnd - position.viewportDimension;
       }
       if (dest == null) return;
-      unawaited(
-        _tabScrollController.animateTo(
-          dest.clamp(position.minScrollExtent, position.maxScrollExtent),
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        ),
+
+      _tabScrollController.animateTo(
+        dest.clamp(position.minScrollExtent, position.maxScrollExtent),
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
       );
     });
   }
@@ -221,11 +214,7 @@ class _TabStripState extends State<TabStrip> {
             // reopen-tab) must not apply these indices to
             // whichever panel is active at drop time.
             onReorderItem: (oldIndex, newIndex) => context.read<TabsBloc>().add(
-              ReorderTabs(
-                oldIndex,
-                newIndex,
-                panelId: panelId,
-              ),
+              ReorderTabs(oldIndex, newIndex, panelId: panelId),
             ),
             proxyDecorator: (child, index, animation) => Material(
               color: theme.scaffoldBackgroundColor,
@@ -248,9 +237,7 @@ class _TabStripState extends State<TabStrip> {
     if (group != null &&
         data!.collapsed.contains(group) &&
         activeIndex != index) {
-      return SizedBox.shrink(
-        key: ValueKey('hidden_${tab.tabId}'),
-      );
+      return SizedBox.shrink(key: ValueKey('hidden_${tab.tabId}'));
     }
     return TabChipHitTarget(
       key: ValueKey('tab_${tab.tabId}'),
@@ -262,11 +249,7 @@ class _TabStripState extends State<TabStrip> {
               : Border(
                   top: BorderSide(
                     width: layout.borderThick,
-                    color: tabColor(
-                      context,
-                      data!,
-                      group,
-                    ),
+                    color: tabColor(context, data!, group),
                   ),
                 ),
         ),
@@ -274,13 +257,8 @@ class _TabStripState extends State<TabStrip> {
           tabId: tab.tabId,
           index: index,
           isActive: activeIndex == index,
-          onTap: () => context.read<TabsBloc>().add(
-            SetActiveIndex(index),
-          ),
-          onClose: () => confirmTabClose(
-            context,
-            tab.tabId,
-          ),
+          onTap: () => context.read<TabsBloc>().add(SetActiveIndex(index)),
+          onClose: () => confirmTabClose(context, tab.tabId),
         ),
       ),
     );

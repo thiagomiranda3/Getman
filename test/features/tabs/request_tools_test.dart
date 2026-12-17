@@ -69,10 +69,8 @@ void main() {
       FieldChange.value: [r'$.a[1]'],
     });
     expect(
-      compareBaseline((
-        before: before,
-        after: _response(before.body, ms: 600),
-      )).slower,
+      compareBaseline((before: before, after: _response(before.body, ms: 600)))
+          .slower,
       isTrue,
     );
     expect(

@@ -1,19 +1,15 @@
 // Small BULK/TABLE mode toggle shared by the params and headers editors:
 // flips a KeyValueListEditor between row-editing and bulk-text editing.
 // Used by ParamsTabView and HeadersTabView.
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Small header above the params/headers editor body offering the row⇄bulk
 /// toggle. [bulk] is the current mode; [onToggle] flips it. The icon/label
 /// describe the action the tap performs (Postman convention).
 class BulkModeToggle extends StatelessWidget {
-  const BulkModeToggle({
-    required this.bulk,
-    required this.onToggle,
-    super.key,
-  });
+  const new({required this.bulk, required this.onToggle, super.key});
 
   final bool bulk;
   final VoidCallback onToggle;
@@ -50,7 +46,7 @@ class BulkModeToggle extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
+                    fontSize: layout.fontSizeNormal,
                     fontWeight: typography.titleWeight,
                     color: theme.colorScheme.onSurface,
                   ),

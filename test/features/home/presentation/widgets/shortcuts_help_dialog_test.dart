@@ -8,11 +8,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
 import 'package:getman/features/home/presentation/widgets/shortcuts_help_dialog.dart';
 import 'package:getman/main.dart';
@@ -83,9 +83,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('Cmd+/ pressed again closes the dialog (toggle)', (
-    tester,
-  ) async {
+  testWidgets('Cmd+/ pressed again closes the dialog (toggle)', (tester) async {
     await _pumpShell(tester);
     await _pressCmdSlash(tester);
     expect(find.text('KEYBOARD SHORTCUTS'), findsOneWidget);

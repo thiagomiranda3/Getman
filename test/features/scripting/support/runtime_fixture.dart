@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 class ScriptRuntimeTestAssets extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async {
-    if (!kIsWeb) return rootBundle.load(key);
+    if (!kIsWeb) return await rootBundle.load(key);
     final response = await Dio().get<List<int>>(
       Uri.base.resolve('/$key').toString(),
       options: Options(responseType: ResponseType.bytes),

@@ -1,8 +1,8 @@
 // Switches the response pane by request kind: HTTP -> ResponseSection, MCP ->
 // McpPanel, WebSocket/SSE -> RealtimePanel.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/mcp/presentation/widgets/mcp_panel.dart';
 import 'package:getman/features/realtime/presentation/widgets/realtime_panel.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -14,7 +14,7 @@ import 'package:re_editor/re_editor.dart';
 /// Shows the HTTP [ResponseSection], [McpPanel] for MCP requests, or the live
 /// [RealtimePanel] for WebSocket/SSE — switching on the tab's request kind.
 class ResponseArea extends StatelessWidget {
-  const ResponseArea({
+  const new({
     required this.tabId,
     required this.responseController,
     super.key,

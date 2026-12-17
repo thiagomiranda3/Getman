@@ -10,7 +10,7 @@ import 'package:equatable/equatable.dart';
 /// Pure data — no Flutter, no I/O. Built by [JsonSchemaInferrer] from a decoded
 /// JSON value, then rendered to an OpenAPI `schema` map via [toOpenApi].
 class JsonSchema extends Equatable {
-  const JsonSchema({
+  const new({
     this.type,
     this.format,
     this.properties = const {},
@@ -68,7 +68,7 @@ class JsonSchema extends Equatable {
 /// import-side `schema_sampler.dart`). Arrays are inferred from their first
 /// element; an object's keys are all treated as `required`.
 class JsonSchemaInferrer {
-  JsonSchemaInferrer._();
+  new _();
 
   static JsonSchema infer(Object? value) {
     if (value == null) return const JsonSchema(nullable: true);

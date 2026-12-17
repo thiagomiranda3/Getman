@@ -2,9 +2,9 @@
 // single PARAMS/AUTH/HEADERS/BODY/SCRIPTS/RESPONSE tab strip with status
 // metadata above it. Auto-jumps to RESPONSE for a new response or script
 // failure, including failures before HTTP; cancellation preserves selection.
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
@@ -34,7 +34,7 @@ import 'package:re_editor/re_editor.dart';
 /// strip so it stays visible on every tab. Auto-focuses the RESPONSE tab when
 /// a send completes.
 class UnifiedRequestPanel extends StatefulWidget {
-  const UnifiedRequestPanel({
+  const new({
     required this.tabId,
     required this.bodyController,
     required this.variablesController,
@@ -191,7 +191,7 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
 }
 
 class _StatusRibbon extends StatelessWidget {
-  const _StatusRibbon({required this.tabId});
+  const new({required this.tabId});
   final String tabId;
 
   @override
@@ -263,7 +263,7 @@ class _StatusRibbon extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.color});
+  const new({required this.label, required this.color});
   final String label;
   final Color color;
 

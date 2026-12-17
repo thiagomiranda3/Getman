@@ -5,7 +5,7 @@ import 'package:equatable/equatable.dart';
 import 'package:uuid/uuid.dart';
 
 class EnvironmentEntity extends Equatable {
-  EnvironmentEntity({
+  new({
     required this.name,
     String? id,
     this.variables = const {},

@@ -13,14 +13,13 @@
 // up the real provider. The HUD palette falls back to neutral Theme colours
 // (never a hardcoded AURIS gold) when AurisScheme is absent from the theme.
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:auris/auris.dart' show AurisScheme;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/motion/ambient_signals.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:provider/provider.dart';
 
 /// @visibleForTesting C2 sentinel — last idle value read by the painter's
@@ -52,7 +51,7 @@ Widget aurisStaticScaffoldBackground(
 /// [_AurisHudPainter] ONCE. When [animate] is false it renders one static grid
 /// frame (no controller, no pointer, no signals).
 class _AurisAmbient extends StatefulWidget {
-  const _AurisAmbient({required this.child, required this.animate});
+  const new({required this.child, required this.animate});
   final Widget child;
   final bool animate;
 
@@ -92,7 +91,7 @@ class _AurisAmbientState extends State<_AurisAmbient>
     );
     if (widget.animate) {
       WidgetsBinding.instance.addObserver(this);
-      unawaited(_controller.repeat());
+      _controller.repeat();
     }
   }
 
@@ -121,7 +120,7 @@ class _AurisAmbientState extends State<_AurisAmbient>
     if (old.animate == widget.animate) return;
     if (widget.animate) {
       WidgetsBinding.instance.addObserver(this);
-      unawaited(_controller.repeat());
+      _controller.repeat();
     } else {
       WidgetsBinding.instance.removeObserver(this);
       _controller.stop();
@@ -132,7 +131,7 @@ class _AurisAmbientState extends State<_AurisAmbient>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!widget.animate) return;
     if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) unawaited(_controller.repeat());
+      if (!_controller.isAnimating) _controller.repeat();
     } else {
       _controller.stop();
     }
@@ -228,7 +227,7 @@ class _AurisAmbientState extends State<_AurisAmbient>
 /// back to neutral [ThemeData] colours — never a hardcoded AURIS gold.
 @immutable
 class _AurisHudPalette {
-  const _AurisHudPalette({
+  const new({
     required this.base,
     required this.grid,
     required this.sweep,
@@ -236,7 +235,7 @@ class _AurisHudPalette {
     required this.hasScheme,
   });
 
-  factory _AurisHudPalette.resolve(AurisScheme? scheme, ThemeData theme) {
+  factory resolve(AurisScheme? scheme, ThemeData theme) {
     if (scheme == null) {
       // Neutral fallback: no AurisScheme means we render a plain, faint grid
       // using the active theme's own colours (Task 5/7 lesson — never a wrong
@@ -303,7 +302,7 @@ class _AurisHudPalette {
 /// the per-frame sweep shader (a single gradient, unavoidable for a moving
 /// sweep). The grid loop is bounded by [_kMaxLines] each axis.
 class _AurisHudPainter extends CustomPainter {
-  _AurisHudPainter({
+  new({
     required this.t,
     required this.palette,
     required this.hasPulse,
@@ -360,11 +359,7 @@ class _AurisHudPainter extends CustomPainter {
     bool hasPulse,
   ) {
     if (signals == null) return t;
-    return Listenable.merge([
-      t,
-      signals.pointer,
-      if (hasPulse) signals.pulse,
-    ]);
+    return Listenable.merge([t, signals.pointer, if (hasPulse) signals.pulse]);
   }
 
   void _rebuildGrid(Size size) {

@@ -8,12 +8,12 @@
 // advisory syntax validation and learned-field completion; all request body
 // text editors retain live variable completion, including the GraphQL query.
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/json_utils.dart';
@@ -39,7 +39,7 @@ import 'package:re_editor/re_editor.dart';
 /// [FormDataEditor]; binary picks a file. The selector + sub-editor are shared
 /// by both the split-pane and unified phone layouts.
 class BodyTabView extends StatelessWidget {
-  const BodyTabView({
+  const new({
     required this.tabId,
     required this.controller,
     required this.variablesController,
@@ -120,7 +120,7 @@ class BodyTabView extends StatelessWidget {
 }
 
 class _BodyTypeSelector extends StatelessWidget {
-  const _BodyTypeSelector({required this.tabId, required this.active});
+  const new({required this.tabId, required this.active});
   final String tabId;
   final BodyType active;
 
@@ -152,9 +152,7 @@ class _BodyTypeSelector extends StatelessWidget {
           for (final type in BodyType.values)
             if (labels.containsKey(type))
               _BodyTypeChip(
-                key: ValueKey(
-                  'bodytype_${_id(type)}',
-                ),
+                key: ValueKey('bodytype_${_id(type)}'),
                 label: labels[type]!,
                 active: type == active,
                 onTap: () {
@@ -177,7 +175,7 @@ class _BodyTypeSelector extends StatelessWidget {
 }
 
 class _BodyTypeChip extends StatelessWidget {
-  const _BodyTypeChip({
+  const new({
     required this.label,
     required this.active,
     required this.onTap,
@@ -222,7 +220,7 @@ class _BodyTypeChip extends StatelessWidget {
 }
 
 class _RawBodyEditor extends StatefulWidget {
-  const _RawBodyEditor({
+  const new({
     required this.tabId,
     required this.controller,
     required this.validateJson,
@@ -329,10 +327,7 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
                   if (!applied) return;
                   showAppSnackBarVia(messenger, strings.formatted);
                 } else {
-                  showAppSnackBarVia(
-                    messenger,
-                    strings.alreadyFormatted,
-                  );
+                  showAppSnackBarVia(messenger, strings.alreadyFormatted);
                 }
               },
             ),
@@ -347,7 +342,7 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
 /// `config.body`), VARIABLES (JSON) below (its own controller + beautify, since
 /// variables are JSON).
 class _GraphqlBodyEditor extends StatelessWidget {
-  const _GraphqlBodyEditor({
+  const new({
     required this.tabId,
     required this.queryController,
     required this.variablesController,
@@ -393,7 +388,7 @@ class _GraphqlBodyEditor extends StatelessWidget {
 }
 
 class _GraphqlPane extends StatelessWidget {
-  const _GraphqlPane({required this.label, required this.child, this.tabId});
+  const new({required this.label, required this.child, this.tabId});
   final String? tabId;
   final String label;
   final Widget child;
@@ -447,7 +442,7 @@ class _GraphqlPane extends StatelessWidget {
 }
 
 class _EmptyBodyHint extends StatelessWidget {
-  const _EmptyBodyHint();
+  const new();
 
   @override
   Widget build(BuildContext context) {
@@ -467,19 +462,15 @@ class _EmptyBodyHint extends StatelessWidget {
 }
 
 class _BinaryBodyPicker extends StatelessWidget {
-  const _BinaryBodyPicker({required this.tabId});
+  const new({required this.tabId});
   final String tabId;
 
   Future<void> _pick(BuildContext context) async {
-    final result = await FilePicker.pickFiles();
-    if (result == null || result.files.isEmpty) return;
-    final picked = result.files.single;
+    final picked = await FilePicker.pickFile();
+    if (picked == null) return;
     if (picked.path == null) {
       if (context.mounted) {
-        showAppSnackBar(
-          context,
-          context.l10n.binaryNative,
-        );
+        showAppSnackBar(context, context.l10n.binaryNative);
       }
       return;
     }

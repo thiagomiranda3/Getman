@@ -14,9 +14,7 @@ String _javaOkHttp(_Effective e) {
         final ct = _contentTypeOf(e.headers, 'application/json');
         final rawLiteral = _dqString(e.rawBody);
         b
-          ..write(
-            'MediaType mediaType = MediaType.parse(${_dqString(ct)});\n',
-          )
+          ..write('MediaType mediaType = MediaType.parse(${_dqString(ct)});\n')
           ..write(
             'RequestBody body = '
             'RequestBody.create($rawLiteral, mediaType);\n\n',
@@ -53,11 +51,12 @@ String _javaOkHttp(_Effective e) {
       b.write('  .build();\n\n');
       bodyExpr = 'body';
     case BodyType.binary:
-      b.write(
-        '// Read the file at ${e.binaryPath ?? ''} into a RequestBody '
-        '(RequestBody.create(new File(...), mediaType)).\n',
-      );
-      b.write('RequestBody body = null;\n\n');
+      b
+        ..write(
+          '// Read the file at ${e.binaryPath ?? ''} into a RequestBody '
+          '(RequestBody.create(new File(...), mediaType)).\n',
+        )
+        ..write('RequestBody body = null;\n\n');
       bodyExpr = 'body';
   }
 

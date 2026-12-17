@@ -1,10 +1,10 @@
 // test/features/collections/presentation/widgets/spec_import_preview_test.dart
 // Direct widget tests for SpecImportPreview: root-level leaf rows, the
 // tristate folder checkbox, the environments summary line, and warnings.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
@@ -89,10 +89,7 @@ void main() {
     return tester.widget<Checkbox>(
       find
           .descendant(
-            of: find.ancestor(
-              of: find.text(label),
-              matching: find.byType(Row),
-            ),
+            of: find.ancestor(of: find.text(label), matching: find.byType(Row)),
             matching: find.byType(Checkbox),
           )
           .first,

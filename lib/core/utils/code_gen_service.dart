@@ -38,7 +38,7 @@ enum CodeGenTarget {
   goNetHttp('Go — net/http'),
   javaOkHttp('Java — OkHttp');
 
-  const CodeGenTarget(this.label);
+  new(this.label);
 
   final String label;
 }
@@ -51,7 +51,7 @@ enum CodeGenTarget {
 /// `{{env vars}}` verbatim. Reflects auth (bearer/basic/api-key) and the chosen
 /// body type. Pure — depends only on core/domain.
 class CodeGenService {
-  CodeGenService._();
+  new _();
 
   static String generate(
     HttpRequestConfigEntity config,
@@ -191,9 +191,7 @@ void _writeHeaders(
   Map<String, String> headers,
   String indent,
 ) {
-  headers.forEach(
-    (k, v) => buffer.write("$indent'${_sq(k)}': '${_sq(v)}',\n"),
-  );
+  headers.forEach((k, v) => buffer.write("$indent'${_sq(k)}': '${_sq(v)}',\n"));
 }
 
 String _contentTypeOf(Map<String, String> headers, String fallback) {
@@ -267,7 +265,7 @@ String _dqString(String v) => v.contains('\n') ? jsonEncode(v) : '"${_dq(v)}"';
 String _dq(String v) => _escape(v, '"');
 
 class _Effective {
-  _Effective({
+  new({
     required this.method,
     required this.url,
     required this.headers,

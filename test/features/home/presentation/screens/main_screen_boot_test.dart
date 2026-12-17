@@ -32,7 +32,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +40,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/core/network/request_inspection.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
@@ -112,7 +112,7 @@ Future<T> _awaitWithPumps<T>(WidgetTester tester, Future<T> future) async {
   if (!done) {
     fail('_awaitWithPumps: future did not resolve within $rounds rounds');
   }
-  return future;
+  return await future;
 }
 
 /// Boots the REAL app (fresh temp-dir profile → real DI → real MyApp) sized
@@ -945,39 +945,38 @@ void main() {
       );
     });
 
-    testWidgets(
-      'recent values update the URL and clear with history',
-      (tester) async {
-        await _bootGetman(tester);
-        final history = di.sl<HistoryRepository>();
-        const request = HttpRequestConfigEntity(
-          id: 'old',
-          url: 'https://api.invalid/items?page=12',
-        );
-        await _awaitWithPumps(tester, history.addToHistory(request, 100));
-        final field = find.byKey(const ValueKey('url_field'));
-        await tester.enterText(
-          field,
-          'https://api.invalid/items?page=1&token=private',
-        );
-        await _pumpBounded(tester);
-        final menu = find.byTooltip('Recent values').hitTestable();
-        expect(menu, findsOneWidget);
-        await tester.tap(menu);
-        await _pumpBounded(tester);
-        await tester.tap(find.text('12').hitTestable().first);
-        await _pumpBounded(tester);
-        expect(
-          tester.widget<TextField>(field).controller!.text,
-          contains('page=12'),
-        );
-        await _awaitWithPumps(tester, history.clearHistory());
-        await _pumpBounded(tester);
-        await tester.tap(menu);
-        await _pumpBounded(tester);
-        expect(find.text('No recent values'), findsOneWidget);
-      },
-    );
+    testWidgets('recent values update the URL and clear with history', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final history = di.sl<HistoryRepository>();
+      const request = HttpRequestConfigEntity(
+        id: 'old',
+        url: 'https://api.invalid/items?page=12',
+      );
+      await _awaitWithPumps(tester, history.addToHistory(request, 100));
+      final field = find.byKey(const ValueKey('url_field'));
+      await tester.enterText(
+        field,
+        'https://api.invalid/items?page=1&token=private',
+      );
+      await _pumpBounded(tester);
+      final menu = find.byTooltip('Recent values').hitTestable();
+      expect(menu, findsOneWidget);
+      await tester.tap(menu);
+      await _pumpBounded(tester);
+      await tester.tap(find.text('12').hitTestable().first);
+      await _pumpBounded(tester);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        contains('page=12'),
+      );
+      await _awaitWithPumps(tester, history.clearHistory());
+      await _pumpBounded(tester);
+      await tester.tap(menu);
+      await _pumpBounded(tester);
+      expect(find.text('No recent values'), findsOneWidget);
+    });
     testWidgets(
       'workspace offers encrypted backups and requires password confirmation',
       (tester) async {

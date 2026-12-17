@@ -13,18 +13,38 @@ class StoredCookieModelAdapter extends TypeAdapter<StoredCookieModel> {
   @override
   StoredCookieModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    final fields = <int, dynamic>{
-      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
-    };
+    dynamic field0, field1, field2, field3, field4, field5, field6, field7;
+    for (var i = 0; i < numOfFields; i++) {
+      switch (reader.readByte()) {
+        case 0:
+          field0 = reader.read();
+        case 1:
+          field1 = reader.read();
+        case 2:
+          field2 = reader.read();
+        case 3:
+          field3 = reader.read();
+        case 4:
+          field4 = reader.read();
+        case 5:
+          field5 = reader.read();
+        case 6:
+          field6 = reader.read();
+        case 7:
+          field7 = reader.read();
+        default:
+          reader.read();
+      }
+    }
     return StoredCookieModel(
-      name: fields[0] as String,
-      value: fields[1] as String,
-      domain: fields[2] as String,
-      path: fields[3] == null ? '/' : fields[3] as String,
-      secure: fields[4] == null ? false : fields[4] as bool,
-      httpOnly: fields[5] == null ? false : fields[5] as bool,
-      expiresEpochMs: (fields[6] as num?)?.toInt(),
-      hostOnly: fields[7] == null ? false : fields[7] as bool,
+      name: field0 as String,
+      value: field1 as String,
+      domain: field2 as String,
+      path: field3 == null ? '/' : field3 as String,
+      secure: field4 == null ? false : field4 as bool,
+      httpOnly: field5 == null ? false : field5 as bool,
+      expiresEpochMs: (field6 as num?)?.toInt(),
+      hostOnly: field7 == null ? false : field7 as bool,
     );
   }
 

@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 void main() {
@@ -34,30 +34,27 @@ void main() {
       }
     }
 
-    testWidgets(
-      'panelBox returns a BoxDecoration with brutalist hard shadow '
-      '(blurRadius: 0)',
-      (tester) async {
-        final theme = brutalistTheme(Brightness.light);
-        late BoxDecoration decoration;
-        late double heavy;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: Builder(
-              builder: (ctx) {
-                decoration = ctx.appDecoration.panelBox(ctx);
-                heavy = ctx.appLayout.borderHeavy;
-                return const SizedBox.shrink();
-              },
-            ),
+    testWidgets('panelBox returns a BoxDecoration with brutalist hard shadow '
+        '(blurRadius: 0)', (tester) async {
+      final theme = brutalistTheme(Brightness.light);
+      late BoxDecoration decoration;
+      late double heavy;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Builder(
+            builder: (ctx) {
+              decoration = ctx.appDecoration.panelBox(ctx);
+              heavy = ctx.appLayout.borderHeavy;
+              return const SizedBox.shrink();
+            },
           ),
-        );
-        expect(decoration.boxShadow, isNotNull);
-        expect(decoration.boxShadow!.first.blurRadius, 0);
-        expect(decoration.boxShadow!.first.offset, Offset(heavy, heavy));
-      },
-    );
+        ),
+      );
+      expect(decoration.boxShadow, isNotNull);
+      expect(decoration.boxShadow!.first.blurRadius, 0);
+      expect(decoration.boxShadow!.first.offset, Offset(heavy, heavy));
+    });
 
     testWidgets('wrapInteractive returns a SubtlePress that scales on press', (
       tester,

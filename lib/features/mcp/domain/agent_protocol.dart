@@ -42,7 +42,7 @@ enum AgentTool {
     control: true,
   );
 
-  const AgentTool(this.wire, this.description, {this.control = false});
+  new(this.wire, this.description, {this.control = false});
   final String wire;
   final String description;
   final bool control;
@@ -69,7 +69,7 @@ enum AgentTool {
 const agentVersions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 class AgentProtocol {
-  AgentProtocol({required bool control, required this.invoke, this.runCommand})
+  new({required bool control, required this.invoke, this.runCommand})
     : _tools = {
         for (final t in AgentTool.values)
           if (control || !t.control) t.wire: t,

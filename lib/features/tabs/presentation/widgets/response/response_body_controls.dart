@@ -6,12 +6,12 @@
 // examples, matching history, and this tab's own response time-travel;
 // Save-as-example only appears once the tab is linked to a collection node
 // and a response exists to capture.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/compare_target_picker.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
@@ -48,7 +48,7 @@ import 'package:uuid/uuid.dart';
 /// verbatim body text (the large-body cache when in plain-text mode, otherwise
 /// the editor text).
 class ResponseBodyControls extends StatelessWidget {
-  const ResponseBodyControls({
+  const new({
     required this.tabId,
     required this.getCopyableText,
     this.onFind,

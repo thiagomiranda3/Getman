@@ -22,7 +22,7 @@ import 'package:flutter/foundation.dart';
 /// `ChangeNotifierProvider.value` in `main.dart` (same pattern as
 /// `WorkspacePulseController`).
 class RequestSectionIndex extends ValueNotifier<int> {
-  RequestSectionIndex() : super(0);
+  new() : super(0);
   String? scriptTabId;
   bool scriptPostResponse = false;
   int scriptLine = 1;

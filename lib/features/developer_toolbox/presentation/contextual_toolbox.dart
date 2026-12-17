@@ -2,8 +2,8 @@
 // before dismissing the toolbar. Never pull content out of an obscured field.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -81,10 +81,8 @@ Widget toolboxTextMenu(BuildContext context, EditableTextState editable) =>
     );
 
 class ToolboxCodeMenu implements SelectionToolbarController {
-  ToolboxCodeMenu(
-    CodeLineEditingController controller, {
-    required this.readOnly,
-  }) : _menu = _menus[controller] ??= ContextMenuController();
+  new(CodeLineEditingController controller, {required this.readOnly})
+    : _menu = _menus[controller] ??= ContextMenuController();
   // JsonCodeEditor rebuilds on selection changes. Keep the active menu
   // attached to the editor controller across those rebuilds.
   static final _menus = Expando<ContextMenuController>();

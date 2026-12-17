@@ -19,7 +19,7 @@ enum AuthType {
   apiKey('apikey'),
   oauth2('oauth2');
 
-  const AuthType(this.wire);
+  new(this.wire);
 
   final String wire;
 
@@ -36,7 +36,7 @@ enum ApiKeyLocation {
   header('header'),
   query('query');
 
-  const ApiKeyLocation(this.wire);
+  new(this.wire);
 
   final String wire;
 
@@ -54,7 +54,7 @@ enum ApiKeyLocation {
 class AuthConfig extends Equatable {
   // apiKey
 
-  const AuthConfig({
+  const new({
     this.type = AuthType.none,
     this.oauth2 = const OAuth2Config(),
     this.token = '',
@@ -65,7 +65,7 @@ class AuthConfig extends Equatable {
     this.apiKeyLocation = ApiKeyLocation.header,
   });
 
-  factory AuthConfig.fromMap(Map<String, String> map) {
+  factory fromMap(Map<String, String> map) {
     if (map.isEmpty) return none;
     return AuthConfig(
       type: AuthType.fromWire(map['type']),

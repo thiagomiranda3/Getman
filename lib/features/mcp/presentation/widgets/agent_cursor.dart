@@ -2,10 +2,10 @@
 // Active only while sharing. Window semantics are enabled lazily per session.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/home/presentation/widgets/request_tab_chip.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
@@ -14,7 +14,7 @@ final GlobalKey<AgentCursorState> agentCursorKey =
     GlobalKey<AgentCursorState>();
 
 class AgentCursor extends StatefulWidget {
-  const AgentCursor({super.key});
+  const new({super.key});
   @override
   AgentCursorState createState() => AgentCursorState();
 }

@@ -6,7 +6,7 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 
 class TabsState extends Equatable {
-  const TabsState({
+  const new({
     this.panels = const [],
     this.activePanelId = '',
     this.tabs = const [],

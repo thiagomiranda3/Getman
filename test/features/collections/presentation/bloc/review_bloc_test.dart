@@ -11,7 +11,7 @@ import 'package:getman/features/collections/presentation/bloc/review_event.dart'
 import 'package:getman/features/collections/presentation/bloc/review_state.dart';
 import 'package:mocktail/mocktail.dart';
 
-class _MockService extends Mock implements ReviewService {}
+class _MockService extends Mock implements ReviewService;
 
 void main() {
   late _MockService service;
@@ -180,9 +180,7 @@ void main() {
           authorEmail: any(named: 'authorEmail'),
         ),
       ).thenThrow(
-        GitException(
-          '*** Please tell me who you are.\n\nRun git config...',
-        ),
+        GitException('*** Please tell me who you are.\n\nRun git config...'),
       );
       return ReviewBloc(service: service);
     },
@@ -273,42 +271,38 @@ void main() {
     },
   );
 
-  test(
-    'out-of-order review() completions cannot leave the older snapshot '
-    'as the final state — the latest load wins',
-    () async {
-      final slowFirst = Completer<ReviewResult>();
-      var reviewCalls = 0;
-      when(() => service.review(root)).thenAnswer((_) {
-        reviewCalls++;
-        return reviewCalls == 1 ? slowFirst.future : Future.value(newer);
-      });
-      final bloc = ReviewBloc(service: service);
-      addTearDown(() async {
-        if (!slowFirst.isCompleted) slowFirst.complete(result);
-        await bloc.close();
-      });
-      bloc
-        ..add(const LoadReview(root))
-        ..add(const LoadReview(root));
-      await pumpEventQueue();
-      // The newer (second) load has already landed; the older one now
-      // resolves LATE — its stale snapshot must be discarded.
-      slowFirst.complete(result);
-      await pumpEventQueue();
-      expect(bloc.state.status, ReviewStatus.ready);
-      expect(bloc.state.branch, 'feature');
-      expect(bloc.state.entries, hasLength(2));
-    },
-  );
+  test('out-of-order review() completions cannot leave the older snapshot '
+      'as the final state — the latest load wins', () async {
+    final slowFirst = Completer<ReviewResult>();
+    var reviewCalls = 0;
+    when(() => service.review(root)).thenAnswer((_) {
+      reviewCalls++;
+      return reviewCalls == 1 ? slowFirst.future : Future.syncValue(newer);
+    });
+    final bloc = ReviewBloc(service: service);
+    addTearDown(() async {
+      if (!slowFirst.isCompleted) slowFirst.complete(result);
+      await bloc.close();
+    });
+    bloc
+      ..add(const LoadReview(root))
+      ..add(const LoadReview(root));
+    await pumpEventQueue();
+    // The newer (second) load has already landed; the older one now
+    // resolves LATE — its stale snapshot must be discarded.
+    slowFirst.complete(result);
+    await pumpEventQueue();
+    expect(bloc.state.status, ReviewStatus.ready);
+    expect(bloc.state.branch, 'feature');
+    expect(bloc.state.entries, hasLength(2));
+  });
 
   blocTest<ReviewBloc, ReviewState>(
     'StageNode failure surfaces an error state instead of silently '
     'reloading',
     build: () {
-      when(
-        () => service.stage(root, any()),
-      ).thenThrow(GitException('.git/index.lock: File exists'));
+      when(() => service.stage(root, any()))
+          .thenThrow(GitException('.git/index.lock: File exists'));
       return ReviewBloc(service: service);
     },
     act: (b) => b.add(const StageNode(root, 'a.req.json')),
@@ -399,9 +393,8 @@ void main() {
   blocTest<ReviewBloc, ReviewState>(
     'InitRepo failure → error status, no reload',
     build: () {
-      when(
-        () => service.init(root),
-      ).thenThrow(Exception('Please tell me who you are'));
+      when(() => service.init(root))
+          .thenThrow(Exception('Please tell me who you are'));
       return ReviewBloc(service: service);
     },
     act: (b) => b.add(const InitRepo(root)),

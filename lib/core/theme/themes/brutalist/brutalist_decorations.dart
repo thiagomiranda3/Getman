@@ -3,8 +3,8 @@
 // primaryColor). No scaffold-background/frost hooks here — the animated
 // halftone wallpaper lives in brutalist_ambient.dart.
 
-import 'package:flutter/material.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/ui/material.dart';
 
 BoxDecoration brutalistPanelBox(
   BuildContext context, {

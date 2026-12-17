@@ -79,24 +79,21 @@ void main() {
       ]);
     });
 
-    test(
-      'prefix matches rank above substring matches, stable within rank',
-      () {
-        final out = buildUrlSuggestions(
-          query: 'https://api',
-          historyUrls: const [
-            'https://redirect.dev/?to=https://api.dev',
-            'https://api.dev/users',
-          ],
-          collectionUrls: const ['https://api.dev/items'],
-        );
-        expect(out, [
-          'https://api.dev/users',
-          'https://api.dev/items',
+    test('prefix matches rank above substring matches, stable within rank', () {
+      final out = buildUrlSuggestions(
+        query: 'https://api',
+        historyUrls: const [
           'https://redirect.dev/?to=https://api.dev',
-        ]);
-      },
-    );
+          'https://api.dev/users',
+        ],
+        collectionUrls: const ['https://api.dev/items'],
+      );
+      expect(out, [
+        'https://api.dev/users',
+        'https://api.dev/items',
+        'https://redirect.dev/?to=https://api.dev',
+      ]);
+    });
 
     test('dedupes — the first (history) occurrence wins', () {
       final out = buildUrlSuggestions(
@@ -122,10 +119,7 @@ void main() {
     test('a candidate equal to the query itself is dropped', () {
       final out = buildUrlSuggestions(
         query: 'https://api.dev/users',
-        historyUrls: const [
-          'https://api.dev/users',
-          'https://api.dev/users/1',
-        ],
+        historyUrls: const ['https://api.dev/users', 'https://api.dev/users/1'],
         collectionUrls: const [],
       );
       expect(out, ['https://api.dev/users/1']);

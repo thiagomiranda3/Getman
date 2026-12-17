@@ -4,7 +4,7 @@
 // ScaffoldMessenger.maybeOf(context) is null up there, which silently
 // downgraded their user-facing failure snackbars to debugPrint in production.
 // Fall back to `appMessengerKey.currentState` after a null maybeOf.
-import 'package:flutter/material.dart';
+import 'package:getman/core/ui/material.dart';
 
 /// The app's root [ScaffoldMessengerState], usable from contexts that sit
 /// above [MaterialApp] in the tree (where `ScaffoldMessenger.maybeOf` finds

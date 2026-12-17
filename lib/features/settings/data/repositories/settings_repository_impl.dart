@@ -8,7 +8,7 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/settings_repository.dart';
 
 class SettingsRepositoryImpl implements SettingsRepository {
-  SettingsRepositoryImpl(this.localDataSource);
+  new(this.localDataSource);
   final SettingsLocalDataSource localDataSource;
 
   @override
