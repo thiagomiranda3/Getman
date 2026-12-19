@@ -12,6 +12,7 @@
 // launch the installer and quit (finishInAppUpdate). See class doc below.
 
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -31,6 +32,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:updat/updat.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+/// Match the running app, including an Intel build running under Rosetta.
+UpdatePlatform macosUpdatePlatform(Abi abi) => switch (abi) {
+  Abi.macosArm64 || Abi.macosArm64e => UpdatePlatform.macosArm64,
+  Abi.macosX64 => UpdatePlatform.macosX64,
+  _ => throw UnsupportedError('Unsupported macOS ABI: $abi'),
+};
 
 /// Invisible widget mounted in `MainScreen`. Hosts one `UpdatWidget` for the
 /// GitHub version *check* (and, on Windows/Linux, the in-app download),
@@ -137,7 +145,7 @@ class _UpdateGateState extends State<UpdateGate> {
       Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
   UpdatePlatform get _platform => Platform.isMacOS
-      ? UpdatePlatform.macos
+      ? macosUpdatePlatform(Abi.current())
       : Platform.isWindows
       ? UpdatePlatform.windows
       : UpdatePlatform.linux;

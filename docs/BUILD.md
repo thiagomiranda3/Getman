@@ -137,9 +137,14 @@ fvm flutter build macos --release
   `DEPLOYMENT_POSTPROCESSING` in Release. Xcode strips debug symbols from
   eligible embedded binaries before signing. Keep these settings off the
   SwiftPM build targets to preserve the Intel link inputs described above.
-- The release workflow verifies the app signature, creates a compressed
-  ULMO (LZMA) DMG and verifies its checksum. For a local ZIP archive that
-  preserves symlinks, run
+- To reproduce the release workflow, run `bash tool/package_macos.sh v0.0.0-dev`
+  after the universal build. It writes `getman-v0.0.0-dev-macos-arm64.dmg`
+  and `getman-v0.0.0-dev-macos-x86_64.dmg` under `build/macos/installers/`.
+  Each `ditto --arch` copy keeps the original signature for that architecture.
+  The script checks all Mach-O files (including nested helpers), verifies the
+  signatures and checks the ULMO (LZMA) disk images. The source app stays
+  universal for local use and the separate Sparkle workflow.
+- For a local ZIP archive that preserves symlinks, run
   ```sh
   ditto -c -k --sequesterRsrc --keepParent \
     build/macos/Build/Products/Release/getman.app getman-macos.zip

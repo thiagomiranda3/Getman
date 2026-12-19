@@ -7,7 +7,7 @@ import 'package:mocktail/mocktail.dart';
 class _MockDataSource extends Mock implements GithubReleaseDataSource;
 
 void main() {
-  setUpAll(() => registerFallbackValue(UpdatePlatform.macos));
+  setUpAll(() => registerFallbackValue(UpdatePlatform.macosArm64));
 
   late _MockDataSource ds;
   late UpdateRepositoryImpl repo;
@@ -22,13 +22,13 @@ void main() {
       (_) async =>
           const ReleaseInfo(version: '1.1.0', changelog: 'x', assetUrl: 'u'),
     );
-    final info = await repo.fetchLatestRelease(UpdatePlatform.macos);
+    final info = await repo.fetchLatestRelease(UpdatePlatform.macosArm64);
     expect(info?.version, '1.1.0');
   });
 
   test('returns null when the data source throws', () async {
     when(() => ds.fetchLatestRelease(any())).thenThrow(Exception('offline'));
-    final info = await repo.fetchLatestRelease(UpdatePlatform.macos);
+    final info = await repo.fetchLatestRelease(UpdatePlatform.macosArm64);
     expect(info, isNull);
   });
 }

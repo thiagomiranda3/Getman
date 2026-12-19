@@ -21,6 +21,10 @@ const Map<String, dynamic> _sampleJson = {
       'browser_download_url': 'https://example.com/mac.dmg',
     },
     {
+      'name': 'getman-1.1.0-macos-x86_64.dmg',
+      'browser_download_url': 'https://example.com/intel.dmg',
+    },
+    {
       'name': 'getman-1.1.0-windows-x64-setup.exe',
       'browser_download_url': 'https://example.com/win.exe',
     },
@@ -42,12 +46,42 @@ void main() {
         .thenAnswer((_) async => _resp(_sampleJson));
   });
 
-  test('parses tag (strips v), body, and macOS asset', () async {
-    final info = await ds.fetchLatestRelease(UpdatePlatform.macos);
+  test('parses tag (strips v), body, and Apple Silicon asset', () async {
+    final info = await ds.fetchLatestRelease(UpdatePlatform.macosArm64);
     expect(info.version, '1.1.0');
     expect(info.changelog, 'Release notes here');
     expect(info.assetUrl, 'https://example.com/mac.dmg');
   });
+
+  test('selects Intel even when Apple Silicon is listed first', () async {
+    final info = await ds.fetchLatestRelease(UpdatePlatform.macosX64);
+    expect(info.assetUrl, 'https://example.com/intel.dmg');
+  });
+
+  for (final (platform, otherFile) in [
+    (UpdatePlatform.macosX64, 'getman-v1.1.0-macos-arm64.dmg'),
+    (UpdatePlatform.macosArm64, 'getman-v1.1.0-macos-x86_64.dmg'),
+  ]) {
+    test(
+      '$platform falls back to the release page without a matching DMG',
+      () async {
+        when(() => dio.get<dynamic>(any())).thenAnswer(
+          (_) async => _resp({
+            'tag_name': 'v1.1.0',
+            'assets': [
+              {
+                'name': otherFile,
+                'browser_download_url': 'https://example.com/$otherFile',
+              },
+            ],
+          }),
+        );
+        final info = await ds.fetchLatestRelease(platform);
+        expect(info.version, '1.1.0');
+        expect(info.assetUrl, isNull);
+      },
+    );
+  }
 
   test('selects the windows setup.exe asset', () async {
     final info = await ds.fetchLatestRelease(UpdatePlatform.windows);
@@ -77,7 +111,7 @@ void main() {
         'assets': <Map<String, dynamic>>[],
       }),
     );
-    final info = await ds.fetchLatestRelease(UpdatePlatform.macos);
+    final info = await ds.fetchLatestRelease(UpdatePlatform.macosArm64);
     expect(info.assetUrl, isNull);
   });
 }

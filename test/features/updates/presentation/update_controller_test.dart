@@ -8,7 +8,7 @@ import 'package:mocktail/mocktail.dart';
 class _MockRepo extends Mock implements UpdateRepository;
 
 void main() {
-  setUpAll(() => registerFallbackValue(UpdatePlatform.macos));
+  setUpAll(() => registerFallbackValue(UpdatePlatform.macosArm64));
 
   late _MockRepo repo;
   late UpdateController controller;
@@ -22,7 +22,9 @@ void main() {
     const info = ReleaseInfo(version: '1.1.0', changelog: 'c', assetUrl: 'u');
     when(() => repo.fetchLatestRelease(any())).thenAnswer((_) async => info);
 
-    final result = await controller.fetchLatestRelease(UpdatePlatform.macos);
+    final result = await controller.fetchLatestRelease(
+      UpdatePlatform.macosArm64,
+    );
     expect(result, info);
     expect(controller.cachedRelease, info);
   });

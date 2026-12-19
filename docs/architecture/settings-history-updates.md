@@ -77,7 +77,13 @@ UPDATES" button are in `UpdateSettingsSection`. Per-platform installers: `.dmg`
 UPDATE NOW is platform-split via `UpdateController.installsInApp` (set once by
 the io gate at startup):
 
-- **macOS** (`installsInApp == false`): opens the asset URL in the browser —
+- **macOS** (`installsInApp == false`) chooses the DMG using `Abi.current()`
+  in `update_gate_io.dart`. Apple Silicon uses `-macos-arm64.dmg`. Intel
+  and Intel processes under Rosetta use `-macos-x86_64.dmg`. If the matching
+  file is absent, the release page opens and the app stays running. Older
+  universal clients always request the arm64 filename, so Intel users must
+  download the Intel installer manually for the first upgrade.
+  Getman opens the asset URL in the browser —
   an in-app download by the sandboxed, unsigned app carries a strict
   `com.apple.quarantine` flag that Gatekeeper reports as "damaged", and the
   sandbox can't clear it (the v1.4.1 fix; do not re-enable without

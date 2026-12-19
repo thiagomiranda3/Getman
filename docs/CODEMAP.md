@@ -401,7 +401,7 @@ features; follow them to trace an end-to-end behavior.
 ### 9. Auto-update
 
 1. `lib/main.dart` provides `UpdateController` above `MaterialApp` via `ChangeNotifierProvider`; the startup check itself runs in `lib/features/updates/presentation/update_gate.dart` (conditional export; native = `update_gate_io.dart`, web = `update_gate_stub.dart`), rendered as a `Stack` overlay by `lib/features/home/presentation/screens/main_screen.dart`.
-2. `lib/features/updates/data/datasources/github_release_data_source.dart` — fetches the latest GitHub release.
+2. `lib/features/updates/data/datasources/github_release_data_source.dart` — fetches the latest GitHub release and selects the matching installer. On macOS, `update_gate_io.dart` supplies the running ABI and `tool/package_macos.sh` produces the arm64 and x86_64 DMGs.
 3. `lib/features/updates/presentation/update_decision.dart` — `isNewerVersion` + `shouldPromptForUpdate`.
 4. `lib/features/updates/presentation/update_controller.dart` — drives dialog state (a `ChangeNotifier`).
 5. `lib/features/updates/presentation/widgets/update_dialog.dart` — Update now / Skip this version / Later (UPDATE NOW: macOS opens the browser; Windows/Linux confirm, download in-app, launch the installer, and quit).

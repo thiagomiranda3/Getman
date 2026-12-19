@@ -113,12 +113,19 @@ ritual, animated backgrounds, and optional sound cues.
 
 | Platform    | Download                                                                                           |
 |-------------|----------------------------------------------------------------------------------------------------|
-| macOS 12+   | `getman-vX.Y.Z-macos-arm64.dmg` — open it, drag `getman.app` into `/Applications`                  |
+| macOS 12+ (Apple Silicon) | `getman-vX.Y.Z-macos-arm64.dmg` |
+| macOS 12+ (Intel) | `getman-vX.Y.Z-macos-x86_64.dmg` |
 | Windows     | `getman-vX.Y.Z-windows-x64-setup.exe` — run the Inno Setup installer                               |
 | Linux (x64) | `getman-vX.Y.Z-linux-x86_64.AppImage` — `chmod +x getman-*.AppImage && ./getman-*.AppImage`        |
 | Web         | [Open the live demo](https://thiagomiranda3.github.io/Getman/) (CORS applies — see note below)     |
 
 Grab them from the [Releases page](https://github.com/thiagomiranda3/Getman/releases/latest).
+
+On macOS, check **Apple menu → About This Mac**. Choose `arm64` for an Apple
+chip or `x86_64` for an Intel processor. Open the DMG and drag `getman.app`
+into `/Applications`. If your Intel Mac runs an older universal build,
+download the Intel DMG manually once. Older updaters always request the
+`arm64` filename.
 
 The first time you open the macOS or Windows build you'll see an
 "unidentified developer" / SmartScreen warning — the releases aren't
@@ -186,8 +193,8 @@ change.
 ## Releasing
 
 Releases are built and published by `.github/workflows/release.yml` on
-every pushed tag that matches `v*.*.*`. The workflow produces one artifact
-per platform and attaches them all to a GitHub Release that is **published
+every pushed tag that matches `v*.*.*`. The workflow packages two macOS DMGs and one build
+each for Windows, Linux and web. It attaches them all to a GitHub Release that is **published
 automatically**, using the matching section of `CHANGELOG.md` as the release
 notes (with GitHub's auto-generated commit/PR notes appended).
 
@@ -205,7 +212,7 @@ notes (with GitHub's auto-generated commit/PR notes appended).
    ```
 5. Watch the run in the repo's **Actions** tab. When all four build jobs
    finish, the release is **published automatically** under **Releases**
-   with all four artifacts attached.
+   with both macOS installers and the Windows, Linux and web builds attached.
 
 ### Test the workflow without cutting a release
 
@@ -257,9 +264,6 @@ must exactly match the repo name's casing.
   shows SmartScreen warnings. Users can bypass, but signing +
   notarization is the next upgrade (Apple Developer cert for macOS, EV
   cert or Azure Trusted Signing for Windows).
-- **Apple Silicon only** on macOS. `macos-latest` runners are arm64. To
-  also ship Intel, add a second job on `macos-13` or build a universal
-  binary.
 - **x86\_64 only** on Linux. Add an arm64 runner if you need Linux-arm.
 - **Auto-update is browser-assisted on macOS.** The app detects new releases
   on startup and prompts, but because builds are unsigned, "Update now" on
