@@ -147,6 +147,75 @@ verification record for platform coverage. No Rules migration is provided.
 
 ---
 
+## 🎨 Themes, Visuals & Motion
+
+Each theme is an independent idea. The IDs are for reference and carry no
+priority. Effort estimates include light, dark, compact and reduced-motion
+variants. Follow the [theme authoring guide](THEME_AUTHORING.md) and use
+[`matrix`](../lib/core/theme/themes/matrix/) as a working example.
+
+Add each theme under `lib/core/theme/themes/<id>/` and register it in
+`theme_ids.dart` and `theme_registry.dart`. Use `AppDecoration.scaffoldBackground`
+for ambient animation, `AppComponents` for controls and readouts, and
+`AppMotion` for collection interactions. Check contrast, editor readability,
+panel overflow and live theme switching.
+
+### Color, illustration and design
+
+| ID | Theme | Visual direction and motion | Effort |
+|---|---|---|---|
+| TH01 | OUTRUN | Pink and cyan wireframe mountains, a striped sun and a scrolling grid with pointer parallax. Use a starry purple sky at night and peach, lavender and sky blue by day. Give buttons diagonal cuts, italic labels and neon edges. Show an equalizer while sending. | L |
+| TH02 | SAKURA | Japanese ink strokes on rice paper with soft pink accents. Falling petals drift around the pointer. | M |
+| TH03 | BLUEPRINT | White drafting lines on engineering blue, dimension marks around panels and a coordinate readout that follows the pointer. | M |
+| TH04 | CYBERPUNK | Electric yellow, black and red with asymmetric controls, holographic panels, pulsing circuits and subtle glitches. | M |
+| TH05 | COMIC BOOK | Halftone shading, bold outlines, speech bubbles and illustrated action effects. | M |
+| TH06 | PAPER CRAFT | Layered paper cutouts, folded corners, realistic shadows and origami tabs that unfold on selection. | M |
+| TH07 | PIXEL QUEST | A 16-bit landscape with pixel lettering and game controls. Clouds and small characters move through a day and night cycle. | L |
+
+### Film and science fiction
+
+| ID | Theme | Visual direction and motion | Effort |
+|---|---|---|---|
+| TH08 | TRON | Luminous blue and orange circuits on black panels with light trails running along their edges. | M |
+| TH09 | INTERSTELLAR | A rotating accretion disk around a black hole. Use a shader to bend the star field as the pointer approaches. | L |
+| TH10 | DUNE | Geometric panels in gold, sand and terracotta against a desert with drifting sandstorms. | M |
+| TH11 | BLADE RUNNER | A layered procedural skyline with flying vehicles, rain on glass, neon reflections and holographic signs. Orange haze softens the city in light mode. | L |
+| TH12 | ALIEN | A 1970s industrial computer with green monitors, mechanical indicators and a sweeping radar display. | M |
+| TH13 | PIP-BOY | Green or amber phosphor terminal with mechanical buttons, CRT scanlines and subtle signal interference. | M |
+
+### Retro computing
+
+| ID | Theme | Visual direction and motion | Effort |
+|---|---|---|---|
+| TH14 | WINDOWS 95 | Raised gray controls, blue title bars, pixel icons and an animated hourglass while sending. Use charcoal industrial panels in dark mode. | M |
+| TH15 | FRUTIGER AERO | Glossy translucent buttons, blue sky, vivid grass and floating bubbles inspired by early 2000s desktop design. | M |
+| TH16 | GAME BOY | Four-tone monochrome LCD with a visible pixel grid and tactile handheld controls. | M |
+| TH17 | MACINTOSH | A 1984 desktop with black and white stippling, bitmap lettering and crisp window frames. | M |
+| TH18 | VHS | Analog grain, tracking lines, subtle color separation and a running tape counter. | M |
+
+### Landscapes and ambient scenes
+
+| ID | Theme | Visual direction and motion | Effort |
+|---|---|---|---|
+| TH19 | DEEP SPACE | A spacecraft console overlooking colorful nebulae, planets, parallax stars and occasional meteors. | L |
+| TH20 | OCEAN | Translucent panels in deep blue and turquoise with ripples, rising bubbles and underwater light rays. | M |
+| TH21 | AURORA | Moving northern lights above snowy mountains, a starry sky and ice-like panels. | L |
+| TH22 | LOFI | A cozy room that follows local time, with morning coffee, sunset, a night lamp and rain on the window. A sleeping cat occasionally wakes, stretches and settles down. | L |
+| TH23 | BIOLUMINESCENCE | A night forest with glowing mushrooms, fireflies and drifting luminous particles. | L |
+| TH24 | ZEN GARDEN | Raked sand, stones and bamboo with slow concentric ripples. | M |
+| TH25 | LAVA LAMP | Colorful organic shapes drift, merge and separate behind the panels. | M |
+
+### Instruments and machinery
+
+| ID | Theme | Visual direction and motion | Effort |
+|---|---|---|---|
+| TH26 | STEAMPUNK | Copper, brass and leather with analog dials, turning gears and moving pressure valves. | L |
+| TH27 | CASSETTE | Vintage audio deck with wood, brushed aluminum, moving VU meters and spinning tape reels. | L |
+| TH28 | FORMULA | Carbon-fiber racing dashboard with an ignition-style SEND button and RPM lights while sending. Use the metric slot for response-time telemetry and a digital payload-size gauge. | L |
+| TH29 | CIRCUIT BOARD | Copper traces and electronic components on a motherboard, with electrical pulses traveling between panels. | M |
+
+---
+
 ## ⚙️ Developer Workflow & Integration
 
 > "It fits how I already work." Dev-native interchange + variable ergonomics,
