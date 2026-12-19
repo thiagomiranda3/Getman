@@ -140,26 +140,43 @@ checks that the URL field keeps its element identity, a bad digest fails,
 an incompatible module selects Sparkle, and an unconfirmed trial rolls back
 when the updater is reopened offline.
 
-Two optional checks can be combined.
+The following flags exercise different parts of the update cycle. Choose
+one native mode per invocation. Both native modes replace only the app in
+the temporary test host directory.
 
-- `--release` compiles the module in a separate publisher process, packages the
-  test feed as assets and launches a release runner against those fixtures.
-  It waits for a rendered frame before confirming the module and reopens
-  the cached version with the client closed. The interpreter uses dynamic
-  IconData and requires `--no-tree-shake-icons`. One universal macOS pilot
-  measured 137.5 MB including fixtures, compared with 115.9 MB for the
-  Sparkle-only build. Compare production artifacts before adopting it.
+- `--native` builds two Getman release bundles, 203 and 204, with a unique
+  pilot ID and a private profile. A loopback server provides a signed beta
+  appcast, ZIP and differential update. The old process waits for Sparkle's
+  `readyOnQuit`, edits the active tab through TabsBloc and calls
+  `MacUpdates.quitAndInstall`. Its callback flushes the pending tab write
+  and storage isolate while the ten-second debounce is still pending.
+  Sparkle installs the delta and restarts the bundle. Build 204 must read
+  the edited URL from the same profile. The server checks the lifecycle
+  sequence and verifies that the ZIP was never requested.
+- `--native-fallback` runs the same test but serves a 404 for the delta.
+  The full ZIP must be requested, and the new app must still restore the tab.
+- `--release` compiles two widget versions and one pure Dart decision module
+  in a separate publisher. The first AOT process confirms 1.14 after rendering
+  and exits with 1.15 still on trial. The second must recover 1.14 and run
+  the previously signed version comparison in a worker isolate without a
+  single request. In the universal macOS pilot, the logic payload measured
+  37,126 bytes and each widget payload measured 767,480 bytes. The interpreter
+  requires `--no-tree-shake-icons` for dynamic IconData. The release with
+  fixtures measured 138.4 MB compared with 115.9 MB for the native pilot.
 - `--delta` builds two complete app bundles with different startup code and
-  increasing build numbers. It generates a local appcast, checks Ed25519
-  signatures on both archives and the patch, applies the patch in temporary
-  storage and compares reconstructed files and links against the full ZIP.
-  Local ad hoc signatures can trigger a Sparkle identity warning. This test
-  covers reconstruction only. It leaves verification of a Developer ID signed,
-  notarized installation, permission prompts and relaunch to distribution tests.
+  increasing build numbers. It verifies both archives and the delta, applies
+  the patch in temporary storage and compares files and links to the full ZIP.
 
-No release is uploaded. No production signing material is required. The test
-feed stays offline and uses the reserved `updates.invalid` hostname. Any future
-rollout must include a trusted public key in the app, a reviewed module API
-and ABI, a compatible release pipeline and a persistent fallback UI. Keep
-native code changes on the full update path. An interpreted module cannot
-replace arbitrary compiled Dart or native plugin code.
+No releases are uploaded. The module tests use the reserved `updates.invalid`
+hostname and local fixtures. The native test enables the loopback exception
+only in the disposable app, with mandatory signed feeds, bundle ID checks,
+verification before extraction and no expiration fallback. Keep this flag
+out of distribution builds. Use HTTPS and separate public keys for Sparkle
+and modules in production. Local ad hoc signatures can trigger Sparkle's
+identity warning. Production validation still needs a signed, notarized app
+and testing of installation permissions in the actual distribution location.
+
+Only expose a reviewed, versioned module API. A Dart logic worker accepts
+JSON data and has an execution deadline. Interpreted widgets still execute
+on the UI isolate. Keep an embedded fallback. Changes to compiled code beyond
+the module API or to native plugins require the full update path.

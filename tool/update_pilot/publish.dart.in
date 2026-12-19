@@ -1,4 +1,4 @@
-// Disposable publisher. Only the signed feed, public key and EVC enter assets.
+// Disposable publisher. Only the signed feeds, public key and EVC enter assets.
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,36 +6,68 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/logic.dart';
 
 void main() {
-  test('build the signed release probe outside the client', () async {
+  test('build signed release probes outside the client', () async {
     const path = 'features/updates/presentation/update_decision.dart';
     final source = await File('lib/$path').readAsString();
     final dir = await Directory('assets/update_pilot').create(recursive: true);
     final key = await Ed25519().newKeyPair();
-    final patch = compileModule({
-      'patch': {
-        'main.dart':
-            """
-          import 'package:flutter/widgets.dart';
-          import 'package:getman/$path';
-          Widget main() => Text(isNewerVersion('1.14.0', '1.13.0')
-            ? 'Getman 1.14.0' : 'unexpected result');
-        """,
-      },
-      'getman': {path: source},
-    });
-    final file = await File('${dir.path}/view.evc').writeAsBytes(patch);
-    final release = Release(
-      app: 'getman-pilot',
-      channel: 'stable',
-      target: 'macos-universal',
-      version: '1.14.0',
-      abi: 'pilot-release-1',
-      module: await Artifact.fromFile(file),
+
+    Future<void> publish(
+      String name,
+      String version,
+      List<int> bytes, {
+      String abi = 'pilot-release-1',
+    }) async {
+      final file = await File('${dir.path}/$name.evc').writeAsBytes(bytes);
+      final release = Release(
+        app: 'getman-pilot',
+        channel: 'stable',
+        target: 'macos-universal',
+        version: version,
+        abi: abi,
+        module: await Artifact.fromFile(file),
+      );
+      await File('${dir.path}/$name.json')
+          .writeAsString(await release.sign(key));
+    }
+
+    for (final version in ['1.14.0', '1.15.0']) {
+      await publish(
+        version,
+        version,
+        compileModule({
+          'patch': {
+            'main.dart':
+                """
+              import 'package:flutter/widgets.dart';
+              import 'package:getman/$path';
+              Widget main() => Text(isNewerVersion('$version', '1.13.0')
+                ? 'Getman $version' : 'unexpected result');
+            """,
+          },
+          'getman': {path: source},
+        }),
+      );
+    }
+    await publish(
+      'logic',
+      '1.14.0',
+      compileLogic({
+        'patch': {
+          'main.dart':
+              """
+            import 'package:getman/$path';
+            bool main(String latest, String current) =>
+                isNewerVersion(latest, current);
+          """,
+        },
+        'getman': {path: source},
+      }),
+      abi: 'pilot-logic-1',
     );
-    await File('${dir.path}/update.json')
-        .writeAsString(await release.sign(key));
     await File('${dir.path}/public.txt')
         .writeAsString(base64Encode((await key.extractPublicKey()).bytes));
   });

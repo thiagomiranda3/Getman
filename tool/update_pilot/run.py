@@ -2,6 +2,8 @@
 """Run the update experiment against the checked-out commit in a disposable copy."""
 from pathlib import Path
 import argparse
+import os
+import secrets
 import plistlib
 import shutil
 import subprocess
@@ -11,7 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 KIT = "https://github.com/thiagomiranda3/flutter_update_kit.git"
-REVISION = "3bd02724972ec897a364a551cd8de5cb75fe132d"
+REVISION = "423e0fcdc599505db2beab3cf5197d7cd93b859f"
 
 
 def run(cwd, *args, **options):
@@ -81,12 +83,14 @@ def verify_release(app):
     replace(app / "pubspec.yaml", "\n  assets:\n", "\n  assets:\n    - assets/update_pilot/\n")
     run(app, "fvm", "flutter", "pub", "get")
     run(app, "fvm", "flutter", "build", "macos", "--release", "--no-pub",
-        "--no-tree-shake-icons", "-t", "lib/pilot_release_io.dart")
-    run(app, "build/macos/Build/Products/Release/getman.app/Contents/MacOS/getman",
-        timeout=90)
+        "--no-tree-shake-icons", f"--dart-define=PILOT_SESSION={secrets.token_hex(12)}",
+        "-t", "lib/pilot_release_io.dart")
+    for recovery in ("0", "1"):
+        run(app, "build/macos/Build/Products/Release/getman.app/Contents/MacOS/getman",
+            timeout=90, env={**os.environ, "GETMAN_RECOVERY": recovery})
 
 
-def pilot(root, delta, release):
+def pilot(root, delta, release, native, fallback):
     app, kit = root / "getman", root / "flutter_update_kit"
     app.mkdir()
     package = root / "app.tar"
@@ -111,14 +115,21 @@ def pilot(root, delta, release):
         verify_delta(app, kit, seed)
     if release:
         verify_release(app)
+    if native or fallback:
+        sys.dont_write_bytecode = True
+        from native import run as verify_native
+        verify_native(app, seed, fallback=fallback)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--delta", action="store_true", help="Also build two release apps and verify a Sparkle delta")
     parser.add_argument("--release", action="store_true", help="Load a precompiled EVC in the AOT app")
+    native = parser.add_mutually_exclusive_group()
+    native.add_argument("--native", action="store_true", help="Install a Sparkle delta and verify tab recovery after relaunch")
+    native.add_argument("--native-fallback", action="store_true", help="Fail the delta request and require a full install")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This pilot uses the macOS runner and Sparkle")
     with tempfile.TemporaryDirectory(prefix="getman-update-") as temporary:
-        pilot(Path(temporary), args.delta, args.release)
+        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback)

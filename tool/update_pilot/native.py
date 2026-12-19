@@ -1,0 +1,90 @@
+"""Exercise installation and relaunch of two disposable Getman bundles."""
+import http.server
+import plistlib
+import secrets
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def run(app, seed, fallback=False):
+    archives = app.parent / "native-archives"
+    archives.mkdir()
+    host = app.parent / "test-host/getman.app"
+    sdk = app / "build/macos/SourcePackages/artifacts/sparkle/Sparkle/bin"
+    events = []
+    transfers = []
+    relaunched = threading.Event()
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(archives), **kwargs)
+
+        def do_GET(self):
+            resource = self.path.partition("?")[0]
+            if resource in ("/started-203", "/flushed-203", "/started-204", "/restored-204"):
+                events.append(resource)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                if resource == "/restored-204":
+                    relaunched.set()
+            elif resource in {"/" + p.name for p in archives.iterdir() if p.is_file()}:
+                if resource.endswith((".zip", ".delta")):
+                    transfers.append(resource)
+                if fallback and resource.endswith(".delta"):
+                    self.send_error(404, "Simulated missing delta")
+                else:
+                    super().do_GET()
+            else:
+                self.send_error(404)
+
+    def command(*args, **options):
+        subprocess.run(args, cwd=app, check=True, **options)
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        port = server.server_port
+        prefix = f"http://127.0.0.1:{port}/"
+        config = app / "macos/Runner/Configs/AppInfo.xcconfig"
+        original = "br.com.tommiranda.getman.pilot"
+        if original not in config.read_text():
+            raise ValueError("Expected an isolated pilot bundle")
+        config.write_text(config.read_text().replace(original, original + ".n" + secrets.token_hex(6)))
+        plist = app / "macos/Runner/Info.plist"
+        settings = plistlib.loads(plist.read_bytes())
+        settings.update(SURequireSignedFeed=True, SUVerifyUpdateBeforeExtraction=True,
+                        SURequireFeedBundleIdentifier=True, SUSignedFeedFailureExpirationInterval=0,
+                        FlutterUpdateKitLocalTesting=True, SUAllowsAutomaticUpdates=True, SUAutomaticallyUpdate=True,
+                        SUEnableAutomaticChecks=False, SUFeedURL=prefix + "appcast.xml")
+        plist.write_bytes(plistlib.dumps(settings))
+        shutil.copyfile(HERE / "native.dart.in", app / "lib/native_probe_io.dart")
+        command("fvm", "dart", "analyze", "--fatal-infos", "lib/native_probe_io.dart")
+        for build in [203, 204]:
+            command("fvm", "flutter", "build", "macos", "--release", "--no-pub",
+                    f"--dart-define=PILOT_PORT={port}", f"--build-number={build}",
+                    f"--build-name=1.13.{build - 203}", "-t", "lib/native_probe_io.dart")
+            bundle = app / "build/macos/Build/Products/Release/getman.app"
+            if build == 203:
+                command("ditto", bundle, host)
+            command("ditto", "-c", "-k", "--keepParent", bundle, archives / f"pilot-{build}.zip")
+        command(sdk / "generate_appcast", "--ed-key-file", seed,
+                "--download-url-prefix", prefix, "--channel", "beta", archives)
+        command(sdk / "sign_update", "--verify", "--ed-key-file", seed, archives / "appcast.xml")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            command(host / "Contents/MacOS/getman", timeout=120)
+            if not relaunched.wait(timeout=45):
+                raise RuntimeError(f"Relaunch missing, observed {events}")
+            version = plistlib.loads((host / "Contents/Info.plist").read_bytes())["CFBundleVersion"]
+            if events != ["/started-203", "/flushed-203", "/started-204", "/restored-204"] or version != "204":
+                raise RuntimeError(f"Incorrect lifecycle {events}, bundle {version}")
+            if not any(r.endswith(".delta") for r in transfers):
+                raise RuntimeError(f"No delta requested, observed {transfers}")
+            if any(r.endswith(".zip") for r in transfers) != fallback:
+                raise RuntimeError(f"Unexpected full-download behavior {transfers}")
+            print("Sparkle installed and relaunched the verified update", events, transfers)
+        finally:
+            server.shutdown()
