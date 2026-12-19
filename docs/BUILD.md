@@ -18,6 +18,28 @@ or set up a fresh machine.
 
 ## 1. Prerequisites
 
+### Rust
+
+Install a stable [Rust toolchain](https://rustup.rs/) with Cargo before running
+desktop builds or tests. Use the MSVC target on Windows. For a universal
+macOS build install both targets, including on Apple Silicon.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+```
+
+The Dart build hook builds `native/getman_core` offline and bundles the dynamic
+library. The crate has no third-party dependencies. Web builds use the checked-in
+WebAssembly file. When changing Rust, regenerate and test it from the repo root.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo test --locked --manifest-path native/getman_core/Cargo.toml
+cargo build --locked --manifest-path native/getman_core/Cargo.toml --release --target wasm32-unknown-unknown
+cp native/getman_core/target/wasm32-unknown-unknown/release/getman_core.wasm web/processing/
+node tool/performance/worker_test.mjs
+```
+
 ### Flutter (via FVM)
 
 Getman pins **Flutter `3.50.3`** in [`.fvmrc`](../.fvmrc). Use

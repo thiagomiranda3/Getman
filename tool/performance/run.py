@@ -48,6 +48,7 @@ def main():
     parser.add_argument('--skip-workloads', action='store_true')
     parser.add_argument('--baseline')
     parser.add_argument('--uploads', action='store_true')
+    parser.add_argument('--documents', action='store_true')
     parser.add_argument('--sample-editors', action='store_true')
     args = parser.parse_args()
     output = Path(args.output)
@@ -132,6 +133,8 @@ def main():
                 variants = [args.baseline, args.executable] if args.baseline else [args.executable]
                 for executable in (variants if i % 2 == 0 else variants[::-1]):
                     launch('startup', executable=executable, STORAGE=root, TABS=count, SAMPLE=i)
+            if count == 0 and args.documents:
+                launch('documents', STORAGE=root)
             if count == 0 and args.uploads:
                 if args.baseline:
                     launch('uploads', executable=args.baseline, STORAGE=root)

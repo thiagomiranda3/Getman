@@ -5,6 +5,70 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Native document core and parallel startup — 2026-12-19
+
+The [recorded release samples](../tool/performance/native-macos.json) compare
+the current build with `d6068a70` on Apple Silicon. See the
+[reproduction steps](../tool/performance/README.md#native-document-core).
+Ten launches per cell alternated builds with warm filesystem caches. Each
+sample starts a new process. The workspace boundary is a completed Flutter
+frame with tabs and collections loaded. The first raster can show the themed
+progress screen. Values are medians in milliseconds.
+
+| Metric | Empty before | Empty after | 500 before | 500 after |
+|---|---:|---:|---:|---:|
+| Process launch to Dart | 333.28 | 302.72 | 333.33 | 297.72 |
+| Process launch to first raster | 357.11 | 327.62 | 361.48 | 324.37 |
+| Process launch to workspace | 440.12 | 395.81 | 463.23 | 457.98 |
+| Dart entry to workspace | 106.83 | 105.85 | 135.04 | 135.40 |
+| Longest frame build per launch | 9.85 | 9.56 | 8.50 | 8.10 |
+| Largest UI timer gap per launch | 54.52 | 57.95 | 56.69 | 60.36 |
+
+The change in launch time is dominated by variation before Dart entry.
+The post-entry times barely moved and the largest timer gaps increased by
+3–4 ms. This run provides no evidence of a consistent cold-start speedup.
+In the Mac runner, window setup including controller construction took
+44.74 ms and generated plugin registration took 0.105 ms (medians). Plugin
+registration therefore stays in its current order. The startup gate waits
+for session open errors before mounting the workspace.
+
+For the six document jobs below the same release process alternated Dart and
+Rust nine times. The measurements include data transfer and isolate startup.
+The line index defers creation of line objects until the editor reads them.
+Its timing ends at the initial data structure and excludes layout and painting.
+
+| Task | Dart | Rust |
+|---|---:|---:|
+| Format JSON with 40,000 objects | 66.24 | 20.23 |
+| Prepare the formatted document for editing | 251.72 | 14.45 |
+| Compare two sets of 900 different lines | 2.94 | 1.07 |
+| Index 4 Ki character chunks | 0.11 | 8.88 |
+| Find a substring in compact JSON | 5.00 | 7.82 |
+| Rank 50,000 command labels | 3.84 | 4.89 |
+
+The full editor workload recorded a 30.42 ms longest build when opening
+200,004 lines and 33.43 ms with a single long line. These are individual
+observations, both over a 60 Hz frame budget. Applying controller state and
+text layout still need attention. Opening Find and locating the first match
+on that long line had longest builds of 2.47 and 2.09 ms respectively.
+
+Desktop calls native functions from isolates. For chunk boundaries, substring
+search and command ranking, the Dart isolates were faster across these inputs,
+so desktop keeps them. The [Flutter isolate guide](https://docs.flutter.dev/perf/isolates)
+explains why `compute` on the web still uses the main event loop. A dedicated
+[Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers)
+runs these jobs with WebAssembly, filters large response trees, and handles
+large text encoding and decoding. The Worker returns transferable typed buffers
+where applicable. Input strings and some results still cross a message port.
+Blocked scripts, rejected jobs and timeouts can select the Dart fallback.
+
+The benchmark covers one Mac. The optional desktop `--keep-running` mode
+minimizes the window to reuse the same process and consumes memory while
+minimized. No resident restore timing is included. Tab and panel stores still
+load whole saved models. A future on-demand store must preserve inactive
+bodies across saves, undo, duplication, backup and MCP access. Moving the
+journal and script trust store to first use avoids a data migration.
+
 ## Workspace and editor measurements — 2026-12-19
 
 Compared with `9f70e3f3` in macOS arm64 release builds using Flutter 3.50.3.
@@ -142,7 +206,7 @@ open an issue with the trace.
   cancellation check before publishing the result.
 - **Import/export:** large Postman/OpenAPI parsing and text decoding use workers;
   Postman/API-doc export serialization uses workers. Export reuses encoded bytes.
-- **Native persistence:** a persistent isolate owns all nine feature boxes.
+- **Native persistence:** a persistent isolate owns all ten feature boxes.
   Repository RPC moves box decoding, legacy migrations, model conversion,
   history dedup/sorting and write serialization off the UI isolate. Settings
   stay UI-side. Existing file formats, caps, watcher semantics and boot cookie
@@ -161,7 +225,7 @@ open an issue with the trace.
 | P1 | Collection sorting/filtering, command-palette matching, script protocol encoding/validation and MCP JSON have not been covered by the release corpus below. | Profile large collection counts and protocol payloads before choosing batching, indexes or more workers. Large raw/GraphQL preparation now has a worker, but small input expanding through very large environment values remains a risk. |
 | P2 | `dio_adapter_config_io.dart` uses synchronous `SecurityContext.useCertificateChain/usePrivateKey` at configuration and WS connect. Local synthetic certificate setup measured a small delay; slow filesystems and larger chains remain untested. | Defer a transport-owner redesign on the evidence available. Async file loading plus a transport isolate may be appropriate if those cases exceed budget. SecurityContext/socket objects cannot simply be sent with `compute`; preserve errors and config/cancellation ordering. |
 | P2 | JSON prettification can expand deeply nested input; isolates share the process memory budget. Depth 1,000 kept the UI responsive in this corpus, but there is no total output/memory bound. Response caps are per response, not across all tabs/history. | Test output growth and total-memory pressure, then add explicit user-facing fallbacks before claiming robustness to arbitrary input. |
-| P2 | `compute` is synchronous on Flutter web; engine startup, native plugin registration, fonts, GPU/raster work and OS scheduling are outside these Dart workers. | Dedicated web Workers for heavy web paths; native profile/release traces and cold-start measurements on target machines. |
+| P2 | `compute` is synchronous on Flutter web; engine startup, native plugin registration, fonts, GPU/raster work and OS scheduling are outside these Dart workers. | Measure the remaining browser fallbacks, import/export and storage separately from the document Worker. Profile cold starts on each target. |
 
 The 64 KiB cutoff is an engineering starting point, not a measured guarantee on
 all hardware. Worker startup/message copying have costs, so trivial operations

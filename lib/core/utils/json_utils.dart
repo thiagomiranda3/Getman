@@ -15,6 +15,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/processing/engine.dart';
 
 class JsonUtils {
   static Future<String> prettify(String? body) async {
@@ -23,6 +24,10 @@ class JsonUtils {
     // top-level JSON objects/arrays, so skip isolate spawn entirely.
     final trimmed = body.trimLeft();
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return body;
+    if (body.length >= 8192) {
+      final result = await processDocument<String>(DocumentTask.pretty, body);
+      if (result != null) return result;
+    }
     return await compute(_prettifyJson, body);
   }
 

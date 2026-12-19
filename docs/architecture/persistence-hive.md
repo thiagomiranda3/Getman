@@ -12,6 +12,12 @@ appearance. Alongside that frame, `di.initServices` opens `StorageConnection`; i
 worker owns **all ten feature boxes** (tabs, panels, tabs_meta, history,
 collections, environments, cookies, body_field_dictionary, script_trust and
 request_journal).
+The six boot stores open concurrently with tabs and panels. Session I/O overlaps setup of
+the UI providers. The final DI readiness check, tab operations, backup, flush
+and shutdown await that pair. A failed open reaches the startup error screen.
+The request journal and script trust store open on first use. Backup export
+includes the journal even on a fresh launch and excludes script trust.
+Restore opens both before applying data and clearing trust.
 Opening/decoding, legacy migrations, model/entity conversion, deduplication,
 sorting and Hive serialization run inside `StorageBackend` in that isolate.
 The native owner explicitly installs Hive CE's per-isolate checksum hook

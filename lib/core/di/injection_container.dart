@@ -153,6 +153,9 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     _registerEnvironments(storage),
     _registerTabs(storage),
     _registerNetwork(storage, initialSettings),
+    // Report failed session opens at the startup gate. A writable-looking
+    // empty workspace could otherwise hide an unavailable tabs database.
+    storage.invoke<void>(StorageOperation.sessionReady),
   ]);
 }
 

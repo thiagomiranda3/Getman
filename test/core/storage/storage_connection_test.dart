@@ -52,6 +52,44 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('reading the journal opens only the requested cold store', () async {
+    final worker = await open();
+    final journal = File('${directory.path}/request_journal.hive');
+    final trust = File('${directory.path}/script_trust.hive');
+    expect(journal.existsSync(), isFalse);
+    expect(trust.existsSync(), isFalse);
+    expect(
+      await worker.invoke<List<Object?>>(StorageOperation.revisions, 'missing'),
+      isEmpty,
+    );
+    expect(journal.existsSync(), isTrue);
+    expect(trust.existsSync(), isFalse);
+  });
+
+  test(
+    'failed session open rejects tab operations and releases locks',
+    () async {
+      final obstruction = Directory('${directory.path}/tabs.hive');
+      await obstruction.create();
+      final worker = await open();
+      await expectLater(
+        worker.invoke<void>(StorageOperation.sessionReady),
+        throwsA(isA<PersistenceFailure>()),
+      );
+      await expectLater(
+        BackgroundTabsPersistence(worker).getPanels(),
+        throwsA(isA<PersistenceFailure>()),
+      );
+      await worker.close();
+      connection = null;
+      await obstruction.delete();
+      expect(
+        await BackgroundTabsPersistence(await open()).getPanels(),
+        isEmpty,
+      );
+    },
+  );
+
   test(
     'storage returns folders and nested requests in display order',
     () async {

@@ -43,6 +43,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/git` | Abstract `git`/`gh` CLI gateways (+ io/stub impls). | `git_service.dart`, `git_service_io.dart`, `gh_service.dart`, `gh_output_parser.dart` |
 | `lib/core/navigation` | Router + keyboard intents + shortcut labels. | `app_router.dart`, `intents.dart`, `url_focus_registry.dart`, `shortcut_catalog.dart`, `app_messenger.dart` (root ScaffoldMessenger key for coordinators above MaterialApp) |
 | `lib/core/network` | Dio client, cookies, realtime, MCP transport. | `network_service.dart`, `redirect_chain.dart`, `response_reader.dart`, `inspect_hop.dart`, `realtime_service.dart`, `mcp_service.dart`, `cookie_interceptor.dart`, `web_socket_connector.dart` (io/stub: WS handshake headers on desktop), `auto_generated_headers.dart` (what the client adds at send), `default_user_agent.dart` (io/stub) |
+| `lib/core/processing` | Shared document tasks via Rust desktop FFI or WebAssembly Worker, with Dart fallback. | `engine.dart`, `engine_io.dart`, `engine_web.dart` |
 | `lib/core/storage` | Persistent native storage owner and repository RPC; local web fallback. | `storage_connection.dart` (+ io/stub), `storage_backend.dart` (feature stores), `background_repositories.dart` (UI proxies), `hive_adapters.dart`, `hive_boxes.dart`, `hive_helpers.dart` |
 | `lib/core/theme` | Theme registry + responsive tiers. | `theme_registry.dart`, `theme_ids.dart`, `responsive.dart`, `app_theme.dart` |
 | `lib/core/theme/extensions` | The 8 `ThemeExtension`s + `context.app*` accessors. | `app_palette.dart`, `app_components.dart`, `component_parts.dart`, `app_theme_access.dart`, `app_layout.dart` |
@@ -224,6 +225,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Autocomplete (learned JSON property names) | `lib/features/tabs/presentation/widgets/body_code_editor.dart`, `lib/features/tabs/domain/logic/body_completion.dart`, `lib/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart`, `lib/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart` |
 | Beautify / prettify JSON | `lib/core/utils/json_utils.dart` |
 | Body types (raw/urlencoded/multipart/binary/graphql) | `lib/core/domain/entities/body_type.dart`, `lib/features/tabs/presentation/widgets/body_tab_view.dart` |
+| Keep running on close (`--keep-running`) and startup timing | `macos/Runner/MainFlutterWindow.swift`, `windows/runner/flutter_window.cpp`, `linux/runner/my_application.cc` |
 | Boot / dependency injection | `lib/main.dart`, `lib/core/di/injection_container.dart` |
 | Bug report (COPY AS BUG REPORT) | `lib/core/utils/bug_report_composer.dart`, `lib/features/tabs/presentation/widgets/response/response_body_controls.dart` |
 | Bulk edit (key/value) | `lib/core/ui/widgets/bulk_kv_editor.dart`, `lib/core/utils/bulk_kv_codec.dart`, `lib/features/tabs/presentation/widgets/bulk_mode_toggle.dart` |

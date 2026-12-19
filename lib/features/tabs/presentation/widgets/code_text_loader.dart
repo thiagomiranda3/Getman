@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// Applies a user-requested replacement (e.g. Beautify) with normal undo and
@@ -15,7 +16,7 @@ Future<bool> replaceCodeText(
 }) async {
   final lines = text.length < 64 * 1024
       ? text.codeLines
-      : await text.codeLinesAsync;
+      : await indexCodeLines(text);
   if (!isCurrent()) return false;
   controller.runRevocableOp(() {
     controller.value = CodeLineEditingValue(codeLines: lines);
@@ -38,7 +39,7 @@ class CodeTextLoader {
   bool loading = false;
   Object? error;
 
-  static Future<CodeLines> _prepare(String text) => text.codeLinesAsync;
+  static Future<CodeLines> _prepare(String text) => indexCodeLines(text);
 
   void load(String text) {
     if (_disposed || text == _text) return;
@@ -86,7 +87,7 @@ class CodeTextLoader {
     _revision++;
     loading = false;
     error = null;
-    return _text = controller.text;
+    return _text = currentDocumentText(controller);
   }
 
   void dispose() {

@@ -32,6 +32,7 @@ jobs:
           channel: stable
           cache: true
 
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get
       # Stamp the app version from the git tag (strip leading `v`) so the in-app

@@ -27,6 +27,12 @@ class _RedirectChain {
     // Dio otherwise encodes and eagerly copies the entire upload into
     // 1 KiB lists on the caller. Stream views over one buffer instead.
     if (currentData is String && currentData.length >= _uploadChunkSize) {
+      if (kIsWeb) {
+        _encoded ??= await processDocument<Uint8List>(
+          DocumentTask.encodeUtf8,
+          currentData,
+        );
+      }
       _encoded ??= await compute(
         _encodeUpload,
         currentData,

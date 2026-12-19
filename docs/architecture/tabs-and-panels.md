@@ -124,6 +124,18 @@ duration to display. Ordinary HTTP errors still use the theme's metric slots.
 
 `JsonCodeEditor` (`json_code_editor.dart`) must never set `CodeEditorStyle.codeTheme` — re_editor's built-in highlighter runs in an `isolate_manager` worker whose colored results never reach the paint path in this app, so setting `codeTheme` silently reverts everything to a single color. Highlighting instead comes from a synchronous per-line `jsonHighlightSpanBuilder` wired via the controller's `spanBuilder`. Always build controllers fed to `JsonCodeEditor` with `createJsonCodeController()` — it backs both the request body and response body editors in `request_view.dart`.
 
+### Native document index
+
+`indexCodeLines` asks the Rust core for UTF-16 line starts and JSON token
+scopes. Desktop runs FFI in a worker isolate. The browser sends jobs to
+`web/processing/worker.js` and transfers typed results back from WebAssembly.
+Read-only 256-line segments materialize text on access. re_editor copies
+the affected segment on edit and keeps the original for undo. Existing
+lines use their precomputed scopes with the current theme. A replacement
+line or unfamiliar input uses the live highlighter. The original worker
+loader remains available on a rejected job. For A/B runs use
+`--dart-define=GETMAN_DART_ONLY=true` in the Flutter build.
+
 ### Request-body autocomplete and syntax diagnostics
 
 Large native request bodies and GraphQL variables (at least 64 Ki characters)

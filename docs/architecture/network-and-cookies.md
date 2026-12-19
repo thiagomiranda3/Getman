@@ -12,8 +12,11 @@ for the final response.
 
 ## Large uploads
 
-The redirect chain encodes strings of at least 64 Ki characters once with
-`compute`. It sends these and binary buffers of at least 64 KiB as a fresh
+The redirect chain encodes strings of at least 64 Ki characters once in
+a desktop isolate or via TextEncoder in a Web Worker. The Worker also
+decodes large textual responses. Latin-1 preserves each byte as one code
+unit, matching Dart even for the C1 range. The redirect chain sends encoded
+text and binary buffers of at least 64 KiB as a fresh
 stream of 64 KiB views per hop. This bypasses Dio's eager 1 KiB chunk copies.
 Content-Length counts encoded bytes, the inspector can read the original
 text or binary size, and a bodyless redirect clears the buffer. Cancellation

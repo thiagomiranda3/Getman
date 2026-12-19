@@ -51,6 +51,7 @@ enum StorageOperation {
   trustSave,
   historyWatch,
   environmentsWatch,
+  sessionReady,
   flush,
   close,
 }

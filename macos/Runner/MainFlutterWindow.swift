@@ -7,7 +7,19 @@ class MainFlutterWindow: NSWindow {
   // Retained so its handler stays alive (test-only window sizing channel).
   private var testWindowChannel: FlutterMethodChannel?
 
+  // Opt in per launch. Explicit Quit still reaches the existing flush guard.
+  override func performClose(_ sender: Any?) {
+    if CommandLine.arguments.contains("--keep-running"),
+      !NSEvent.modifierFlags.contains(.shift), attachedSheet == nil {
+      miniaturize(sender)
+      return
+    }
+    super.performClose(sender)
+  }
+
   override func awakeFromNib() {
+    let profile = ProcessInfo.processInfo.environment["GETMAN_PROFILE_STARTUP"] == "1"
+    let start = DispatchTime.now().uptimeNanoseconds
     // Restore geometry before attaching Flutter so the engine starts at
     // the final viewport size, without a synchronous intermediate draw.
     self.animationBehavior = .none
@@ -24,7 +36,12 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: false)
+    let ready = DispatchTime.now().uptimeNanoseconds
     RegisterGeneratedPlugins(registry: flutterViewController)
+    if profile {
+      let end = DispatchTime.now().uptimeNanoseconds
+      NSLog("Getman startup window_us=%llu plugins_us=%llu", (ready-start)/1000, (end-ready)/1000)
+    }
     workspaceBookmarkPlugin.register(
       registrar: flutterViewController.registrar(forPlugin: "WorkspaceBookmarkPlugin"))
 

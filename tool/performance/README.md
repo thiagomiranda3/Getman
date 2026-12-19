@@ -36,6 +36,34 @@ sampling for diagnosis; **do not use sampled runs as clean timing evidence**.
 Do not run builds, tests or other benchmarks concurrently. Keep the machine
 awake. This activates real windows; run when foreground interaction is idle.
 
+## Native document core
+
+Build the baseline from `d6068a70` with its own performance entrypoint.
+Pass `--documents` to the current runner alongside `--baseline` and set
+`GETMAN_PROFILE_STARTUP=1` in its environment. Leave the fixture counts at
+their defaults. Only the current executable runs the document workload.
+It alternates the in-process Dart reference and Rust implementation across
+nine rounds, checks results after timing, and includes worker startup and
+data transfer. Line preparation compares initial editor data structures.
+Painting, typing and memory after scrolling through every page are separate
+questions. The final editor workload includes explicit sleeps and is useful
+for inspecting individual frames and timer gaps only.
+
+See [the recorded samples](native-macos.json). All durations are in µs.
+Startup arrays follow sample order within each variant. The runner array lists
+pairs of window setup and generated plugin registration durations, one pair per
+instrumented start. The executable hashes identify the measured binaries.
+Memory is expressed in bytes.
+
+For browser verification run `node tool/performance/worker_test.mjs`. For a
+real browser, compile `tool/performance/browser_probe.dart` with
+`fvm dart compile js -O2 tool/performance/browser_probe.dart -o /tmp/probe/test.js`
+in a fresh output directory. Copy `web/processing` beside test.js and serve
+the directory over HTTP with an index page containing
+`<body><script defer src="test.js"></script></body>`. Expect
+`Getman WebAssembly passed`. This exercises the Dart-to-Worker bridge, including
+UTF-16 offsets, typed result arrays, JSON, line indices, ranking and UTF-8.
+
 ## Fixtures and definitions
 
 - Startup: empty persisted tabs, or 500 persisted tabs with 128 KiB response

@@ -4,6 +4,7 @@
 // Controllers remain owned by their callers; closing search restores editing.
 import 'package:flutter/services.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
@@ -84,10 +85,12 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
   bool _hasLongLine() {
     // Iterative traversal includes folded chunks without recursive stack growth
     // or CodeLines[index]'s repeated segment scans.
-    final pending = <Iterator<CodeLine>>[
-      for (final segment in widget.controller.codeLines.segments)
-        segment.iterator,
-    ];
+    final pending = <Iterator<CodeLine>>[];
+    for (final segment in widget.controller.codeLines.segments) {
+      final long = indexedPageHasLongLine(segment, widget.lineLimit);
+      if (long == true) return true;
+      if (long == null) pending.add(segment.iterator);
+    }
     while (pending.isNotEmpty) {
       final iterator = pending.last;
       if (!iterator.moveNext()) {
@@ -110,7 +113,9 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
     }
     if (!identical(_checkedLines, widget.controller.codeLines)) {
       _checkedLines = widget.controller.codeLines;
-      _largeText = _hasLongLine() ? widget.controller.text : null;
+      _largeText = _hasLongLine()
+          ? currentDocumentText(widget.controller)
+          : null;
     }
     final text = _largeText;
     if (text == null) return widget.editorBuilder(_finder);

@@ -32,6 +32,8 @@ import 'package:getman/main.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hive_ce/hive.dart';
 
+import 'document_tasks.dart';
+
 Future<void> main() async {
   final entryUs = DateTime.now().microsecondsSinceEpoch;
   final boot = Stopwatch()..start();
@@ -182,6 +184,9 @@ Future<void> main() async {
       });
     }
 
+    if (mode == 'documents') {
+      await report({'event': 'documents', 'samples': await measureDocuments()});
+    }
     if (mode == 'uploads') {
       final adapter = _DrainAdapter();
       final dio = NetworkService.buildDio()..httpClientAdapter = adapter;

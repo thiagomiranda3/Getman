@@ -10,6 +10,7 @@ build/
 # Hive persistence
 *.hive
 *.lock
+!/native/getman_core/Cargo.lock
 
 # FVM
 .fvm/
@@ -47,6 +48,8 @@ build/
 
 # Superpowers (visual brainstorming, scratch)
 .superpowers/
+
+/native/getman_core/target/
 
 # Coverage reports
 coverage/

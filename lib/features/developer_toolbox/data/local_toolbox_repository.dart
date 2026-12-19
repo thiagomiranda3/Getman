@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
 import 'package:uuid/uuid.dart';
@@ -13,6 +14,15 @@ class LocalToolboxRepository implements ToolboxRepository {
   @override
   Future<ToolResults> convert(ToolInput input) async {
     if (input.text.length + input.key.length > 64 * 1024) {
+      if (input.tool == DeveloperTool.json) {
+        final result = await processDocument<String>(
+          input.operation == ToolOperation.minify
+              ? DocumentTask.minify
+              : DocumentTask.pretty,
+          input.text,
+        );
+        if (result != null) return {ToolOutput.result: result};
+      }
       return await compute(_convert, input, debugLabel: 'toolbox');
     }
     return _convert(input);

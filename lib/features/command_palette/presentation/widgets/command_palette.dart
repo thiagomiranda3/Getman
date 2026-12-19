@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
@@ -160,10 +161,12 @@ class _CommandPaletteState extends State<CommandPalette> {
     } else if (_largeSearch(query)) {
       // Only labels cross the port. Commands capture the UI and live blocs.
       final labels = _labels ??= [for (final c in _commands) c.searchText];
-      final hits = await compute(_rankLabels, (
-        labels,
-        query,
-      ), debugLabel: 'palette.rank');
+      final hits =
+          await browserIndex(DocumentTask.rank, '', query, labels) ??
+          await compute<(List<String>, String), List<int>>(_rankLabels, (
+            labels,
+            query,
+          ), debugLabel: 'palette.rank');
       if (!mounted ||
           generation != _generation ||
           ModalRoute.of(context)?.isCurrent == false) {

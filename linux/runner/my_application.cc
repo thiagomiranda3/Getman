@@ -19,11 +19,31 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// Shift-close or closing the minimized window still exits normally.
+static gboolean minimize_on_close(GtkWidget* widget, GdkEvent*, gpointer) {
+  GdkModifierType state = static_cast<GdkModifierType>(0);
+  gtk_get_current_event_state(&state);
+  if ((state & GDK_SHIFT_MASK) ||
+      (gdk_window_get_state(gtk_widget_get_window(widget)) & GDK_WINDOW_STATE_ICONIFIED)) {
+    return FALSE;
+  }
+  gtk_window_iconify(GTK_WINDOW(widget));
+  return TRUE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  const gint64 start = g_get_monotonic_time();
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+
+  for (gchar** arg = self->dart_entrypoint_arguments; arg && *arg; ++arg) {
+    if (g_str_equal(*arg, "--keep-running")) {
+      g_signal_connect(window, "delete-event", G_CALLBACK(minimize_on_close), nullptr);
+      break;
+    }
+  }
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -73,7 +93,12 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
+  const gint64 ready = g_get_monotonic_time();
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  if (g_strcmp0(g_getenv("GETMAN_PROFILE_STARTUP"), "1") == 0) {
+    g_printerr("Getman startup window_us=%" G_GINT64_FORMAT " plugins_us=%" G_GINT64_FORMAT "\n",
+               ready - start, g_get_monotonic_time() - ready);
+  }
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

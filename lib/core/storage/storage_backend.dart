@@ -42,6 +42,14 @@ import 'package:hive_ce/hive.dart';
 
 class StorageBackend {
   final List<Box<dynamic>> _boxes = [];
+  Future<void>? _session;
+
+  Future<void> _openSession() async {
+    await Future.wait<Box<dynamic>>([
+      _open<HttpRequestTabModel>(HiveBoxes.tabs),
+      _open<PanelModel>(HiveBoxes.panels),
+    ]);
+  }
 
   Future<Box<T>> _open<T>(String name) async {
     final box = await Hive.openBox<T>(name);
@@ -82,18 +90,16 @@ class StorageBackend {
   Future<void> open() async {
     registerHiveAdapters();
     try {
-      await Future.wait<Box<dynamic>>([
+      final boot = Future.wait<Box<dynamic>>([
         _open<EnvironmentModel>(HiveBoxes.environments),
         _open<HttpRequestConfig>(HiveBoxes.history),
-        _open<HttpRequestTabModel>(HiveBoxes.tabs),
         _open(HiveBoxes.tabsMeta),
-        _open(HiveBoxes.requestJournal),
         _open<CollectionNode>(HiveBoxes.collections),
         _open<StoredCookieModel>(HiveBoxes.cookies),
-        _open<PanelModel>(HiveBoxes.panels),
         _open<int>(HiveBoxes.bodyFieldDictionary),
-        _open<String>(HiveBoxes.scriptTrust),
       ]);
+      _session = _openSession()..ignore();
+      await boot;
       await EnvironmentsLocalDataSourceImpl.migrateLegacyKeysIfNeeded();
       await CollectionsLocalDataSourceImpl.migrateLegacyKeysIfNeeded();
       await HiveCookiePersistence.migrateLegacyKeysIfNeeded();
@@ -103,7 +109,50 @@ class StorageBackend {
     }
   }
 
+  // Commands are serialized by both connection implementations. Open these
+  // stores only when needed and retry a failed open on the next call.
+  Future<void> _prepare(StorageOperation operation) async {
+    if (const {
+      StorageOperation.tabsGet,
+      StorageOperation.tabsSave,
+      StorageOperation.tabPut,
+      StorageOperation.tabsDelete,
+      StorageOperation.panelsGet,
+      StorageOperation.panelPut,
+      StorageOperation.panelsDelete,
+      StorageOperation.backupExport,
+      StorageOperation.backupApply,
+      StorageOperation.flush,
+    }.contains(operation)) {
+      await _session;
+    }
+    if (const {
+          StorageOperation.revisions,
+          StorageOperation.checkpoint,
+          StorageOperation.clearRevisions,
+          StorageOperation.baseline,
+          StorageOperation.setBaseline,
+          StorageOperation.backupExport,
+          StorageOperation.backupApply,
+        }.contains(operation) &&
+        !Hive.isBoxOpen(HiveBoxes.requestJournal)) {
+      await _open<dynamic>(HiveBoxes.requestJournal);
+    }
+    if ((operation == StorageOperation.trustCheck ||
+            operation == StorageOperation.trustSave ||
+            operation == StorageOperation.backupApply) &&
+        !Hive.isBoxOpen(HiveBoxes.scriptTrust)) {
+      await _open<String>(HiveBoxes.scriptTrust);
+    }
+  }
+
   Future<void> close() async {
+    // Await partial opens too so close cannot leak a lock on a failed launch.
+    try {
+      await _session;
+    } on Object {
+      // Session reads already report this error. Close all successful opens.
+    }
     for (final box in _boxes) {
       if (box.isOpen) await box.close();
     }
@@ -117,6 +166,7 @@ class StorageBackend {
   };
 
   Future<Object?> invoke(StorageOperation operation, Object? args) async {
+    await _prepare(operation);
     switch (operation) {
       case StorageOperation.backupExport:
         return BackupCodec.snapshot(_boxes, args! as SettingsEntity);
@@ -275,6 +325,9 @@ class StorageBackend {
           (args! as (String, RequestScripts)).$1,
           (args as (String, RequestScripts)).$2,
         );
+        return null;
+      case StorageOperation.sessionReady:
+        await _session;
         return null;
       case StorageOperation.flush:
         for (final box in _boxes) {

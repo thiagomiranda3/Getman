@@ -21,6 +21,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/large_line_find_guard.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_json_span_builder.dart';
 import 'package:re_editor/re_editor.dart';
@@ -138,6 +139,22 @@ TextSpan jsonHighlightSpanBuilder({
   final tokenTheme = Theme.of(context).brightness == Brightness.dark
       ? atomOneDarkTheme
       : atomOneLightTheme;
+  if (codeLine is IndexedCodeLine) {
+    const scopes = ['', 'attr', 'string', 'number', 'literal', 'punctuation'];
+    var start = 0;
+    final spans = <InlineSpan>[];
+    for (final token in codeLine.tokens) {
+      final end = token >> 3;
+      spans.add(
+        TextSpan(
+          text: text.substring(start, end),
+          style: tokenTheme[scopes[token & 7]] ?? style,
+        ),
+      );
+      start = end;
+    }
+    return TextSpan(style: style, children: spans);
+  }
   final renderer = TextSpanRenderer(style, tokenTheme);
   try {
     _jsonHighlight.highlight(code: text, language: 'json').render(renderer);

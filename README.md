@@ -152,6 +152,10 @@ Windows: click "More info" → "Run anyway".
 
 ## Running from source
 
+For desktop builds and local tests install stable Rust with Cargo. On macOS,
+install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+The browser uses the bundled WebAssembly module. See [native builds](docs/BUILD.md#rust).
+
 Getman targets Flutter `3.50.3` (pinned via `.fvmrc`). Use
 [FVM](https://fvm.app) so your local build matches CI:
 
