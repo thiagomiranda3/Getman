@@ -7,15 +7,62 @@
 > dropped (git history + `CLAUDE.md` are the record of what shipped). The
 > working agreement is at the bottom.
 
-The [API client comparison](API_CLIENT_COMPARISON.md) records the 16
-improvements delivered from the Bruno, Postman and Insomnia review. Keep the
-original IDs reserved. Implementation details live in [CODEMAP](CODEMAP.md).
+The [updated client comparison](API_CLIENT_COMPARISON.md) maps the next
+14 proposals to evidence from Getman, Bruno, Postman and Insomnia. Twelve
+are new. LW4 and DW2 have revised scope. The first 16 delivered IDs remain
+reserved. See [CODEMAP](CODEMAP.md) for the implementation.
+
+| Priority | Suggested order within this review |
+|---|---|
+| P1 | LW7 → DW12 → UX14 → LW4 → DW2 |
+| P2 | DW13, UX15, UX16, DW14, LW8 |
+| P3 | DW15, DW16, DW17, UX17 |
+
+These priorities apply only to this review. S, M and L indicate relative
+effort. The other open items below keep their existing status.
 
 ---
 
 # Open backlog (by feature type)
 
 ## 🧭 UX, Layout & Accessibility
+
+### UX14 — Suggest keys in JSONPath projections
+
+- **P1 · S–M**. Use `json_projection_dialog.dart` and `JsonPath.project` in
+  `json_path.dart` to suggest keys from a bounded sample at the cursor.
+  Quote keys that contain dots or spaces. Keep singular script lookup intact.
+- **Verify** that `$.orders[*].` suggests a key found only on the second
+  element. A key named `item.id` inserts bracket notation. Limit work on large
+  arrays and discard stale suggestions when the expression changes.
+
+### UX15 — Locate OpenAPI definition problems before import or sync
+
+- **P2 · M**. Extend `spec_normalizer.dart`, `ref_resolver.dart` and
+  `spec_import_preview.dart` with diagnostics for duplicate operation IDs,
+  missing internal references and undeclared path parameters. Reuse the
+  diagnostics in `openapi_sync_dialog.dart`.
+- **Verify** that both paths for a duplicate ID are shown. A missing pointer
+  identifies its operation. External references stay offline and clearly
+  marked. Cancellation leaves the collection untouched.
+
+### UX16 — Check composed JSON response schemas
+
+- **P2 · M–L**. Extend `response_contract.dart` to handle `allOf`, `anyOf` and
+  `oneOf` using one shared evaluation budget. Keep unsupported or incomplete
+  results distinct from a confirmed pass or failure.
+- **Verify** that two matching `oneOf` branches fail, a valid `anyOf` branch
+  succeeds, and a missing required property in an `allOf` branch reports its
+  path. A truncated branch that could change the verdict yields “unchecked”.
+
+### UX17 — Complete GraphQL arguments and flag missing inputs
+
+- **P3 · M**. Reuse `GraphField.args` in `graphql_completion.dart`. Fetch
+  argument defaults during explicit introspection in `graphql_schema.dart`
+  before identifying required arguments. Suggest matching declared variables.
+- **Verify** that a non-null argument with a default can be omitted. Skip
+  unresolved fragments, comments and strings. Typing never starts a network
+  request, and advisory warnings never block sending.
 
 ### L13 — Compact-phone (≤500px) can't close a panel  *(tab-panels follow-up)*
 - **Files**: `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart`
@@ -60,13 +107,41 @@ original IDs reserved. Implementation details live in [CODEMAP](CODEMAP.md).
   Show the local folder, branch and remote before the first sync. Cancellation
   leaves the repository untouched.
 
-### LW4 — "What Getman stores" data inspector
-- **Idea**: a settings panel listing every local Hive box with its size/count
-  and a per-category clear button. Builds trust ("nothing leaves this machine")
-  and keeps the install lean.
-- **Seam**: `core/storage/HiveBoxes` (box-name constants) + a settings section;
-  reuse `ConfirmDialog` for clears.
-- **Effort**: M.
+### LW4 — Show what the local vault covers
+
+- **P1 · M**. Build the existing storage inspector idea around `HiveBoxes`,
+  `vault_boxes.dart` and `StorageBackend`. Show counts and actual protection
+  by category, including tabs, journal, history and cookies. Distinguish
+  pending activation from an unlocked vault and list external Git files
+  separately. Show sizes only where reliably available.
+- **Verify** before activation and after restart. Show no values or file
+  contents. A confirmed history clear affects only history. Cancellation
+  preserves every category. Keep vault keys and pending restores out of
+  generic cleanup actions.
+
+### LW7 — Review query and form credentials before sharing
+
+- **P1 · M**. Extend `credential_review.dart` and `credential_review_dialog.dart`
+  to cover common credential names such as `access_token`, `api_key` and
+  `client_secret` in URLs, disabled parameters and text form fields. Reuse
+  `url_query_utils.dart`. Identify repeated rows individually and offer a
+  local secret reference. Avoid scanning arbitrary text or reading files.
+- **Verify** both Git mirroring and Postman export with dummy values. No
+  literal appears in the report or shared artifact. Preserve duplicate order,
+  disabled state, escaping and existing placeholders. Cancelling writes
+  nothing and resolving the reference produces the original wire value.
+
+### LW8 — Limit individual secret references to approved destinations
+
+- **P2 · L**. Add optional local bindings for a secret to exact HTTPS hosts
+  and ports. Trace references through `environment_resolver.dart` and
+  `execute_request_use_case.dart`. Check the final target and each redirect
+  in `redirect_chain.dart`. Keep restrictions local and separate from mTLS.
+- **Verify** with a nested reference and two test hosts. The permitted host
+  receives the value. A different port, an unapproved redirect or a client
+  that cannot enforce the restriction stops before sending the restricted
+  value. Scripts, generated snippets and logs receive no restricted plaintext.
+  Unrestricted variables keep existing behavior.
 
 ### LW5 — Cold-start & memory budget guard
 - **Idea**: make "lightweight" measurable — a perf smoke test asserting boot
@@ -166,14 +241,79 @@ panel overflow and live theme switching.
 > kept lean. (A headless CI runner was considered and **declined** — see
 > **🚫 Deferred / Non-goals**.)
 
-### DW2 — Import a .env file and opt into specific OS variables
-- **Idea**: Smart Paste already creates an environment from pasted `.env`
-  text. Reuse `smart_paste.dart` for a file picker and preview key collisions.
-- **Seam**: `core/utils/environment_resolver.dart` could also support explicit
-  desktop mappings for user-selected OS keys. Imported collections must
-  never gain implicit access to the shell environment. Flag unavailable keys
-  before sending.
-- **Effort**: S–M.
+### DW2 — Pick a .env file and review the keys to import
+
+- **P1 · S–M**. Reuse the assignment parser from `smart_paste.dart`. Offer
+  a file picker, masked preview, conflict choices and per-key selection.
+  Keep the earlier idea of explicit desktop OS key mappings as a separate
+  follow-up. Never read a repository's dotfiles or shell variables implicitly.
+- **Verify** comments, quotes, empty values, duplicate keys and an existing
+  secret. Cancel leaves the active environment intact. Values remain literal
+  and no shell expression runs.
+
+### DW12 — Attach a spec to existing requests without reimporting
+
+- **P1 · M–L**. Extend `operation_sync.dart`, `operation_baseline.dart` and
+  `openapi_sync_dialog.dart` to preview links for unlinked saved requests.
+  Match unique method and path pairs after an explicit base URL mapping.
+  Require manual choice for ambiguous routes. Store only confirmed local
+  links in `CollectionLibrary.operations` using spec-generated signatures.
+- **Verify** against an old collection and a fresh Git checkout. Attaching
+  creates no duplicate, changes no request ID, body, script or example, and
+  enables response checks. A later sync preserves pre-existing local edits.
+  Cancelling the preview writes no links.
+
+### DW13 — Review a Postman v3 collection directory
+
+- **P2 · L**. Add a desktop reader for schema 3.0 alongside
+  `migration_preview.dart`. Support HTTP request YAML, folder definitions,
+  ordering and inherited auth. Report examples, scripts and unsupported
+  resources by path. Reuse the directory limits of `bruno_directory_io.dart`
+  with a Postman-specific file policy for metadata directories.
+- **Verify** sibling requests, nested folders, case collisions and symlinks.
+  No path outside the selected root is read. No script executes. Cancellation
+  leaves storage unchanged. Existing v2.1 import stays available.
+
+### DW14 — Inherit reviewed post-response scripts
+
+- **P2 · M–L**. Extend `FolderDefaults`, `folder_chain.dart` and
+  `execute_request_use_case.dart` with a post-response chain from root to
+  request. Include each source in the local trust decision and use one
+  shared stage deadline. Label test results with the source folder.
+- **Verify** execution order, a changed parent invalidating approval, and a
+  failing or timed-out hook leaving variable patches unapplied. A Git checkout
+  carries source but no execution approvals. Foreign scripts remain inert.
+
+### DW15 — Export an OpenCollection HTTP directory
+
+- **P3 · L**. Pair a desktop writer with `previewBruno` in
+  `migration_preview.dart`. Start with HTTP folders, order, variables,
+  headers, bodies and supported auth. Run credential review and preview
+  omissions before writing to a new directory.
+- **Verify** by opening the export in Bruno and reimporting into Getman.
+  Compare a nested request, a public override and repeated parameters.
+  Preserve placeholders. Exclude secret values, approvals and executable
+  hooks. Report unrepresentable fields and prevent filename collisions.
+
+### DW16 — Add explicit transformations to variable references
+
+- **P3 · M**. Extend `environment_resolver.dart` and the variable picker with
+  opt-in URL component encoding and Base64 encoding. Preserve existing
+  variable names, including colons. Keep transformations local and propagate
+  secret flags to output previews.
+- **Verify** Unicode, spaces, literal plus signs, unresolved names and nested
+  variables. Never log transformed secrets. Unsupported Insomnia tags still
+  appear in the preview and cannot load plugins.
+
+### DW17 — Share selected collection tags through Git
+
+- **P3 · M**. Keep personal labels in `CollectionLibrary`. Add an opt-in
+  shared set to `workspace_collection_serializer.dart` and merge direct and
+  inherited labels in `workspace_search.dart`. Identify each label's source.
+- **Verify** that a second checkout finds a nested request by an inherited
+  shared label. Private labels never leave the profile. Removing a parent
+  label preserves a direct label of the same name. Workspaces without shared
+  tags produce no file changes.
 
 ### DW5 — Global / scoped variables
 - **Idea**: today there are environment + collection variables; add a **global**
