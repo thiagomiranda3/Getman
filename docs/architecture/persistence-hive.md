@@ -8,12 +8,16 @@ Persistence is `hive_ce` + `hive_ce_flutter` (the community Hive fork — binary
 
 Native builds have one persistent storage isolate (`getman.storage`). Only the
 small `settings` box belongs to the UI isolate, so the first frame has the saved
-appearance. After that frame, `di.initServices` opens `StorageConnection`; its
+appearance. Alongside that frame, `di.initServices` opens `StorageConnection`; its
 worker owns **all ten feature boxes** (tabs, panels, tabs_meta, history,
 collections, environments, cookies, body_field_dictionary, script_trust and
 request_journal).
 Opening/decoding, legacy migrations, model/entity conversion, deduplication,
 sorting and Hive serialization run inside `StorageBackend` in that isolate.
+The native owner explicitly installs Hive CE's per-isolate checksum hook
+when the host provides zlib and its seeded range probe succeeds. The Flutter
+initializer enables it only for its caller. Unavailable symbols leave the
+Dart fallback in place. Editor library JSON also stays in the storage owner.
 Settings writes remain on the UI isolate. No schema, typeId, field index, file
 name or user limit changed as part of this move.
 
@@ -112,7 +116,7 @@ are checkpointed, never the resolved Inspector trace.
 `body_field_dictionary` (`HiveBoxes.bodyFieldDictionary`) stores global, local
 JSON property-name usage counts as `Box<int>`: name → cumulative count. It has
 no model, adapter, or typeId and is opened alongside the other feature boxes during
-`di.initServices`, inside the native worker after the themed first frame. `BodyFieldDictionaryRepositoryImpl` exposes immutable snapshots
+`di.initServices`, inside the native worker during startup. `BodyFieldDictionaryRepositoryImpl` exposes immutable snapshots
 ranked by descending usage count, then lexical name for ties.
 
 Only property names are persisted, never request values or complete bodies.

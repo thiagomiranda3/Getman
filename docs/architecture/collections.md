@@ -11,6 +11,11 @@ All mutations go through **pure** `CollectionsTreeHelper` functions (`addToParen
 **Parent-lookup pattern:** `CollectionsTreeHelper.addToParent` does **not** signal a missing parent — it is a no-op on a missing `parentId`. So the BLoC verifies the parent exists via `findNode` *before* calling it; if the parent is not found, the node is appended to root instead (the deliberate root-fallback behavior).
 
 **Sort order:** favorites first, then folders, then leaves, each group alphabetical.
+The storage owner sorts the initial snapshot. The private read-only list
+type `_OrderedNodes` survives the isolate transfer, so the BLoC can skip
+sorting that snapshot again. Path edits retain unchanged sibling identities
+and reuse sorted child lists.
+Always replace the ancestor chain when changing children.
 
 ## Drag-and-drop
 

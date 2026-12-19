@@ -53,6 +53,17 @@ void dispatchPreflight(BuildContext context, String tabId) {
   unawaited(showPreflight(context, tab, event: event));
 }
 
+// A short template can expand into a very large document. Include headers,
+// form fields and GraphQL variables, even when the raw body is empty.
+bool _needsWorker(Preflight input) {
+  var size = 0;
+  for (final text in requestStrings(input.request, active: true)) {
+    size += text.length;
+    if (size >= 64 * 1024 || text.contains('{{')) return true;
+  }
+  return false;
+}
+
 Future<void> showPreflight(
   BuildContext ctx,
   HttpRequestTabEntity tab, {
@@ -67,8 +78,8 @@ Future<void> showPreflight(
         event?.envVars ??
         currentVariables(ctx, tab),
   );
-  final issues = c.body.length > 65536
-      ? await compute(checkRequest, input)
+  final issues = _needsWorker(input)
+      ? await compute(checkRequest, input, debugLabel: 'send.preflight')
       : checkRequest(input);
   if (!ctx.mounted) return;
   final s = ctx.l10n;

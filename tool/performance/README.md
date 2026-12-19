@@ -21,7 +21,7 @@ cp -R build/macos/Build/Products/Release/getman.app /tmp/getman-perf-current.app
 python3 tool/performance/run.py /tmp/getman-perf-current.app/Contents/MacOS/getman tool/performance/local-result.json --revision 'describe the exact source revision' --baseline /tmp/getman-perf-before.app/Contents/MacOS/getman
 ```
 
-For a baseline, build the same harness against `3ec67025` in an isolated
+For the October baseline, build the same harness against `3ec67025` in an isolated
 checkout and copy its bundle to the other path first. The harness's editor
 lookup uses existing public widgets and also compiles at that revision.
 Do not overwrite a copied bundle; use a fresh destination per build.
@@ -42,6 +42,11 @@ awake. This activates real windows; run when foreground interaction is idle.
   text each (62.5 MiB). App boot may seed its normal initial tab for the empty
   fixture. Filesystem caches are warm; process launches are fresh. This does
   not measure OS cold-cache launches, Finder clicks or every production theme.
+- In runs with `launch_to_dart_us`, the host records wall time just before
+  process creation and Dart samples the same clock on entry. Add it per run
+  to the two Dart durations for approximate process-to-frame metrics. The
+  benchmark now sends first-frame telemetry concurrently with the readiness
+  check. Earlier JSON files awaited the HTTP round trip.
 - `first_frame_us`: Dart `main` entry to `waitUntilFirstFrameRasterized`.
   `first_frame.host_elapsed_us`: host process launch to receipt of that
   telemetry; includes native startup and loopback reporting overhead. It is
@@ -50,8 +55,8 @@ awake. This activates real windows; run when foreground interaction is idle.
   `endOfFrame`. This is a UI frame boundary, **not a raster completion**.
 - `max_gap_us`: largest interval between 1 ms timer callbacks on the UI
   isolate; includes scheduling delay, not exclusively CPU work.
-- `frames`: raw Flutter build/raster/total timings. Reports drain frame
-  callbacks for 1.1 seconds; measurements also wait 1.1 seconds before work.
+- `frames`: raw Flutter build/raster/total timings. Startup reports drain frame
+  callbacks for 1.2 seconds; measurements also wait 1.1 seconds before work.
   `elapsed_us` includes the awaited frame boundary, so is not pure CPU time.
 - Work: raw JSON containing 40,000 objects with `{{value}}` substitution;
   GraphQL variables containing 80,000 objects; JSON nesting depth 1,000;
@@ -67,8 +72,24 @@ awake. This activates real windows; run when foreground interaction is idle.
   `39999` near its end, asserting that a window no longer than 4,100 characters
   contains the match. The query case includes the 180 ms debounce and waits
   600 ms for the scan and frame; it does not claim pure search CPU latency.
+- `--uploads` adds a separate five-round process per build for the empty
+  fixture. Dio sends 20 MiB of UTF-8 to a counting adapter. This includes
+  encoding and stream consumption, excludes the network, and checks length.
 - RSS: process-wide current/peak resident memory, including engine/workers.
   A peak is not a memory leak diagnosis or a per-isolate allocation count.
+
+## Workspace comparison — 2026-12-19
+
+For `workspace-macos.json`, copy the current `app.dart` and `editing.dart`
+into an isolated checkout of `9f70e3f3`. Build both bundles as above,
+using the same SDK and settings. Run the paired command with the extra
+flags `--skip-workloads --uploads` and run both standalone editing drivers.
+The compact report keeps launch order, sample number, per-frame build and
+raster arrays, memory in bytes and individual workload samples. `base` and
+`new` identify the builds by executable and AOT hashes. Host paths, fixture
+locations, wall clock timestamps and loopback telemetry are omitted.
+`workspace-pilot-macos.json` uses the same format for the prior comparison,
+before sorted child lists carried their ordering marker across isolates.
 
 ## Retained evidence
 
@@ -91,3 +112,12 @@ The intermediate labels identify incremental working-tree states, not Git
 commits. Their binary/harness hashes distinguish those states, but binaries and
 native stack samples in temporary directories are not durable artifacts.
 See [the performance report](../../docs/PERFORMANCE.md) for findings and limits.
+
+## Synchronous editing costs
+
+Run `fvm dart compile exe tool/performance/editing.dart -o /tmp/getman-editing`
+and execute the resulting binary. The 21 samples cover renaming a leaf and
+sorting 200 folders of 250 leaves, replacing 4,096 variable tokens, and
+ranking a common query against 50,000 indexed labels. These isolate the
+algorithms from widget work and isolate startup. Use the same driver for
+both revisions. See [the report](../../docs/PERFORMANCE.md).

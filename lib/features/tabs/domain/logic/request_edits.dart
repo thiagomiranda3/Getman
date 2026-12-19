@@ -103,11 +103,20 @@ Set<String> references(Iterable<String> inputs) => {
 };
 
 String renameToken(String value, String from, String to) {
-  var result = value;
-  for (final v in EnvironmentResolver.findVariables(value).toList().reversed) {
-    if (v.name == from) result = result.replaceRange(v.start, v.end, '{{$to}}');
+  // Copy each unchanged span once. Replacing backwards builds a complete
+  // intermediate request per occurrence on large generated payloads.
+  StringBuffer? output;
+  var start = 0;
+  for (final v in EnvironmentResolver.findVariables(value)) {
+    if (v.name != from) continue;
+    (output ??= StringBuffer())
+      ..write(value.substring(start, v.start))
+      ..write('{{$to}}');
+    start = v.end;
   }
-  return result;
+  if (output == null) return value;
+  output.write(value.substring(start));
+  return output.toString();
 }
 
 HttpRequestConfigEntity renameReferences(

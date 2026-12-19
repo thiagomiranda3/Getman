@@ -68,7 +68,9 @@ class _RequestTabChipState extends State<RequestTabChip>
       parent: _sizeController,
       curve: Curves.easeOutCubic,
     );
-    _sizeController.forward();
+    // A zero-width first layout makes the horizontal sliver construct
+    // every restored tab to fill its viewport. Animate only on close.
+    _sizeController.value = 1;
   }
 
   @override

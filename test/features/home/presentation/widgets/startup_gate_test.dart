@@ -10,7 +10,7 @@ import 'package:google_fonts/google_fonts.dart';
 void main() {
   setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
 
-  testWidgets('first frame uses saved appearance before services start', (
+  testWidgets('first frame uses saved appearance while services start', (
     tester,
   ) async {
     final ready = Completer<Widget>();
@@ -40,7 +40,7 @@ void main() {
         isCompact: false,
       ).colorScheme,
     );
-    expect(starts, 0, reason: 'first frame precedes service initialization');
+    expect(starts, 1, reason: 'storage overlaps the first frame');
     await tester.pump(const Duration(milliseconds: 1));
     expect(starts, 1);
     await tester.pump(const Duration(milliseconds: 1));

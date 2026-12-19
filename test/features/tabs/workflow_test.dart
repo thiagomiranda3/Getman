@@ -12,6 +12,13 @@ import 'package:getman/features/tabs/domain/logic/response_analysis.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 
 void main() {
+  test('bulk token rename preserves unmatched spans and Unicode', () {
+    const text = '🚀{{other}}/{{ host }}{{host}}/á{{HOST}}';
+    const expected = '🚀{{other}}/{{domain}}{{domain}}/á{{HOST}}';
+    expect(renameToken(text * 4096, 'host', 'domain'), expected * 4096);
+    expect(renameToken(text, 'missing', 'new'), same(text));
+  });
+
   const c = HttpRequestConfigEntity(
     id: 'a',
     url: 'https://host.test/a?q=0#f',

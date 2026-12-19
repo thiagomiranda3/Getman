@@ -36,7 +36,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib` | App entry point. | `main.dart` (DI boot, MultiBlocProvider, global `Shortcuts` map, `MaterialApp.router`) |
 | `lib/l10n` | English, Portuguese and Spanish ARB catalogs, system locale matching and English fallback. | `l10n.dart`, `app_en.arb`, `app_pt.arb`, `app_es.arb` |
 | `lib/l10n/generated` | Flutter-generated delegates and typed messages. | `app_localizations.dart` |
-| `lib/core/di` | GetIt bootstrap. | `injection_container.dart` (settings-only boot, then storage worker and DI after the first frame) |
+| `lib/core/di` | GetIt bootstrap. | `injection_container.dart` (settings-only boot, then storage worker and DI alongside the first frame) |
 | `lib/core/domain` | Cross-feature pure-domain helpers. | `auth_application.dart`, `persistence_limits.dart` |
 | `lib/core/domain/entities` | Shared entities used by >1 feature. | `request_config_entity.dart`, `auth_config.dart`, `body_type.dart`, `multipart_field_entity.dart` |
 | `lib/core/error` | Failure / Exception hierarchy. | `failures.dart`, `exceptions.dart`, `guard.dart` |
@@ -135,7 +135,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 |---|---|
 | `lib/features/home/domain/usecases` | `tab_dirty_checker.dart` (unsaved-changes detection). |
 | `lib/features/home/presentation/screens` | `main_screen.dart` (workspace layout and navigation). |
-| `lib/features/home/presentation/widgets` | `side_menu.dart`, `main_screen_actions.dart`, `tab_strip.dart`, `request_tab_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame before feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
+| `lib/features/home/presentation/widgets` | `side_menu.dart`, `main_screen_actions.dart`, `tab_strip.dart`, `request_tab_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame during feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
 
 ### `mcp` — Model Context Protocol client and desktop server
 

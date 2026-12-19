@@ -94,6 +94,7 @@ void main() {
     WidgetTester tester,
     HttpRequestTabEntity tab, {
     bool isActive = true,
+    bool settle = true,
     VoidCallback? onTap,
     Future<bool> Function()? onClose,
   }) async {
@@ -142,9 +143,21 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return tabsBloc;
   }
+
+  testWidgets('restored tab occupies its width on the first frame', (
+    tester,
+  ) async {
+    await pumpTab(tester, _emptyTab(), settle: false);
+    final chip = find.byType(RequestTabChip);
+    final width = tester.getSize(chip).width;
+    expect(width, greaterThan(0));
+    expect(find.text('NEW REQUEST').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(chip).width, width);
+  });
 
   // The screen's top-left corner, outside the centered tab — moving on/off it
   // fires MouseRegion onEnter/onExit.

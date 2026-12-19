@@ -10,6 +10,15 @@ records the outgoing hop with OAuth masking. `_ResponseReader` in
 `response_reader.dart` handles stream limits, decoding, timing and metadata
 for the final response.
 
+## Large uploads
+
+The redirect chain encodes strings of at least 64 Ki characters once with
+`compute`. It sends these and binary buffers of at least 64 KiB as a fresh
+stream of 64 KiB views per hop. This bypasses Dio's eager 1 KiB chunk copies.
+Content-Length counts encoded bytes, the inspector can read the original
+text or binary size, and a bodyless redirect clears the buffer. Cancellation
+is checked on both sides of background encoding.
+
 ## Timing waterfall
 
 NetworkService records cumulative stopwatch microseconds after each redirect

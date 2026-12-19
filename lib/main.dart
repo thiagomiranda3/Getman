@@ -1,5 +1,5 @@
 // App entry point: loads only saved settings before the themed StartupGate.
-// After its first frame, boots feature DI and re-acquires macOS workspace
+// During the first frame, boots feature DI and re-acquires macOS workspace
 // access before the first git-mirror write, then runs MyApp with repository
 // and bloc providers wiring every
 // feature bloc (settings/history/collections/tabs/environments/scripting/
@@ -87,8 +87,14 @@ void main() async {
     StartupGate(
       settings: initialSettings,
       initialize: () => traceAsync('startup.services', () async {
-        await di.initServices(initialSettings);
-        final settings = await _resumeWorkspaceAccess(initialSettings);
+        final bookmark = initialSettings.workspaceBookmark;
+        final (_, access) = await (
+          di.initServices(initialSettings),
+          bookmark != null && WorkspaceBookmarks.supported
+              ? WorkspaceBookmarks.resolveAndAccess(bookmark)
+              : Future<WorkspaceAccessResult?>.value(),
+        ).wait;
+        final settings = await _resumeWorkspaceAccess(initialSettings, access);
         return MyApp(initialSettings: settings);
       }),
     ),
@@ -101,10 +107,11 @@ void main() async {
 /// stale, the refreshed bookmark is persisted so it keeps resolving. No-op on
 /// other platforms / when no bookmark is stored; returns the settings to boot
 /// with (refreshed when the bookmark changed, otherwise unchanged).
-Future<SettingsEntity> _resumeWorkspaceAccess(SettingsEntity settings) async {
+Future<SettingsEntity> _resumeWorkspaceAccess(
+  SettingsEntity settings,
+  WorkspaceAccessResult? access,
+) async {
   final bookmark = settings.workspaceBookmark;
-  if (bookmark == null || !WorkspaceBookmarks.supported) return settings;
-  final access = await WorkspaceBookmarks.resolveAndAccess(bookmark);
   // Null → access could not be re-acquired; the mirror quietly fails until the
   // user reconnects the folder (the settings tile surfaces a reconnect hint).
   if (access == null) return settings;
@@ -342,17 +349,11 @@ class MyApp extends StatelessWidget {
                           themeAnimationDuration: Duration.zero,
                           theme: resolveThemeData(
                             settings.themeId,
-                            Brightness.light,
+                            settings.isDarkMode
+                                ? Brightness.dark
+                                : Brightness.light,
                             isCompact: settings.isCompactMode,
                           ),
-                          darkTheme: resolveThemeData(
-                            settings.themeId,
-                            Brightness.dark,
-                            isCompact: settings.isCompactMode,
-                          ),
-                          themeMode: settings.isDarkMode
-                              ? ThemeMode.dark
-                              : ThemeMode.light,
                           routerConfig: di.sl<AppRouter>().router,
                           builder: (context, child) {
                             return Focus(

@@ -182,28 +182,25 @@ class _TabContent extends StatelessWidget {
     final ratio = context.select<SettingsBloc, double>(
       (b) => b.state.settings.tabSplitRatio,
     );
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      transitionBuilder: (child, animation) =>
-          FadeTransition(opacity: animation, child: child),
-      child: tabsState.isLoading
-          ? const Center(
-              key: ValueKey('loading'),
-              child: CircularProgressIndicator(),
-            )
-          : tabsState.tabs.isEmpty
-          ? const EmptyTabsPlaceholder(key: ValueKey('empty'))
-          : TabContentStack(
-              key: const ValueKey('tabs'),
-              splitLeftId: tabsState.splitLeftId,
-              tabSplitRatio: ratio,
-              onSplitResize: (ratio) =>
-                  context.read<SettingsBloc>().add(UpdateTabSplitRatio(ratio)),
-              splitRightId: tabsState.splitRightId,
-              onActivate: (id) => context.read<TabsBloc>().add(ActivateTab(id)),
-              tabs: tabsState.tabs,
-              activeIndex: tabsState.activeIndex,
-            ),
-    );
+    // Show the active editor on the first usable frame. A cross-fade here
+    // kept both loading and editor subtrees alive and hid the first frame.
+    return tabsState.isLoading
+        ? const Center(
+            key: ValueKey('loading'),
+            child: CircularProgressIndicator(),
+          )
+        : tabsState.tabs.isEmpty
+        ? const EmptyTabsPlaceholder(key: ValueKey('empty'))
+        : TabContentStack(
+            key: const ValueKey('tabs'),
+            splitLeftId: tabsState.splitLeftId,
+            tabSplitRatio: ratio,
+            onSplitResize: (ratio) =>
+                context.read<SettingsBloc>().add(UpdateTabSplitRatio(ratio)),
+            splitRightId: tabsState.splitRightId,
+            onActivate: (id) => context.read<TabsBloc>().add(ActivateTab(id)),
+            tabs: tabsState.tabs,
+            activeIndex: tabsState.activeIndex,
+          );
   }
 }

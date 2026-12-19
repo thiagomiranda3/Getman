@@ -21,6 +21,7 @@
 // (SSL/proxy/cert), closing the replaced adapter — timeout/redirect-count
 // edits just mutate BaseOptions in place.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 

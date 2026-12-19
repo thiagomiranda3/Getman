@@ -94,6 +94,7 @@ class EnvironmentResolver {
     // literally while the UI showed the outer one as resolved.
     var current = input;
     for (var depth = 0; depth < _maxResolveDepth; depth++) {
+      if (!current.contains('{{')) break;
       var substituted = false;
       current = current.replaceAllMapped(_pattern, (match) {
         final name = _name(match);
@@ -116,7 +117,7 @@ class EnvironmentResolver {
   }
 
   static Iterable<VariableMatch> findVariables(String input) sync* {
-    if (input.isEmpty) return;
+    if (!input.contains('{{')) return;
     for (final match in _pattern.allMatches(input)) {
       yield VariableMatch(
         start: match.start,

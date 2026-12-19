@@ -1,5 +1,5 @@
-// Shows the saved theme before opening feature stores or restoring workspace
-// access. The initializer starts after the first frame, exactly once; no
+// Paints the saved theme while native storage opens in parallel.
+// The initializer starts exactly once during mount; no
 // provider/shortcut can send requests before cookies and environments are ready.
 // Failures keep the window visible instead of leaving an invisible failed boot.
 import 'dart:async';
@@ -26,16 +26,11 @@ class _StartupGateState extends State<StartupGate> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_initialize());
-    });
+    unawaited(_initialize());
   }
 
   Future<void> _initialize() async {
     try {
-      // Yield the post-frame turn before starting storage work.
-      await Future<void>.delayed(Duration.zero);
-      if (!mounted) return;
       final app = await widget.initialize();
       if (mounted) setState(() => _app = app);
     } on Object catch (error, stack) {
@@ -63,10 +58,12 @@ class _StartupGateState extends State<StartupGate> {
         settings.isDarkMode ? Brightness.dark : Brightness.light,
         isCompact: settings.isCompactMode,
       ),
-      home: Scaffold(
-        body: Center(
+      // No routes, overlays or scaffold until the editor is ready.
+      builder: (context, _) => ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Center(
           child: _failed
-              ? Builder(builder: (context) => Text(context.l10n.startupFailed))
+              ? Text(context.l10n.startupFailed)
               : const CircularProgressIndicator(),
         ),
       ),

@@ -3,8 +3,10 @@
 // watch semantics, and exit/error handling fails pending calls instead of
 // hanging the UI. Closing drains accepted commands and releases Hive locks.
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/storage/storage_backend.dart';
@@ -187,6 +189,7 @@ Future<void> _storageMain((String, SendPort) boot) async {
   // before spawn, and a second owner for the directory is rejected. Hive's
   // name-based warning cannot recognize this RPC owner. Keep other warnings.
   HiveLogger.unsafeIsolateWarning = false;
+  _enableNativeChecksums();
   Hive.init(path);
   final backend = StorageBackend();
   await backend.open();
@@ -234,5 +237,35 @@ Future<void> _storageMain((String, SendPort) boot) async {
         '$stack',
       ]);
     }
+  }
+}
+
+// Hive.initFlutter installs zlib only on the calling isolate. This owner
+// uses Hive.init with an explicit path and cannot initialize Flutter bindings.
+// Use the same public accelerator hook here. Verify the standard check vector
+// before opening files and retain Hive's Dart fallback on unsupported hosts.
+@Native<UnsignedLong Function(UnsignedLong, Pointer<Uint8>, UnsignedInt)>(
+  symbol: 'crc32',
+  isLeaf: true,
+)
+external int _crc32(int seed, Pointer<Uint8> bytes, int length);
+
+int _checksum(Uint8List data, int seed, int offset, int length) {
+  if (length == 0) return seed;
+  final range = Uint8List.sublistView(data, offset, offset + length);
+  return _crc32(seed, range.address, length);
+}
+
+void _enableNativeChecksums() {
+  final probe = Uint8List.fromList('0123456789'.codeUnits);
+  try {
+    final first = _checksum(probe, 0, 1, 4);
+    if (_checksum(probe, first, 5, 5) == 0xcbf43926) {
+      installCrc32Accelerator(_checksum);
+    }
+    // Native symbol resolution throws ArgumentError when zlib is unavailable.
+    // ignore: avoid_catching_errors
+  } on ArgumentError {
+    return;
   }
 }

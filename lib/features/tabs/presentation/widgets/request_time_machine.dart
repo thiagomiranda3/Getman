@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
@@ -20,6 +21,10 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
+
+(HttpResponseEntity, HttpResponseEntity) _documents(
+  (HttpRequestConfigEntity, HttpRequestConfigEntity) configs,
+) => (_document(configs.$1), _document(configs.$2));
 
 HttpResponseEntity _document(HttpRequestConfigEntity c) => HttpResponseEntity(
   statusCode: 0,
@@ -117,10 +122,12 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
   Future<void> _compare(RequestRevision version) async {
     final tab = _tab;
     if (tab == null) return;
-    final model = await ResponseDiffBuilder.build(
-      _document(version.config),
-      _document(tab.config),
-    );
+    final (left, right) = await compute(_documents, (
+      version.config,
+      tab.config,
+    ), debugLabel: 'journal.documents');
+    if (!mounted) return;
+    final model = await ResponseDiffBuilder.build(left, right);
     if (!mounted) return;
     await showResponsiveDialog<void>(
       context,

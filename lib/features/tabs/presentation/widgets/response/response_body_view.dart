@@ -38,6 +38,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
@@ -252,7 +253,12 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _pendingCopyBody = null;
       return;
     }
-    widget.responseController.text = text;
+    await replaceCodeText(
+      widget.responseController,
+      text,
+      isCurrent: () => mounted && syncId == _pendingSyncId,
+    );
+    if (!mounted || syncId != _pendingSyncId) return;
     _pendingCopyBody = null;
     // Tree decode is now LAZY (see _decodeForTree): enable TREE optimistically
     // from a cheap shape probe; the real (possibly off-isolate) decode happens
@@ -360,7 +366,14 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     final prettified = await JsonUtils.prettify(body);
     if (!mounted || syncId != _pendingSyncId) return;
     final useEditor = canHighlightBody(prettified.length);
-    if (useEditor) widget.responseController.text = prettified;
+    if (useEditor) {
+      await replaceCodeText(
+        widget.responseController,
+        prettified,
+        isCurrent: () => mounted && syncId == _pendingSyncId,
+      );
+      if (!mounted || syncId != _pendingSyncId) return;
+    }
     setState(() {
       _formatting = false;
       _highlightingOptedIn = useEditor;

@@ -14,6 +14,7 @@ closing removes it.
 
 - `TabsBloc` owns a `RequestManager` mapping each tab ID to its active cancel handle. `TabRequestRun` checks the handle before applying progress and results to the live tab.
 - `TabWrites.schedule` debounces edits for 10 seconds. Structural writes run immediately. After an await, use `putLivePanel` to preserve concurrent edits. Closing the bloc cancels requests and flushes outstanding writes.
+- Tab chips start at full width. A zero-width entrance animation defeats horizontal viewport laziness during restoration. Only closing shrinks a chip.
 - On `LoadTabs`, the BLoC sanitizes persisted tabs by resetting `isSending=false` — no real network call is alive after a restart.
 - `_onRemoveTab` cancels the tab's handle before dropping the tab.
 - `SendRequestUseCase` couples the network call with history persistence. History writes are best-effort: failures are caught and logged via `debugPrint` (never fail the request), but they are **not silent** — a regression in persistence shows up in console logs.
@@ -152,8 +153,9 @@ See the measured cases and remaining work in
 not gain parallelism from these helpers.
 
 `RequestSerializer` delegates raw substitution and GraphQL variable
-decode/envelope encode to `text_body_serializer.dart`. Inputs whose body plus
-variables reach 64 Ki characters use a worker; smaller inputs stay local.
+decode/envelope encode to `text_body_serializer.dart`. Inputs with template
+markers or at least 64 Ki characters use a worker. Preflight also counts
+active headers, form fields and GraphQL variables.
 Only text/maps are transferred, retaining Content-Type and typed invalid
 GraphQL-variable errors. Transport/cancellation objects stay with the caller.
 
@@ -232,6 +234,9 @@ with at most 4096 UTF-16 units per text layout, including unbroken JSON strings.
 newlines, CRLF and surrogate pairs. Selection copies preserve chunk boundaries;
 select-all copies the entire displayed document, including unmounted chunks.
 Toolbar Copy/Save always uses the full body, even during the shortened preview.
+Both regular and opt-in formatted responses prepare editor lines at 64 Ki
+characters in a worker. A newer response invalidates pending work before
+it can replace controller text or change the selected mode.
 
 PRETTIFY ANYWAY and `alwaysPrettifyLargeResponses` format through
 `JsonUtils.prettify` off-isolate. FORMATTING… disables duplicate requests; async

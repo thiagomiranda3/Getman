@@ -16,6 +16,7 @@ import 'package:getman/features/collections/data/models/collection_node_model.da
 import 'package:getman/features/collections/data/repositories/collections_repository_impl.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/cookies/data/hive_cookie_persistence.dart';
 import 'package:getman/features/cookies/data/models/stored_cookie_model.dart';
 import 'package:getman/features/environments/data/datasources/environments_local_data_source.dart';
@@ -32,9 +33,11 @@ import 'package:getman/features/tabs/data/datasources/tabs_local_data_source.dar
 import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:getman/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart';
+import 'package:getman/features/tabs/data/repositories/editor_library_impl.dart';
 import 'package:getman/features/tabs/data/repositories/hive_tabs_persistence.dart';
 import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:hive_ce/hive.dart';
 
 class StorageBackend {
@@ -132,10 +135,15 @@ class StorageBackend {
         );
         return null;
       case StorageOperation.libraryGet:
-        return Hive.box<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1');
+        return EditorLibraryCodec.decode(
+          Hive.box<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1')
+              as String?,
+        );
       case StorageOperation.libraryPut:
-        await Hive.box<dynamic>(HiveBoxes.tabsMeta)
-            .put('editor_library_v1', args! as String);
+        await Hive.box<dynamic>(HiveBoxes.tabsMeta).put(
+          'editor_library_v1',
+          EditorLibraryCodec.encode(args! as EditorLibrary),
+        );
         return null;
       case StorageOperation.backupApply:
         return await BackupCodec.read(args! as Uint8List, apply: true);
@@ -194,7 +202,7 @@ class StorageBackend {
         );
         return null;
       case StorageOperation.collectionsGet:
-        return await collections.getCollections();
+        return CollectionsTreeHelper.sort(await collections.getCollections());
       case StorageOperation.collectionsSave:
         await collections.saveCollections(args! as List<CollectionNodeEntity>);
         return null;

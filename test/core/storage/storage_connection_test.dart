@@ -17,6 +17,7 @@ import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/cookies/data/models/stored_cookie_model.dart';
 import 'package:getman/features/environments/data/models/environment_model.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -50,6 +51,28 @@ void main() {
     await Hive.close();
     await directory.delete(recursive: true);
   });
+
+  test(
+    'storage returns folders and nested requests in display order',
+    () async {
+      final repo = BackgroundCollectionsRepository(await open());
+      await repo.saveCollections(const [
+        CollectionNodeEntity(id: 'a', name: 'A', isFolder: false),
+        CollectionNodeEntity(
+          id: 'z',
+          name: 'Z',
+          children: [
+            CollectionNodeEntity(id: 'b', name: 'B'),
+            CollectionNodeEntity(id: 'c', name: 'C', isFavorite: true),
+          ],
+        ),
+      ]);
+      final nodes = await repo.getCollections();
+      expect(CollectionsTreeHelper.sort(nodes), same(nodes));
+      expect(nodes.map((n) => n.id), ['z', 'a']);
+      expect(nodes.first.children.map((n) => n.id), ['c', 'b']);
+    },
+  );
 
   test(
     'legacy boxes migrate in the owner and remain readable after restart',

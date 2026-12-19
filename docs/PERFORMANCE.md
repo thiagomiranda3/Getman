@@ -5,6 +5,78 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Workspace and editor measurements — 2026-12-19
+
+Compared with `9f70e3f3` in macOS arm64 release builds using Flutter 3.50.3.
+[Reproduction steps](../tool/performance/README.md) and
+[measurements](../tool/performance/workspace-macos.json) cover 40 fresh
+processes, alternating build order, ten launches per column. Each large
+fixture holds 500 tabs with 128 KiB of response text each. OS caches were warm.
+
+Values are medians in ms unless labeled otherwise. Process durations sum
+the launch and Dart intervals **per sample**. The workspace boundary is the
+end of a frame after tabs and collections load. The first raster can show
+the themed progress indicator. Neither measures a user's first keystroke.
+Frame percentiles use nearest rank on pooled frames for each column.
+
+| Metric | Empty before | Empty after | 500 before | 500 after |
+|---|---:|---:|---:|---:|
+| Process launch to Dart entry | 299.34 | 288.00 | 305.00 | 283.50 |
+| Process launch to first raster | 323.20 | 313.52 | 330.80 | 309.56 |
+| Dart entry to first raster | 24.44 | 24.04 | 26.93 | 26.52 |
+| Process launch to workspace frame | 402.11 | 365.96 | 552.20 | 426.30 |
+| Slowest launch to workspace frame | 441.80 | 435.26 | 665.90 | 515.06 |
+| Dart entry to workspace frame | 103.84 | 98.68 | 239.03 | 127.61 |
+| Longest build per launch | 9.29 | 9.40 | 96.03 | 8.23 |
+| Slowest build across all launches | 15.99 | 15.73 | 109.84 | 8.66 |
+| Build p95 across frames | 6.35 | 6.64 | 16.73 | 7.43 |
+| Raster p95 across frames | 9.02 | 8.97 | 7.26 | 5.66 |
+| Largest UI timer gap per launch | 52.14 | 48.82 | 97.57 | 56.80 |
+| Largest UI timer gap across launches | 56.60 | 59.19 | 111.55 | 62.06 |
+| Resident memory (MiB) | 174.48 | 172.97 | 362.73 | 305.64 |
+| Peak resident memory (MiB) | 175.23 | 174.62 | 401.88 | 356.98 |
+
+The biggest avoidable build came from starting every tab chip at zero width.
+The horizontal list kept asking for more children to fill the viewport.
+Restoring full-width chips lets Flutter build just the visible range and
+cache extent. Removing the editor crossfade also makes the first workspace
+frame visible without waiting for its opacity animation.
+
+| Workload (median ms) | Before | After |
+|---|---:|---:|
+| 20 MiB UTF-8 upload, largest UI timer gap | 77.312 | 2.366 |
+| 20 MiB UTF-8 upload, elapsed through frame | 79.802 | 47.394 |
+| Rename and sort a leaf among 50,000 requests | 8.462 | 0.395 |
+| Replace 4,096 occurrences of a variable | 238.420 | 1.142 |
+| Rank 50,000 indexed labels for a common prefix | 8.777 | 2.903 |
+
+Uploads use a counting adapter, five rounds per build, with no real network.
+Offloading UTF-8 encoding prioritizes responsiveness over total latency.
+A [prior run](../tool/performance/workspace-pilot-macos.json) before the
+collection sort marker change showed a similar drop in UI gaps (61.1 to
+3.4 ms) but a longer overall upload (64.5 to 79.0 ms). The elapsed times
+include the next frame and varied between runs. Do not infer a network
+throughput gain. In that run the empty workspace was nearly unchanged
+(371 to 368 ms), while the 500-tab workspace went from 517 to 399 ms.
+
+The last three rows are standalone AOT algorithms with 21 samples each.
+They exclude rendering, spawning workers, transferring input and persistence.
+
+### Limits and next measurements
+
+- The empty workspace still spends most of the launch before Dart entry.
+  Trace native loader, plugin registration and engine initialization separately
+  before attributing a change in this interval to Dart code.
+- The synthetic sandbox skips production path lookup, automatic updates and
+  real workspace bookmarks. Measure cold filesystems, slow volumes and real
+  network uploads separately. Timer gaps include OS scheduling, AppKit
+  activation and frame waits. A gap alone cannot identify a busy function.
+- [Flutter isolates](https://docs.flutter.dev/perf/isolates) provide parallel
+  execution on native targets. Web `compute` shares the UI event loop.
+  [Sending mutable data](https://api.dart.dev/dart-isolate/SendPort/send.html)
+  can cost time proportional to the object graph. Keep port messages small
+  and profile large imports, search catalogs and variable indexes separately.
+
 ## Timeline instrumentation
 
 Key pipeline spans are wrapped with `dart:developer` Timeline events (see
@@ -16,7 +88,7 @@ Current spans:
 | Event | Where | What it covers |
 |---|---|---|
 | `startup.settings` | `main` | minimum persisted appearance before first frame |
-| `startup.services` | `main` | feature stores, migrations, DI and workspace bookmark after first frame |
+| `startup.services` | `main` | feature stores, migrations, DI and workspace bookmark alongside the first frame |
 | `send.request` | `SendRequestUseCase` | URL/auth/body assembly + the network round-trip |
 | `send.recordHistory` | `SendRequestUseCase` | best-effort history write |
 | `tabs.putTab` | `TabsBloc._flushDirtyTabs` | debounced incremental tab persistence |
@@ -39,15 +111,17 @@ Events** for the spans above:
    Frames coalesce (~1 emission per 16 ms window); the live panel should scroll
    without dropping frames.
 3. **Cold start** — relaunch with real data (large `tabs.hive` / `history.hive`).
-   Only settings open before the loading window; other Hive boxes open after
-   the first frame in the native storage worker. Cookies hydrate before request controls are exposed. QuickJS loads lazily on the
+   Only settings gate the loading window. The native storage worker opens
+   feature boxes alongside the first frame. Cookies hydrate before request
+   controls are exposed. QuickJS loads lazily on the
    first nonempty script.
 4. **Rapid edits** — create/rename/move collections, edit environments, trigger
    `Set-Cookie` responses. Environments/cookies persist per-key (no whole-list
    rewrite); collections persist immediately; workspace mirror writes are debounced.
 5. **Splitter drag + search typing** — dragging the split divider relayouts the
-   panes without rebuilding the editors; search fields are debounced (~220 ms)
-   and only the results list rebuilds.
+   panes without rebuilding the editors. The command palette filters small
+   catalogs immediately and ranks large searches after a 40 ms pause in a
+   worker. Only labels and ranked positions cross the isolate boundary.
 
 If a scenario shows a UI-isolate stall, capture the offending Timeline span and
 open an issue with the trace.

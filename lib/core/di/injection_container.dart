@@ -1,6 +1,6 @@
 // GetIt (`sl`) bootstrap: registers every feature's blocs/usecases/repos and
 // data sources. initSettings opens only settings; initServices starts the
-// feature-storage owner isolate after the first frame. init composes both for
+// storage isolate alongside the first frame. init composes both for
 // test harnesses and returns the SettingsEntity for main(). Hive adapters are
 // registered idempotently by hive_adapters.dart in each owning isolate.
 //
@@ -129,7 +129,7 @@ Future<SettingsEntity> initSettings({String? storageDirectoryOverride}) async {
   return box.get('current')?.toEntity() ?? const SettingsEntity();
 }
 
-/// Completes startup after the themed first frame. Call once after
+/// Completes startup alongside the themed first frame. Call once after
 /// [initSettings]; consumers must wait for completion before accessing DI.
 Future<void> initServices(SettingsEntity initialSettings) async {
   final storage = await openStorageConnection(
@@ -141,15 +141,19 @@ Future<void> initServices(SettingsEntity initialSettings) async {
       dispose: (connection) => connection.close(),
     )
     ..registerSingleton<BackupRepository>(BackupRepositoryImpl(storage));
-  await _registerEditorLibrary(storage);
   _registerSettings(initialSettings);
   _registerHistory(storage);
   _registerCollections(storage);
-  await _registerEnvironments(storage);
   _registerScripting(storage);
-  await _registerTabs(storage);
   _registerShell();
-  await _registerNetwork(storage, initialSettings);
+  // Queue independent reads together. The storage owner preserves FIFO,
+  // and no lazy service is consumed until all snapshots are installed.
+  await Future.wait([
+    _registerEditorLibrary(storage),
+    _registerEnvironments(storage),
+    _registerTabs(storage),
+    _registerNetwork(storage, initialSettings),
+  ]);
 }
 
 Future<void> _registerEditorLibrary(StorageConnection storage) async {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -27,6 +28,7 @@ class _ScriptedAdapter implements HttpClientAdapter {
   new(this.hops);
   final List<_Hop> hops;
   final List<RequestOptions> requests = [];
+  final uploads = <List<Uint8List>>[];
   int _i = 0;
 
   @override
@@ -36,6 +38,7 @@ class _ScriptedAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    uploads.add(await requestStream?.toList() ?? []);
     final hop = hops[_i < hops.length ? _i : hops.length - 1];
     _i++;
     final headers = <String, List<String>>{
@@ -86,6 +89,81 @@ String? _headerValue(RequestOptions options, String name) {
 }
 
 void main() {
+  test('large UTF-8 uploads replay on 307, then drop on 303', () async {
+    final h = _harness([
+      _Hop(307, location: '/repeat'),
+      _Hop(303, location: '/done'),
+      _Hop(200),
+    ]);
+    final text = 'ação🚀' * 24000;
+    final trace = RequestInspection();
+    await h.svc.request(
+      url: 'https://api.dev/start',
+      method: 'POST',
+      headers: {'Content-Type': 'text/plain', 'Content-Length': '1'},
+      data: text,
+      cancelHandle: NetworkCancelHandle()..inspection = trace,
+    );
+    final bytes = utf8.encode(text);
+    for (final i in [0, 1]) {
+      final chunks = h.adapter.uploads[i];
+      expect(chunks.length, greaterThan(1));
+      expect(chunks.every((c) => c.length <= 64 * 1024), isTrue);
+      expect(chunks.expand((c) => c), orderedEquals(bytes));
+      final hop = h.adapter.requests[i];
+      expect(_headerValue(hop, 'content-length'), '${bytes.length}');
+      expect(hop.contentType, 'text/plain');
+      expect(trace.hops[i].body, text.substring(0, RequestInspection.limit));
+      expect(trace.hops[i].previewOnly, isTrue);
+    }
+    expect(h.adapter.uploads.last, isEmpty);
+    expect(_headerValue(h.adapter.requests.last, 'content-length'), isNull);
+    expect(trace.hops.last.body, isEmpty);
+  });
+
+  test(
+    'binary upload preserves a non-zero view offset and inspector size',
+    () async {
+      final h = _harness([_Hop(200)]);
+      final data = Uint8List(100000)..fillRange(10, 99999, 7);
+      final trace = RequestInspection();
+      await h.svc.request(
+        url: 'https://api.dev/upload',
+        method: 'PUT',
+        data: Uint8List.sublistView(data, 10, 99999),
+        headers: {'Content-Type': 'application/octet-stream'},
+        cancelHandle: NetworkCancelHandle()..inspection = trace,
+      );
+      final bytes = h.adapter.uploads.single.expand((c) => c);
+      expect(bytes.length, 99989);
+      expect(bytes.every((v) => v == 7), isTrue);
+      expect(trace.hops.single.body, '99989 bytes');
+    },
+  );
+
+  test('cancellation while encoding never reaches the transport', () async {
+    final h = _harness([_Hop(200)]);
+    final cancel = NetworkCancelHandle();
+    final pending = h.svc.request(
+      url: 'https://api.dev/upload',
+      method: 'POST',
+      data: 'x' * 102400,
+      cancelHandle: cancel,
+    );
+    cancel.cancel();
+    await expectLater(
+      pending,
+      throwsA(
+        isA<NetworkFailure>().having(
+          (e) => e.type,
+          'type',
+          NetworkFailureType.cancelled,
+        ),
+      ),
+    );
+    expect(h.adapter.requests, isEmpty);
+  });
+
   test(
     'inspector tracks POST rewrite and cookies after interceptors',
     () async {

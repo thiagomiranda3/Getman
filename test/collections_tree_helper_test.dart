@@ -51,6 +51,31 @@ void main() {
     });
   });
 
+  test('sorting edits reuses only untouched immutable branches', () {
+    final original = CollectionsTreeHelper.sort([
+      folder('one', 'A', children: [leaf('x', 'X'), leaf('y', 'Y')]),
+      folder('two', 'B', children: [leaf('w', 'W')]),
+    ]);
+    final renamed = CollectionsTreeHelper.sort(
+      CollectionsTreeHelper.renameInTree(original, 'y', 'A'),
+    );
+    expect(renamed.last, same(original.last));
+    expect(renamed.first.children.map((n) => n.id), ['y', 'x']);
+    expect(original.first.children.last.name, 'Y');
+    final removed = CollectionsTreeHelper.removeFromTree(renamed, 'x');
+    expect(removed.last, same(original.last));
+    expect(removed.first.children.single.id, 'y');
+    final restored = CollectionsTreeHelper.sort(
+      CollectionsTreeHelper.insertIntoTree(removed, 'one', leaf('x', 'X'), 0),
+    );
+    expect(restored.last, same(original.last));
+    expect(restored.first.children.map((n) => n.id), ['y', 'x']);
+    expect(
+      CollectionsTreeHelper.removeFromTree(restored, 'missing'),
+      same(restored),
+    );
+  });
+
   group('sort', () {
     test('orders favorites first, then folders-before-leaves, alphabetical '
         'within each tier', () {
