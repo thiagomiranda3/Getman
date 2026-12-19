@@ -90,7 +90,7 @@ def verify_release(app):
             timeout=90, env={**os.environ, "GETMAN_RECOVERY": recovery})
 
 
-def pilot(root, delta, release, native, fallback, on_quit, local_kit=None):
+def pilot(root, delta, release, native, fallback, on_quit, local_kit=None, aot=False):
     app, kit = root / "getman", root / "flutter_update_kit"
     app.mkdir()
     package = root / "app.tar"
@@ -109,6 +109,14 @@ def pilot(root, delta, release, native, fallback, on_quit, local_kit=None):
     public, = [s.removeprefix("Public key: ") for s in result.stderr.decode().splitlines()
                if s.startswith("Public key: ")]
     configure(app, public)
+    if aot:
+        sys.dont_write_bytecode = True
+        from aot import prepare, build, exercise
+        prepare(app, public, replace)
+        run(app, "fvm", "flutter", "pub", "get")
+        build(app, run)
+        exercise(app, kit, seed, run)
+        return
     run(app, "fvm", "flutter", "pub", "get")
     test = "integration_test/update_pilot_test.dart"
     run(app, "fvm", "dart", "analyze", "--fatal-infos", test, "lib/pilot.dart")
@@ -132,8 +140,11 @@ if __name__ == "__main__":
     native.add_argument("--native", action="store_true", help="Install a Sparkle delta and verify tab recovery after relaunch")
     native.add_argument("--native-fallback", action="store_true", help="Fail the delta request and require a full install")
     native.add_argument("--native-quit", action="store_true", help="Install on normal quit and verify the next launch")
+    native.add_argument("--aot", action="store_true", help="Test signed code-only patches on the stock macOS engine")
     args = parser.parse_args()
+    if args.aot and (not args.local_kit or args.delta or args.release):
+        parser.error("--aot needs --local-kit and runs separately from --delta and --release")
     if sys.platform != "darwin":
         parser.error("This pilot uses the macOS runner and Sparkle")
     with tempfile.TemporaryDirectory(prefix="getman-update-") as temporary:
-        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback, args.native_quit, args.local_kit)
+        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback, args.native_quit, args.local_kit, args.aot)

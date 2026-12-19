@@ -175,6 +175,30 @@ changing the production dependency. The runner prints the commit it tests.
 Only committed changes enter the disposable checkouts. The post-readiness
 crash probe exits after mounting Getman and reporting a healthy frame.
 
+For the independent AOT experiment run
+`python3 tool/update_pilot/run.py --aot --local-kit ../flutter_update_kit`.
+This mode requires the local kit with the experimental Swift runner API.
+It skips the module and Sparkle flows. The temporary runner embeds a fresh
+AOT public key and calls `MacAOT.start()` before creating its first engine.
+All three release builds keep native build 301. Only the disposable
+`isNewerVersion` parser changes. The harness identifies the executing
+revision by which version prefixes it accepts (none, lowercase v, or
+both cases). The kit compares the release bundles and signs code-only
+patches relative to the first build. A loopback server serves the patches.
+Only the original executable runs. The pilot verifies the installed runner,
+FlutterMacOS and App hashes on every launch and checks the host signature
+at the end.
+
+The first launch edits and flushes a tab. The probe rejects a bad signature
+and a damaged payload before accepting a trial. Revision 302 exits before
+confirming. The next process must open 301, reject the consumed sequence
+and stage the retry. After 302 confirms, a failed 303 trial must return to
+302 offline. Finally the probe damages the confirmed slot and checks
+recovery to the bundled 301. Every healthy restart must recover the edited
+URL. Only the isolated pilot registers this loader. Keep the production
+runner and its installed data separate until distribution signing, library
+validation and recovery with real migrations have been tested.
+
 The default flow initializes Sparkle with automatic checks off. An in-memory
 HTTP client serves manifests and modules signed with a fresh key. The
 publisher compiles Getman's version comparison into an interpreted widget.

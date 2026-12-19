@@ -408,7 +408,7 @@ features; follow them to trace an end-to-end behavior.
 
 On macOS, `tool/update_pilot/distribution.py` prepares an opt-in Sparkle build with a pinned public key and a signed HTTPS appcast. The native gate handles both manual and startup checks. Default builds retain the browser flow.
 
-The [isolated macOS update pilot](architecture/settings-history-updates.md#isolated-flutter-update-kit-pilot-macos) lives in `tool/update_pilot/`. Run `python3 tool/update_pilot/run.py` for the signed widget flow, or add `--native` to install an AOT delta, restore the edited tab after relaunch and test whole-app rollback with the external launcher. Use `--native-quit` for install on normal exit, `--native-fallback` to test recovery from a missing delta, `--release` to check offline rollback between AOT processes or `--delta` for an archive comparison.
+The [isolated macOS update pilot](architecture/settings-history-updates.md#isolated-flutter-update-kit-pilot-macos) lives in `tool/update_pilot/`. Run `python3 tool/update_pilot/run.py` for the signed widget flow, or add `--native` to install an AOT delta, restore the edited tab after relaunch and test whole-app rollback with the external launcher. Use `--native-quit` for install on normal exit, `--native-fallback` to test recovery from a missing delta, `--release` to check offline rollback between AOT processes or `--delta` for an archive comparison. Run `--aot --local-kit ../flutter_update_kit` separately for code-only trials and offline recovery in the original macOS executable (`aot.py`, `aot.dart.in`).
 
 
 
