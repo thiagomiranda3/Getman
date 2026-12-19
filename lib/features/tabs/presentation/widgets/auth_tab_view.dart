@@ -26,6 +26,7 @@ import 'package:getman/features/tabs/domain/usecases/acquire_oauth2_token.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// AUTH tab — a fixed-field form over [HttpRequestConfigEntity.auth]. Holds its
@@ -34,7 +35,16 @@ import 'package:getman/l10n/l10n.dart';
 /// round-trip. Field values may contain `{{env vars}}`; they resolve at send
 /// time.
 class AuthTabView extends StatefulWidget {
-  const new({required this.tabId, super.key});
+  const new({required this.tabId, super.key})
+    : folderAuth = null,
+      onFolderAuth = null;
+  const new folder({
+    required this.folderAuth,
+    required this.onFolderAuth,
+    super.key,
+  }) : tabId = '';
+  final AuthConfig? folderAuth;
+  final ValueChanged<AuthConfig>? onFolderAuth;
   final String tabId;
 
   @override
@@ -91,7 +101,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   @override
   void initState() {
     super.initState();
-    final auth = _currentAuth();
+    final auth = widget.folderAuth ?? _currentAuth();
     _syncOAuth(auth.oauth2);
     _type = auth.type;
     _apiKeyLocation = auth.apiKeyLocation;
@@ -168,6 +178,10 @@ class _AuthTabViewState extends State<AuthTabView> {
   );
 
   void _emit() {
+    if (widget.onFolderAuth case final update?) {
+      update(_build());
+      return;
+    }
     final bloc = context.read<TabsBloc>();
     final current = bloc.state.tabs.byId(widget.tabId);
     if (current == null) return;
@@ -180,8 +194,9 @@ class _AuthTabViewState extends State<AuthTabView> {
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.appLayout;
-
+    if (widget.folderAuth != null) {
+      return _form(context, LayeredVariableContext.empty);
+    }
     return BlocListener<TabsBloc, TabsState>(
       listenWhen: (prev, next) => !stringMapEquality.equals(
         prev.tabs.byId(widget.tabId)?.config.auth,
@@ -202,32 +217,34 @@ class _AuthTabViewState extends State<AuthTabView> {
           _lastEmitted = null;
         });
       },
-      child: TabVariableContextBuilder(
-        tabId: widget.tabId,
-        builder: (context, varContext) => ListView(
-          padding: EdgeInsets.all(layout.pagePadding),
-          children: [
-            _label(context, context.l10n.authType),
-            SizedBox(height: layout.tabSpacing),
-            DropdownButton<AuthType>(
-              key: const ValueKey('auth_type_dropdown'),
-              value: _type,
-              isExpanded: true,
-              items: [
-                for (final t in AuthType.values)
-                  DropdownMenuItem(value: t, child: Text(_authLabel(t))),
-              ],
-              onChanged: (next) {
-                if (next == null) return;
-                setState(() => _type = next);
-                _emit();
-              },
-            ),
-            SizedBox(height: layout.sectionSpacing),
-            ..._fieldsFor(context, varContext),
+      child: TabVariableContextBuilder(tabId: widget.tabId, builder: _form),
+    );
+  }
+
+  Widget _form(BuildContext context, LayeredVariableContext varContext) {
+    final layout = context.appLayout;
+    return ListView(
+      padding: EdgeInsets.all(layout.pagePadding),
+      children: [
+        _label(context, context.l10n.authType),
+        SizedBox(height: layout.tabSpacing),
+        DropdownButton<AuthType>(
+          key: const ValueKey('auth_type_dropdown'),
+          value: _type,
+          isExpanded: true,
+          items: [
+            for (final t in AuthType.values)
+              DropdownMenuItem(value: t, child: Text(_authLabel(t))),
           ],
+          onChanged: (next) {
+            if (next == null) return;
+            setState(() => _type = next);
+            _emit();
+          },
         ),
-      ),
+        SizedBox(height: layout.sectionSpacing),
+        ..._fieldsFor(context, varContext),
+      ],
     );
   }
 
@@ -239,11 +256,14 @@ class _AuthTabViewState extends State<AuthTabView> {
       case AuthType.none:
         return [_hint(context, context.l10n.noAuthHint)];
       case AuthType.inherit:
-        // Folder-level auth doesn't exist yet, so there is nothing to
-        // inherit — saying "inherits from the parent" here caused silent
-        // 401s. Keep the option (Postman-compat on import/export) but tell
-        // the truth about what it does today.
-        return [_hint(context, context.l10n.inheritHint)];
+        if (widget.folderAuth != null) return const [];
+        final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
+        final source = tab == null
+            ? null
+            : currentFolders(context, tab).authSource;
+        if (source == null) return [_hint(context, context.l10n.inheritHint)];
+        final type = AuthConfig.fromMap(source.defaults.auth).type;
+        return [_hint(context, '${source.name} · ${_authLabel(type)}')];
       case AuthType.oauth2:
         return _oauthFields(context, varContext);
       case AuthType.bearer:
@@ -414,7 +434,7 @@ class _AuthTabViewState extends State<AuthTabView> {
         value: _basic,
       ),
       gap,
-      if (repo != null)
+      if (repo != null && widget.folderAuth == null)
         Wrap(
           spacing: context.appLayout.tabSpacing,
           runSpacing: context.appLayout.tabSpacing,

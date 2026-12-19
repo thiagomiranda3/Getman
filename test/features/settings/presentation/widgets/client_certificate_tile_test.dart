@@ -110,6 +110,40 @@ void main() {
     },
   );
 
+  testWidgets('a legacy draft requires a host and removal can be undone', (
+    tester,
+  ) async {
+    final bloc = _bloc(
+      initial: const SettingsEntity(
+        clientCertPath: '/cert.pem',
+        clientKeyPath: '/key.pem',
+      ),
+    );
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    expect(bloc.state.settings.clientCertificates, isEmpty);
+    await tester.tap(find.text('Assign host'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('name_prompt_field')),
+      'EXAMPLE.org',
+    );
+    await tester.pump();
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.settings.clientCertPath, isNull);
+    expect(
+      bloc.state.settings.clientCertificates.single.authority,
+      'example.org:443',
+    );
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    expect(bloc.state.settings.clientCertificates, isEmpty);
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    expect(find.text('example.org:443'), findsOneWidget);
+  });
+
   testWidgets('prefills the passphrase field from settings', (tester) async {
     final bloc = _bloc(
       initial: const SettingsEntity(clientCertPassphrase: 'hunter2'),

@@ -55,7 +55,11 @@ class EnvironmentResolver {
     r'$randomInt',
   };
 
-  static bool isDynamic(String name) => dynamicNames.contains(name);
+  static bool isPrompt(String name) =>
+      name.startsWith(r'$prompt:') && name.substring(8).trim().isNotEmpty;
+
+  static bool isDynamic(String name) =>
+      dynamicNames.contains(name) || isPrompt(name);
 
   /// Public accessor for a dynamic variable's freshly-generated value, or null
   /// if [name] is not a recognized dynamic variable. Each call regenerates —

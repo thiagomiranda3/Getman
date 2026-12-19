@@ -112,3 +112,14 @@ live collection forest, environments and tabs across panels. Rename
 requires confirmation, rejects collisions, migrates secret flags and
 checks that the original snapshots are still current before dispatch.
 History, examples and arbitrary JavaScript string keys stay unchanged.
+
+## One-time HTTP inputs
+
+`{{$prompt:OTP}}` is a reserved dynamic token. SendRequestUseCase collects
+unique names from the effective request after pre-request patches and asks
+through a callback injected in DI. Cancellation raises a cancelled network
+failure before dispatch. Only the repository's send map receives the values.
+Prompted calls suppress inspection, token caching and desktop cookie capture
+on every redirect. Common textual echoes are masked before the response
+reaches scripts, history and the editor. A server that transforms submitted
+values cannot be comprehensively redacted.

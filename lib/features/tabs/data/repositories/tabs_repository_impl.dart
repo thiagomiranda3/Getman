@@ -149,7 +149,7 @@ class TabsRepositoryImpl implements TabsRepository {
       );
     }
 
-    if (cancelHandle != null) {
+    if (cancelHandle != null && !cancelHandle.transientInput) {
       cancelHandle.inspection = RequestInspection(
         apiKey: EnvironmentResolver.resolve(auth.apiKeyName, envVars),
         oauth: auth.type == AuthType.oauth2,

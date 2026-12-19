@@ -99,7 +99,19 @@ tears down its live WebSocket/SSE/MCP session via
 `McpTabsClosed` — without it a closed tab's socket stayed open (and
 streaming into bloc state) until app exit.
 
-mTLS is the client-certificate trio `clientCertPath` / `clientKeyPath` / `clientCertPassphrase` on `SettingsEntity`/`NetworkConfig`. Cert config is **plain-string data** — never a `dart:io` `SecurityContext`, which is built only inside `dio_adapter_config_io.dart` (guarded with a try/catch fallback; the web stub ignores it). A cert that fails to load (moved file, wrong passphrase) falls back to a cert-less client but is **never silent**: the load is eager (at configure time, not first request), it records the top-level `lastCertificateError` (re-exported through `dio_adapter_config.dart`; always null on web), and `configureHttpAdapter`/`buildConfiguredHttpClient` accept an optional `onCertificateError` callback — UI wiring for the signal is still open. Proxy config lives on `NetworkConfig` and is applied the same way.
+The PEM certificate, key and optional passphrase fields are a local draft.
+**Assign host** moves the draft into `clientCertificates`. Existing installations
+keep their file choices and must assign a host before using mTLS. The identity
+matches only HTTPS and WSS at that exact host and port (443 if omitted).
+Changing the bindings replaces the adapter and closes old connection pools.
+
+`_DestinationAdapter` in `dio_adapter_config_io.dart` selects a separate pool
+per identity or the certificate-free pool. Each HTTP hop selects again.
+For a matching destination the first connection must load the PEM files
+successfully before dialing. Automatic redirects are disabled when bindings
+exist to prevent a shared TLS context from following to an unrelated origin.
+Only NetworkService follows redirects manually. SSE, MCP and WebSocket upgrade
+calls must use their final URL. The web build leaves TLS to the browser.
 
 All network settings reach the live Dio via `NetworkSettingsListener.listenWhen` (`lib/features/settings/presentation/widgets/network_settings_listener.dart`), which calls `NetworkService.applyConfig` **and** `RealtimeService.applyConfig` on settings changes.
 

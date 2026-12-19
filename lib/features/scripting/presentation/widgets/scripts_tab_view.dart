@@ -8,6 +8,7 @@ import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
+import 'package:getman/core/ui/widgets/tab_folder_chain.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 import 'package:getman/features/scripting/domain/logic/script_snippets.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
@@ -223,6 +224,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final folders = watchTabFolders(context, widget.tabId);
     return BlocConsumer<TabsBloc, TabsState>(
       listenWhen: (a, b) =>
           a.tabs.byId(widget.tabId)?.config.scripts !=
@@ -237,12 +239,12 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
             const RequestScripts();
         return Column(
           children: [
-            if (!_trusted && !scripts.isEmpty)
+            if (folders.hooks.isNotEmpty || !_trusted && !scripts.isEmpty)
               Padding(
                 padding: EdgeInsets.all(context.appLayout.inputPadding),
                 child: Column(
                   children: [
-                    Text(context.l10n.scriptWarning),
+                    if (folders.hooks.isEmpty) Text(context.l10n.scriptWarning),
                     TextButton(
                       onPressed: () async {
                         final tab = _tab;
@@ -258,6 +260,16 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  Text(context.l10n.scriptWarning),
+                                  for (final layer in folders.hooks) ...[
+                                    const Divider(),
+                                    Text(
+                                      '${context.l10n.preRequest} · '
+                                      '${layer.name}',
+                                    ),
+                                    SelectableText(layer.defaults.preRequest),
+                                  ],
+                                  const Divider(),
                                   Text(context.l10n.preRequest),
                                   Text(
                                     scripts.preRequestEnabled
@@ -288,7 +300,14 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                           ),
                         );
                         if (approved == true) {
-                          await repository.trust(tab.config.id, scripts);
+                          await repository.trust(
+                            tab.config.id,
+                            folders.approval(scripts),
+                          );
+                          if (folders.hooks.isNotEmpty) {
+                            if (mounted) setState(() {});
+                            return;
+                          }
                           if (mounted) {
                             // Explicit review replaces any earlier failed
                             // automatic approval for this exact snapshot.
@@ -301,7 +320,22 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                           }
                         }
                       },
-                      child: Text(context.l10n.trustScripts),
+                      child: folders.hooks.isEmpty
+                          ? Text(context.l10n.trustScripts)
+                          : FutureBuilder<bool>(
+                              future: context
+                                  .read<ScriptTrustRepository>()
+                                  .isTrusted(
+                                    state.tabs.byId(widget.tabId)?.config.id ??
+                                        '',
+                                    folders.approval(scripts),
+                                  ),
+                              builder: (ctx, value) => Text(
+                                '${value.data == true ? "✓" : "⚠"} '
+                                '${ctx.l10n.folderScripts}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                     ),
                   ],
                 ),

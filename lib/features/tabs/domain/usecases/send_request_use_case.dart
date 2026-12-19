@@ -19,6 +19,7 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/utils/perf_trace.dart';
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 
 class SendRequestUseCase {
@@ -26,7 +27,9 @@ class SendRequestUseCase {
     required this.tabsRepository,
     required this.addToHistoryUseCase,
     required this.getSettingsUseCase,
+    this.prompt,
   });
+  final PromptInput? prompt;
   final TabsRepository tabsRepository;
   final AddToHistoryUseCase addToHistoryUseCase;
   final GetSettingsUseCase getSettingsUseCase;
@@ -41,15 +44,23 @@ class SendRequestUseCase {
     bool admitted() =>
         !(cancelHandle?.isCancelled ?? false) &&
         (canRecordHistory?.call() ?? true);
+    final inputs = await collectInputs(config, envVars, prompt, cancelHandle);
+    final handle = inputs.isEmpty
+        ? cancelHandle
+        : (cancelHandle ?? NetworkCancelHandle());
+    if (inputs.isNotEmpty) handle!.transientInput = true;
     try {
-      final response = await traceAsync(
+      final received = await traceAsync(
         'send.request',
         () => tabsRepository.sendRequest(
           config,
-          envVars: envVars,
-          cancelHandle: cancelHandle,
+          envVars: inputs.isEmpty ? envVars : {...envVars, ...inputs},
+          cancelHandle: handle,
         ),
       );
+      final response = inputs.isEmpty
+          ? received
+          : redactInputEchoes(received, inputs.values);
       await traceAsync(
         'send.recordHistory',
         () => _record(
@@ -60,10 +71,29 @@ class SendRequestUseCase {
       );
       return response;
     } on NetworkFailure catch (f) {
+      if (inputs.isNotEmpty) {
+        throw NetworkFailure(
+          'One-time input request failed',
+          type: f.type,
+          statusCode: f.statusCode,
+        );
+      }
       if (f.type != NetworkFailureType.cancelled) {
         await _record(historyConfig ?? config, failure: f, admitted: admitted);
       }
       rethrow;
+    } on Object {
+      if (inputs.isEmpty) rethrow;
+      throw const NetworkFailure(
+        'One-time input request failed',
+        type: NetworkFailureType.unknown,
+      );
+    } finally {
+      if (inputs.isNotEmpty) {
+        handle!
+          ..inspection = null
+          ..transientInput = false;
+      }
     }
   }
 

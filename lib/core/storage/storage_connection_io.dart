@@ -15,7 +15,10 @@ import 'package:hive_ce/hive.dart';
 
 final _activeDirectories = <String>{};
 
-Future<StorageConnection> openStorageConnection(String? settingsPath) async {
+Future<StorageConnection> openStorageConnection(
+  String? settingsPath, {
+  List<int>? vaultKey,
+}) async {
   if (settingsPath == null) throw StateError('Missing native storage path');
   if (StorageBackend.boxNames.any(Hive.isBoxOpen)) {
     throw StateError('Feature boxes must be closed on the UI isolate');
@@ -26,7 +29,7 @@ Future<StorageConnection> openStorageConnection(String? settingsPath) async {
   }
   final client = _IsolateStorageConnection(path);
   try {
-    await client.start();
+    await client.start(vaultKey);
     return client;
   } on Object {
     client.dispose();
@@ -47,11 +50,11 @@ class _IsolateStorageConnection extends StorageConnection {
   bool _disposed = false;
   Future<void>? _closing;
 
-  Future<void> start() async {
+  Future<void> start(List<int>? vaultKey) async {
     _responses.listen(_onResponse);
     _isolate = await Isolate.spawn(
       _storageMain,
-      (path, _responses.sendPort),
+      (path, _responses.sendPort, vaultKey),
       onError: _responses.sendPort,
       onExit: _responses.sendPort,
       debugName: 'getman.storage',
@@ -183,15 +186,15 @@ class _IsolateStorageConnection extends StorageConnection {
   }
 }
 
-Future<void> _storageMain((String, SendPort) boot) async {
-  final (path, replies) = boot;
+Future<void> _storageMain((String, SendPort, List<int>?) boot) async {
+  final (path, replies, vaultKey) = boot;
   // This isolate is the sole owner of feature boxes. UI ownership is checked
   // before spawn, and a second owner for the directory is rejected. Hive's
   // name-based warning cannot recognize this RPC owner. Keep other warnings.
   HiveLogger.unsafeIsolateWarning = false;
   _enableNativeChecksums();
   Hive.init(path);
-  final backend = StorageBackend();
+  final backend = StorageBackend(vaultKey: vaultKey);
   await backend.open();
   final commands = ReceivePort();
   final subscriptions = <int, StreamSubscription<Object?>>{};

@@ -11,6 +11,7 @@ import 'package:getman/core/storage/backup_codec.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/collections/data/datasources/collections_local_data_source.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/data/repositories/collections_repository_impl.dart';
@@ -41,6 +42,8 @@ import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:hive_ce/hive.dart';
 
 class StorageBackend {
+  new({this.vaultKey});
+  final List<int>? vaultKey;
   final List<Box<dynamic>> _boxes = [];
   Future<void>? _session;
 
@@ -52,7 +55,7 @@ class StorageBackend {
   }
 
   Future<Box<T>> _open<T>(String name) async {
-    final box = await Hive.openBox<T>(name);
+    final box = await openLocalBox<T>(name, vaultKey);
     _boxes.add(box);
     return box;
   }
@@ -175,22 +178,22 @@ class StorageBackend {
         return null;
       case StorageOperation.collectionLibraryGet:
         return BackupCodec.decodeLibrary(
-          Hive.box<dynamic>(HiveBoxes.tabsMeta).get(BackupCodec.collectionKey)
+          localBox<dynamic>(HiveBoxes.tabsMeta).get(BackupCodec.collectionKey)
               as String?,
         );
       case StorageOperation.collectionLibraryPut:
-        await Hive.box<dynamic>(HiveBoxes.tabsMeta).put(
+        await localBox<dynamic>(HiveBoxes.tabsMeta).put(
           BackupCodec.collectionKey,
           BackupCodec.encodeLibrary(args! as CollectionLibrary),
         );
         return null;
       case StorageOperation.libraryGet:
         return EditorLibraryCodec.decode(
-          Hive.box<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1')
+          localBox<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1')
               as String?,
         );
       case StorageOperation.libraryPut:
-        await Hive.box<dynamic>(HiveBoxes.tabsMeta).put(
+        await localBox<dynamic>(HiveBoxes.tabsMeta).put(
           'editor_library_v1',
           EditorLibraryCodec.encode(args! as EditorLibrary),
         );

@@ -4,6 +4,7 @@
 // preserving insertion order as the initial tab order.
 import 'package:getman/core/error/exceptions.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -27,7 +28,7 @@ class TabsLocalDataSourceImpl implements TabsLocalDataSource {
 
   Box<HttpRequestTabModel> _box() =>
       Hive.box<HttpRequestTabModel>(HiveBoxes.tabs);
-  Box<dynamic> _metaBox() => Hive.box(HiveBoxes.tabsMeta);
+  Box<dynamic> _metaBox() => localBox(HiveBoxes.tabsMeta);
 
   @override
   Future<List<HttpRequestTabModel>> getTabs() async {

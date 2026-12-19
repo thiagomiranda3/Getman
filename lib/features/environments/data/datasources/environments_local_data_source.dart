@@ -5,6 +5,7 @@
 
 import 'package:getman/core/error/exceptions.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/environments/data/models/environment_model.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
@@ -32,7 +33,7 @@ abstract class EnvironmentsLocalDataSource {
 
 class EnvironmentsLocalDataSourceImpl implements EnvironmentsLocalDataSource {
   static Box<EnvironmentModel> _box() =>
-      Hive.box<EnvironmentModel>(HiveBoxes.environments);
+      localBox<EnvironmentModel>(HiveBoxes.environments);
 
   @override
   Stream<void> watchChanges() => Stream<void>.multi((controller) {

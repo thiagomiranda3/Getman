@@ -62,6 +62,23 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     on<DeleteNode>(_onDeleteNode);
     on<RenameNode>(_onRenameNode);
     on<UpdateNodeDescription>(_onUpdateNodeDescription);
+    on<UpdateFolderDefaults>((event, emit) {
+      if (CollectionsTreeHelper.findNode(
+            state.collections,
+            event.id,
+          )?.isFolder !=
+          true) {
+        return Future<void>.value();
+      }
+      return _commit(
+        emit,
+        CollectionsTreeHelper.setFolderDefaults(
+          state.collections,
+          event.id,
+          event.defaults,
+        ),
+      );
+    });
     on<UpdateNodeVariables>(_onUpdateNodeVariables);
     on<ToggleFavorite>(_onToggleFavorite);
     on<SaveExampleToNode>(_onSaveExampleToNode);
@@ -70,6 +87,15 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     on<RestoreNodeSubtree>(_onRestoreNodeSubtree);
     on<RestoreExample>(_onRestoreExample);
     on<MoveNode>(_onMoveNode);
+    on<ApplyOpenApiSync>((event, emit) async {
+      if (!state.collections.any((n) => identical(n, event.original))) return;
+      final links = {...state.library.operations, ...event.updated}
+        ..removeWhere((id, _) => event.detached.contains(id));
+      await _commitNow(emit, [
+        for (final n in state.collections)
+          if (n.id == event.original.id) event.next else n,
+      ], operations: links);
+    });
     on<ImportCollections>(_onImportCollections);
     on<ReplaceCollections>(_onReplaceCollections);
   }
@@ -222,9 +248,25 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   /// where waiting out the debounce window would risk losing a large change.
   Future<void> _commitNow(
     Emitter<CollectionsState> emit,
-    List<CollectionNodeEntity> next,
-  ) async {
-    emit(state.copyWith(collections: CollectionsTreeHelper.sort(next)));
+    List<CollectionNodeEntity> next, {
+    Map<String, String>? operations,
+    Map<String, int>? sourceOrder,
+  }) async {
+    emit(
+      state.copyWith(
+        collections: CollectionsTreeHelper.sort(next),
+        library: operations == null && sourceOrder == null
+            ? state.library
+            : state.library.copyWith(
+                operations: operations == null
+                    ? null
+                    : Map.unmodifiable(operations),
+                sourceOrder: sourceOrder == null
+                    ? null
+                    : Map.unmodifiable(sourceOrder),
+              ),
+      ),
+    );
     _pendingSave = true;
     await _flush();
   }
@@ -528,7 +570,16 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     Emitter<CollectionsState> emit,
   ) {
     if (event.rootNodes.isEmpty) return Future.value();
-    return _commitNow(emit, [...state.collections, ...event.rootNodes]);
+    return _commitNow(
+      emit,
+      [...state.collections, ...event.rootNodes],
+      sourceOrder: event.sourceOrder.isEmpty
+          ? null
+          : {...state.library.sourceOrder, ...event.sourceOrder},
+      operations: event.operations.isEmpty
+          ? null
+          : {...state.library.operations, ...event.operations},
+    );
   }
 
   Future<void> _onReplaceCollections(

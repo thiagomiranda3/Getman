@@ -37,6 +37,7 @@ import 'dart:convert';
 
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/query_param_entity.dart';
@@ -86,6 +87,7 @@ class PostmanCollectionMapper {
           'description': rootDescription,
       },
       'item': items,
+      if (rootNode.isFolder) ..._folderToPostman(rootNode.folderDefaults),
     };
     if (rootNode.isFolder && rootNode.variables.isNotEmpty) {
       collection['variable'] = _variablesToPostman(
@@ -136,6 +138,7 @@ class PostmanCollectionMapper {
     return CollectionNodeEntity(
       id: _uuid.v4(),
       name: name,
+      folderDefaults: _folderFromPostman(parsed),
       description: _parseDescription(info['description']),
       children: children,
       variables: vars.variables,

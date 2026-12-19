@@ -215,6 +215,14 @@ class FolderNodeDiff {
       after?.variables ?? const {},
     );
 
+    if (before?.folderDefaults != after?.folderDefaults &&
+        (before?.folderDefaults.isEmpty == false ||
+            after?.folderDefaults.isEmpty == false)) {
+      out.add(
+        const FieldChange(field: 'folder defaults', kind: ChangeKind.changed),
+      );
+    }
+
     final beforeOrder =
         before?.children.map((c) => c.name).toList() ?? const [];
     final afterOrder = after?.children.map((c) => c.name).toList() ?? const [];

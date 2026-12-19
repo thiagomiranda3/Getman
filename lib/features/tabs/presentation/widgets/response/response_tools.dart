@@ -11,7 +11,9 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/response_diff_view.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/core/utils/openapi/response_contract.dart';
 import 'package:getman/core/utils/response_diff_builder.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/usecases/compare_baseline.dart';
@@ -86,6 +88,54 @@ class _ResponseToolsState extends State<ResponseTools> {
       if (mounted) await _load();
     } on Object {
       if (mounted) showAppSnackBar(context, context.l10n.journalError);
+    }
+  }
+
+  Future<void> _contract(String baseline, HttpResponseEntity response) async {
+    final s = context.l10n;
+    final generation = _generation;
+    final media =
+        response.headers.entries
+            .where((h) => h.key.toLowerCase() == 'content-type')
+            .firstOrNull
+            ?.value ??
+        '';
+    try {
+      final report = await compute(checkContract, (
+        baseline: baseline,
+        status: response.statusCode,
+        media: media,
+        body: response.body,
+      ));
+      if (!mounted || generation != _generation) return;
+      await showResponsiveDialog<void>(
+        context,
+        builder: (dialog) => ResponsiveDialogScaffold(
+          title: Text(s.migrationCheck),
+          content: SizedBox(
+            width: dialog.appLayout.dialogWidth,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                [
+                  if (report.issues.isEmpty && report.unchecked.isEmpty)
+                    s.migrationMatch,
+                  ...report.issues,
+                  if (report.unchecked.isNotEmpty) s.migrationUnchecked,
+                  ...report.unchecked,
+                ].join('\n'),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(s.close),
+            ),
+          ],
+        ),
+      );
+    } on Object {
+      if (mounted) showAppSnackBar(context, s.migrationUnchecked);
     }
   }
 
@@ -222,6 +272,9 @@ class _ResponseToolsState extends State<ResponseTools> {
     final tab = widget.tab;
     if (tab.isSending || tab.response == null) return const SizedBox.shrink();
     final s = context.l10n;
+    final operation = context.select<CollectionsBloc?, String?>(
+      (bloc) => bloc?.state.library.operations[tab.collectionNodeId],
+    );
     final changed = _report?.changed;
     final hint = changed == null
         ? s.baselineTitle
@@ -230,6 +283,16 @@ class _ResponseToolsState extends State<ResponseTools> {
         : s.baselineMatch;
     return Wrap(
       children: [
+        if (operation != null)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: s.migrationCheck,
+            onPressed: () => unawaited(_contract(operation, tab.response!)),
+            icon: Icon(
+              Icons.fact_check_outlined,
+              size: context.appLayout.iconSize,
+            ),
+          ),
         if (tab.viewedHistoryEntryId == null &&
             (tab.inspection?.hops.isNotEmpty ?? false))
           IconButton(

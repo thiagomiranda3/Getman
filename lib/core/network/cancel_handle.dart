@@ -15,6 +15,9 @@ import 'package:getman/core/network/request_inspection.dart';
 class NetworkCancelHandle {
   /// Set by the HTTP repository only after the OAuth exchange completes.
   RequestInspection? inspection;
+
+  /// Prompted sends must never populate persistent cookie or token caches.
+  bool transientInput = false;
   bool _cancelled = false;
   String _reason = 'Cancelled';
   void Function(String reason)? _onCancel;

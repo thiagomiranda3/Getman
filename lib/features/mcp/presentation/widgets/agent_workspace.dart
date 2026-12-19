@@ -157,7 +157,7 @@ class EditorWorkspace implements AgentWorkspace {
     ScriptVariableSnapshot variables,
   ) async {
     final issues = await compute(checkRequest, (
-      request: tab.config,
+      request: variables.folders.apply(tab.config),
       variables: variables.resolved,
     ));
     return {for (final e in issues.entries) e.key.name: e.value.length};

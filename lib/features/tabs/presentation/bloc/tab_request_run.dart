@@ -57,11 +57,15 @@ class TabRequestRun {
       );
       final pipeline = execute;
       if (pipeline != null) return await _runScripts(pipeline, tab);
-      if (tab.config.scripts.hasEnabledScripts) {
+      if (tab.config.scripts.hasEnabledScripts ||
+          (event.variables?.folders.hooks.isNotEmpty ?? false)) {
         throw StateError('Script pipeline is unavailable');
       }
+      final effective =
+          event.variables?.folders.apply(tab.config) ?? tab.config;
       final response = await send(
-        config: tab.config,
+        config: effective,
+        historyConfig: identical(effective, tab.config) ? null : tab.config,
         canRecordHistory: tab.playground == null ? null : () => false,
         envVars: event.envVars,
         cancelHandle: _handle,

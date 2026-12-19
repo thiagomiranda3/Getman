@@ -4,6 +4,7 @@
 // (the undo side of DeleteNode/DeleteExample). Identity-addressed by node id
 // (id/nodeId), not position.
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
@@ -12,6 +13,14 @@ abstract class CollectionsEvent extends Equatable {
   const new();
   @override
   List<Object?> get props => [];
+}
+
+class UpdateFolderDefaults extends CollectionsEvent {
+  const new(this.id, this.defaults);
+  final String id;
+  final FolderDefaults defaults;
+  @override
+  List<Object> get props => [id, defaults];
 }
 
 class LoadCollections extends CollectionsEvent {
@@ -130,10 +139,26 @@ class MoveNode extends CollectionsEvent {
 }
 
 class ImportCollections extends CollectionsEvent {
-  const new(this.rootNodes);
+  const new(
+    this.rootNodes, {
+    this.operations = const {},
+    this.sourceOrder = const {},
+  });
+  final Map<String, String> operations;
+  final Map<String, int> sourceOrder;
   final List<CollectionNodeEntity> rootNodes;
   @override
-  List<Object?> get props => [rootNodes];
+  List<Object?> get props => [rootNodes, operations, sourceOrder];
+}
+
+class ApplyOpenApiSync extends CollectionsEvent {
+  const new(this.original, this.next, this.updated, this.detached);
+  final CollectionNodeEntity original;
+  final CollectionNodeEntity next;
+  final Map<String, String> updated;
+  final Set<String> detached;
+  @override
+  List<Object?> get props => [original, next, updated, detached];
 }
 
 /// Replaces the entire collection tree (used when opening a workspace folder).

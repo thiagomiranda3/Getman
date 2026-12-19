@@ -7,6 +7,10 @@
 // client for web_socket_connector_io.dart, so wss:// handshakes honor the
 // exact settings plain https:// requests do.
 //
+// Destination bindings use a separate pool per identity and fail closed
+// before connecting if a matching PEM cannot be read. Legacy unscoped
+// helpers below are retained for direct callers only. Getman passes only
+// scoped credentials into the network services.
 // Gotchas: this is the ONLY place a dart:io SecurityContext gets built —
 // core/network/network_config.dart deliberately keeps the cert trio as
 // plain strings so no other file needs dart:io. Cert/key loading is
@@ -21,9 +25,11 @@
 
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 
 /// The failure message of the most recent client-certificate load attempt,
 /// or null when it succeeded (or no certificate was configured). Updated by
@@ -46,12 +52,23 @@ String? _lastCertificateError;
 void configureHttpAdapter(
   Dio dio, {
   required bool verifySsl,
+  List<ClientCertificate> clientCertificates = const [],
   String? proxyUrl,
   String? clientCertPath,
   String? clientKeyPath,
   String? clientCertPassphrase,
   void Function(String message)? onCertificateError,
 }) {
+  if (clientCertificates.isNotEmpty) {
+    _lastCertificateError = null;
+    dio.httpClientAdapter = _DestinationAdapter(
+      clientCertificates,
+      verifySsl,
+      proxyUrl,
+      onCertificateError,
+    );
+    return;
+  }
   // Loaded once per configure (not per createHttpClient call) so a broken
   // cert is reported the moment the config is applied.
   final context = _loadClientSecurityContext(
@@ -145,7 +162,82 @@ SecurityContext? _loadClientSecurityContext({
     final message = 'Client certificate load failed: $e';
     _lastCertificateError = message;
     onCertificateError?.call(message);
-    debugPrint('$message (falling back to a certificate-less client)');
+    debugPrint(message);
     return null;
   }
+}
+
+/// Keep connections isolated per identity. A native automatic redirect
+/// would reuse the original SecurityContext at the target. NetworkService
+/// follows redirects itself so every hop passes through fetch again.
+class _DestinationAdapter implements HttpClientAdapter {
+  new(this.identities, this.verifySsl, this.proxyUrl, this.onError);
+  final List<ClientCertificate> identities;
+  final bool verifySsl;
+  final String? proxyUrl;
+  final void Function(String)? onError;
+  final _adapters = <ClientCertificate?, IOHttpClientAdapter>{};
+  bool _closed = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (_closed) throw StateError('Adapter closed');
+    final identity = identities.firstWhereOrNull((c) => c.matches(options.uri));
+    final adapter = _adapters.putIfAbsent(
+      identity,
+      () => IOHttpClientAdapter(
+        createHttpClient: () => identity == null
+            ? _httpClientWith(verifySsl: verifySsl, proxyUrl: proxyUrl)
+            : buildScopedClient(
+                identity,
+                verifySsl: verifySsl,
+                proxyUrl: proxyUrl,
+                onError: onError,
+              ),
+      ),
+    );
+    options.followRedirects = false;
+    return await adapter.fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) {
+    _closed = true;
+    for (final adapter in _adapters.values) {
+      adapter.close(force: force);
+    }
+    _adapters.clear();
+  }
+}
+
+/// A matching binding is mandatory. Never silently downgrade to unauthenticated
+/// transport if its PEM files are malformed or unavailable.
+HttpClient buildScopedClient(
+  ClientCertificate identity, {
+  required bool verifySsl,
+  String? proxyUrl,
+  Duration? timeout,
+  void Function(String)? onError,
+}) {
+  final context = _loadClientSecurityContext(
+    clientCertPath: identity.certificate,
+    clientKeyPath: identity.privateKey,
+    clientCertPassphrase: identity.passphrase,
+    onCertificateError: onError,
+  );
+  if (context == null) {
+    throw TlsException(
+      'Client certificate load failed for ${identity.authority}',
+    );
+  }
+  return _httpClientWith(
+    context: context,
+    verifySsl: verifySsl,
+    proxyUrl: proxyUrl,
+    connectionTimeout: timeout,
+  );
 }

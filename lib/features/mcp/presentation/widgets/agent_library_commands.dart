@@ -58,10 +58,11 @@ extension _LibraryCommands on _Editor {
 
   Future<AgentJson> _export() async {
     if (action == 'postman') {
-      final text = await compute(
-        PostmanCollectionMapper.toJson,
-        node(args.require('node')),
-      );
+      final selected = node(args.require('node'));
+      if (CredentialReview.scan([selected]).isNotEmpty) {
+        throw const FormatException('Review credentials before exporting');
+      }
+      final text = await compute(PostmanCollectionMapper.toJson, selected);
       guard();
       return {'text': text};
     }
@@ -75,12 +76,12 @@ extension _LibraryCommands on _Editor {
       };
     }
     final target = CodeGenTarget.values.byName(action);
+    final snapshot = workspace.snapshot(t);
     final text = await generateRequestSnippet(
-      t.config,
+      snapshot.folders.apply(t.config),
       target,
-      variables: args['resolve'] == true
-          ? workspace.snapshot(t).resolved
-          : null,
+      inheritedScripts: snapshot.folders.hooks.isNotEmpty,
+      variables: args['resolve'] == true ? snapshot.resolved : null,
     );
     guard();
     return {'text': text};

@@ -31,6 +31,7 @@ class RequestVariableResolver {
         ? (variables: const <String, String>{}, secretKeys: const <String>{})
         : CollectionsTreeHelper.collectVariables(collections, collectionNodeId);
     return ScriptVariableSnapshot(
+      folders: CollectionsTreeHelper.folderChain(collections, collectionNodeId),
       environmentId: environment?.id,
       environmentVariables: environment?.variables ?? const {},
       collectionVariables: collection.variables,

@@ -324,6 +324,24 @@ void main() {
       },
     );
 
+    testWidgets('Folder defaults let a nested folder opt out of parent auth', (
+      tester,
+    ) async {
+      final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
+      addTearDown(bloc.close);
+      await tester.tap(find.text('FOLDER DEFAULTS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auth_type_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('NO AUTH').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+      expect(bloc.state.collections.single.folderDefaults.auth, {
+        'type': 'noauth',
+      });
+    });
+
     testWidgets('VARIABLES opens the collection variables dialog', (
       tester,
     ) async {

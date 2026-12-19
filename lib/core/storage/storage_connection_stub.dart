@@ -4,8 +4,11 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/storage/storage_backend.dart';
 import 'package:getman/core/storage/storage_connection.dart';
 
-Future<StorageConnection> openStorageConnection(String? settingsPath) async {
-  final backend = StorageBackend();
+Future<StorageConnection> openStorageConnection(
+  String? settingsPath, {
+  List<int>? vaultKey,
+}) async {
+  final backend = StorageBackend(vaultKey: vaultKey);
   await backend.open();
   return _LocalStorageConnection(backend);
 }

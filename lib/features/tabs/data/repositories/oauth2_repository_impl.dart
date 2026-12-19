@@ -61,6 +61,9 @@ class OAuth2RepositoryImpl implements OAuth2Repository {
         type: NetworkFailureType.badResponse,
       );
     }
+    if (cancelHandle?.transientInput ?? false) {
+      return (await _exchange(config, null, cancelHandle)).access;
+    }
     final key = (id: requestId, origin: target.origin, config: config);
     final previous = _tokens[key];
     if (previous != null && (previous.expiry?.isAfter(_now()) ?? true)) {

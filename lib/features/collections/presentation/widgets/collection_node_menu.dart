@@ -19,12 +19,15 @@ import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/folder_defaults_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -120,6 +123,12 @@ List<PopupMenuEntry<String>> _menuItems(
       ),
       actionMenuItem(
         context,
+        'folder_defaults',
+        strings.folderDefaults,
+        Icons.tune,
+      ),
+      actionMenuItem(
+        context,
         'add_subfolder',
         strings.addSubfolder,
         Icons.create_new_folder_outlined,
@@ -162,6 +171,8 @@ void _handleSelection(
       _showRenameDialog(context, node);
     case 'describe':
       _showDescriptionDialog(context, node);
+    case 'folder_defaults':
+      unawaited(showFolderDefaults(context, node));
     case 'variables':
       unawaited(CollectionVariablesDialog.show(context, node));
     case 'delete':
@@ -271,6 +282,9 @@ void _showAddSubfolderDialog(BuildContext context, CollectionNodeEntity node) {
 }
 
 Future<void> _exportNode(BuildContext context, CollectionNodeEntity node) {
+  if (CredentialReview.scan([node]).isNotEmpty) {
+    return reviewCredentials(context, [node]);
+  }
   // Capture snackbar ownership before the action sheet/menu is disposed.
   return saveJsonFileWithFeedback(
     context,

@@ -12,6 +12,7 @@ import 'package:getman/core/network/cookie_store.dart';
 /// adapter forbids setting the `Cookie` header anyway.
 class CookieInterceptor extends Interceptor {
   new(this.store);
+  static const transientKey = 'getman.transient';
   final CookieStore store;
 
   @override
@@ -34,7 +35,7 @@ class CookieInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    if (!kIsWeb) {
+    if (!kIsWeb && response.requestOptions.extra[transientKey] != true) {
       final setCookie = response.headers.map['set-cookie'];
       if (setCookie != null && setCookie.isNotEmpty) {
         store.storeFromSetCookie(

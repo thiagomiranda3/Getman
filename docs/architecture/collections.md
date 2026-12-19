@@ -47,6 +47,23 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 
 `collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive stays the source of truth during a session: opening a workspace imports disk → Hive once (`read`), then every mutation debounces a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
 
+## Folder defaults
+
+`UpdateFolderDefaults` commits one draft to a folder. The defaults payload
+holds HTTP auth, headers and a pre-request source. It travels once per folder
+in `.folder.json` as `defaults`. Git review masks the block and conflict
+resolution picks a whole side if both branches changed it. Postman v2.1 uses
+native auth and an inert `x-getman-defaults` extension for headers and hooks.
+
+`CollectionsTreeHelper.folderChain` captures the linked tab's ancestor chain.
+`ScriptVariableSnapshot.folders` freezes it for send. `FolderChain.apply`
+overlays templates on a transient copy before scripts, serialization, preflight
+and code generation. Request headers (including disabled ones) override folder
+headers by case-insensitive name. Folder headers exclude Authorization.
+A request must explicitly select inheritance. Empty request auth disables it.
+Empty folder auth inherits and `noauth` blocks the walk. Omitted Postman auth
+inherits, explicit Postman `noauth` stays public.
+
 ## Script sharing
 
 Workspace request JSON stores a nonempty `request.scripts` primitive bundle
@@ -61,8 +78,9 @@ preflights every collection, folder and request before constructing the tree.
 Empty event placeholders (including `script.exec: [""]` and whitespace-only
 sources) are ignored. Actual external script code, source references and
 malformed events abort the entire import with `Postman scripts are not supported`
-and the offending item path. The import UI therefore dispatches
-no partial collection. Code generation and API-doc export omit scripts and
+and the offending item path. Strict batch import rejects that file. The opt-in
+review path strips well-formed foreign hooks from an in-memory copy and
+reports all affected descendants before dispatch. Code generation and API-doc export omit scripts and
 surface `Scripts are not included in generated code`; neither evaluates source.
 
 ## Import/export processing
@@ -78,6 +96,30 @@ Postman and API-doc export mapping/serialization also run in workers; callbacks
 are top-level/static so widget contexts and services never cross the boundary.
 File export encodes once and reuses those bytes for the picker and disk write.
 Flutter web `compute` still runs on the main event loop (no Worker implied).
+
+## Migration previews and OpenAPI links
+
+`migration_preview.dart` returns fresh nodes, inactive environments and
+affected paths for one Postman, Bruno or Insomnia import. Confirmation is
+the only write point. The desktop Bruno reader scans a bounded directory
+without following links or any document-supplied paths. The local library's
+`sourceOrder` preserves imported sequence in the tree view after storage sorts
+nodes. The repository's alphabetical order still applies to unrelated nodes.
+
+`buildImport` pairs each selected OpenAPI leaf with a local operation snapshot
+in `CollectionLibrary.operations`. The snapshot includes method, path,
+operation ID, digests of generated fields and resolved response schemas.
+These records travel with local backups and stay out of Git and Postman exports.
+Re-importing links older collections as new collections. Sync compares the
+snapshot, current saved request and selected file in a worker. A changed root
+aborts apply. Selection advances only accepted snapshots, preserves changed
+local fields and detaches removed operations without deleting their requests.
+Open tabs stay untouched. `response_contract.dart` reports unsupported JSON
+Schema keywords and traversal limits as unchecked.
+
+On web, a link of the form `#/?openapi=<encoded HTTPS URL>` only pre-fills
+the dialog. Explicit fetch uses browser CORS with credentials omitted and
+redirects refused. Host syntax checks cannot determine DNS resolution.
 
 ## HAR and plain HTTP imports
 

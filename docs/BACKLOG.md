@@ -7,54 +7,13 @@
 > dropped (git history + `CLAUDE.md` are the record of what shipped). The
 > working agreement is at the bottom.
 
-## Current state
-- Branch `dev` (pushed to `origin/dev`). `fvm flutter analyze` / `custom_lint` /
-  `bloc_lint` all 0 issues; `fvm flutter test` green (**~1263**).
-- **M8 GraphQL body type shipped** (merged from `master`, `feat/graphql-body`):
-  a `graphql` `BodyType` (wire `'graphql'`, back-compat) with a dual-pane
-  QUERY + VARIABLES (JSON) editor; send posts `{query,variables}` as
-  `application/json` with `{{var}}` resolved in both panes; invalid variables
-  surface a status-0 error response. New `graphqlVariables` field on the request
-  config (entity + Hive model typeId 1 `@HiveField(15)`; query reuses `body`).
-  Round-trips through code-gen, Postman import/export, and the git workspace
-  mirror. Spec + plan under `docs/superpowers/`.
+The [API client comparison](API_CLIENT_COMPARISON.md) records the 16
+improvements delivered from the Bruno, Postman and Insomnia review. Keep the
+original IDs reserved. Implementation details live in [CODEMAP](CODEMAP.md).
 
 ---
 
 # Open backlog (by feature type)
-
-## 🔐 Auth & Security
-
-### H5 — Folder-level auth (make INHERIT FROM PARENT real)
-- **Files**: `lib/features/collections/domain/entities/collection_node_entity.dart`
-  (no auth field today), `lib/core/domain/auth_application.dart`,
-  `lib/features/tabs/data/request_serializer.dart`, dispatch sites
-  (`url_bar.dart`, `main_screen.dart` SendRequestIntent), Postman mapper
-  (folder-level `auth` blocks are currently dropped on import), workspace
-  serializer + git-mirror parity.
-- **Problem**: `AuthType.inherit` exists and is Postman-compatible on
-  import/export, but folders can't hold auth, so it resolves to "no auth".
-  The AUTH tab hint was corrected (2026-08-18) to say so — this item is what
-  makes the option do what its name promises.
-- **Fix**: add an optional `AuthConfig` to folders (+ editor UI on folder
-  nodes), an ancestor walk at dispatch time (same shape as `collectVariables`,
-  nearest ancestor wins), import Postman folder `auth`, mirror to
-  `.folder.json`, then restore the "Inherits auth from the parent collection"
-  hint.
-- **Effort**: L. **Verify**: unit-test the ancestor walk + Postman folder-auth
-  import round-trip; widget-test the AUTH tab hint against a folder with auth.
-
----
-
-## 📦 Request & Body Types
-
-### M9 — Pre-request JavaScript scripts (implemented)
-
-QuickJS pre/post scripts, variables, JWT, named tests and console replace the
-unused Rules mechanism. See `docs/architecture/scripting.md` and the scripting
-verification record for platform coverage. No Rules migration is provided.
-
----
 
 ## 🧭 UX, Layout & Accessibility
 
@@ -92,29 +51,14 @@ verification record for platform coverage. No Rules migration is provided.
 
 ## 🪶 Lightweight & Privacy
 
-> **Strategic lens** (brainstorm, 2026-06-20): Getman wins on the things people
-> *dislike* about Postman — forced accounts, cloud-captured data, telemetry,
-> bloat — not on feature-for-feature parity. These items lean into "fast,
-> offline, no-account, yours." See also **🚫 Deferred / Non-goals**.
+> Keep everyday work fast, offline and available without an account.
+> Users choose what to share and which repository receives it.
 
-### LW1 — Encrypted-at-rest secrets (local vault)
-- **Idea**: secret env vars are masked on export today but stored **plaintext**
-  in Hive (`secretKeys` only flags them). Offer optional encryption of secret
-  *values* with a passphrase / OS keychain, so secrets at rest are never
-  readable. A strong differentiator — Postman keeps secrets in *its* cloud.
-- **Seam**: `EnvironmentModel.secretKeys` (`HiveField(3)`, typeId 4) + a crypto
-  layer at the Hive read/write boundary; a passphrase/keychain unlock on launch.
-  Send-time resolution must stay unchanged (decrypt → resolve like any var).
-- **Effort**: L. **Verify**: secrets round-trip encrypted; wrong passphrase
-  fails closed; export still masks.
-
-### LW3 — Git-native sync as a headline feature (your repo, not our cloud)
-- **Idea**: promote the existing workspace mirror into a first-class "sync
-  across machines via your own git remote," with a setup wizard + basic conflict
-  handling. The privacy-respecting answer to Postman cloud sync.
-- **Seam**: `workspace_sync_service.dart` (the git-friendly mirror already
-  exists); add remote push/pull orchestration + conflict surfacing.
-- **Effort**: M–L.
+### LW3 — First-time Git workspace setup
+- **M** · [Sync and conflict resolution already ship](architecture/git-sync.md).
+  Guide users through `workspace_settings_tile.dart` and `branch_chip.dart`.
+  Show the local folder, branch and remote before the first sync. Cancellation
+  leaves the repository untouched.
 
 ### LW4 — "What Getman stores" data inspector
 - **Idea**: a settings panel listing every local Hive box with its size/count
@@ -222,21 +166,14 @@ panel overflow and live theme switching.
 > kept lean. (A headless CI runner was considered and **declined** — see
 > **🚫 Deferred / Non-goals**.)
 
-### DW2 — `.env` import + OS-environment vars at send time
-- **Idea**: import a `.env` file into an environment; optionally resolve a new
-  `{{$env:VAR}}` dynamic var from the shell at send time.
-- **Seam**: `core/utils/environment_resolver.dart` (already resolves `{{$...}}`
-  dynamic vars) + an importer; web/no-shell falls back to verbatim.
+### DW2 — Import a .env file and opt into specific OS variables
+- **Idea**: Smart Paste already creates an environment from pasted `.env`
+  text. Reuse `smart_paste.dart` for a file picker and preview key collisions.
+- **Seam**: `core/utils/environment_resolver.dart` could also support explicit
+  desktop mappings for user-selected OS keys. Imported collections must
+  never gain implicit access to the shell environment. Flag unavailable keys
+  before sending.
 - **Effort**: S–M.
-
-### DW4 — OpenAPI drift detection
-- **Idea**: re-sync a collection imported from a spec when that spec changes;
-  flag added/removed/changed endpoints instead of a blind re-import.
-- **Seam**: `core/utils/openapi/*` (normalized model already exists) + a diff
-  over the normalized spec.
-- **Effort**: M–L. **Pairs with**: DW3 (shipped — collection→API-docs export
-  via the `ApiDoc` IR in `core/utils/apidoc/`; reuse that IR + the importer's
-  normalized model for the diff).
 
 ### DW5 — Global / scoped variables
 - **Idea**: today there are environment + collection variables; add a **global**
@@ -271,10 +208,7 @@ panel overflow and live theme switching.
 
 | ID | Feature | First useful increment |
 |---|---|---|
-| UX5 | JSONPath filter | Filter the displayed response without modifying its raw body. |
 | UX6 | Private notes | Keep local Markdown notes separate from shared request descriptions. |
-| UX8 | Contract validation | Check a response against the matching OpenAPI operation and identify mismatching paths. |
-| UX9 | OpenAPI sync | Extend DW4 with selective updates that preserve local edits. |
 
 ## Excluded from future suggestions
 

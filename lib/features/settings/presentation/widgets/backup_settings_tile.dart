@@ -12,6 +12,7 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
+import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -89,6 +90,7 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
   Widget build(BuildContext context) {
     final backups = context.read<BackupRepository?>();
     if (backups == null) return const SizedBox.shrink();
+    final vault = context.read<VaultRepository?>();
     final strings = context.l10n;
     final layout = context.appLayout;
     return Padding(
@@ -120,6 +122,44 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
             style: TextStyle(fontSize: layout.fontSizeSmall),
           ),
           SizedBox(height: layout.controlSpacing),
+          if (vault != null) ...[
+            Text(
+              strings.vaultTitle,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(
+              vault.pending
+                  ? strings.vaultPending
+                  : vault.enabled
+                  ? strings.vaultReady
+                  : strings.vaultHint,
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.lock_outline),
+              label: Text(
+                vault.enabled ? strings.vaultRotate : strings.vaultEnable,
+              ),
+              onPressed: _busy || backups.restorePending
+                  ? null
+                  : () => unawaited(
+                      _run((_) async {
+                        final password = await showResponsiveDialog<String>(
+                          context,
+                          builder: (_) => _PasswordDialog(
+                            create: true,
+                            title: vault.enabled
+                                ? strings.vaultRotate
+                                : strings.vaultEnable,
+                          ),
+                        );
+                        if (password != null && mounted) {
+                          await vault.setPassword(password);
+                        }
+                      }),
+                    ),
+            ),
+            const Divider(),
+          ],
           if (_busy) const LinearProgressIndicator(),
           Wrap(
             spacing: layout.controlSpacing,
@@ -139,7 +179,9 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
                 )
               else
                 OutlinedButton.icon(
-                  onPressed: _busy ? null : () => unawaited(_run(_restore)),
+                  onPressed: _busy || (vault?.pending ?? false)
+                      ? null
+                      : () => unawaited(_run(_restore)),
                   icon: const Icon(Icons.restore),
                   label: Text(strings.importBackup),
                 ),
@@ -152,7 +194,8 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
 }
 
 class _PasswordDialog extends StatefulWidget {
-  const new({required this.create});
+  const new({required this.create, this.title});
+  final String? title;
   final bool create;
   @override
   State<_PasswordDialog> createState() => _PasswordDialogState();
@@ -164,7 +207,9 @@ class _PasswordDialogState extends State<_PasswordDialog> {
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
-    final title = widget.create ? strings.exportBackup : strings.importBackup;
+    final title =
+        widget.title ??
+        (widget.create ? strings.exportBackup : strings.importBackup);
     final valid =
         _password.length >= 8 && (!widget.create || _password == _confirmation);
     return ResponsiveDialogScaffold(

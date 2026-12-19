@@ -364,3 +364,25 @@ Response insights use the retained tab history and the same byte counts
 as the status ribbon. The pagination navigator accepts same-origin GET
 links and selected JSON pagination conventions. Following a link creates
 a temporary Playground editor with the original variable scope.
+
+## JSONPath projection
+
+**More actions → Filter with JSONPath** opens an isolated response snapshot.
+`JsonPath.project` accepts the scalar lookup grammar plus `[*]` and `.*`.
+The output is a JSON array. Missing keys are skipped and matched nulls retained.
+Projection stops at 1,000 complete matches, 128 Ki UTF-16 units of output or
+250,000 node visits. Inputs above 8 Mi UTF-16 units and queries above 4,096
+units or 128 segments are rejected. Closing the dialog leaves the original
+editor, history and exports untouched. Singular script lookups are unchanged.
+
+## GraphQL editor assistance
+
+**GraphQL explorer → Load schema** also builds a session-only `GraphIndex`.
+`GraphEditorCubit` retains the last four tab indexes. A scope fingerprint
+includes the URL, effective auth, enabled headers and variable values. Closing
+a tab drops its schema. The query editor uses `graphql_completion.dart`
+to track parent types across nested selections and inserts plain field names.
+The warning reports the first unknown field and never blocks a send. This is
+a tolerant field scanner, with no argument type checking or fragment expansion.
+Queries above 65,536 UTF-16 units skip the scan. Editing never triggers
+introspection.

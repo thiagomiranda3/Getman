@@ -93,6 +93,9 @@ class NormalizedOperation extends Equatable {
     required this.path,
     required this.name,
     this.tag,
+    this.operationId,
+    this.responses = const {},
+    this.parameterSignature = '',
     this.queryParams = const [],
     this.headerParams = const [],
     this.body,
@@ -107,6 +110,9 @@ class NormalizedOperation extends Equatable {
   final String path;
   final String name;
   final String? tag;
+  final String? operationId;
+  final Map<String, Object?> responses;
+  final String parameterSignature;
   final List<NormalizedParam> queryParams;
   final List<NormalizedParam> headerParams;
   final NormalizedBody? body;
@@ -124,6 +130,9 @@ class NormalizedOperation extends Equatable {
     path,
     name,
     tag,
+    operationId,
+    responses,
+    parameterSignature,
     queryParams,
     headerParams,
     body,
@@ -151,14 +160,16 @@ class NormalizedAuth extends Equatable {
 class ImportResult extends Equatable {
   const new({
     required this.root,
+    this.baselines = const {},
     this.environments = const [],
     this.warnings = const [],
   });
 
   final CollectionNodeEntity root;
+  final Map<String, String> baselines;
   final List<EnvironmentEntity> environments;
   final List<String> warnings;
 
   @override
-  List<Object?> get props => [root, environments, warnings];
+  List<Object?> get props => [root, environments, warnings, baselines];
 }

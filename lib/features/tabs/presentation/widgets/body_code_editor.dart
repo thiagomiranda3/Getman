@@ -14,6 +14,7 @@ import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
 import 'package:getman/features/tabs/domain/logic/body_completion.dart';
+import 'package:getman/features/tabs/domain/logic/graphql_completion.dart';
 import 'package:getman/features/tabs/domain/logic/json_field_extractor.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
@@ -26,12 +27,14 @@ class BodyCodeEditor extends StatefulWidget {
     required this.controller,
     required this.variableContext,
     this.dictionary,
+    this.graph,
     this.findController,
     this.fieldsEnabled = true,
     super.key,
   });
   final CodeLineEditingController controller;
   final LayeredVariableContext variableContext;
+  final GraphIndex? graph;
   final BodyFieldDictionaryCubit? dictionary;
   final CodeFindController? findController;
   final bool fieldsEnabled;
@@ -58,6 +61,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   bool _refreshScheduled = false;
   bool _showOnRefresh = true;
   Rect? _caret;
+  String? _unknownField;
 
   @override
   void initState() {
@@ -68,6 +72,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
 
   void _attach() {
     _text = currentDocumentText(widget.controller);
+    _unknownField = widget.graph?.analyze(_text).unknown;
     _lines = widget.controller.codeLines;
     _counts = _fieldCounts(_text);
     _learnedRevision = _revision;
@@ -95,6 +100,10 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       _learnTimer?.cancel();
       _revision++;
       _counts = _fieldCounts(_text);
+      _target = null;
+    }
+    if (oldWidget.graph != widget.graph) {
+      _unknownField = widget.graph?.analyze(_text).unknown;
       _target = null;
     }
     if (oldWidget.variableContext != widget.variableContext) {
@@ -131,6 +140,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     if (text == _text) return;
     _target = null;
     _text = text;
+    _unknownField = widget.graph?.analyze(text).unknown;
     _revision++;
     _learnTimer?.cancel();
     _learnTimer = Timer(const Duration(milliseconds: 200), _learn);
@@ -211,14 +221,25 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       _dismiss();
       return;
     }
-    final target = detectBodyCompletion(
+    final caret = _absoluteCaret;
+    var target = detectBodyCompletion(
       _text,
-      _absoluteCaret,
+      caret,
       explicit: _explicit,
       fieldsEnabled: widget.fieldsEnabled,
     );
     final rows = <({String name, String detail})>[];
-    if (target?.kind == BodyCompletionKind.field) {
+    final graph = widget.graph;
+    final analysis =
+        graph != null && (target == null || target.replaceStart == caret)
+        ? graph.analyze(_text, caret: caret, explicit: _explicit)
+        : null;
+    if (analysis != null && analysis.suggestions.isNotEmpty) {
+      target = analysis.target;
+      rows.addAll(
+        analysis.suggestions.map((f) => (name: f.name, detail: f.type)),
+      );
+    } else if (target?.kind == BodyCompletionKind.field) {
       final query = target!.query.toLowerCase();
       final entries =
           (widget.dictionary?.state.entries ?? [])
@@ -439,7 +460,24 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(child: _editor()),
+      if (_unknownField != null)
+        Text(
+          '${context.l10n.editorUnknownField} · $_unknownField',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: context.appLayout.fontSizeSmall,
+            color: Theme.of(context).colorScheme.error,
+          ),
+        ),
+    ],
+  );
+
+  Widget _editor() => LayoutBuilder(
     builder: (context, constraints) {
       final layout = context.appLayout;
       final width = math.min(layout.sideMenuWidth, constraints.maxWidth);

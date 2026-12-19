@@ -20,8 +20,9 @@ class _RedirectChain {
 
   Future<Response<ResponseBody>> send(
     Dio client,
-    CancelToken cancelToken,
-  ) async {
+    CancelToken cancelToken, {
+    required bool transient,
+  }) async {
     final currentData = data;
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
     // Dio otherwise encodes and eagerly copies the entire upload into
@@ -73,6 +74,7 @@ class _RedirectChain {
       queryParameters: query,
       options: Options(
         method: method,
+        extra: transient ? {CookieInterceptor.transientKey: true} : null,
         headers: headers,
         responseType: ResponseType.stream,
         followRedirects: false,

@@ -65,6 +65,13 @@ bool _truthy(dynamic v) => v == true || v == 'true';
   return (variables: variables, secretKeys: secretKeys);
 }
 
+FolderDefaults _folderFromPostman(Map<dynamic, dynamic> item) {
+  final extra = FolderDefaults.fromJson(item['x-getman-defaults']);
+  if (item['auth'] == null) return extra.copyWith(auth: const {});
+  final auth = _parseAuth(item['auth']);
+  return extra.copyWith(auth: auth.isEmpty ? const {'type': 'noauth'} : auth);
+}
+
 CollectionNodeEntity _itemToNode(Map<String, dynamic> item) {
   final name = item['name']?.toString() ?? 'Untitled';
   final nestedItems = item['item'];
@@ -79,6 +86,7 @@ CollectionNodeEntity _itemToNode(Map<String, dynamic> item) {
       name: name,
       description: _parseDescription(item['description']),
       children: children,
+      folderDefaults: _folderFromPostman(item),
       variables: vars.variables,
       secretKeys: vars.secretKeys,
     );
@@ -91,7 +99,11 @@ CollectionNodeEntity _itemToNode(Map<String, dynamic> item) {
   if (request is Map) {
     config = _requestToConfig(request.cast<String, dynamic>());
   } else if (request is String) {
-    config = HttpRequestConfigEntity(id: _uuid.v4(), url: request);
+    config = HttpRequestConfigEntity(
+      id: _uuid.v4(),
+      url: request,
+      auth: const {'type': 'inherit'},
+    );
   } else {
     config = HttpRequestConfigEntity(id: _uuid.v4());
   }

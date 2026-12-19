@@ -16,6 +16,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
+import 'package:getman/core/ui/widgets/tab_folder_chain.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
@@ -108,6 +109,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
 
   @override
   Widget build(BuildContext context) {
+    final folders = watchTabFolders(context, widget.tabId);
     return TabVariableContextBuilder(
       tabId: widget.tabId,
       builder: (context, varsContext) {
@@ -118,7 +120,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
           builder: (context, state) {
             final config = state.tabs.byId(widget.tabId)?.config;
             if (config == null) return const SizedBox.shrink();
-            _scheduleRecompute(config, varsContext);
+            _scheduleRecompute(folders.apply(config), varsContext);
             final unresolved = _displayed;
             if (unresolved.isEmpty) return const SizedBox.shrink();
             return Padding(

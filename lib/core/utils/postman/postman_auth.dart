@@ -1,12 +1,11 @@
 // Translate authentication in both directions.
 part of 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 
-/// Maps the request's auth to a Postman `auth` block. `none` and `inherit`
-/// emit nothing — in Postman, no auth block means "inherit from parent",
-/// which is the closest match for both.
+/// Omitted auth inherits. The explicit noauth sentinel blocks inheritance.
 Map<String, dynamic>? _authToPostman(AuthConfig auth) {
   switch (auth.type) {
     case AuthType.none:
+      return {'type': 'noauth'};
     case AuthType.inherit:
       return null;
     case AuthType.oauth2:
@@ -46,9 +45,10 @@ Map<String, dynamic>? _authToPostman(AuthConfig auth) {
   }
 }
 
-/// Inverse of [_authToPostman]. Unknown/absent types (incl. Postman's
+/// Inverse of [_authToPostman]. Unknown types (incl. Postman's
 /// `noauth`) map to the empty map (= [AuthType.none]).
 Map<String, String> _parseAuth(dynamic auth) {
+  if (auth == null) return const {'type': 'inherit'};
   if (auth is! Map) return const {};
   String param(String section, String key) {
     final list = auth[section];

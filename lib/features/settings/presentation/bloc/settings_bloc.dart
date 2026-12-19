@@ -128,6 +128,36 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         ),
       ),
     );
+    on<BindClientCertificate>(
+      (event, emit) => _apply(emit, (s) {
+        if (s.clientCertificates.any(
+          (c) => c.authority == event.identity.authority,
+        )) {
+          return s;
+        }
+        final next = s.copyWith(
+          clientCertificates: [...s.clientCertificates, event.identity],
+        );
+        return event.undo
+            ? next
+            : next.copyWith(
+                clientCertPath: null,
+                clientKeyPath: null,
+                clientCertPassphrase: null,
+              );
+      }),
+    );
+    on<UnbindClientCertificate>(
+      (event, emit) => _apply(
+        emit,
+        (s) => s.copyWith(
+          clientCertificates: [
+            for (final cert in s.clientCertificates)
+              if (cert.authority != event.authority) cert,
+          ],
+        ),
+      ),
+    );
     // The bookmark is always set in lockstep with the path (both null on
     // disconnect), so pass it explicitly rather than via the copyWith sentinel.
     on<UpdateWorkspacePath>(

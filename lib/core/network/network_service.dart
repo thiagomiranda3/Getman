@@ -31,6 +31,7 @@ import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/content_encoding.dart';
+import 'package:getman/core/network/cookie_interceptor.dart';
 import 'package:getman/core/network/default_user_agent.dart';
 import 'package:getman/core/network/dio_adapter_config.dart';
 import 'package:getman/core/network/http_response.dart';
@@ -88,9 +89,7 @@ class NetworkService {
       dio,
       verifySsl: config.verifySsl,
       proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
+      clientCertificates: config.clientCertificates,
     );
     if (cookieInterceptor != null) dio.interceptors.add(cookieInterceptor);
     // No dio LogInterceptor: it dumps a verbose *** Request *** / *** Response ***
@@ -122,9 +121,7 @@ class NetworkService {
       _dio,
       verifySsl: config.verifySsl,
       proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
+      clientCertificates: config.clientCertificates,
     );
     // Release the replaced adapter's connections. The web stub leaves the
     // adapter untouched (no-op), so only close when it was actually swapped.
@@ -156,7 +153,11 @@ class NetworkService {
 
     try {
       while (true) {
-        final response = await chain.send(_dio, cancelToken);
+        final response = await chain.send(
+          _dio,
+          cancelToken,
+          transient: cancelHandle?.transientInput ?? false,
+        );
         final status = response.statusCode ?? 0;
         final trace = cancelHandle?.inspection;
         if (trace != null) _inspect(trace, response.requestOptions, status);

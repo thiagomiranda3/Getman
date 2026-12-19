@@ -218,6 +218,15 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Concept | File(s) |
 |---|---|
 | API docs export (OpenAPI/Markdown) | `lib/core/utils/apidoc/collection_to_api_doc.dart`, `lib/features/collections/presentation/widgets/export_api_docs_dialog.dart` |
+| Client certificates by host and port | `lib/core/domain/entities/client_certificate.dart`, `lib/core/network/dio_adapter_config_io.dart` |
+| Credential review for sharing | `lib/features/collections/domain/logic/credential_review.dart`, `lib/features/collections/presentation/widgets/credential_review_dialog.dart` |
+| GraphQL suggestions and field diagnostics | `lib/features/tabs/domain/logic/graphql_completion.dart`, `lib/features/tabs/presentation/bloc/graph_editor_cubit.dart` |
+| Import Bruno, Insomnia and Postman with review | `lib/core/utils/postman/migration_preview.dart`, `lib/features/collections/presentation/widgets/migration_dialog.dart` |
+| JSONPath projection | `lib/core/utils/json_path.dart`, `lib/features/tabs/presentation/widgets/response/json_projection_dialog.dart` |
+| Local vault | `lib/features/settings/data/repositories/local_vault.dart`, `lib/core/storage/vault_boxes.dart`, `lib/features/home/presentation/widgets/startup_gate.dart` |
+| One-time input | `lib/features/tabs/domain/logic/one_time_input.dart`, `lib/features/tabs/domain/usecases/send_request_use_case.dart` |
+| OpenAPI links, drift, selective sync and contract checks | `lib/core/utils/openapi/public_spec.dart`, `lib/core/utils/openapi/operation_sync.dart`, `lib/core/utils/openapi/response_contract.dart`, `lib/features/collections/presentation/widgets/openapi_sync_dialog.dart` |
+| Folder defaults, inherited auth, headers and pre-request scripts | `lib/core/domain/entities/folder_chain.dart`, `lib/features/collections/presentation/widgets/folder_defaults_dialog.dart`, `lib/features/tabs/domain/usecases/execute_request_use_case.dart` |
 | OAuth 2.0, client credentials, PKCE and refresh | `lib/core/domain/entities/oauth2_config.dart`, `lib/features/tabs/domain/usecases/acquire_oauth2_token.dart`, `lib/features/tabs/data/repositories/oauth2_repository_impl.dart`, `lib/core/network/oauth_callback_io.dart` |
 | Auth (bearer/basic/api-key/OAuth 2.0) | `lib/core/domain/entities/auth_config.dart`, `lib/core/domain/auth_application.dart`, `lib/features/tabs/presentation/widgets/auth_tab_view.dart` |
 | Auto-update | `lib/features/updates/presentation/update_gate.dart`, `lib/features/updates/presentation/update_decision.dart` |

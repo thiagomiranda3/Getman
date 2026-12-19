@@ -132,9 +132,7 @@ class RealtimeService {
       dio,
       verifySsl: config.verifySsl,
       proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
+      clientCertificates: config.clientCertificates,
     );
     if (cookieInterceptor != null) dio.interceptors.add(cookieInterceptor);
     _configUsedToBuild[dio] = config;
@@ -163,9 +161,7 @@ class RealtimeService {
       _dio,
       verifySsl: config.verifySsl,
       proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
+      clientCertificates: config.clientCertificates,
     );
     // Web stub leaves the adapter untouched (no-op); only close on a real swap.
     if (!identical(_dio.httpClientAdapter, old)) old.close();

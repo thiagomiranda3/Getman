@@ -56,9 +56,16 @@ ritual, animated backgrounds, and optional sound cues.
   **dynamic variables** (`{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, …)
   resolve at send time, and **collection-scoped variables** let a folder define
   vars its requests inherit (the active environment wins on conflict).
-- **Postman import / export.** Bring your existing `.json` collections in,
-  or export Getman collections to share with teammates who still use
-  Postman.
+- **Collection migration.** Import or export Postman v2.1 collections,
+  preview unsupported hooks, and import Insomnia v5 YAML or Bruno
+  OpenCollection directories (desktop). Check literal credentials before
+  mirroring a workspace or exporting to Postman.
+- **OpenAPI workflows.** Review spec changes, selectively update linked
+  requests and check JSON responses against supported schema constraints.
+- **Folder defaults.** Share HTTP auth, headers and reviewed pre-request
+  scripts. Use `{{$prompt:OTP}}` for a one-time input at send time.
+- **Optional local vault.** Encrypt collections, environments and editor
+  metadata with a passphrase. Back up your workspace before enabling it.
 - **cURL paste.** Paste a `curl https://…` command into the URL bar and
   Getman parses it into method, URL, headers, and body in one step.
 - **Authentication.** Bearer, Basic, and API-key (header or query) auth,
@@ -73,7 +80,7 @@ ritual, animated backgrounds, and optional sound cues.
   named assertions. Isolated execution has time/memory limits and a console.
   Imported scripts require local content approval before running.
 - **Rich response viewer.** Pretty / raw / **collapsible JSON tree** (copy a
-  value or copy its JSONPath), plus
+  value or copy its JSONPath), JSONPath projections, plus
   headers, cookies, test results and console. **Per-tab response time-travel** keeps
   recent responses so you can step back through them, and a **compare/diff**
   view shows exactly what changed between two responses. Copy the body or save
@@ -88,11 +95,12 @@ ritual, animated backgrounds, and optional sound cues.
   environment directly.
 - **Realtime.** WebSocket and Server-Sent Events with a live message log.
 - **Configurable networking.** Timeouts, follow-redirects (with a
-  max-redirects cap), SSL verification, HTTP proxy, and **client-certificate
-  (mTLS)** — all in Settings.
+  max-redirects cap), SSL verification, HTTP proxy, and **client certificates
+  (mTLS)** assigned to exact hosts and ports in Settings.
 - **JSON editor, not a textarea.** Request and response bodies use
   `re_editor` with syntax highlighting, a built-in find panel, and a
-  one-keystroke beautifier (Ctrl/Cmd+B).
+  one-keystroke beautifier (Ctrl/Cmd+B). Load a GraphQL schema to enable
+  field suggestions and diagnostics in the query editor.
 - **Cancel in-flight requests.** Long-running call? Hit cancel — the Dio
   client is torn down cleanly and no stale response arrives five minutes
   later.

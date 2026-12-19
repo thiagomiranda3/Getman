@@ -29,10 +29,12 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Mirrors collection changes to the on-disk workspace when one is configured,
@@ -162,6 +164,15 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
         // The common boot (disk == Hive, no external git activity) needs no
         // replace at all — skip the redundant emission + Hive write.
         if (listEquals(merged, collections.state.collections)) return;
+        // A blocked mirror left local edits that a boot import would lose.
+        // Keep both versions until the user picks a workspace again.
+        if (CredentialReview.scan(collections.state.collections).isNotEmpty) {
+          settings.add(const UpdateWorkspacePath(null));
+          if (messenger != null) {
+            showAppSnackBarVia(messenger, strings.credentialDiverged);
+          }
+          return;
+        }
         collections.add(ReplaceCollections(merged));
         // Yield one event-loop turn so the synchronous emit (and this
         // listener's own suppressed invocation for it) land while mirroring

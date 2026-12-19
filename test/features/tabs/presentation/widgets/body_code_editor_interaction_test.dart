@@ -5,6 +5,7 @@ import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
+import 'package:getman/features/tabs/domain/logic/graphql_completion.dart';
 import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_code_editor.dart';
@@ -73,6 +74,7 @@ void main() {
     WidgetTester tester, {
     String theme = 'brutalist',
     double width = 600,
+    GraphIndex? graph,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -94,6 +96,8 @@ void main() {
               child: BodyCodeEditor(
                 controller: controller,
                 dictionary: dictionary,
+                graph: graph,
+                fieldsEnabled: graph == null,
                 variableContext: LayeredVariableContext.empty,
               ),
             ),
@@ -313,5 +317,44 @@ void main() {
     await tester.tap(find.text('name').hitTestable());
     await tester.pump();
     expect(controller.text, '{"name": 42}');
+  }, variant: TargetPlatformVariant.desktop());
+  testWidgets('GraphQL completion inserts names and clears warnings', (
+    tester,
+  ) async {
+    cleanup(tester);
+    controller.text = '{}';
+    await mount(
+      tester,
+      graph: GraphIndex((
+        roots: {'Query': 'query'},
+        types: {
+          'Query': [
+            (
+              name: 'name',
+              type: 'String',
+              target: 'String',
+              args: const <String, String>{},
+              doc: '',
+            ),
+          ],
+        },
+      )),
+    );
+    controller.selection = const CodeLineSelection.collapsed(
+      index: 0,
+      offset: 1,
+    );
+    await tester.pump();
+    await _insert(tester, oldText: '{}', text: 'na', offset: 1);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Query.na'), findsOneWidget);
+    expect(find.text('name').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump();
+    expect(controller.text, '{name}');
+    expect(find.textContaining('Unknown field'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.desktop());
 }

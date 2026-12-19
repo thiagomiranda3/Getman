@@ -59,6 +59,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
+import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -68,6 +69,7 @@ import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
@@ -82,22 +84,41 @@ void main() async {
   // Disallow runtime fetching so a missing variant fails loudly in debug
   // instead of silently downloading over HTTP (jank + offline breakage).
   GoogleFonts.config.allowRuntimeFetching = false;
-  final initialSettings = await traceAsync('startup.settings', di.initSettings);
-  runApp(
-    StartupGate(
-      settings: initialSettings,
-      initialize: () => traceAsync('startup.services', () async {
-        final bookmark = initialSettings.workspaceBookmark;
-        final (_, access) = await (
-          di.initServices(initialSettings),
-          bookmark != null && WorkspaceBookmarks.supported
-              ? WorkspaceBookmarks.resolveAndAccess(bookmark)
-              : Future<WorkspaceAccessResult?>.value(),
-        ).wait;
-        final settings = await _resumeWorkspaceAccess(initialSettings, access);
-        return MyApp.forStartup(initialSettings: settings);
-      }),
-    ),
+  runApp(await prepareStartup());
+}
+
+/// Even if the vault metadata or saved settings cannot be opened, the
+/// startup gate must paint a failure instead of leaving a blank window.
+/// Never initialize storage or create a fresh key after a read failure.
+Future<StartupGate> prepareStartup({String? storageDirectoryOverride}) async {
+  late SettingsEntity initialSettings;
+  try {
+    initialSettings = await traceAsync(
+      'startup.settings',
+      () => di.initSettings(storageDirectoryOverride: storageDirectoryOverride),
+    );
+  } on Object catch (error, stack) {
+    return StartupGate(
+      settings: const SettingsEntity(),
+      initialize: () => Future<Widget>.error(error, stack),
+    );
+  }
+  final vault = di.sl<VaultRepository>();
+  return StartupGate(
+    settings: initialSettings,
+    vault: vault,
+    initialize: () => traceAsync('startup.services', () async {
+      if (vault.enabled) initialSettings = await di.unlockedSettings();
+      final bookmark = initialSettings.workspaceBookmark;
+      final (_, access) = await (
+        di.initServices(initialSettings),
+        bookmark != null && WorkspaceBookmarks.supported
+            ? WorkspaceBookmarks.resolveAndAccess(bookmark)
+            : Future<WorkspaceAccessResult?>.value(),
+      ).wait;
+      final settings = await _resumeWorkspaceAccess(initialSettings, access);
+      return MyApp.forStartup(initialSettings: settings);
+    }),
   );
 }
 
@@ -249,6 +270,10 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
+        if (di.sl.isRegistered<VaultRepository>())
+          RepositoryProvider<VaultRepository>.value(
+            value: di.sl<VaultRepository>(),
+          ),
         RepositoryProvider<BackupRepository>.value(
           value: di.sl<BackupRepository>(),
         ),
@@ -309,6 +334,7 @@ class MyApp extends StatelessWidget {
             create: (_) =>
                 _initialTabs ?? (di.sl<TabsBloc>()..add(const LoadTabs())),
           ),
+          BlocProvider(create: (_) => GraphEditorCubit()),
           BlocProvider(create: (_) => di.sl<BodyFieldDictionaryCubit>()),
           BlocProvider(
             create: (_) =>

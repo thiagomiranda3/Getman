@@ -6,6 +6,12 @@
 
 import 'dart:convert';
 
+/// A bounded list of complete matches. A JSON null is a match, while a
+/// missing path has count zero. A null result denotes an invalid expression.
+typedef JsonProjection = ({String output, int count, bool limited});
+
+enum _Segment { wildcard }
+
 /// A deliberately small JSONPath subset for no-code response extraction and
 /// assertions. Pure; never throws — a miss or a parse failure returns null.
 ///
@@ -72,13 +78,78 @@ class JsonPath {
     }
   }
 
+  /// Multi-match projection for the response viewer. Keep the scalar lookup
+  /// API unchanged. Traverse depth-first so a wide array never expands to a
+  /// second large list. Stop at a complete match, keeping output valid JSON.
+  static JsonProjection? project(({String body, String path}) input) {
+    const limit = (output: '[]', count: 0, limited: true);
+    if (input.body.length > 8 * 1024 * 1024 || input.path.length > 4096) {
+      return limit;
+    }
+    final segments = _parse(input.path, wildcards: true);
+    if (segments == null) return null;
+    if (segments.length > 128) return limit;
+    final matches = <String>[];
+    var remaining = 128 * 1024;
+    var visits = 0;
+    var limited = false;
+
+    void visit(Object? node, int at) {
+      if (++visits > 250000) {
+        limited = true;
+        return;
+      }
+      if (at == segments.length) {
+        if (matches.length == 1000) {
+          limited = true;
+          return;
+        }
+        final encoded = jsonEncode(node);
+        remaining -= encoded.length + 2;
+        if (remaining < 0) {
+          limited = true;
+          return;
+        }
+        matches.add(encoded);
+        return;
+      }
+      final key = segments[at];
+      if (key == _Segment.wildcard) {
+        final children = switch (node) {
+          List() => node,
+          Map() => node.values,
+          _ => const <Object?>[],
+        };
+        for (final value in children) {
+          visit(value, at + 1);
+          if (limited) break;
+        }
+      } else if (key is int && node is List && key < node.length) {
+        visit(node[key], at + 1);
+      } else if (key is String && node is Map && node.containsKey(key)) {
+        visit(node[key], at + 1);
+      }
+    }
+
+    try {
+      visit(jsonDecode(input.body), 0);
+      return (
+        output: '[${matches.join(',\n')}]',
+        count: matches.length,
+        limited: limited,
+      );
+    } on Object catch (error) {
+      return error is StackOverflowError ? limit : null;
+    }
+  }
+
   /// Whether [path] is syntactically valid (distinguishes "bad path" from
   /// "valid path that didn't resolve" for the rule editor).
   static bool isValid(String path) => _parse(path) != null;
 
   /// Parses [path] into key (String) / index (int) segments, or null if the
   /// syntax is invalid. `$` alone parses to an empty segment list (whole doc).
-  static List<Object>? _parse(String path) {
+  static List<Object>? _parse(String path, {bool wildcards = false}) {
     var p = path.trim();
     if (p.isEmpty) return null;
     if (p == r'$') return const [];
@@ -93,7 +164,9 @@ class JsonPath {
         if (end == -1) return null;
         final inner = p.substring(i + 1, end).trim();
         if (inner.isEmpty) return null;
-        if ((inner.startsWith('"') &&
+        if (wildcards && inner == '*') {
+          segments.add(_Segment.wildcard);
+        } else if ((inner.startsWith('"') &&
                 inner.endsWith('"') &&
                 inner.length >= 2) ||
             (inner.startsWith("'") &&
@@ -118,7 +191,7 @@ class JsonPath {
         }
         final key = p.substring(start, i);
         if (key.isEmpty) return null; // e.g. `a..b`
-        segments.add(key);
+        segments.add(wildcards && key == '*' ? _Segment.wildcard : key);
       }
     }
     return segments;

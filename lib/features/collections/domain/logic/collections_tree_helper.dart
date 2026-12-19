@@ -16,6 +16,8 @@
 // List.sort isn't stable).
 import 'dart:collection';
 
+import 'package:getman/core/domain/entities/folder_chain.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
@@ -150,6 +152,31 @@ class CollectionsTreeHelper {
     id,
     (node) => node.copyWith(description: description),
   );
+
+  static List<CollectionNodeEntity> setFolderDefaults(
+    List<CollectionNodeEntity> nodes,
+    String id,
+    FolderDefaults defaults,
+  ) => _updateNodeById(
+    nodes,
+    id,
+    (node) => node.isFolder ? node.copyWith(folderDefaults: defaults) : node,
+  );
+
+  static FolderChain folderChain(
+    List<CollectionNodeEntity> nodes,
+    String? leafId,
+  ) {
+    if (leafId == null) return const FolderChain();
+    final path = _pathTo(nodes, leafId);
+    if (path == null) return const FolderChain();
+    return FolderChain(
+      List.unmodifiable([
+        for (final n in path)
+          if (n.isFolder) (id: n.id, name: n.name, defaults: n.folderDefaults),
+      ]),
+    );
+  }
 
   /// Sets the collection-scoped [variables] + [secretKeys] on the node with
   /// [id]. No-op if the id is missing.

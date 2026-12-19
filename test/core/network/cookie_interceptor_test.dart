@@ -56,6 +56,22 @@ void main() {
     expect(options.headers.containsKey('Cookie'), isFalse);
   });
 
+  test('one-time inputs cannot enter the jar via redirect cookies', () {
+    final store = _FakeStore();
+    final response = Response<dynamic>(
+      statusCode: 302,
+      requestOptions: RequestOptions(
+        path: 'https://api.dev/login',
+        extra: {CookieInterceptor.transientKey: true},
+      ),
+      headers: Headers.fromMap({
+        'set-cookie': ['echo=54321; Path=/'],
+      }),
+    );
+    CookieInterceptor(store).onResponse(response, ResponseInterceptorHandler());
+    expect(store.capturedSetCookie, isNull);
+  });
+
   test('onResponse hands set-cookie to the store', () {
     final store = _FakeStore();
     final response = Response<dynamic>(

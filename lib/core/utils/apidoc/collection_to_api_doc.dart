@@ -10,11 +10,13 @@ import 'dart:convert';
 
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_chain.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/apidoc/api_doc.dart';
 import 'package:getman/core/utils/apidoc/json_schema.dart';
 import 'package:getman/core/utils/url_query_utils.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 
 /// Builds a format-agnostic [ApiDoc] from a collection subtree. The reverse of
@@ -35,18 +37,41 @@ class CollectionToApiDoc {
     final servers = <String, ApiServer>{}; // url → server (dedup)
     final operations = <ApiOperation>[];
 
-    void walk(CollectionNodeEntity node, List<String> folderPath) {
+    void walk(
+      CollectionNodeEntity node,
+      List<String> folderPath,
+      List<FolderLayer> parent,
+    ) {
+      final layers = [
+        ...parent,
+        (id: node.id, name: node.name, defaults: node.folderDefaults),
+      ];
+      final chain = FolderChain(layers);
       for (final child in node.children) {
         if (child.isFolder) {
-          walk(child, [...folderPath, child.name]);
+          walk(child, [...folderPath, child.name], layers);
         } else if (child.config != null) {
-          operations.add(_operation(child, folderPath, env, servers, warnings));
+          operations.add(
+            _operation(
+              child.copyWith(config: chain.apply(child.config!)),
+              folderPath,
+              env,
+              servers,
+              warnings,
+            ),
+          );
+          if (chain.hooks.isNotEmpty &&
+              !warnings.contains(
+                'Scripts are not included in generated code',
+              )) {
+            warnings.add('Scripts are not included in generated code');
+          }
         }
       }
     }
 
     if (root.isFolder) {
-      walk(root, const []);
+      walk(root, const [], const []);
     } else if (root.config != null) {
       // Mirror PostmanCollectionMapper.toJson: a leaf root is the single
       // "item", not a folder whose (nonexistent) children get walked.
@@ -155,7 +180,11 @@ class CollectionToApiDoc {
             entry.key.toLowerCase() != apiKeyHeader)
           ApiParam(
             name: entry.key,
-            example: entry.value.isEmpty ? null : entry.value,
+            example:
+                entry.value.isEmpty ||
+                    CredentialReview.sensitiveHeader(entry.key, entry.value)
+                ? null
+                : entry.value,
           ),
     ];
   }

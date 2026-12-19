@@ -5,9 +5,51 @@ import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/home/presentation/widgets/startup_gate.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+class _Vault extends Fake implements VaultRepository {
+  @override
+  bool locked = true;
+  @override
+  Future<bool> unlock(String password) async {
+    locked = password != 'correct';
+    return !locked;
+  }
+}
+
 void main() {
+  testWidgets('locked vault gates services until a successful retry', (
+    tester,
+  ) async {
+    var starts = 0;
+    await tester.pumpWidget(
+      StartupGate(
+        settings: const SettingsEntity(),
+        vault: _Vault(),
+        initialize: () async {
+          starts++;
+          return const MaterialApp(home: Text('Ready'));
+        },
+      ),
+    );
+    await tester.pump();
+    expect(starts, 0);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).obscureText,
+      isTrue,
+    );
+    await tester.enterText(find.byType(TextField), 'incorrect');
+    await tester.tap(find.text('Unlock'));
+    await tester.pumpAndSettle();
+    expect(starts, 0);
+    expect(find.text('Unable to unlock. Check your password.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'correct');
+    await tester.tap(find.text('Unlock'));
+    await tester.pumpAndSettle();
+    expect(starts, 1);
+    expect(find.text('Ready'), findsOneWidget);
+  });
   setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   testWidgets('first frame uses saved appearance while services start', (

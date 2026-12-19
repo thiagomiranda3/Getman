@@ -4,6 +4,9 @@
 // with an operation's own (op-level overrides a shared entry with the same
 // name+in), resolving `$ref`s along the way.
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:getman/core/utils/openapi/ref_resolver.dart';
 
 /// `[{schemeName: [...]}, ...]` → first scheme name, or null if empty/absent.
@@ -38,3 +41,6 @@ List<Map<String, dynamic>> mergedParameters(
   collect(opLevel);
   return byKey.values.toList();
 }
+
+String parameterSignature(List<Map<String, dynamic>> params) =>
+    sha256.convert(utf8.encode(jsonEncode(params))).toString();

@@ -3,6 +3,7 @@
 // of the request file on purpose (response cache fields, saved examples).
 
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -68,6 +69,8 @@ class WorkspaceCollectionSerializer {
     final json = <String, dynamic>{
       'id': folder.id,
       'name': folder.name,
+      if (!folder.folderDefaults.isEmpty)
+        'defaults': folder.folderDefaults.toJson(),
       'isFavorite': folder.isFavorite,
       if (description != null && description.isNotEmpty)
         'description': description,
@@ -103,6 +106,7 @@ class WorkspaceCollectionSerializer {
       isFavorite: json['isFavorite'] == true,
       description: json['description'] as String?,
       children: children,
+      folderDefaults: FolderDefaults.fromJson(json['defaults']),
       variables: variables,
       secretKeys: secretKeys,
     );

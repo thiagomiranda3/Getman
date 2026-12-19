@@ -24,6 +24,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
 
 /// Coordinates the one-directional, in-session mirror of collections to disk.
 ///
@@ -258,6 +259,10 @@ class WorkspaceSyncService {
     // is what reads), so this check already covers that window.
     if (isMirroringSuspended) return;
     try {
+      if (CredentialReview.scan(forest).isNotEmpty) {
+        _lastMirrorFailed = true;
+        return;
+      }
       await dataSource.write(root, forest);
       _lastMirrorFailed = false;
       _quietedRoots.remove(root); // recovered — allow logging again

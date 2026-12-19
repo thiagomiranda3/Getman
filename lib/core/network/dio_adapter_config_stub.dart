@@ -6,6 +6,7 @@
 // ever loaded here, so it can never fail).
 
 import 'package:dio/dio.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 
 /// Web counterpart of the native `lastCertificateError`: always null — the
 /// browser owns client certificates, so this build never loads (or fails to
@@ -20,6 +21,7 @@ void configureHttpAdapter(
   Dio dio, {
   required bool verifySsl,
   String? proxyUrl,
+  List<ClientCertificate> clientCertificates = const [],
   String? clientCertPath,
   String? clientKeyPath,
   String? clientCertPassphrase,

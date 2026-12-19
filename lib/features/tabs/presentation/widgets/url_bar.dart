@@ -72,10 +72,12 @@ class _Toolbar extends StatelessWidget {
   void _export(BuildContext context) {
     final tab = liveTab(context, tabId);
     if (tab != null) {
+      final folders = currentFolders(context, tab);
       unawaited(
         CodeExportDialog.show(
           context,
-          tab.config,
+          folders.apply(tab.config),
+          inheritedScripts: folders.hooks.isNotEmpty,
           vars: currentVariables(context, tab),
         ),
       );

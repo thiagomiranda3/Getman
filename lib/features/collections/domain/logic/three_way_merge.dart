@@ -5,6 +5,7 @@
 import 'package:collection/collection.dart';
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -177,6 +178,17 @@ class ThreeWayMerge {
       yours?.description,
       _displayString,
     );
+    final original = base?.folderDefaults ?? const FolderDefaults();
+    final remote = incoming?.folderDefaults ?? const FolderDefaults();
+    final local = yours?.folderDefaults ?? const FolderDefaults();
+    if (local != remote && local != original && remote != original) {
+      conflicts.add(
+        const FieldConflict(
+          field: 'folder defaults',
+          kind: FieldConflictKind.opaque,
+        ),
+      );
+    }
     final variables = _mergeMap(
       conflicts,
       'variable',
@@ -207,6 +219,7 @@ class ThreeWayMerge {
       isFavorite: isFavorite,
       // See mergeRequest: '' (not null) so a picked deletion actually clears.
       description: description ?? '',
+      folderDefaults: remote == original ? local : remote,
       variables: variables,
       secretKeys: secretKeys,
     );

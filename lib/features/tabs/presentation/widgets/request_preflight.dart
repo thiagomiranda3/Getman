@@ -4,10 +4,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/domain/entities/folder_chain.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/request_variable_resolver.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -17,6 +19,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
+
+FolderChain currentFolders(BuildContext context, HttpRequestTabEntity tab) =>
+    CollectionsTreeHelper.folderChain(
+      context.read<CollectionsBloc>().state.collections,
+      tab.variableNodeId,
+    );
 
 Map<String, String> currentVariables(
   BuildContext ctx,
@@ -71,8 +79,9 @@ Future<void> showPreflight(
 }) async {
   final c = tab.config;
   if (c.kind != RequestKind.http) return;
+  final folders = event?.variables?.folders ?? currentFolders(ctx, tab);
   final input = (
-    request: c,
+    request: folders.apply(c),
     variables:
         event?.variables?.resolved ??
         event?.envVars ??
@@ -85,7 +94,11 @@ Future<void> showPreflight(
   final s = ctx.l10n;
   void send() {
     final live = liveTab(ctx, tab.tabId);
-    if (live == null || live.isSending || live.config != c || event == null) {
+    if (live == null ||
+        live.isSending ||
+        live.config != c ||
+        event == null ||
+        currentFolders(ctx, live) != folders) {
       return;
     }
     ctx.read<TabsBloc>().add(event);

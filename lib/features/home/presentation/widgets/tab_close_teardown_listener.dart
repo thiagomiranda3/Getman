@@ -9,6 +9,7 @@ import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 
@@ -64,6 +65,7 @@ class _TabCloseTeardownListenerState extends State<TabCloseTeardownListener> {
         };
         _lastAlive = alive;
         if (closed.isEmpty) return;
+        context.read<GraphEditorCubit?>()?.forget(closed);
         context.read<RealtimeBloc>().add(RealtimeTabsClosed(closed));
         context.read<McpBloc>().add(McpTabsClosed(closed));
       },

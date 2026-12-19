@@ -33,6 +33,7 @@ class NetworkSettingsListener extends StatelessWidget {
             a.maxRedirects != b.maxRedirects ||
             a.verifySsl != b.verifySsl ||
             a.proxyUrl != b.proxyUrl ||
+            a.clientCertificates != b.clientCertificates ||
             a.clientCertPath != b.clientCertPath ||
             a.clientKeyPath != b.clientKeyPath ||
             a.clientCertPassphrase != b.clientCertPassphrase;

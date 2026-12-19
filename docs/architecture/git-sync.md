@@ -80,3 +80,12 @@ Changes to different phases auto-merge; divergent edits to the same source
 require a field choice. The resolver persists the selected source verbatim,
 never concatenating JavaScript. Workspace reload imports source only and cannot
 supply local trust or execution results.
+
+## Credential review
+
+CredentialReview checks structured auth and sensitive headers before a
+workspace mirror or interactive Postman export. A blocked mirror fails the
+flush guard and leaves the previous disk tree intact. ReviewChangesButton
+offers an explicit bulk conversion to randomized secret variable references.
+Root requests require a manual edit or a parent. If an unsynced local tree
+with literals differs from disk at the next boot, disconnect to preserve both versions. Existing Git history is outside the guard.

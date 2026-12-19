@@ -168,6 +168,22 @@ An assertion failure does not prevent later tests; resource exhaustion fails the
 stage. Console log/info/warn/error messages handle cycles and truncate visibly.
 The defaults are 200 tests and 200 console messages/64 KiB per stage.
 
+## Folder pre-request hooks
+
+When a folder contributes a nonblank hook, the trust store receives a
+non-executable version-zero envelope. Its canonical JSON contains the ordered
+folder IDs, names, pre-request sources, both request sources, API version and
+enablement flags. Only the request editor's explicit review approves this
+envelope. Standalone request approvals never authorize inherited sources.
+
+`_Execution._prepareChain` executes the outermost folder first, then each
+descendant and finally the enabled request hook. Separate guest runtimes
+exchange validated variable and request patches. One combined environment
+patch commits only after all pre-request tests succeed. Labels identify
+sources in console and tests. The chain shares one second, at most 32 sources,
+256 KiB of source text, 200 tests and 200 messages totaling at most 64 KiB.
+The post-response script retains its own stage budget.
+
 ## Ownership, trust and display
 
 Each SEND captures an execution ID, tab ID, request snapshot and environment ID.
