@@ -16,6 +16,7 @@ const _themeOrder = [
   'EDITORIAL',
   'ARCANE QUEST',
   'AURIS',
+  'MATRIX',
   'DRACULA',
   'CLASSIC',
   'LIQUID GLASS',

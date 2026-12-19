@@ -8,3 +8,4 @@ const String kDraculaThemeId = 'dracula';
 const String kGlassThemeId = 'glass';
 const String kClassicThemeId = 'classic';
 const String kAurisThemeId = 'auris';
+const String kMatrixThemeId = 'matrix';

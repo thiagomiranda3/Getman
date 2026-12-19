@@ -4,7 +4,7 @@
 
 ## Resolution
 
-The active `ThemeData` is produced by `resolveTheme(settings.themeId)(brightness, isCompact)` from `lib/core/theme/theme_registry.dart`. Seven themes are registered (`classic`, `brutalist`, `editorial`, `rpg`, `dracula`, `glass`, `auris`), each as a `ThemeDescriptor` (id + display name + builder). `classic` is the default for fresh installs.
+The active `ThemeData` is produced by `resolveTheme(settings.themeId)(brightness, isCompact)` from `lib/core/theme/theme_registry.dart`. Eight themes are registered (`classic`, `brutalist`, `editorial`, `rpg`, `dracula`, `glass`, `auris`, `matrix`), each as a `ThemeDescriptor` (id + display name + builder). `classic` is the default for fresh installs.
 
 ## The theme extensions
 
@@ -35,6 +35,7 @@ A shared `defaultAppComponents()` (`app_components_defaults.dart`) reproduces th
 - **Liquid Glass** frosted tiles/lozenges/liquid-switch (`glass_components.dart`).
 - **Editorial** static magazine article-panels/typographic-tags/dispatch-log (`editorial_components.dart`).
 - **Dracula** neon dev-console panels/capsules/REPL-log (`dracula_components.dart`).
+- **Matrix** uses beveled actions, terminal tags and a segmented activity cursor. Its rain painter shares vector glyphs across streams. The scaffold and panels tint the rain while editor backgrounds stay opaque. Reduced effects and the system motion preference freeze the rain and cursor.
 - **Classic** clips editor contents to the panel radius and uses tonal HTTP method tags. Its section tabs use the indicator and label colors from `TabBarThemeData` via `AppDecoration.useTabBarTheme`.
 
 Three rules apply to every bespoke set (learned from AURIS): `surface` must fill (it lives in an `Expanded`); `logView` sizes to a bounded height; `metric` is a compact inline chip (it sits in the metadata `Wrap`). Animated slots (rpg summoning-ring, glass ripple, dracula blinking-cursor) build the painter once + drive it via `CustomPainter(repaint:)` (no per-frame alloc) and degrade to static under `reduceEffects`. Each theme has a `<name>_components_test.dart` (per-slot smoke + ResponseSection/RealtimePanel overflow guards). Widgets consume slots uniformly — adding a theme needs no widget edits.

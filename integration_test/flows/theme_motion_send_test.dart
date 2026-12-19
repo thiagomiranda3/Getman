@@ -19,7 +19,13 @@ import '../support/mock_server.dart';
 /// Themes animate forever, so this never uses pumpAndSettle (the helpers use
 /// bounded pumps). The URL is entered on the boot-default (calm CLASSIC) theme
 /// first, because enterText settles and would hang under an animated theme.
-const _loudThemes = ['ARCANE QUEST', 'LIQUID GLASS', 'AURIS', 'DRACULA'];
+const _loudThemes = [
+  'ARCANE QUEST',
+  'LIQUID GLASS',
+  'AURIS',
+  'MATRIX',
+  'DRACULA',
+];
 
 void _expectAppAlive(PatrolTester $) {
   expect(

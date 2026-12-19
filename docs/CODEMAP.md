@@ -53,6 +53,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/theme/themes/dracula` | Dracula neon dev-console theme. | `dracula_theme.dart`, `dracula_components.dart`, `dracula_palette.dart` |
 | `lib/core/theme/themes/editorial` | Editorial print-magazine theme. | `editorial_theme.dart`, `editorial_components.dart`, `editorial_palette.dart` |
 | `lib/core/theme/themes/glass` | Liquid Glass frosted theme. | `glass_theme.dart`, `glass_components.dart`, `glass_decorations.dart` |
+| `lib/core/theme/themes/matrix` | Matrix terminal, falling glyphs and mint light mode. | `matrix_theme.dart`, `matrix_ambient.dart`, `matrix_components.dart` |
 | `lib/core/theme/themes/rpg` | Arcane Quest RPG grimoire theme. | `rpg_theme.dart`, `rpg_components.dart`, `rpg_decorations.dart` |
 | `lib/core/theme/themes/shared` | Motion/press helpers shared across themes. | `calm_motion.dart`, `subtle_press.dart` |
 | `lib/core/ui/widgets` | Cross-feature reusable atoms. | `key_value_list_editor.dart`, `key_value_editor_row.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `splitter.dart` |

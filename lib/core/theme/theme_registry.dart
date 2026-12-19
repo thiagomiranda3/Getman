@@ -18,6 +18,7 @@ import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_theme.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
+import 'package:getman/core/theme/themes/matrix/matrix_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_theme.dart';
 import 'package:getman/core/ui/material.dart';
 
@@ -78,6 +79,11 @@ const Map<String, ThemeDescriptor> appThemes = {
     displayName: 'AURIS',
     builder: aurisTheme,
   ),
+  kMatrixThemeId: ThemeDescriptor(
+    id: kMatrixThemeId,
+    displayName: 'MATRIX',
+    builder: matrixTheme,
+  ),
 };
 
 ThemeDescriptor resolveThemeDescriptor(String? themeId) =>
@@ -89,7 +95,7 @@ AppThemeBuilder resolveTheme(String? themeId) =>
 // Cache keyed by (resolved theme id, brightness, isCompact, reduceEffects).
 // ThemeData is immutable and theme builders are pure functions of these inputs,
 // so entries are safe to share indefinitely.
-// Bounded: themes × brightness × compact × reduceEffects 56 entries total.
+// Bounded: themes × brightness × compact × reduceEffects 64 entries total.
 final Map<(String, Brightness, bool, bool), ThemeData> _themeDataCache = {};
 
 /// Resolve and build the [ThemeData] for [themeId], caching by

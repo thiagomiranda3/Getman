@@ -7,11 +7,7 @@
 //
 // The full bloc harness (TabsBloc + SettingsBloc + CollectionsBloc +
 // HistoryBloc) is borrowed from the per-theme component tests; if those tests
-// pass, this harness works.  The four themes exercised are the LOUD ones:
-// kGlassThemeId, kRpgThemeId, kBrutalistThemeId, kAurisThemeId — the calm
-// themes (Classic/Editorial/Dracula) use the same minimal AppMotion and are
-// already covered by the per-theme component overflow guards in
-// test/core/theme/themes/*.
+// pass, this harness works.
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -134,6 +130,7 @@ void main() {
     kRpgThemeId,
     kBrutalistThemeId,
     kAurisThemeId,
+    kMatrixThemeId,
   ]) {
     testWidgets('ResponseSection renders without overflow under $themeId '
         '(motion wrappers active, 1400×900 desktop)', (tester) async {
