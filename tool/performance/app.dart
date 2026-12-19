@@ -123,7 +123,7 @@ Future<void> main() async {
         initialize: () async {
           await di.initServices(settings);
           servicesReady.complete();
-          return MyApp(initialSettings: settings);
+          return MyApp.forStartup(initialSettings: settings);
         },
       ),
     );
@@ -206,7 +206,7 @@ Future<void> main() async {
       }
       dio.close();
     }
-    if (mode == 'workloads') {
+    if (mode == 'workloads' || mode == 'typing') {
       final raw = jsonEncode({
         'items': List.generate(
           40000,
@@ -220,7 +220,7 @@ Future<void> main() async {
       final graphql = jsonEncode({
         'items': List.generate(80000, (i) => {'id': i, 'name': '{{value}}'}),
       });
-      for (var round = 0; round < 5; round++) {
+      for (var round = 0; mode == 'workloads' && round < 5; round++) {
         await measure('prepare_raw', () async {
           final result = await RequestSerializer.buildBody(
             config: HttpRequestConfigEntity(id: 'raw', body: raw),
@@ -295,7 +295,49 @@ Future<void> main() async {
             if (editor == null) throw StateError('Editor not ready');
           },
         );
-        if (!content.contains('\n')) {
+        if (mode == 'typing') {
+          JsonCodeEditor? editor;
+          void visit(Element element) {
+            final widget = element.widget;
+            if (widget is JsonCodeEditor && widget.controller.text == content) {
+              editor = widget;
+            }
+            element.visitChildElements(visit);
+          }
+
+          binding.rootElement!.visitChildElements(visit);
+          final controller = editor!.controller;
+          final times = <int>[];
+          final multiline = content.contains('\n');
+          await measure(
+            multiline ? 'edit_multiline' : 'edit_singleline',
+            () async {
+              for (var i = 0; i < 9; i++) {
+                final edit = Stopwatch()..start();
+                controller.replaceSelection(' ');
+                times.add(edit.elapsedMicroseconds);
+                await binding.endOfFrame;
+                await Future<void>.delayed(const Duration(milliseconds: 80));
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 600));
+              final expected = '${' ' * 9}$content';
+              if (tabs.state.tabs
+                      .firstWhere(
+                        (t) => t.config.id == 'large-${content.length}',
+                      )
+                      .config
+                      .body !=
+                  expected) {
+                throw StateError('Lost edits');
+              }
+            },
+          );
+          await report({
+            'event': 'edits',
+            'multiline': multiline,
+            'samples_us': times,
+          });
+        } else if (!content.contains('\n')) {
           JsonCodeEditor? editor;
           void visit(Element element) {
             final widget = element.widget;

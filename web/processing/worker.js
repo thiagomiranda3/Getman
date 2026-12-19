@@ -32,7 +32,7 @@ function run(core, op, left, right, labels) {
   const count = new DataView(core.memory.buffer).getUint32(out, true);
   try {
     const words = new Uint16Array(core.memory.buffer, out + 4, count);
-    if (op <= 2) {
+    if (op <= 2 || op === 12) {
       const parts = [];
       for (let i = 0; i < count; i += 8192) {
         parts.push(String.fromCharCode(...words.subarray(i, i + 8192)));

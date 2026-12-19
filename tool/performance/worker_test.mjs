@@ -36,6 +36,8 @@ try {
   assert.deepEqual(await run(7,'a\r\nb\rc\n'),new Uint32Array([4,0,0,3,0,5,0,7,0,7,0]));
   assert.deepEqual(await run(11,input),new Uint32Array([1]));
   assert.equal(await run(11,'{bad}'),null);
+  assert.equal(await run(12,'{{xyz}} {{🚀}}'.repeat(40000)), '{{xyz}}{{🚀}}');
+  assert.equal(await run(12,'no variables'), '');
   const filter = JSON.parse(await run(10,'{"a":[{"a b":42},{"x":42}]}','["42",512,3]'));
   assert.deepEqual(filter,[['$.a[0]["a b"]'],['$.a','$.a[0]'],2,true]);
   const data = await run(8,'ação🚀');

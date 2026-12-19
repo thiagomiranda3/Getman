@@ -48,6 +48,8 @@ def main():
     parser.add_argument('--skip-workloads', action='store_true')
     parser.add_argument('--baseline')
     parser.add_argument('--uploads', action='store_true')
+    parser.add_argument('--typing', type=int, default=0, metavar='ROUNDS',
+                        help='Run paired, fresh-session editor trials')
     parser.add_argument('--documents', action='store_true')
     parser.add_argument('--sample-editors', action='store_true')
     args = parser.parse_args()
@@ -133,6 +135,15 @@ def main():
                 variants = [args.baseline, args.executable] if args.baseline else [args.executable]
                 for executable in (variants if i % 2 == 0 else variants[::-1]):
                     launch('startup', executable=executable, STORAGE=root, TABS=count, SAMPLE=i)
+            if count == 0:
+                for sample in range(args.typing):
+                    builds = [args.baseline, args.executable] if args.baseline else [args.executable]
+                    for executable in (builds if sample % 2 == 0 else builds[::-1]):
+                        trial = launch('seed', TABS=0)['reports'][0]['directory']
+                        try:
+                            launch('typing', executable=executable, STORAGE=trial, SAMPLE=sample)
+                        finally:
+                            launch('cleanup', STORAGE=trial)
             if count == 0 and args.documents:
                 launch('documents', STORAGE=root)
             if count == 0 and args.uploads:

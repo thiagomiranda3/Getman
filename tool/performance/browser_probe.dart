@@ -12,6 +12,10 @@ Future<void> main() async {
       'a\r\nb',
     );
     final edits = await processDocument<List<int>>(DocumentTask.diff, 'a', 'b');
+    final tokens = await processDocument<String>(
+      DocumentTask.variableTokens,
+      '{{hello}} {{🚀}}' * 40000,
+    );
     final bytes = await processDocument<List<int>>(
       DocumentTask.encodeUtf8,
       'ação🚀',
@@ -25,6 +29,7 @@ Future<void> main() async {
         offsets?.join(',') != '2,6' ||
         index?.first != 2 ||
         edits?.join(',') != '2,1' ||
+        tokens != '{{hello}}{{🚀}}' ||
         bytes?.length != 10 ||
         labels?.join(',') != '1,2') {
       throw StateError('Document worker contract failed');

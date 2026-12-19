@@ -95,7 +95,7 @@ void main() async {
               : Future<WorkspaceAccessResult?>.value(),
         ).wait;
         final settings = await _resumeWorkspaceAccess(initialSettings, access);
-        return MyApp(initialSettings: settings);
+        return MyApp.forStartup(initialSettings: settings);
       }),
     ),
   );
@@ -215,11 +215,34 @@ final Map<ShortcutActivator, Intent> appShortcuts = buildAppShortcuts(
 );
 
 class MyApp extends StatelessWidget {
-  const new({required this.initialSettings, super.key});
+  const new({required this.initialSettings, super.key})
+    : _initialCollections = null,
+      _initialTabs = null;
 
-  // Part of the public constructor consumed by widget tests; the boot settings
-  // are applied via SettingsBloc seeding in di.init(), so the field itself is
-  // not read inside build().
+  // Start local reads between service readiness and the first shell frame.
+  // Keep the regular constructor free of side effects on widget rebuilds.
+  factory forStartup({required SettingsEntity initialSettings}) {
+    // A connected workspace must first mount WorkspaceSyncListener so it
+    // observes the load and imports disk changes before any mirror.
+    final path = initialSettings.workspacePath;
+    if (path != null && path.isNotEmpty) {
+      return MyApp(initialSettings: initialSettings);
+    }
+    return MyApp._restoring(
+      initialSettings,
+      di.sl<CollectionsBloc>()..add(const LoadCollections()),
+      di.sl<TabsBloc>()..add(const LoadTabs()),
+    );
+  }
+
+  const new _restoring(
+    this.initialSettings,
+    this._initialCollections,
+    this._initialTabs,
+  );
+
+  final CollectionsBloc? _initialCollections;
+  final TabsBloc? _initialTabs;
   final SettingsEntity initialSettings;
 
   @override
@@ -279,9 +302,13 @@ class MyApp extends StatelessWidget {
           BlocProvider(create: (_) => di.sl<HistoryBloc>()),
           BlocProvider(
             create: (_) =>
-                di.sl<CollectionsBloc>()..add(const LoadCollections()),
+                _initialCollections ??
+                (di.sl<CollectionsBloc>()..add(const LoadCollections())),
           ),
-          BlocProvider(create: (_) => di.sl<TabsBloc>()..add(const LoadTabs())),
+          BlocProvider(
+            create: (_) =>
+                _initialTabs ?? (di.sl<TabsBloc>()..add(const LoadTabs())),
+          ),
           BlocProvider(create: (_) => di.sl<BodyFieldDictionaryCubit>()),
           BlocProvider(
             create: (_) =>

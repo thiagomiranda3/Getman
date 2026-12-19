@@ -63,7 +63,7 @@ Object? _process(int op, String left, String right, List<String>? labels) {
   final count = output[0] + (output[1] << 16);
   try {
     final words = (output + 2).asTypedList(count);
-    if (op <= 2) return String.fromCharCodes(words);
+    if (op <= 2 || op == 12) return String.fromCharCodes(words);
     if (op == 6) return Uint16List.fromList(words);
     final values = Uint32List(count ~/ 2);
     values.buffer.asUint16List().setAll(0, words);

@@ -19,6 +19,38 @@ void main() {
     Map<String, String> vars = const {},
   ]) => UnresolvedVariableCollector.collect(config: config, variables: vars);
 
+  test('large body reduction agrees with the wire scanner', () async {
+    const vars = {'known': 'yes'};
+    final config = HttpRequestConfigEntity(
+      id: 'large',
+      url: '{{host}}',
+      headers: const {'{{known}}': '{{header}}'},
+      bodyType: BodyType.graphql,
+      body: r'{{}}{{{known}}{{ 🚀 }} {{bad{{first}} {{$guid}} {{ }}' * 2500,
+      graphqlVariables: '{{first}} {{other}} {{second}}' * 3000,
+      auth: const {'token': '{{auth}}'},
+    );
+    expect(UnresolvedVariableCollector.needsWorker(config), isTrue);
+    expect(
+      UnresolvedVariableCollector.needsWorker(
+        config.copyWith(bodyType: BodyType.binary),
+      ),
+      isFalse,
+    );
+    final many = config.copyWith(
+      body: List.generate(9000, (i) => '{{$i}}').join(),
+    );
+    for (final request in [config, many]) {
+      expect(
+        await UnresolvedVariableCollector.collectLarge(
+          config: request,
+          variables: vars,
+        ),
+        collect(request, vars),
+      );
+    }
+  });
+
   test('scans the URL', () {
     expect(
       collect(

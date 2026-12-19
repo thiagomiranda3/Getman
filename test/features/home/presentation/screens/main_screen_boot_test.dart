@@ -121,6 +121,7 @@ Future<T> _awaitWithPumps<T>(WidgetTester tester, Future<T> future) async {
 Future<void> _bootGetman(
   WidgetTester tester, {
   Size window = _desktopSize,
+  bool waitBeforeMount = false,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -158,7 +159,35 @@ Future<void> _bootGetman(
     }
   });
 
-  await tester.pumpWidget(MyApp(initialSettings: settings));
+  final app = MyApp.forStartup(initialSettings: settings);
+  if (waitBeforeMount) {
+    // Let storage beat the first shell frame, then check that mounting
+    // consumes the loaded snapshot without scheduling another load.
+    final bloc = di.sl<TabsBloc>();
+    if (bloc.state.activeTab == null) {
+      await _awaitWithPumps(
+        tester,
+        bloc.stream.firstWhere((state) => state.activeTab != null),
+      );
+    }
+    final activeId = bloc.state.activeTab!.tabId;
+    final loading = <bool>[];
+    final subscription = bloc.stream.listen(
+      (state) => loading.add(state.isLoading),
+    );
+    addTearDown(subscription.cancel);
+    await tester.pumpWidget(app);
+    expect(find.byType(SideMenu), findsOneWidget);
+    expect(_chipTabIds(tester), [activeId]);
+    expect(
+      find.byKey(const ValueKey('url_field')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(bloc.state.activeTab?.tabId, activeId);
+    expect(loading, isNot(contains(true)));
+  } else {
+    await tester.pumpWidget(app);
+  }
   await _pumpBounded(tester);
 }
 
@@ -1125,6 +1154,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('settings_button')));
       await _pumpBounded(tester);
       expect(find.text('Idioma del sistema').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('the first shell frame reuses an already restored tab', (
+      tester,
+    ) async {
+      await _bootGetman(tester, waitBeforeMount: true);
+      expect(_chipTabIds(tester), hasLength(1));
     });
 
     testWidgets('boots the desktop shell with the seeded first-run tab', (

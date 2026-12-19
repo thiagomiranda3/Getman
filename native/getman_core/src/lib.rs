@@ -151,6 +151,38 @@ fn diff(a: &[u16], b: &[u16]) -> Option<Vec<u16>> {
     Some(out)
 }
 
+// Reduce repetitive request bodies before EnvironmentResolver runs. Preserve
+// complete candidate tokens in wire order, including whitespace. Dart still
+// decides which names resolve, including dynamic variables and header keys.
+fn variable_tokens(input: &[u16]) -> Option<Vec<u16>> {
+    let mut unique = std::collections::BTreeSet::new();
+    let mut tokens = Vec::new();
+    let mut i = 2;
+    while i < input.len() {
+        if input[i - 2] != 123 || input[i - 1] != 123 || matches!(input[i], 123 | 125) {
+            i += 1;
+            continue;
+        }
+        let start = i - 2;
+        while i < input.len() && !matches!(input[i], 123 | 125) {
+            i += 1;
+        }
+        if input.get(i..i + 2) == Some(&[125, 125]) {
+            i += 2;
+            let token = &input[start..i];
+            if unique.insert(token) {
+                // Bound the follow-up scan on the UI isolate. The reference
+                // collector handles high-cardinality inputs on a worker.
+                if tokens.len() + token.len() > 16 * 1024 {
+                    return None;
+                }
+                tokens.extend_from_slice(token);
+            }
+        }
+    }
+    Some(tokens)
+}
+
 fn execute(op: u32, input: &[u16], split: usize) -> Option<Vec<u16>> {
     if split > input.len() {
         return None;
@@ -163,6 +195,7 @@ fn execute(op: u32, input: &[u16], split: usize) -> Option<Vec<u16>> {
         5 => Some(rank(a, b)),
         6 => diff(a, b),
         7 => document::index(input),
+        12 => variable_tokens(input),
         // A positive result is sufficient. Invalid and template-bearing
         // documents go to Dart for localized diagnostics and exact offsets.
         11 => json::format(input, false).map(|_| vec![1, 0]),
@@ -237,6 +270,22 @@ mod tests {
         ] {
             assert_eq!(json::format(&u(s), true), None, "{s}");
         }
+    }
+    #[test]
+    fn variable_reduction() {
+        let text = "{{}}{{{x}}{{x}} {{ 🚀 }}{{broken{{y}} {{ }} {{x}} {{z}";
+        assert_eq!(
+            variable_tokens(&u(text)).unwrap(),
+            u("{{x}}{{ 🚀 }}{{y}}{{ }}")
+        );
+        assert_eq!(
+            variable_tokens(&u(&"{{x}}".repeat(40000))).unwrap(),
+            u("{{x}}")
+        );
+        assert_eq!(
+            variable_tokens(&u(&("{{".to_string() + &"x".repeat(20000) + "}}"))),
+            None
+        );
     }
     #[test]
     fn offsets() {

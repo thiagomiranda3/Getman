@@ -52,6 +52,16 @@ the unresolved-variable chip's concern, and neither advisory blocks sending.
 
 ### Unresolved-variable warning chip (E3)
 
+For raw and GraphQL inputs of at least 64 Ki UTF-16 units, the first scan
+starts asynchronously. Edits debounce for 300 ms. Rust on desktop and
+WebAssembly in a browser Worker reduce repeated tokens to their first exact
+spelling. The reference collector still handles whitespace, environment
+lookup, dynamic variables and header-key rules. Reduced input is private to
+the warning chip. If a reduced document exceeds 16 Ki UTF-16 units, the
+original collector runs via `compute` (a desktop isolate, UI event loop
+on Web). A generation counter discards late results after subsequent edits.
+
+
 `UnresolvedVarsChip` (left of SEND in `UrlBar`) is purely advisory — it never blocks sending. `UnresolvedVariableCollector.collect` is **wire-accurate**: it scans only what send transmits (URL, ENABLED header values, raw/graphql body, form fields for urlencoded/multipart, auth — parked params and disabled header rows never ship, so they're skipped), and any `{{var}}` in an enabled header KEY is flagged even when defined (send never resolves header keys, so it ships as a literal header name). Tokens that resolve to nothing are checked against the same `LayeredVariableContext` (env layered over inherited collection variables, via `TabVariableContextBuilder`) every other variable-aware field uses — no separate resolution path. The scan is memoized in the widget's `State` on the `(config, LayeredVariableContext)` pair so a keystroke that changes neither input doesn't re-run the regex. Clicking the chip lists up to `UnresolvedVarsChip.maxListedNames` (10) names plus an "Open environment editor…" action that reopens `EnvironmentsDialog`.
 
 ### Secret variables

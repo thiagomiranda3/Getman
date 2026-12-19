@@ -30,7 +30,7 @@ web.Worker _create() {
     final value = data[2];
     final result = value == null
         ? null
-        : op <= 2 || op == 9 || op == 10
+        : op <= 2 || op == 9 || op == 10 || op == 12
         ? (value as JSString).toDart
         : op == 8
         ? (value as JSUint8Array).toDart

@@ -11,10 +11,22 @@ Future<CodeLines> indexCodeLines(String text) async {
   if (starts == null) return await text.codeLinesAsync;
   final count = starts.first;
   const pageSize = 256;
-  return _IndexedDocument(text, [
+  final document = _Source(text);
+  return _IndexedDocument(document, [
     for (var i = 0; i < count; i += pageSize)
-      _Page(_Lines(text, starts, i, (count - i).clamp(0, pageSize))),
+      _Page(_Lines(document, starts, i, (count - i).clamp(0, pageSize))),
   ]);
+}
+
+// An immutable input shared across copy-on-write pages, including after edits.
+class _Source {
+  new(this.text);
+  final String text;
+  late final bool hasCr = text.contains('\r');
+  late final String lf = normalize(text);
+
+  String normalize(String value) =>
+      hasCr ? value.replaceAll('\r\n', '\n').replaceAll('\r', '\n') : value;
 }
 
 // re_editor normally joins every line for controller.text. Request
@@ -24,9 +36,9 @@ class _IndexedDocument extends CodeLines {
     : original = List.of(pages),
       super(pages);
 
-  final String source;
+  final _Source source;
   final List<CodeLineSegment> original;
-  late final String lf = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  String get lf => source.lf;
 
   @override
   String asString(TextLineBreak lineBreak, [bool expandChunks = true]) {
@@ -44,24 +56,57 @@ class _IndexedDocument extends CodeLines {
   }
 }
 
-/// For a modified document join the original page slices directly. Avoid
-/// materializing the untouched lines just to send a new body to the bloc.
+// Each editor edit publishes new CodeLines. Keep one snapshot per live
+// controller so listeners share the result without pinning undo revisions.
+final _snapshots =
+    Expando<({CodeLines lines, TextLineBreak separator, String text})>();
+
 String currentDocumentText(CodeLineEditingController controller) {
   final lines = controller.codeLines;
+  final separator = controller.options.lineBreak;
+  final cached = _snapshots[controller];
+  if (cached != null &&
+      identical(cached.lines, lines) &&
+      cached.separator == separator) {
+    return cached.text;
+  }
   if (lines is _IndexedDocument || !lines.segments.any((s) => s is _Page)) {
+    _snapshots[controller] = null;
     return controller.text;
   }
-  final lineBreak = controller.options.lineBreak;
-  return lines.segments
-      .where((s) => s.isNotEmpty)
-      .map((segment) {
-        final page = segment.codeLines;
-        if (page is _Lines) return page.asText(lineBreak);
-        return page
-            .map((line) => line.asString(0, lineBreak))
-            .join(lineBreak.value);
-      })
-      .join(lineBreak.value);
+  final text = _joinPages(lines, separator);
+  _snapshots[controller] = (lines: lines, separator: separator, text: text);
+  return text;
+}
+
+// Adjacent original pages form a single slice. Preserve a separator between
+// runs, including when the last line is empty or an edit removed a whole page.
+String _joinPages(CodeLines lines, TextLineBreak separator) {
+  final parts = <String>[];
+  final pages = lines.segments;
+  for (var i = 0; i < pages.length; i++) {
+    final page = pages[i].codeLines;
+    if (page.isEmpty) continue;
+    if (page is! _Lines) {
+      parts.add(
+        page.map((line) => line.asString(0, separator)).join(separator.value),
+      );
+      continue;
+    }
+    var end = page.firstIndex + page.length;
+    while (i + 1 < pages.length) {
+      final next = pages[i + 1].codeLines;
+      if (next is! _Lines ||
+          !identical(page.document, next.document) ||
+          next.firstIndex != end) {
+        break;
+      }
+      end += next.length;
+      i++;
+    }
+    parts.add(page.asText(separator, end));
+  }
+  return parts.join(separator.value);
 }
 
 /// Native scopes reference this line only. Replacing a line via re_editor
@@ -98,9 +143,10 @@ class _Page extends CodeLineSegment {
 }
 
 class _Lines extends ListBase<CodeLine> {
-  new(this.text, this.starts, this.firstIndex, this.length);
+  new(this.document, this.starts, this.firstIndex, this.length);
 
-  final String text;
+  final _Source document;
+  String get text => document.text;
   final List<int> starts;
   final int firstIndex;
   final _loaded = <int, CodeLine>{};
@@ -139,13 +185,10 @@ class _Lines extends ListBase<CodeLine> {
     return next - (crlf ? 2 : 1);
   }
 
-  String asText(TextLineBreak lineBreak) {
+  String asText(TextLineBreak lineBreak, int endIndex) {
     final start = starts[1 + firstIndex * 2];
-    final end = _endOfLine(firstIndex + length - 1);
-    final slice = text
-        .substring(start, end)
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n');
+    final end = _endOfLine(endIndex - 1);
+    final slice = document.normalize(text.substring(start, end));
     return lineBreak == TextLineBreak.lf
         ? slice
         : slice.replaceAll('\n', lineBreak.value);

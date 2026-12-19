@@ -17,7 +17,8 @@ enum DocumentTask {
   encodeUtf8(8),
   decodeBytes(9),
   treeFilter(10),
-  validate(11);
+  validate(11),
+  variableTokens(12);
 
   new(this.code);
   final int code;

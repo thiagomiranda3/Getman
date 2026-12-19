@@ -9,8 +9,10 @@
 // (map lookup wins, dynamic built-ins always resolve) — never fork the
 // regex or the rules.
 
+import 'package:flutter/foundation.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 
 /// Collects the `{{var}}` names a request will ship unresolved. Pure Dart.
@@ -38,6 +40,45 @@ class UnresolvedVariableCollector {
   /// no-op for that half; their `name` is still resolved for multipart.
   static bool _scansFormFields(BodyType type) =>
       type == BodyType.urlencoded || type == BodyType.multipart;
+
+  static const int _threshold = 64 * 1024;
+
+  static bool needsWorker(HttpRequestConfigEntity config) =>
+      (_scansBody(config.bodyType) && config.body.length >= _threshold) ||
+      (config.bodyType == BodyType.graphql &&
+          config.graphqlVariables.length >= _threshold);
+
+  // Large repetitive documents reduce to one token per distinct spelling.
+  // Only this temporary copy is reduced. The request itself stays verbatim.
+  static Future<List<String>> collectLarge({
+    required HttpRequestConfigEntity config,
+    required Map<String, String> variables,
+  }) async {
+    final body = _scansBody(config.bodyType) ? config.body : '';
+    final graphql = config.bodyType == BodyType.graphql
+        ? config.graphqlVariables
+        : '';
+    final compact = body.length < _threshold
+        ? body
+        : await processDocument<String>(DocumentTask.variableTokens, body);
+    final fields = graphql.length < _threshold
+        ? graphql
+        : await processDocument<String>(DocumentTask.variableTokens, graphql);
+    if (compact == null || fields == null) {
+      return await compute(_scan, (
+        config,
+        variables,
+      ), debugLabel: 'variables.scan');
+    }
+    return collect(
+      config: config.copyWith(body: compact, graphqlVariables: fields),
+      variables: variables,
+    );
+  }
+
+  static List<String> _scan(
+    (HttpRequestConfigEntity, Map<String, String>) input,
+  ) => collect(config: input.$1, variables: input.$2);
 
   static List<String> collect({
     required HttpRequestConfigEntity config,

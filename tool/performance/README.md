@@ -64,6 +64,22 @@ the directory over HTTP with an index page containing
 `Getman WebAssembly passed`. This exercises the Dart-to-Worker bridge, including
 UTF-16 offsets, typed result arrays, JSON, line indices, ranking and UTF-8.
 
+## Repeated editing
+
+Build both revisions with the same `tool/performance/app.dart` driver.
+For a comparison against `279ef0ac`, copy the newer driver into the baseline
+checkout before building, keeping its original `MyApp(initialSettings: settings)`
+call in place of `MyApp.forStartup(initialSettings: settings)`. Supply
+`--typing 4 --baseline <previous-executable> --counts 0 --runs 0 --skip-workloads` to `run.py`. Each trial uses an empty
+temporary session and a fresh process. The order reverses on every round.
+
+The fixture opens compact and indented versions of a 40,000-item request.
+Each version receives nine leading spaces through the actual editor controller
+80 ms apart after each frame. Each edit sample times the synchronous call
+through listener notification. Timings exclude physical keyboard input.
+The driver waits for delayed diagnostics and asserts the exact final tab body.
+Use the frame build durations and UI timer gaps for work outside that call.
+
 ## Fixtures and definitions
 
 - Startup: empty persisted tabs, or 500 persisted tabs with 128 KiB response

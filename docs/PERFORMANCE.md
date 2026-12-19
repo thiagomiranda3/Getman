@@ -5,6 +5,57 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Large request editing and local restoration — 2026-12-19
+
+[Raw samples](../tool/performance/typing-macos.json) compare `279ef0ac` with
+the updated build on the same Mac in arm64 release mode, alternating order
+and using fresh processes. Each editor session opens compact and indented
+versions of a 40,000-item request containing repeated `{{value}}` references.
+See [reproduction steps](../tool/performance/README.md#repeated-editing).
+
+| Metric (ms) | Before | After |
+|---|---:|---:|
+| Compact JSON, longest opening build | 29.56 | 11.11 |
+| Compact JSON, synchronous insert | 0.56 | 0.54 |
+| Compact JSON, largest timer gap during edits | 13.46 | 8.87 |
+| Indented JSON, longest opening build | 28.23 | 6.63 |
+| Indented JSON, synchronous insert | 36.99 | 1.29 |
+| Indented JSON, largest timer gap during edits | 38.35 | 3.15 |
+
+The indented document has 200,004 lines. Values are medians across four
+sessions per build. Synchronous insert timings pool all 36 calls per format
+and build, from controller entry through synchronous listeners. Each call
+inserts one space near the beginning. The driver checks the final body in
+the tab state. Physical keyboard, IME and display latency were not measured.
+Frame builds and the UI timer include work outside the insert call. The
+timer also covers debounced diagnostics after the last edit.
+
+Repeated variable checks now use a Rust worker to discard duplicate token
+spellings before applying the existing resolver. The controller listeners
+reuse a single joined string per edit. Adjacent untouched pages come from
+one source slice. Publishing a complete request still requires a string
+proportional to its size.
+
+| Metric (ms) | Empty before | Empty after | 500 before | 500 after |
+|---|---:|---:|---:|---:|
+| Process to first raster | 334.21 | 298.34 | 318.89 | 319.43 |
+| Process to workspace | 392.90 | 353.08 | 409.79 | 423.32 |
+| Dart entry to workspace | 83.16 | 76.30 | 121.18 | 114.72 |
+| Longest frame build | 9.92 | 14.11 | 7.95 | 8.13 |
+| Largest UI timer gap | 22.49 | 34.00 | 53.72 | 53.53 |
+
+The launch figures use eight fresh processes per cell, warm filesystem
+caches and the same synthetic profiles as the previous run. Local sessions
+start loading collections and tabs before the shell mounts. Connected
+workspaces retain their original ordering to preserve the disk import.
+Starting these reads earlier reduced the median Dart-to-workspace interval
+by about 6–7 ms in this sample. The empty profile built more UI together
+in its first shell frame and had a higher peak timer gap. Total time for
+500 tabs increased by about 14 ms. A prior eight-pair trial had varied in
+the other direction (447 to 440 ms). Pre-Dart variability dominates the
+difference. There is no reliable acceleration of large-session launch here.
+The storage worker still reads the full persisted tab models.
+
 ## Native document core and parallel startup — 2026-12-19
 
 The [recorded release samples](../tool/performance/native-macos.json) compare

@@ -132,7 +132,11 @@ scopes. Desktop runs FFI in a worker isolate. The browser sends jobs to
 Read-only 256-line segments materialize text on access. re_editor copies
 the affected segment on edit and keeps the original for undo. Existing
 lines use their precomputed scopes with the current theme. A replacement
-line or unfamiliar input uses the live highlighter. The original worker
+line or unfamiliar input uses the live highlighter. On edit, adjacent
+unchanged pages are sliced as a single range. The editor, completion and
+diagnostics share the latest joined text per controller, keyed by CodeLines
+identity and line ending. This relies on re_editor publishing a fresh
+CodeLines after each edit. Undo revisions do not retain a flattened copy. The original worker
 loader remains available on a rejected job. For A/B runs use
 `--dart-define=GETMAN_DART_ONLY=true` in the Flutter build.
 

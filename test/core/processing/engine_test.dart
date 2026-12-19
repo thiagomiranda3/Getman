@@ -1,6 +1,7 @@
 // Exercise real FFI against the Dart reference implementations.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/processing/engine.dart';
+import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
 import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/core/utils/large_response_text.dart';
@@ -36,6 +37,34 @@ void main() {
     },
   );
 
+  test('shared text survives page edits, undo, redo and replacement', () async {
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    final source = 'a\r\n🚀b\rc\n' * 900;
+    final initial = await indexCodeLines(source);
+    controller.value = CodeLineEditingValue(codeLines: initial);
+    final original = controller.text;
+    for (final line in [256, 0, 2047, 2700]) {
+      controller.replaceSelection(
+        'new\nline',
+        CodeLineSelection.collapsed(index: line, offset: 0),
+      );
+      final text = currentDocumentText(controller);
+      expect(text, controller.text);
+      expect(identical(text, currentDocumentText(controller)), isTrue);
+    }
+    final edited = currentDocumentText(controller);
+    controller.undo();
+    expect(currentDocumentText(controller), controller.text);
+    expect(controller.text, isNot(edited));
+    controller.redo();
+    expect(currentDocumentText(controller), edited);
+    controller.value = CodeLineEditingValue(codeLines: initial);
+    expect(currentDocumentText(controller), original);
+    controller.text = 'small replacement';
+    expect(currentDocumentText(controller), 'small replacement');
+  });
+
   test(
     'preserves escapes, duplicate keys, large numbers and malformed input',
     () async {
@@ -55,6 +84,32 @@ void main() {
       expect(await JsonUtils.prettify('$large,'), '$large,');
     },
   );
+  test(
+    'native token reduction preserves the resolver grammar and order',
+    () async {
+      // Enumerate every eight-character sequence of opening braces, closing
+      // braces and ordinary text. Include tokens that straddle separators.
+      final body = List.generate(6561, (i) {
+        final pattern = i.toRadixString(3).padLeft(8, '0');
+        return pattern
+            .replaceAll('0', '{')
+            .replaceAll('1', '}')
+            .replaceAll('2', 'x');
+      }).join('\n');
+      final reduced = await processDocument<String>(
+        DocumentTask.variableTokens,
+        body,
+      );
+      expect(reduced, isNotNull);
+      List<String> names(String text) =>
+          EnvironmentResolver.findVariables(text)
+              .map((match) => match.name)
+              .toSet()
+              .toList();
+      expect(names(reduced!), names(body));
+    },
+  );
+
   test('document offsets use UTF-16, prefer LF, and respect CRLF', () async {
     final text = '${'x' * 4095}🚀\r\n${'z' * 4095}\r\n${'b' * 5000}';
     expect(
