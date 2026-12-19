@@ -90,14 +90,16 @@ def verify_release(app):
             timeout=90, env={**os.environ, "GETMAN_RECOVERY": recovery})
 
 
-def pilot(root, delta, release, native, fallback, on_quit):
+def pilot(root, delta, release, native, fallback, on_quit, local_kit=None):
     app, kit = root / "getman", root / "flutter_update_kit"
     app.mkdir()
     package = root / "app.tar"
     run(REPO, "git", "archive", "HEAD", "-o", package)
     run(app, "tar", "-xf", package)
-    run(root, "git", "clone", "--quiet", "--no-checkout", KIT, kit)
-    run(kit, "git", "checkout", "--quiet", "--detach", REVISION)
+    source = KIT if local_kit is None else local_kit.resolve(strict=True)
+    run(root, "git", "clone", "--quiet", "--no-local", "--no-checkout", source, kit)
+    run(kit, "git", "checkout", "--quiet", "--detach", REVISION if local_kit is None else "HEAD")
+    run(kit, "git", "show", "-s", "--format=Testing kit %H")
     run(kit, "fvm", "flutter", "pub", "get")
     seed = root / "temporary.key"
     seed.touch(mode=0o600)
@@ -125,6 +127,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--delta", action="store_true", help="Also build two release apps and verify a Sparkle delta")
     parser.add_argument("--release", action="store_true", help="Load a precompiled EVC in the AOT app")
+    parser.add_argument("--local-kit", type=Path, help="Test HEAD of a trusted local kit checkout")
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--native", action="store_true", help="Install a Sparkle delta and verify tab recovery after relaunch")
     native.add_argument("--native-fallback", action="store_true", help="Fail the delta request and require a full install")
@@ -133,4 +136,4 @@ if __name__ == "__main__":
     if sys.platform != "darwin":
         parser.error("This pilot uses the macOS runner and Sparkle")
     with tempfile.TemporaryDirectory(prefix="getman-update-") as temporary:
-        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback, args.native_quit)
+        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback, args.native_quit, args.local_kit)

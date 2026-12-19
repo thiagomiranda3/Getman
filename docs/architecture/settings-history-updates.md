@@ -169,7 +169,11 @@ profile. Run from the dev checkout with FVM, Python 3.10+, Git and Xcode.
 Swift Package Manager resolves Sparkle. The test opens a native window.
 The pilot templates have a `.dart.in` suffix because their dependencies and
 runner settings exist only in the disposable project. The pilot substitutes
-a local checkout of the same pinned kit revision.
+a local checkout of the same pinned kit revision. Use
+`--local-kit ../flutter_update_kit` to test a trusted local commit without
+changing the production dependency. The runner prints the commit it tests.
+Only committed changes enter the disposable checkouts. The post-readiness
+crash probe exits after mounting Getman and reporting a healthy frame.
 
 The default flow initializes Sparkle with automatic checks off. An in-memory
 HTTP client serves manifests and modules signed with a fresh key. The

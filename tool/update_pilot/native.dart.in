@@ -90,6 +90,7 @@ Future<void> main() async {
       await WidgetsBinding.instance.endOfFrame;
       await di.reset();
       await profile.delete(recursive: true);
+      if (revision == 204 && trial == 'late') exit(18);
       exit(0);
     }
     final url = 'https://updates.invalid/preserved-$port';
