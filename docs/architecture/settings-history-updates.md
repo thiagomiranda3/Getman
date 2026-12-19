@@ -120,6 +120,32 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 
 `checkForUpdatesOnStartup` at `HiveField(25)` (default `true`) and `skippedUpdateVersion` at `HiveField(26)` (nullable; set when the user picks "Skip this version" — never cleared, so a still-newer release re-prompts because `shouldPromptForUpdate` suppresses only the exact skipped version). See docs/architecture/persistence-hive.md for the full field ledger.
 
+### Opt-in Sparkle distribution (macOS)
+
+The Git dependency on flutter_update_kit and its SwiftPM plugin are pinned
+in pubspec.yaml and the lockfile. The regular release still uses the browser.
+To prepare a **separate** build from the committed source on a distribution
+Mac, run the following with the public key of the appcast signer.
+
+```sh
+python3 tool/update_pilot/distribution.py /path/to/fresh-directory \
+  https://updates.example.org/getman/appcast.xml "$SPARKLE_PUBLIC_KEY" --build 205
+```
+
+Use the next increasing build number. The script configures the sandbox
+services, feed and signature checks in the exported tree. It builds with
+`--dart-define=GETMAN_SPARKLE=true`. Do not set this flag on an unconfigured
+runner. Never include a signing seed in a build. The startup toggle controls
+background checks. Manual checks use Sparkle's UI. The native updater handles
+installation on quit and Getman's existing ExitFlushGuard handles shutdown
+persistence. No second check goes to the ordinary GitHub feed.
+
+This produces a build for signing. Sign with Developer ID and notarize before
+distribution. The kit's tool/pack_macos.py takes two approved application
+bundles and generates a signed feed, archives and a verified differential.
+The two-slot supervisor described below needs its own launcher and versioned
+install directories. An in-place Sparkle installation does not use that launcher.
+
 ### Isolated Flutter Update Kit pilot (macOS)
 
 `python3 tool/update_pilot/run.py` exports the current Getman commit into a
@@ -129,8 +155,8 @@ and builds the native runner with a distinct bundle ID, sandbox and disposable
 profile. Run from the dev checkout with FVM, Python 3.10+, Git and Xcode.
 Swift Package Manager resolves Sparkle. The test opens a native window.
 The pilot templates have a `.dart.in` suffix because their dependencies and
-runner settings exist only in the disposable project. The normal build keeps
-the existing UpdateGate, entitlements and dependency tree.
+runner settings exist only in the disposable project. The pilot substitutes
+a local checkout of the same pinned kit revision.
 
 The default flow initializes Sparkle with automatic checks off. An in-memory
 HTTP client serves manifests and modules signed with a fresh key. The
@@ -138,21 +164,31 @@ publisher compiles Getman's version comparison into an interpreted widget.
 A compiled SubtlePress remains clickable through two replacements. The test
 checks that the URL field keeps its element identity, a bad digest fails,
 an incompatible module selects Sparkle, and an unconfirmed trial rolls back
-when the updater is reopened offline.
+when the updater is reopened offline. A separate worker prepares a signed
+screen description. Its host button dismisses the screen. The URL element,
+TabsBloc identity and active tab ID must all survive.
 
 The following flags exercise different parts of the update cycle. Choose
 one native mode per invocation. Both native modes replace only the app in
 the temporary test host directory.
 
 - `--native` builds two Getman release bundles, 203 and 204, with a unique
-  pilot ID and a private profile. A loopback server provides a signed beta
+  pilot ID and a private profile. Each build compiles a different Dart
+  revision. App.framework must change while FlutterMacOS stays byte-identical.
+  The real UpdateGate initiates the background check. A loopback server provides a signed beta
   appcast, ZIP and differential update. The old process waits for Sparkle's
   `readyOnQuit`, edits the active tab through TabsBloc and calls
   `MacUpdates.quitAndInstall`. Its callback flushes the pending tab write
   and storage isolate while the ten-second debounce is still pending.
   Sparkle installs the delta and restarts the bundle. Build 204 must read
   the edited URL from the same profile. The server checks the lifecycle
-  sequence and verifies that the ZIP was never requested.
+  sequence and verifies that the ZIP was never requested. Both native modes
+  also reconstruct the target offline and compare all files and symlinks.
+  The independent launcher then seals two extracted app directories with
+  a disposable key. It exercises early exit, timeout, successful activation,
+  repeat launch after rejection and an invalid candidate signature. Each
+  child reports health after mounting Getman and opening the tab store.
+  Recovery switches the entire app directory. It cannot undo data migrations.
 - `--native-fallback` runs the same test but serves a 404 for the delta.
   The full ZIP must be requested, and the new app must still restore the tab.
 - `--release` compiles two widget versions and one pure Dart decision module

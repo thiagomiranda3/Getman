@@ -20,6 +20,10 @@ dependencies:
   flutter_bloc: ^9.1.4
   flutter_localizations:
     sdk: flutter
+  flutter_update_kit:
+    git:
+      url: https://github.com/thiagomiranda3/flutter_update_kit.git
+      ref: 1372afe19022d6e8dd09597fb078af6b581d1e38
   get_it: ^9.3.0
   getman_quickjs:
     path: packages/getman_quickjs

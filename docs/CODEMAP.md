@@ -406,7 +406,9 @@ features; follow them to trace an end-to-end behavior.
 4. `lib/features/updates/presentation/update_controller.dart` — drives dialog state (a `ChangeNotifier`).
 5. `lib/features/updates/presentation/widgets/update_dialog.dart` — Update now / Skip this version / Later (UPDATE NOW: macOS opens the browser; Windows/Linux confirm, download in-app, launch the installer, and quit).
 
-The [isolated macOS update pilot](architecture/settings-history-updates.md#isolated-flutter-update-kit-pilot-macos) lives in `tool/update_pilot/`. Run `python3 tool/update_pilot/run.py` for the signed widget flow, or add `--native` to install a delta and restore the edited tab after relaunch. Use `--native-fallback` to test recovery from a missing delta, `--release` to check offline rollback between AOT processes or `--delta` for an archive comparison.
+On macOS, `tool/update_pilot/distribution.py` prepares an opt-in Sparkle build with a pinned public key and a signed HTTPS appcast. The native gate handles both manual and startup checks. Default builds retain the browser flow.
+
+The [isolated macOS update pilot](architecture/settings-history-updates.md#isolated-flutter-update-kit-pilot-macos) lives in `tool/update_pilot/`. Run `python3 tool/update_pilot/run.py` for the signed widget flow, or add `--native` to install an AOT delta, restore the edited tab after relaunch and test whole-app rollback with the external launcher. Use `--native-fallback` to test recovery from a missing delta, `--release` to check offline rollback between AOT processes or `--delta` for an archive comparison.
 
 
 

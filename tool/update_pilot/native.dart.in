@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_update_kit/macos.dart';
+import 'package:flutter_update_kit/supervisor.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/navigation/app_messenger.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
@@ -20,6 +21,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   final info = await PackageInfo.fromPlatform();
+  const revision = int.fromEnvironment('PILOT_AOT_REVISION');
+  final trial = Platform.environment['GETMAN_TRIAL'];
   final port = int.parse(const String.fromEnvironment('PILOT_PORT'));
   final client = HttpClient();
   Future<void> report(String name) async {
@@ -33,8 +36,15 @@ Future<void> main() async {
     if (!info.packageName.startsWith('br.com.tommiranda.getman.pilot.n')) {
       throw StateError('Wrong host bundle');
     }
+    if (info.buildNumber != revision.toString()) {
+      throw StateError('Native metadata and compiled Dart disagree');
+    }
+    if (revision == 204 && trial == 'crash') exit(17);
+    if (revision == 204 && trial == 'hang') {
+      await Completer<void>().future;
+    }
     final support = await getApplicationSupportDirectory();
-    final profile = Directory('${support.path}/pilot-$port');
+    final profile = Directory('${support.path}/pilot-$port-${trial ?? 'sparkle'}');
     if (info.buildNumber == '203' && profile.existsSync()) {
       throw StateError('Refusing to reuse an existing profile');
     }
@@ -42,7 +52,24 @@ Future<void> main() async {
     final stored = await di.initSettings(
       storageDirectoryOverride: profile.path,
     );
-    final settings = stored.copyWith(checkForUpdatesOnStartup: false);
+    final startup = revision == 203 && trial == null;
+    final ready = Completer<String>();
+    MacUpdates.events.listen((event) {
+      stdout.writeln('Sparkle $event');
+      if (ready.isCompleted) return;
+      switch (event['phase']) {
+        case 'readyOnQuit':
+          ready.complete(event['build']);
+        case 'current':
+        case 'aborted':
+        case 'cancelled':
+          ready.completeError(StateError('Update did not finish: $event'));
+      }
+    });
+    if (startup) {
+      await MacUpdates.start(channel: 'beta', manageRelaunch: true);
+    }
+    final settings = stored.copyWith(checkForUpdatesOnStartup: startup);
     await di.initServices(settings);
     runApp(app.MyApp(initialSettings: settings));
     await WidgetsBinding.instance.endOfFrame;
@@ -52,6 +79,16 @@ Future<void> main() async {
     final storage = context.findAncestorWidgetOfExactType<ExitFlushGuard>();
     if (tabs.state.isLoading || tabs.state.activeTab == null) {
       await tabs.stream.firstWhere((s) => !s.isLoading && s.activeTab != null);
+    }
+    if (trial != null) {
+      await tabs.flushPendingSaves();
+      await storage!.flushStorage!();
+      await reportHealthy();
+      runApp(const SizedBox.shrink());
+      await WidgetsBinding.instance.endOfFrame;
+      await di.reset();
+      await profile.delete(recursive: true);
+      exit(0);
     }
     final url = 'https://updates.invalid/preserved-$port';
     final tab = tabs.state.activeTab!;
@@ -69,25 +106,10 @@ Future<void> main() async {
       exit(0);
     }
     if (info.buildNumber != '203') throw StateError('Unexpected test build');
-    final ready = Completer<String>();
-    MacUpdates.events.listen((event) {
-      stdout.writeln('Sparkle $event');
-      if (ready.isCompleted) return;
-      switch (event['phase']) {
-        case 'readyOnQuit':
-          ready.complete(event['build']);
-        case 'current':
-        case 'aborted':
-        case 'cancelled':
-          ready.completeError(StateError('Update did not finish: $event'));
-      }
-    });
-    await MacUpdates.start(channel: 'beta', manageRelaunch: true);
     final status = await MacUpdates.status();
     if (status.channel != 'beta' || !status.automaticDownloads) {
       throw StateError('Unexpected Sparkle settings');
     }
-    await MacUpdates.check(background: true);
     final build = await ready.future.timeout(const Duration(seconds: 60));
     if (build != '204') throw StateError('Wrong build');
     tabs.add(UpdateTab(tab.copyWith(config: tab.config.copyWith(url: url))));

@@ -1,4 +1,5 @@
 """Exercise installation and relaunch of two disposable Getman bundles."""
+import hashlib
 import http.server
 import plistlib
 import secrets
@@ -62,17 +63,28 @@ def run(app, seed, fallback=False):
         plist.write_bytes(plistlib.dumps(settings))
         shutil.copyfile(HERE / "native.dart.in", app / "lib/native_probe_io.dart")
         command("fvm", "dart", "analyze", "--fatal-infos", "lib/native_probe_io.dart")
+        fingerprints = []
         for build in [203, 204]:
             command("fvm", "flutter", "build", "macos", "--release", "--no-pub",
+                    "--dart-define=GETMAN_SPARKLE=true",
+                    f"--dart-define=PILOT_AOT_REVISION={build}",
                     f"--dart-define=PILOT_PORT={port}", f"--build-number={build}",
                     f"--build-name=1.13.{build - 203}", "-t", "lib/native_probe_io.dart")
             bundle = app / "build/macos/Build/Products/Release/getman.app"
+            frameworks = bundle / "Contents/Frameworks"
+            fingerprints.append(tuple(hashlib.sha256(
+                (frameworks / f"{name}.framework" / name).read_bytes()).hexdigest()
+                for name in ("App", "FlutterMacOS")))
             if build == 203:
                 command("ditto", bundle, host)
             command("ditto", "-c", "-k", "--keepParent", bundle, archives / f"pilot-{build}.zip")
+        if fingerprints[0][0] == fingerprints[1][0] or fingerprints[0][1] != fingerprints[1][1]:
+            raise RuntimeError("Expected different Dart AOT snapshots on an identical engine")
+        print("AOT changed, engine unchanged", fingerprints)
         command(sdk / "generate_appcast", "--ed-key-file", seed,
                 "--download-url-prefix", prefix, "--channel", "beta", archives)
         command(sdk / "sign_update", "--verify", "--ed-key-file", seed, archives / "appcast.xml")
+        command("python3", app.parent / "flutter_update_kit/tool/verify_sparkle.py", sdk, seed, archives)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             command(host / "Contents/MacOS/getman", timeout=120)
@@ -88,3 +100,12 @@ def run(app, seed, fallback=False):
             print("Sparkle installed and relaunched the verified update", events, transfers)
         finally:
             server.shutdown()
+
+    # Verify the independent two-slot launcher against the same release archives.
+    slots = app.parent / "slots"
+    kit = app.parent / "flutter_update_kit"
+    for build in (203, 204):
+        command("ditto", "-x", "-k", archives / f"pilot-{build}.zip", slots / str(build))
+    subprocess.run(["fvm", "dart", "run", "tool/rollback_probe.dart", slots / "203/getman.app",
+                    slots / "204/getman.app", "Contents/MacOS/getman", slots / "records"],
+                   cwd=kit, check=True, timeout=150)

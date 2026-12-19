@@ -5,12 +5,16 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/logic.dart';
 import 'package:flutter_update_kit/macos.dart';
+import 'package:flutter_update_kit/screens.dart';
 import 'package:getman/core/theme/themes/shared/subtle_press.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
@@ -85,6 +89,7 @@ void main() {
 
     final tab = find.byKey(const ValueKey('url_field'));
     final original = $.tester.element(tab);
+    final tabs = original.read<TabsBloc>();
     final label = ValueNotifier<Widget>(const Text('Getman embedded'));
     var taps = 0;
     final overlay = OverlayEntry(
@@ -139,6 +144,48 @@ void main() {
     files.clear();
     await load(host(), '1.14.0');
     expect(taps, 3);
+
+    const screenAbi = 'getman-screen-1';
+    const view = {
+      'title': 'Update accepted',
+      'items': [
+        {'type': 'button', 'text': 'Back to Getman', 'action': 'back'},
+      ],
+    };
+    final source = "String main() => '${jsonEncode(view)}';";
+    final screenBytes = compileLogic({
+      'patch': {'main.dart': source},
+    });
+    files['screen.evc'] = screenBytes;
+    final file = await File('${profile.path}/screen.evc')
+        .writeAsBytes(screenBytes);
+    final release = Release(
+      version: '1.16.0',
+      app: 'getman-pilot',
+      target: 'macos-universal',
+      channel: 'stable',
+      module: await Artifact.fromFile(file),
+      abi: screenAbi,
+    );
+    files['update.json'] = utf8.encode(await release.sign(key));
+    final screens = host(abi: screenAbi);
+    await screens.download((await screens.check())!);
+    final before = tabs.state.activeTab!.tabId;
+    final screen = await screens.bootScreen(
+      actions: {'back': () => label.value = const SizedBox.shrink()},
+    );
+    expect(screen?.trial, isTrue);
+    label.value = screen!.value;
+    await $.tester.pump();
+    final back = find.text('Back to Getman').hitTestable();
+    expect(back, findsOneWidget);
+    await screens.confirm();
+    await $.tester.tap(back);
+    await $.tester.pump();
+    expect(find.text('Update accepted'), findsNothing);
+    expect($.tester.element(tab), same(original));
+    expect(original.read<TabsBloc>(), same(tabs));
+    expect(tabs.state.activeTab?.tabId, before);
     await $.pumpAndSettle();
   });
 }

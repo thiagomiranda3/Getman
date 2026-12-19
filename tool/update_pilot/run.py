@@ -13,7 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 KIT = "https://github.com/thiagomiranda3/flutter_update_kit.git"
-REVISION = "423e0fcdc599505db2beab3cf5197d7cd93b859f"
+REVISION = "1372afe19022d6e8dd09597fb078af6b581d1e38"
 
 
 def run(cwd, *args, **options):
@@ -31,10 +31,10 @@ def configure(app, key):
     pubspec = app / "pubspec.yaml"
     replace(pubspec, "\ndependencies:\n", """
 dependencies:
-  flutter_update_kit:
-    path: ../flutter_update_kit
   http: ^1.6.0
 """)
+    replace(pubspec, f"  flutter_update_kit:\n    git:\n      url: {KIT}\n      ref: {REVISION}",
+            "  flutter_update_kit:\n    path: ../flutter_update_kit")
     replace(pubspec, "\n  assets:\n",
             "\n  assets:\n    - lib/features/updates/presentation/update_decision.dart\n")
     runner = app / "macos/Runner"
