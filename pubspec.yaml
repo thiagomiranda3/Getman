@@ -94,8 +94,15 @@ flutter:
   generate: true
   uses-material-design: true
   assets:
+    # Desktop uses native QuickJS. Only the bootstrap is shared with web.
+    - assets/scripting/gm_bootstrap.js
+    - path: assets/scripting/quickjs_worker.js
+      platforms: [web]
+    - path: assets/scripting/emscripten-module.wasm
+      platforms: [web]
+    - path: assets/scripting/quickjs-emscripten-LICENSE
+      platforms: [web]
     # Pre-bundled Google Fonts (named per google_fonts' asset convention) so
     # no font is ever fetched over HTTP at runtime. Licenses live alongside
     # in assets/google_fonts/licenses/ (OFL).
-    - assets/scripting/
     - assets/google_fonts/

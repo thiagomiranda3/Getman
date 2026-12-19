@@ -43,8 +43,10 @@ jobs:
           mkdir -p dmg_staging
           cp -R build/macos/Build/Products/Release/getman.app dmg_staging/
           ln -s /Applications dmg_staging/Applications
+          codesign --verify --deep --strict dmg_staging/getman.app
           hdiutil create -volname "Getman" -srcfolder dmg_staging \
-            -ov -format UDZO "getman-${VERSION}-macos-arm64.dmg"
+            -ov -format ULMO "getman-${VERSION}-macos-arm64.dmg"
+          hdiutil verify "getman-${VERSION}-macos-arm64.dmg"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

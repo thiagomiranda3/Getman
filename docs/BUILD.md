@@ -97,6 +97,10 @@ Use `fvm flutter devices` to list what's available on your machine.
 Each command below builds an optimized release binary **for the OS you run it
 on**. Output locations match what the release workflow packages.
 
+Desktop builds use native QuickJS. Keep the Worker, WebAssembly module and
+emscripten license scoped to web in `pubspec.yaml`. Both runtimes load
+`assets/scripting/gm_bootstrap.js`.
+
 #### macOS
 
 Getman requires **macOS 12 (Monterey) or later**. All native plugins use
@@ -129,8 +133,13 @@ fvm flutter build macos --release
 ```
 
 - **Output:** `build/macos/Build/Products/Release/getman.app`
-- The release workflow packages the app in a DMG. For a local ZIP archive
-  that preserves symlinks, run
+- Only the Runner target enables `COPY_PHASE_STRIP` and
+  `DEPLOYMENT_POSTPROCESSING` in Release. Xcode strips debug symbols from
+  eligible embedded binaries before signing. Keep these settings off the
+  SwiftPM build targets to preserve the Intel link inputs described above.
+- The release workflow verifies the app signature, creates a compressed
+  ULMO (LZMA) DMG and verifies its checksum. For a local ZIP archive that
+  preserves symlinks, run
   ```sh
   ditto -c -k --sequesterRsrc --keepParent \
     build/macos/Build/Products/Release/getman.app getman-macos.zip
