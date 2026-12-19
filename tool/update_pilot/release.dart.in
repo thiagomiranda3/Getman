@@ -1,0 +1,101 @@
+// Disposable AOT runner. Boot the real Getman shell in an empty profile,
+// render the new widget and confirm it only after the first healthy frame.
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_update_kit/eval.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/macos.dart';
+import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/main.dart' as app;
+import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+  final profile = await Directory.systemTemp.createTemp('getman-release-');
+  var code = 1;
+  try {
+    await MacUpdates.start();
+    final stored = await di.initSettings(
+      storageDirectoryOverride: profile.path,
+    );
+    final settings = stored.copyWith(checkForUpdatesOnStartup: false);
+    await di.initServices(settings);
+    const assets = 'assets/update_pilot';
+    final client = MockClient((request) async {
+      final data = await rootBundle.load(
+        '$assets/${request.url.pathSegments.last}',
+      );
+      return http.Response.bytes(Uint8List.sublistView(data), 200);
+    });
+    final kit = UpdateKit(
+      app: 'getman-pilot',
+      channel: 'stable',
+      target: 'macos-universal',
+      current: '1.13.0',
+      abi: 'pilot-release-1',
+      publicKey: await rootBundle.loadString('$assets/public.txt'),
+      feed: Uri.parse('https://updates.invalid/update.json'),
+      storage: Directory('${profile.path}/updates'),
+      client: client,
+    );
+    final label = ValueNotifier<Widget>(const Text('embedded'));
+    Object? frameError;
+    FlutterError.onError = (details) {
+      frameError = details.exception;
+      FlutterError.presentError(details);
+    };
+    runApp(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            app.MyApp(initialSettings: settings),
+            Center(
+              child: ValueListenableBuilder<Widget>(
+                valueListenable: label,
+                builder: (_, child, _) =>
+                    Material(child: SubtlePress(child: child)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await WidgetsBinding.instance.endOfFrame;
+    await kit.download((await kit.check())!);
+    final result = await kit.bootDart<Widget>();
+    if (result == null ||
+        !result.trial ||
+        (result.value as Text).data != 'Getman 1.14.0') {
+      throw StateError('Unexpected bytecode result');
+    }
+    label.value = result.value;
+    await WidgetsBinding.instance.endOfFrame;
+    if (frameError != null) throw StateError('Rendering failed: $frameError');
+    await kit.confirm();
+    client.close();
+    final saved = await kit.bootDart<Widget>();
+    if (saved == null || saved.trial || saved.version != result.version) {
+      throw StateError('Missing confirmed widget');
+    }
+    kit.dispose();
+    runApp(const SizedBox.shrink());
+    await WidgetsBinding.instance.endOfFrame;
+    await di.reset();
+    stdout.writeln(
+      'AOT pilot passed. Signed widget rendered and reopened offline.',
+    );
+    code = 0;
+  } on Object catch (error, stack) {
+    stderr.writeln('$error\n$stack');
+  } finally {
+    await profile.delete(recursive: true);
+  }
+  exit(code);
+}

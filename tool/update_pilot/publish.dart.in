@@ -1,0 +1,42 @@
+// Disposable publisher. Only the signed feed, public key and EVC enter assets.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/eval.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+
+void main() {
+  test('build the signed release probe outside the client', () async {
+    const path = 'features/updates/presentation/update_decision.dart';
+    final source = await File('lib/$path').readAsString();
+    final dir = await Directory('assets/update_pilot').create(recursive: true);
+    final key = await Ed25519().newKeyPair();
+    final patch = compileModule({
+      'patch': {
+        'main.dart':
+            """
+          import 'package:flutter/widgets.dart';
+          import 'package:getman/$path';
+          Widget main() => Text(isNewerVersion('1.14.0', '1.13.0')
+            ? 'Getman 1.14.0' : 'unexpected result');
+        """,
+      },
+      'getman': {path: source},
+    });
+    final file = await File('${dir.path}/view.evc').writeAsBytes(patch);
+    final release = Release(
+      app: 'getman-pilot',
+      channel: 'stable',
+      target: 'macos-universal',
+      version: '1.14.0',
+      abi: 'pilot-release-1',
+      module: await Artifact.fromFile(file),
+    );
+    await File('${dir.path}/update.json')
+        .writeAsString(await release.sign(key));
+    await File('${dir.path}/public.txt')
+        .writeAsString(base64Encode((await key.extractPublicKey()).bytes));
+  });
+}

@@ -1,0 +1,10 @@
+// Release-only fixture. The full app now boots the native update engine.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_update_kit/macos.dart';
+import 'package:getman/main.dart' as app;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await MacUpdates.start();
+  app.main();
+}

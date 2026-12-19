@@ -119,3 +119,47 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 ### Auto-update fields on SettingsModel
 
 `checkForUpdatesOnStartup` at `HiveField(25)` (default `true`) and `skippedUpdateVersion` at `HiveField(26)` (nullable; set when the user picks "Skip this version" — never cleared, so a still-newer release re-prompts because `shouldPromptForUpdate` suppresses only the exact skipped version). See docs/architecture/persistence-hive.md for the full field ledger.
+
+### Isolated Flutter Update Kit pilot (macOS)
+
+`python3 tool/update_pilot/run.py` exports the current Getman commit into a
+temporary directory, checks out a pinned revision of
+[flutter_update_kit](https://github.com/thiagomiranda3/flutter_update_kit)
+and builds the native runner with a distinct bundle ID, sandbox and disposable
+profile. Run from the dev checkout with FVM, Python 3.10+, Git and Xcode.
+Swift Package Manager resolves Sparkle. The test opens a native window.
+The pilot templates have a `.dart.in` suffix because their dependencies and
+runner settings exist only in the disposable project. The normal build keeps
+the existing UpdateGate, entitlements and dependency tree.
+
+The default flow initializes Sparkle with automatic checks off. An in-memory
+HTTP client serves manifests and modules signed with a fresh key. The
+publisher compiles Getman's version comparison into an interpreted widget.
+A compiled SubtlePress remains clickable through two replacements. The test
+checks that the URL field keeps its element identity, a bad digest fails,
+an incompatible module selects Sparkle, and an unconfirmed trial rolls back
+when the updater is reopened offline.
+
+Two optional checks can be combined.
+
+- `--release` compiles the module in a separate publisher process, packages the
+  test feed as assets and launches a release runner against those fixtures.
+  It waits for a rendered frame before confirming the module and reopens
+  the cached version with the client closed. The interpreter uses dynamic
+  IconData and requires `--no-tree-shake-icons`. One universal macOS pilot
+  measured 137.5 MB including fixtures, compared with 115.9 MB for the
+  Sparkle-only build. Compare production artifacts before adopting it.
+- `--delta` builds two complete app bundles with different startup code and
+  increasing build numbers. It generates a local appcast, checks Ed25519
+  signatures on both archives and the patch, applies the patch in temporary
+  storage and compares reconstructed files and links against the full ZIP.
+  Local ad hoc signatures can trigger a Sparkle identity warning. This test
+  covers reconstruction only. It leaves verification of a Developer ID signed,
+  notarized installation, permission prompts and relaunch to distribution tests.
+
+No release is uploaded. No production signing material is required. The test
+feed stays offline and uses the reserved `updates.invalid` hostname. Any future
+rollout must include a trusted public key in the app, a reviewed module API
+and ABI, a compatible release pipeline and a persistent fallback UI. Keep
+native code changes on the full update path. An interpreted module cannot
+replace arbitrary compiled Dart or native plugin code.

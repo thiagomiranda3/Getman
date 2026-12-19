@@ -1,0 +1,144 @@
+// Compiled only in the isolated Getman pilot. The server and signing key live
+// in this process, while the app, plugin, native window and storage are real.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/eval.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/macos.dart';
+import 'package:getman/core/theme/themes/shared/subtle_press.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+import 'support/app_harness.dart';
+
+const _source = 'features/updates/presentation/update_decision.dart';
+const _abi = 'getman-pilot-1/evc-1.0.2/flutter_eval-1.0.1';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  patrolWidgetTest('Getman loads a signed widget and recovers offline', (
+    $,
+  ) async {
+    final profile = await bootGetman($);
+    await MacUpdates.start();
+    final logic = await rootBundle.loadString('lib/$_source');
+    final key = await Ed25519().newKeyPair();
+    final publicKey = base64Encode((await key.extractPublicKey()).bytes);
+    final files = <String, List<int>>{};
+    final client = MockClient((request) async {
+      final bytes = files[request.url.pathSegments.last];
+      return http.Response.bytes(bytes ?? [], bytes == null ? 404 : 200);
+    });
+    addTearDown(client.close);
+
+    UpdateKit host({String abi = _abi}) {
+      final updater = UpdateKit(
+        current: '1.13.0',
+        channel: 'stable',
+        target: 'macos-universal',
+        app: 'getman-pilot',
+        storage: Directory('${profile.path}/updates'),
+        feed: Uri.parse('https://updates.invalid/update.json'),
+        abi: abi,
+        publicKey: publicKey,
+        client: client,
+      );
+      addTearDown(updater.dispose);
+      return updater;
+    }
+
+    Future<void> publish(String version) async {
+      final patch = compileModule({
+        'patch': {
+          'main.dart':
+              """
+            import 'package:flutter/widgets.dart';
+            import 'package:getman/$_source';
+            Widget main() => Text(isNewerVersion('$version', '1.13.0')
+              ? 'Getman $version' : 'wrong version');
+          """,
+        },
+        'getman': {_source: logic},
+      });
+      files['getman.evc'] = patch;
+      final asset = await File('${profile.path}/getman.evc')
+          .writeAsBytes(patch);
+      final release = Release(
+        version: version,
+        app: 'getman-pilot',
+        target: 'macos-universal',
+        channel: 'stable',
+        module: await Artifact.fromFile(asset),
+        abi: _abi,
+        sparkle: true,
+      );
+      files['update.json'] = utf8.encode(await release.sign(key));
+    }
+
+    final tab = find.byKey(const ValueKey('url_field'));
+    final original = $.tester.element(tab);
+    final label = ValueNotifier<Widget>(const Text('Getman embedded'));
+    var taps = 0;
+    final overlay = OverlayEntry(
+      builder: (_) => Center(
+        child: Material(
+          child: ValueListenableBuilder<Widget>(
+            valueListenable: label,
+            builder: (_, child, _) =>
+                SubtlePress(onTap: () => taps++, child: child),
+          ),
+        ),
+      ),
+    );
+    Overlay.of(original).insert(overlay);
+    addTearDown(() {
+      overlay
+        ..remove()
+        ..dispose();
+      label.dispose();
+    });
+    await $.tester.pump();
+    expect(find.text('Getman embedded').hitTestable(), findsOneWidget);
+
+    Future<void> load(
+      UpdateKit kit,
+      String version, {
+      bool confirm = true,
+    }) async {
+      final module = await kit.bootDart<Widget>();
+      label.value = module?.value ?? const Text('Getman embedded');
+      await $.tester.pump();
+      final visible = find.text('Getman $version').hitTestable();
+      expect(visible, findsOneWidget);
+      expect($.tester.element(tab), same(original));
+      await $.tester.tap(visible);
+      if (confirm && (module?.trial ?? false)) await kit.confirm();
+    }
+
+    final kit = host();
+    await publish('1.14.0');
+    expect((await host(abi: 'other').check())?.kind, UpdateKind.sparkle);
+    await kit.download((await kit.check())!);
+    await load(kit, '1.14.0');
+    await publish('1.15.0');
+    final next = (await kit.check())!;
+    final bytes = files['getman.evc']!;
+    bytes[0] ^= 1;
+    await expectLater(kit.download(next), throwsFormatException);
+    bytes[0] ^= 1;
+    await kit.download(next);
+    await load(kit, '1.15.0', confirm: false);
+    files.clear();
+    await load(host(), '1.14.0');
+    expect(taps, 3);
+    await $.pumpAndSettle();
+  });
+}
