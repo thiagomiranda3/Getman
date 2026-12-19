@@ -113,8 +113,7 @@ class UnresolvedVariableCollector {
       for (final match in EnvironmentResolver.findVariables(source)) {
         final name = match.name;
         // Same resolution test as the URL highlighter's buildTextSpan.
-        if (variables.containsKey(name)) continue;
-        if (EnvironmentResolver.isDynamic(name)) continue;
+        if (EnvironmentResolver.isDefined(name, variables)) continue;
         if (seen.add(name)) unresolved.add(name);
       }
     }

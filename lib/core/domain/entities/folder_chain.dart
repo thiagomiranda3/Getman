@@ -62,7 +62,16 @@ class FolderChain extends Equatable {
     );
   }
 
-  Iterable<FolderLayer> get hooks =>
+  Iterable<FolderLayer> get hooks => layers.where(
+    (f) =>
+        f.defaults.preRequest.trim().isNotEmpty ||
+        f.defaults.postResponse.trim().isNotEmpty,
+  );
+
+  Iterable<FolderLayer> get postHooks =>
+      layers.where((f) => f.defaults.postResponse.trim().isNotEmpty);
+
+  Iterable<FolderLayer> get preHooks =>
       layers.where((f) => f.defaults.preRequest.trim().isNotEmpty);
 
   // Domain-separate chain approvals from standalone scripts. Version zero
@@ -73,7 +82,13 @@ class FolderChain extends Equatable {
           apiVersion: 0,
           preRequest: jsonEncode([
             for (final layer in layers)
-              [layer.id, layer.name, layer.defaults.preRequest],
+              [
+                layer.id,
+                layer.name,
+                layer.defaults.preRequest,
+                if (layer.defaults.postResponse.isNotEmpty)
+                  layer.defaults.postResponse,
+              ],
             [
               request.apiVersion,
               request.preRequest,

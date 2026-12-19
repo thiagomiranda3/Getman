@@ -28,6 +28,11 @@ Map<String, String> fieldSignatures(CollectionNodeEntity leaf) {
   );
 }
 
+/// Change the owning collection only. The imported signatures must stay
+/// anchored to the spec even if the saved request already has local edits.
+Map<String, dynamic> rebaseOperation(String baseline, String root) =>
+    jsonDecode(baseline) as Map<String, dynamic>..['root'] = root;
+
 String operationBaseline(
   String root,
   CollectionNodeEntity leaf,

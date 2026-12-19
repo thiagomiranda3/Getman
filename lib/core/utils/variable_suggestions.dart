@@ -40,6 +40,14 @@ List<VariableSuggestion> buildVariableSuggestions({
   for (final n in userVariableNames) {
     if (seen.add(n)) users.add(n);
   }
+  // A transform prefix opts in. Keep ordinary menus compact.
+  if (lower.startsWith(r'$b') || lower.startsWith(r'$u')) {
+    final prefix = lower.startsWith(r'$b') ? r'$base64:' : r'$url:';
+    for (final name in userVariableNames) {
+      final candidate = '$prefix$name';
+      if (seen.add(candidate)) users.add(candidate);
+    }
+  }
   final dynamics = includeDynamics
       ? [
           for (final n in kSuggestableDynamicNames)

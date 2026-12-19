@@ -8,6 +8,8 @@ import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/backup_codec.dart';
+import 'package:getman/core/storage/box_size_stub.dart'
+    if (dart.library.io) 'package:getman/core/storage/box_size_io.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
@@ -30,6 +32,7 @@ import 'package:getman/features/history/data/repositories/history_repository_imp
 import 'package:getman/features/scripting/data/repositories/script_trust_repository_impl.dart';
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/tabs/data/datasources/tabs_local_data_source.dart';
 import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
@@ -90,6 +93,42 @@ class StorageBackend {
     HiveBoxes.scriptTrust,
   ];
 
+  Future<List<StorageEntry>> _inspect() async {
+    await _session;
+    // Existing lazy stores have to be opened to count their records. Avoid
+    // creating a journal or trust store just to display zero.
+    if (!Hive.isBoxOpen(HiveBoxes.requestJournal) &&
+        await Hive.boxExists(HiveBoxes.requestJournal)) {
+      await _open<dynamic>(HiveBoxes.requestJournal);
+    }
+    if (!Hive.isBoxOpen(HiveBoxes.scriptTrust) &&
+        await Hive.boxExists(HiveBoxes.scriptTrust)) {
+      await _open<String>(HiveBoxes.scriptTrust);
+    }
+    const categories = {
+      HiveBoxes.environments: StorageCategory.environments,
+      HiveBoxes.collections: StorageCategory.collections,
+      HiveBoxes.tabsMeta: StorageCategory.tabsMeta,
+      HiveBoxes.tabs: StorageCategory.tabs,
+      HiveBoxes.panels: StorageCategory.panels,
+      HiveBoxes.requestJournal: StorageCategory.requestJournal,
+      HiveBoxes.history: StorageCategory.history,
+      HiveBoxes.cookies: StorageCategory.cookies,
+      HiveBoxes.bodyFieldDictionary: StorageCategory.bodyFieldDictionary,
+      HiveBoxes.scriptTrust: StorageCategory.scriptTrust,
+    };
+    final boxes = {for (final box in _boxes) logicalName(box.name): box};
+    return [
+      for (final entry in categories.entries)
+        (
+          category: entry.value,
+          records: boxes[entry.key]?.length ?? 0,
+          protected: boxes[entry.key]?.name.startsWith('vault_') ?? false,
+          bytes: await boxSize(boxes[entry.key]?.path),
+        ),
+    ];
+  }
+
   Future<void> open() async {
     registerHiveAdapters();
     try {
@@ -149,6 +188,12 @@ class StorageBackend {
     }
   }
 
+  Future<void> _flush() async {
+    for (final box in _boxes) {
+      await box.flush();
+    }
+  }
+
   Future<void> close() async {
     // Await partial opens too so close cannot leak a lock on a failed launch.
     try {
@@ -171,6 +216,8 @@ class StorageBackend {
   Future<Object?> invoke(StorageOperation operation, Object? args) async {
     await _prepare(operation);
     switch (operation) {
+      case StorageOperation.inspect:
+        return await _inspect();
       case StorageOperation.backupExport:
         return BackupCodec.snapshot(_boxes, args! as SettingsEntity);
       case StorageOperation.backupValidate:
@@ -333,9 +380,7 @@ class StorageBackend {
         await _session;
         return null;
       case StorageOperation.flush:
-        for (final box in _boxes) {
-          await box.flush();
-        }
+        await _flush();
         return null;
       case StorageOperation.close:
         await close();

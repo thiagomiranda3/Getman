@@ -153,6 +153,21 @@ class CollectionsTreeHelper {
     (node) => node.copyWith(description: description),
   );
 
+  static List<CollectionNodeEntity> setSharedTags(
+    List<CollectionNodeEntity> nodes,
+    String id,
+    Set<String> tags,
+  ) => _updateNodeById(
+    nodes,
+    id,
+    (node) => node.copyWith(
+      sharedTags: Set.unmodifiable({
+        for (final tag in tags)
+          if (tag.trim().isNotEmpty) tag.trim().toLowerCase(),
+      }),
+    ),
+  );
+
   static List<CollectionNodeEntity> setFolderDefaults(
     List<CollectionNodeEntity> nodes,
     String id,

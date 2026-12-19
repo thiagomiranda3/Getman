@@ -22,7 +22,25 @@ class _RedirectChain {
     Dio client,
     CancelToken cancelToken, {
     required bool transient,
+    required Set<String>? allowedOrigins,
   }) async {
+    if (allowedOrigins != null) {
+      // Enforce after all script and variable edits and after every Location.
+      // Browser adapters can follow redirects before Dart sees them.
+      final uri = Uri.tryParse(url);
+      if (kIsWeb ||
+          NetworkService._verifyTls[client] != true ||
+          uri == null ||
+          !RestrictedSecret.validTarget(uri) ||
+          !allowedOrigins.contains(uri.origin) ||
+          headers.keys.any((k) => k.trim().toLowerCase() == 'host')) {
+        throw const NetworkFailure(
+          'Restricted secret blocked. Check the HTTPS destination, '
+          'TLS verification and redirect settings.',
+          type: NetworkFailureType.unknown,
+        );
+      }
+    }
     final currentData = data;
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
     // Dio otherwise encodes and eagerly copies the entire upload into

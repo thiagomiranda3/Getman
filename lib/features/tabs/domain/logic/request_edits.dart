@@ -96,22 +96,48 @@ Iterable<String> requestStrings(
   }
 }
 
-Set<String> references(Iterable<String> inputs) => {
-  for (final value in inputs)
-    for (final v in EnvironmentResolver.findVariables(value))
-      if (!EnvironmentResolver.isDynamic(v.name)) v.name,
-};
+Set<String> references(
+  Iterable<String> inputs, {
+  Map<String, String> variables = const {},
+}) {
+  final out = <String>{};
+  for (final value in inputs) {
+    for (final v in EnvironmentResolver.findVariables(value)) {
+      final key = EnvironmentResolver.sourceKey(v.name, variables);
+      if (!EnvironmentResolver.isDynamic(key) || variables.containsKey(key)) {
+        out.add(key);
+      }
+    }
+  }
+  return out;
+}
 
-String renameToken(String value, String from, String to) {
+String renameToken(
+  String value,
+  String from,
+  String to, {
+  Map<String, String> variables = const {},
+}) {
   // Copy each unchanged span once. Replacing backwards builds a complete
   // intermediate request per occurrence on large generated payloads.
   StringBuffer? output;
   var start = 0;
   for (final v in EnvironmentResolver.findVariables(value)) {
-    if (v.name != from) continue;
+    final source = EnvironmentResolver.sourceKey(v.name, variables);
+    // A new exact definition must never take over an existing transform.
+    if (v.name == to && source != from) throw const FormatException();
+    if (source != from) continue;
+    final prefix = source == v.name
+        ? ''
+        : v.name.substring(0, v.name.indexOf(':') + 1);
+    final next = '$prefix$to';
+    // Renaming x to y must not turn a transform into a literal $url:y key.
+    if (variables.containsKey(next) && next != from) {
+      throw const FormatException();
+    }
     (output ??= StringBuffer())
       ..write(value.substring(start, v.start))
-      ..write('{{$to}}');
+      ..write('{{$next}}');
     start = v.end;
   }
   if (output == null) return value;
@@ -122,9 +148,10 @@ String renameToken(String value, String from, String to) {
 HttpRequestConfigEntity renameReferences(
   HttpRequestConfigEntity c,
   String from,
-  String to,
-) {
-  String rename(String s) => renameToken(s, from, to);
+  String to, {
+  Map<String, String> variables = const {},
+}) {
+  String rename(String s) => renameToken(s, from, to, variables: variables);
   final headers = {
     for (final e in c.headers.entries) rename(e.key): rename(e.value),
   };
@@ -174,7 +201,7 @@ Map<CheckIssue, Set<String>> checkRequest(Preflight input) {
   }
   for (final text in requestStrings(c, active: true)) {
     if (text.contains('{{')) {
-      for (final name in references([resolve(text)])) {
+      for (final name in references([resolve(text)], variables: vars)) {
         warn(CheckIssue.variable, name);
       }
     }

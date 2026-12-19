@@ -121,6 +121,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
 
   SpecImportSource _source = SpecImportSource.file;
   ImportResult? _result;
+  List<SpecDiagnostic> _diagnostics = const [];
   Set<String> _selected = <String>{};
   String? _error;
   bool _fetching = false;
@@ -164,6 +165,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
       setState(() {
         _result = parsed.$1;
         _selected = parsed.$2;
+        _diagnostics = parsed.$3;
         _error = null;
       });
     } on FormatException catch (e) {
@@ -350,6 +352,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
               Flexible(
                 child: SingleChildScrollView(
                   child: SpecImportPreview(
+                    diagnostics: _diagnostics,
                     result: result,
                     selected: _selected,
                     onToggleFolder: _toggleFolder,
@@ -435,7 +438,8 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
 }
 
 // Includes preview selection traversal so large specs do not walk twice on UI.
-(ImportResult, Set<String>) _parseSpec(String text) {
-  final result = buildImport(normalizeSpec(loadSpec(text)));
-  return (result, collectLeafIds(result.root));
+(ImportResult, Set<String>, List<SpecDiagnostic>) _parseSpec(String text) {
+  final doc = loadSpec(text);
+  final result = buildImport(normalizeSpec(doc));
+  return (result, collectLeafIds(result.root), diagnoseSpec(doc));
 }

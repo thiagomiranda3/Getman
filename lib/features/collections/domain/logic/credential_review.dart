@@ -1,6 +1,7 @@
-// Examine structured auth and sensitive headers only. Findings contain field
-// names, never values. Replacement preserves literal wire values by moving the
+// Examine structured auth, headers, query rows and text form fields.
+// Findings contain names only. Preserve wire values by moving the
 // entire field (including a Bearer prefix) into its nearest folder.
+import 'package:getman/core/utils/url_query_utils.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 
 typedef CredentialFinding = ({String id, String path, String field});
@@ -11,7 +12,7 @@ class CredentialReview {
   static final _sensitive = RegExp(
     '^(authorization|proxy-authorization|cookie|set-cookie|'
     '(?:x-)?(?:api[-_]?key|auth[-_]?token|access[-_]?token|'
-    r'client[-_]?secret))$',
+    r'client[-_]?secret|refresh[-_]?token|token|password))$',
     caseSensitive: false,
   );
   static final _reference = RegExp(
@@ -55,13 +56,45 @@ class CredentialReview {
     String parent = '',
   ]) sync* {
     for (final n in nodes) {
-      final path = parent.isEmpty ? n.name : '$parent / ${n.name}';
+      // Request names can be derived from the entire URL.
+      final name = n.name.split('?').first;
+      final path = parent.isEmpty ? name : '$parent / $name';
       for (final (auth, key) in _fields(n)) {
         yield (
           id: n.id,
           path: path,
           field: auth ? 'auth.$key' : 'headers.$key',
         );
+      }
+      final config = n.config;
+      if (config != null) {
+        for (final (index, row) in config.params.indexed) {
+          if (sensitiveHeader(row.key, row.value)) {
+            yield (
+              id: n.id,
+              path: path,
+              field: 'query[${index + 1}].${row.key}',
+            );
+          }
+        }
+        for (final (index, row) in config.disabledParams.indexed) {
+          if (sensitiveHeader(row.key, row.value)) {
+            yield (
+              id: n.id,
+              path: path,
+              field: 'disabledParams[${index + 1}].${row.key}',
+            );
+          }
+        }
+        for (final (index, row) in config.formFields.indexed) {
+          if (!row.isFile && sensitiveHeader(row.name, row.value)) {
+            yield (
+              id: n.id,
+              path: path,
+              field: 'form[${index + 1}].${row.name}',
+            );
+          }
+        }
       }
       yield* scan(n.children, path);
     }
@@ -89,15 +122,22 @@ class CredentialReview {
       if (secrets != null && ids.contains(n.id)) {
         final auth = {...n.config?.auth ?? n.folderDefaults.auth};
         final headers = {...n.config?.headers ?? n.folderDefaults.headers};
-        for (final (isAuth, key) in _fields(n)) {
-          final fields = isAuth ? auth : headers;
+        String protect(String value) {
           String name;
           do {
             name = 'GETMAN_${prefix}_${++serial}';
           } while (!used.add(name));
-          secrets[name] = fields[key]!;
-          fields[key] = '{{$name}}';
+          secrets[name] = value;
+          return '{{$name}}';
         }
+
+        String protectRow(String key, String value) =>
+            sensitiveHeader(key, value) ? protect(value) : value;
+        for (final (isAuth, key) in _fields(n)) {
+          final fields = isAuth ? auth : headers;
+          fields[key] = protect(fields[key]!);
+        }
+        final config = n.config;
         result = n.isFolder
             ? n.copyWith(
                 folderDefaults: n.folderDefaults.copyWith(
@@ -106,7 +146,22 @@ class CredentialReview {
                 ),
               )
             : n.copyWith(
-                config: n.config?.copyWith(auth: auth, headers: headers),
+                config: config?.copyWith(
+                  auth: auth,
+                  headers: headers,
+                  url: UrlQueryUtils.mapValues(config.url, protectRow),
+                  disabledParams: [
+                    for (final row in config.disabledParams)
+                      row.copyWith(value: protectRow(row.key, row.value)),
+                  ],
+                  formFields: [
+                    for (final row in config.formFields)
+                      if (row.isFile)
+                        row
+                      else
+                        row.copyWith(value: protectRow(row.name, row.value)),
+                  ],
+                ),
               );
       }
       if (!n.isFolder) return result;

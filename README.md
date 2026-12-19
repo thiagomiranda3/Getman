@@ -57,15 +57,24 @@ ritual, animated backgrounds, and optional sound cues.
   resolve at send time, and **collection-scoped variables** let a folder define
   vars its requests inherit (the active environment wins on conflict).
 - **Collection migration.** Import or export Postman v2.1 collections,
-  preview unsupported hooks, and import Insomnia v5 YAML or Bruno
-  OpenCollection directories (desktop). Check literal credentials before
-  mirroring a workspace or exporting to Postman.
-- **OpenAPI workflows.** Review spec changes, selectively update linked
-  requests and check JSON responses against supported schema constraints.
-- **Folder defaults.** Share HTTP auth, headers and reviewed pre-request
-  scripts. Use `{{$prompt:OTP}}` for a one-time input at send time.
+  preview unsupported hooks and import Insomnia v5 YAML. On desktop, review
+  Postman v3 HTTP directories and Bruno OpenCollection imports. Inspect
+  credentials in auth, headers, query parameters and text form fields
+  before Git mirroring or Postman export.
+- **OpenAPI workflows.** Attach a spec to existing requests or start from
+  an import. Review diagnostics, accept selected changes and check JSON
+  responses against supported constraints including composed schemas.
+- **Folder defaults.** Share HTTP auth, headers, selected tags and reviewed
+  scripts before and after a request.
+  Use `{{$prompt:OTP}}` for a one-time input at send time.
+- **Variable tools.** Import selected keys from a local .env file, encode
+  values using URL or Base64 transformations and bind individual environment
+  secrets to approved HTTPS origins on native HTTP sends.
+- **Editor assistance.** Complete JSONPath keys in responses and GraphQL
+  arguments and variables after an explicit schema load.
 - **Optional local vault.** Encrypt collections, environments and editor
   metadata with a passphrase. Back up your workspace before enabling it.
+  Inspect record counts and vault coverage in Settings.
 - **cURL paste.** Paste a `curl https://…` command into the URL bar and
   Getman parses it into method, URL, headers, and body in one step.
 - **Authentication.** Bearer, Basic, and API-key (header or query) auth,

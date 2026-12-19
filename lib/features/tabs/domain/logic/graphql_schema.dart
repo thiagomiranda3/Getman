@@ -8,6 +8,7 @@ typedef GraphField = ({
   String target,
   String doc,
   Map<String, String> args,
+  Set<String> defaults,
 });
 typedef GraphSchema = ({
   Map<String, String> roots,
@@ -18,7 +19,7 @@ query GetmanSchema {
  __schema {
   queryType {name} mutationType {name} subscriptionType {name}
   types { name fields { name description
-   args {name type {...Ref}}
+   args {name defaultValue type {...Ref}}
    type {...Ref}
   } }
  }
@@ -46,6 +47,12 @@ GraphSchema parseSchema(String text) {
           type: render(f['type']),
           target: render(f['type']).replaceAll(RegExp(r'[\[\]!]'), ''),
           doc: f['description']?.toString() ?? '',
+          defaults: {
+            for (final a
+                in (f['args'] as List? ?? const [])
+                    .cast<Map<String, dynamic>>())
+              if (a['defaultValue'] != null) a['name'] as String,
+          },
           args: {
             for (final a
                 in ((f['args'] as List?) ?? const <dynamic>[])

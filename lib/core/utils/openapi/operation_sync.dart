@@ -3,7 +3,9 @@
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
+import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/utils/openapi/collection_builder.dart';
+import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/core/utils/openapi/operation_baseline.dart';
 import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/core/utils/openapi/spec_normalizer.dart';
@@ -28,17 +30,28 @@ typedef SyncInput = ({
 typedef _Map = Map<String, dynamic>;
 typedef OperationMap = Map<String, _Map>;
 
-Map<String, CollectionNodeEntity> _leaves(CollectionNodeEntity root) {
+Map<String, CollectionNodeEntity> _leaves(
+  CollectionNodeEntity root, {
+  Map<String, String>? names,
+}) {
   final result = <String, CollectionNodeEntity>{};
-  void visit(CollectionNodeEntity node) {
+  void visit(CollectionNodeEntity node, String prefix) {
     if (node.isFolder) {
-      node.children.forEach(visit);
+      for (final child in node.children) {
+        visit(
+          child,
+          names == null || identical(node, root)
+              ? ''
+              : '$prefix${node.name} / ',
+        );
+      }
     } else if (node.config != null) {
       result[node.id] = node;
+      names?[node.id] = '$prefix${node.name}';
     }
   }
 
-  visit(root);
+  visit(root, '');
   return result;
 }
 
@@ -53,8 +66,19 @@ Map<String, List<String>> _index(OperationMap ops, String field) {
   return ids;
 }
 
-List<SyncChange> planOperationSync(SyncInput input) {
-  final incoming = buildImport(normalizeSpec(loadSpec(input.spec)));
+List<SyncChange> planOperationSync(SyncInput input) =>
+    reviewOperationSync(input).changes;
+
+({List<SyncChange> changes, List<SpecDiagnostic> diagnostics})
+reviewOperationSync(SyncInput input) {
+  final doc = loadSpec(input.spec);
+  return (
+    changes: _plan(input, buildImport(normalizeSpec(doc))),
+    diagnostics: diagnoseSpec(doc),
+  );
+}
+
+List<SyncChange> _plan(SyncInput input, ImportResult incoming) {
   final leaves = _leaves(input.root);
   final proposed = _leaves(incoming.root);
   final before = {
@@ -62,7 +86,7 @@ List<SyncChange> planOperationSync(SyncInput input) {
       if (input.baselines[id] case final text?) id: jsonDecode(text) as _Map,
   };
   final after = incoming.baselines.map(
-    (k, v) => MapEntry(k, jsonDecode(v) as _Map..['root'] = input.root.id),
+    (k, v) => MapEntry(k, rebaseOperation(v, input.root.id)),
   );
   final matches = <String, String>{};
   final claimed = <String>{};
@@ -194,4 +218,93 @@ SyncPatch applyOperationSync(
   }
 
   return (root: visit(root), updated: links, detached: detached);
+}
+
+typedef OperationLink = ({
+  String id,
+  String name,
+  String route,
+  String baseline,
+});
+typedef AttachmentPlan = ({
+  List<OperationLink> candidates,
+  Set<String> unique,
+  List<SpecDiagnostic> diagnostics,
+});
+
+/// Match only a literal, user-confirmed base and whole path segments.
+/// Never resolve variables, use saved credentials, or copy edited signatures.
+AttachmentPlan planAttachments(({SyncInput input, String baseUrl}) args) {
+  final input = args.input;
+  final doc = loadSpec(input.spec);
+  final incoming = buildImport(normalizeSpec(doc));
+  final names = <String, String>{};
+  final leaves = _leaves(input.root, names: names);
+  final occupied = {
+    for (final id in leaves.keys)
+      if (input.baselines[id] case final text?)
+        (jsonDecode(text) as _Map)['route'],
+  };
+  final base = args.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  if (base.isEmpty || base.contains(RegExp('[?#]'))) {
+    throw const FormatException();
+  }
+  final requests = <(String, int), List<(String, List<String>)>>{};
+  for (final node in leaves.values) {
+    if (input.baselines.containsKey(node.id)) continue;
+    final config = node.config!;
+    if (config.kind != RequestKind.http) continue;
+    final url = config.url.split(RegExp('[?#]')).first;
+    if (url != base && !url.startsWith('$base/')) continue;
+    final parts = (url == base ? '/' : url.substring(base.length)).split('/');
+    requests
+        .putIfAbsent((config.method.toUpperCase(), parts.length), () => [])
+        .add((node.id, parts));
+  }
+  final matches = <OperationLink>[];
+  final hits = <String, int>{};
+  final routes = <String, int>{};
+  final variable = RegExp(r'^\{[^{}]+\}$');
+  var budget = 5000000;
+  for (final raw in incoming.baselines.values) {
+    final baseline = rebaseOperation(raw, input.root.id);
+    final route = baseline['route'] as String;
+    if (occupied.contains(route)) continue;
+    final split = route.indexOf(' ');
+    final method = route.substring(0, split);
+    final parts = route.substring(split + 1).split('/');
+    final bucket = requests[(method, parts.length)];
+    if (bucket == null) continue;
+    final encoded = jsonEncode(baseline);
+    for (final (id, path) in bucket) {
+      if (--budget < 0 || matches.length >= 12000) {
+        throw const FormatException();
+      }
+      var matched = true;
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i] != path[i] &&
+            (path[i].isEmpty || !variable.hasMatch(parts[i]))) {
+          matched = false;
+          break;
+        }
+      }
+      if (!matched) continue;
+      matches.add((
+        id: id,
+        name: '${names[id]}\n${path.join("/")}',
+        route: route,
+        baseline: encoded,
+      ));
+      hits[id] = (hits[id] ?? 0) + 1;
+      routes[route] = (routes[route] ?? 0) + 1;
+    }
+  }
+  return (
+    candidates: matches,
+    unique: {
+      for (final m in matches)
+        if (hits[m.id] == 1 && routes[m.route] == 1) m.id,
+    },
+    diagnostics: diagnoseSpec(doc),
+  );
 }

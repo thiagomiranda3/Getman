@@ -29,7 +29,7 @@ Future<Map<String, String>> collectInputs(
   void visit(String text, int depth) {
     if (depth >= 10 || !text.contains('{{')) return;
     for (final match in EnvironmentResolver.findVariables(text)) {
-      final key = match.name;
+      final key = EnvironmentResolver.sourceKey(match.name, variables);
       if (EnvironmentResolver.isPrompt(key)) {
         names.add(key);
       } else if ((seen[key] ?? 10) > depth && variables.containsKey(key)) {

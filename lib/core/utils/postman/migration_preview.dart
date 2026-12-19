@@ -4,15 +4,21 @@ import 'dart:convert';
 
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/folder_defaults.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
+import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/query_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_methods.dart';
 import 'package:getman/core/utils/openapi/spec_loader.dart';
+import 'package:getman/core/utils/postman/bruno_directory.dart'
+    show PostmanFile, postmanFile;
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 import 'package:getman/core/utils/url_query_utils.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:uuid/uuid.dart';
+
+part 'package:getman/core/utils/postman/postman_v3.dart';
 
 typedef _Object = Map<String, dynamic>;
 typedef MigrationPreview = ({

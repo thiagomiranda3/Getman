@@ -23,6 +23,7 @@ Future<void> reviewCredentials(
   final rootIds = forest.where((n) => !n.isFolder).map((n) => n.id).toSet();
   final report = [
     s.credentialHint,
+    s.credentialRowsHint,
     if (affected.any(rootIds.contains)) s.credentialRoot,
     for (final f in findings.take(30)) '${f.path} · ${f.field} · ••••',
     if (findings.length > 30) '+${findings.length - 30}',

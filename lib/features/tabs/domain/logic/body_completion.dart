@@ -38,7 +38,7 @@ class BodyCompletionTarget extends Equatable {
   /// Exact replacement; callers retain all text outside this plan's range.
   String insertion(String name) => switch (kind) {
     BodyCompletionKind.field => '${jsonEncode(name)}${appendColon ? ': ' : ''}',
-    BodyCompletionKind.graphField => name,
+    BodyCompletionKind.graphField => appendColon ? '$name: ' : name,
     BodyCompletionKind.variable => '{{$name}}',
   };
 

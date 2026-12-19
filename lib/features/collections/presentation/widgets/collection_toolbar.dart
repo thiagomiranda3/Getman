@@ -135,8 +135,11 @@ class _WorkspaceActions extends StatelessWidget {
               switch (val) {
                 case 'review':
                 case 'insomnia':
+                case 'postman3':
                 case 'bruno':
                   unawaited(showMigration(context, val));
+                case 'attach':
+                  unawaited(showOpenApiSync(context, attach: true));
                 case 'sync':
                   unawaited(showOpenApiSync(context));
                 case 'postman':
@@ -183,6 +186,19 @@ class _WorkspaceActions extends StatelessWidget {
                 context.l10n.migrationSync,
                 Icons.sync,
               ),
+              actionMenuItem(
+                context,
+                'attach',
+                context.l10n.specReviewAttach,
+                Icons.link,
+              ),
+              if (!kIsWeb)
+                actionMenuItem(
+                  context,
+                  'postman3',
+                  context.l10n.specReviewPostman,
+                  Icons.folder_open,
+                ),
             ],
           ),
         ),

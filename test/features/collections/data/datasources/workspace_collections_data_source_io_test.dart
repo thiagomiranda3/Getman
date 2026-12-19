@@ -4,7 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/datasources/workspace_data_source_factory.dart';
+import 'package:getman/features/collections/data/models/collection_node_model.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
+import 'package:getman/features/collections/domain/logic/semantic_diff.dart';
+import 'package:getman/features/collections/domain/logic/three_way_merge.dart';
+import 'package:getman/features/collections/domain/logic/workspace_search.dart';
 
 void main() {
   late Directory tmp;
@@ -18,6 +24,84 @@ void main() {
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
   });
+
+  test(
+    'shared tags travel to another checkout and retain each origin',
+    () async {
+      const leaf = CollectionNodeEntity(
+        id: 'r',
+        name: 'Request',
+        isFolder: false,
+        config: HttpRequestConfigEntity(id: 'c'),
+      );
+      const root = CollectionNodeEntity(
+        id: 'f',
+        name: 'Root',
+        children: [
+          CollectionNodeEntity(id: 'n', name: 'Nested', children: [leaf]),
+        ],
+      );
+      final library = const CollectionLibrary().tag('f', ['profile only']);
+      await ds.write(tmp.path, [root]);
+      String disk() => tmp
+          .listSync(recursive: true)
+          .whereType<File>()
+          .map((f) => f.readAsStringSync())
+          .join();
+      expect(disk(), isNot(contains('sharedTags')));
+      final folders = CollectionsTreeHelper.setSharedTags(
+        [root],
+        'f',
+        {' Team ', 'both'},
+      );
+      final forest = CollectionsTreeHelper.setSharedTags(folders, 'r', {
+        'both',
+      });
+      expect(
+        CollectionNode.fromEntity(forest.single).toEntity(),
+        forest.single,
+      );
+      await ds.write(tmp.path, forest);
+      expect(disk(), isNot(contains('profile only')));
+      final fresh = await createWorkspaceDataSource().read(tmp.path);
+      List<SearchHit> find(
+        List<CollectionNodeEntity> roots,
+        String text, [
+        Map<String, Set<String>> tags = const {},
+      ]) => searchWorkspace((
+        roots: roots,
+        text: text,
+        tags: tags,
+        tabs: const [],
+        history: const [],
+        savedOnly: true,
+      ));
+      expect(find(fresh, 'tag:team').single.id, 'r');
+      expect(find(fresh, 'tag:"profile only"'), isEmpty);
+      final both = find(fresh, 'tag:both', library.tags).single;
+      expect(both.origins.where((t) => t.tag == 'both').map((t) => t.id), [
+        'f',
+        'r',
+      ]);
+      expect(both.origins.where((t) => !t.shared).single.tag, 'profile only');
+      final removed = CollectionsTreeHelper.setSharedTags(fresh, 'f', {});
+      expect(find(removed, 'tag:team'), isEmpty);
+      expect(find(removed, 'tag:both').single.origins.single.id, 'r');
+      expect(
+        RequestNodeDiff.diff(
+          leaf,
+          leaf.copyWith(sharedTags: const {'a'}),
+        ).changes.single.field,
+        'sharedTags',
+      );
+      final merged = ThreeWayMerge.mergeRequest(
+        leaf.copyWith(sharedTags: const {'old'}),
+        leaf.copyWith(sharedTags: const {'old', 'remote'}),
+        leaf.copyWith(sharedTags: const {'local'}),
+      );
+      expect(merged.merged.sharedTags, {'remote', 'local'});
+    },
+  );
 
   test(
     'write then read round-trips a nested tree and drops response fields',

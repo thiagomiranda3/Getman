@@ -61,7 +61,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   bool _refreshScheduled = false;
   bool _showOnRefresh = true;
   Rect? _caret;
-  String? _unknownField;
+  GraphAnalysis? _diagnostic;
 
   @override
   void initState() {
@@ -72,7 +72,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
 
   void _attach() {
     _text = currentDocumentText(widget.controller);
-    _unknownField = widget.graph?.analyze(_text).unknown;
+    _diagnostic = widget.graph?.analyze(_text);
     _lines = widget.controller.codeLines;
     _counts = _fieldCounts(_text);
     _learnedRevision = _revision;
@@ -103,7 +103,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       _target = null;
     }
     if (oldWidget.graph != widget.graph) {
-      _unknownField = widget.graph?.analyze(_text).unknown;
+      _diagnostic = widget.graph?.analyze(_text);
       _target = null;
     }
     if (oldWidget.variableContext != widget.variableContext) {
@@ -140,7 +140,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     if (text == _text) return;
     _target = null;
     _text = text;
-    _unknownField = widget.graph?.analyze(text).unknown;
+    _diagnostic = widget.graph?.analyze(text);
     _revision++;
     _learnTimer?.cancel();
     _learnTimer = Timer(const Duration(milliseconds: 200), _learn);
@@ -464,9 +464,11 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Expanded(child: _editor()),
-      if (_unknownField != null)
+      if (_diagnostic?.unknown != null || _diagnostic?.missing != null)
         Text(
-          '${context.l10n.editorUnknownField} · $_unknownField',
+          _diagnostic?.missing != null
+              ? '${context.l10n.editorMissingInput} · ${_diagnostic!.missing}'
+              : '${context.l10n.editorUnknownField} · ${_diagnostic!.unknown}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(

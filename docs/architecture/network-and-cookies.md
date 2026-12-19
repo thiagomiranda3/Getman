@@ -31,6 +31,17 @@ Connection setup, upload and server wait share the headers interval. Dio
 does not expose individual DNS, TCP or TLS measurements here. Decoding
 after the stopwatch stops is excluded. Missing measurements hide the chart.
 
+## Restricted HTTP sends
+
+`NetworkService.buildDio` and `applyConfig` record the TLS verification
+setting of the configured client. `_RedirectChain.send` checks the current URL
+on every hop against `NetworkCancelHandle.secretDestinations` before issuing
+a guarded request. Only exact HTTPS origins with the effective port qualify.
+The web adapter, clients with unknown or disabled verification, userinfo and
+explicit Host overrides fail closed. These rules do not affect ordinary
+requests. Certificate selection remains independent. See
+[variable dispatch](environments-and-chaining.md#explicit-transformations-and-destination-restrictions).
+
 ## Manual redirect loop
 
 `SettingsEntity.maxRedirects` (default `5`) is stored on `BaseOptions.maxRedirects` but **enforced by `NetworkService`'s manual redirect loop**, not by Dio's own follow-redirects. Each hop is sent with `followRedirects: false` so the cookie interceptor runs per hop:

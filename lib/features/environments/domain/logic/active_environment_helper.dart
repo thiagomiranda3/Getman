@@ -7,7 +7,7 @@ class ActiveEnvironmentHelper {
   static Map<String, String> variablesFor(
     List<EnvironmentEntity> environments,
     String? activeId,
-  ) => activeEnvironment(environments, activeId)?.variables ?? const {};
+  ) => activeEnvironment(environments, activeId)?.previewVariables ?? const {};
 
   static EnvironmentEntity? activeEnvironment(
     List<EnvironmentEntity> environments,

@@ -375,6 +375,12 @@ Projection stops at 1,000 complete matches, 128 Ki UTF-16 units of output or
 units or 128 segments are rejected. Closing the dialog leaves the original
 editor, history and exports untouched. Singular script lookups are unchanged.
 
+The completion pass reuses the projection walker. `JsonPath.suggest` visits
+up to 2,048 nodes, samples 32 matched parents and inspects up to 512 keys.
+It returns at most 12 distinct suggestions, formatted by `JsonPathBuilder`.
+The dialog debounces text and caret changes for 180 ms, rejects stale
+revisions and uses a worker on native for bodies of at least 65,536 units.
+
 ## GraphQL editor assistance
 
 **GraphQL explorer → Load schema** also builds a session-only `GraphIndex`.
@@ -382,7 +388,11 @@ editor, history and exports untouched. Singular script lookups are unchanged.
 includes the URL, effective auth, enabled headers and variable values. Closing
 a tab drops its schema. The query editor uses `graphql_completion.dart`
 to track parent types across nested selections and inserts plain field names.
-The warning reports the first unknown field and never blocks a send. This is
-a tolerant field scanner, with no argument type checking or fragment expansion.
+Explicit introspection requests argument defaults. A non-null argument is
+required only when no default exists. Suggestions omit supplied arguments
+and filter declared variables by type, list nesting and nullability within
+the current operation. The first missing argument or unknown field produces
+an advisory warning. The scanner skips comments, quoted content and
+unresolved spreads. It does no general literal validation or fragment expansion.
 Queries above 65,536 UTF-16 units skip the scan. Editing never triggers
 introspection.

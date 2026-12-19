@@ -3,19 +3,24 @@ import 'package:equatable/equatable.dart';
 
 import 'package:getman/core/domain/entities/folder_chain.dart';
 
+import 'package:getman/core/domain/entities/restricted_secret.dart';
+
 const _unchanged = Object();
 
 class ScriptVariableSnapshot extends Equatable {
   new({
     this.environmentId,
+    Map<String, RestrictedSecret> restricted = const {},
     this.folders = const FolderChain(),
     Map<String, String> environmentVariables = const {},
     Map<String, String> collectionVariables = const {},
     Set<String> secretKeys = const {},
-  }) : environmentVariables = Map.unmodifiable(environmentVariables),
+  }) : restricted = Map.unmodifiable(restricted),
+       environmentVariables = Map.unmodifiable(environmentVariables),
        collectionVariables = Map.unmodifiable(collectionVariables),
        secretKeys = Set.unmodifiable(secretKeys);
   final FolderChain folders;
+  final Map<String, RestrictedSecret> restricted;
   final String? environmentId;
   final Map<String, String> environmentVariables;
   final Map<String, String> collectionVariables;
@@ -27,11 +32,13 @@ class ScriptVariableSnapshot extends Equatable {
   ScriptVariableSnapshot copyWith({
     Object? environmentId = _unchanged,
     FolderChain? folders,
+    Map<String, RestrictedSecret>? restricted,
     Map<String, String>? environmentVariables,
     Map<String, String>? collectionVariables,
     Set<String>? secretKeys,
   }) => ScriptVariableSnapshot(
     folders: folders ?? this.folders,
+    restricted: restricted ?? this.restricted,
     environmentId: identical(environmentId, _unchanged)
         ? this.environmentId
         : environmentId as String?,
@@ -42,6 +49,7 @@ class ScriptVariableSnapshot extends Equatable {
   @override
   List<Object?> get props => [
     environmentId,
+    restricted,
     folders,
     environmentVariables,
     collectionVariables,

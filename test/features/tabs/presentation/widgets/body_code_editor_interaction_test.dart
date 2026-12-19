@@ -334,6 +334,7 @@ void main() {
               type: 'String',
               target: 'String',
               args: const <String, String>{},
+              defaults: const <String>{},
               doc: '',
             ),
           ],

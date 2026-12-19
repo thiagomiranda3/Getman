@@ -6,6 +6,10 @@
 
 import 'dart:convert';
 
+import 'package:getman/core/utils/json_path_builder.dart';
+
+typedef ProjectionSuggestion = ({String key, String path, int offset});
+
 /// A bounded list of complete matches. A JSON null is a match, while a
 /// missing path has count zero. A null result denotes an invalid expression.
 typedef JsonProjection = ({String output, int count, bool limited});
@@ -91,48 +95,15 @@ class JsonPath {
     if (segments.length > 128) return limit;
     final matches = <String>[];
     var remaining = 128 * 1024;
-    var visits = 0;
-    var limited = false;
-
-    void visit(Object? node, int at) {
-      if (++visits > 250000) {
-        limited = true;
-        return;
-      }
-      if (at == segments.length) {
-        if (matches.length == 1000) {
-          limited = true;
-          return;
-        }
+    try {
+      final limited = _walk(jsonDecode(input.body), segments, 250000, (node) {
+        if (matches.length == 1000) return false;
         final encoded = jsonEncode(node);
         remaining -= encoded.length + 2;
-        if (remaining < 0) {
-          limited = true;
-          return;
-        }
+        if (remaining < 0) return false;
         matches.add(encoded);
-        return;
-      }
-      final key = segments[at];
-      if (key == _Segment.wildcard) {
-        final children = switch (node) {
-          List() => node,
-          Map() => node.values,
-          _ => const <Object?>[],
-        };
-        for (final value in children) {
-          visit(value, at + 1);
-          if (limited) break;
-        }
-      } else if (key is int && node is List && key < node.length) {
-        visit(node[key], at + 1);
-      } else if (key is String && node is Map && node.containsKey(key)) {
-        visit(node[key], at + 1);
-      }
-    }
-
-    try {
-      visit(jsonDecode(input.body), 0);
+        return true;
+      });
       return (
         output: '[${matches.join(',\n')}]',
         count: matches.length,
@@ -141,6 +112,85 @@ class JsonPath {
     } on Object catch (error) {
       return error is StackOverflowError ? limit : null;
     }
+  }
+
+  /// Suggest a member at the caret without enumerating whole wildcards or
+  /// encoding matches. The replacement covers the entire current member.
+  static List<ProjectionSuggestion> suggest(
+    ({String body, String path, int caret}) input,
+  ) {
+    final (:body, :path, :caret) = input;
+    if (caret <= 0 ||
+        caret > path.length ||
+        path.length > 4096 ||
+        body.length > 8 * 1024 * 1024) {
+      return const [];
+    }
+    final dot = path.lastIndexOf('.', caret - 1);
+    if (dot < 0 || path.lastIndexOf('[', dot) > path.lastIndexOf(']', dot)) {
+      return const [];
+    }
+    final parent = path.substring(0, dot);
+    final prefix = path.substring(dot + 1, caret).toLowerCase();
+    if (prefix.contains('[')) return const [];
+    final segments = _parse(parent.isEmpty ? r'$' : parent, wildcards: true);
+    if (segments == null || segments.length > 128) return const [];
+    final end = path.indexOf(RegExp(r'[.\[]'), caret);
+    final tail = end == -1 ? '' : path.substring(end);
+    final results = <String, ProjectionSuggestion>{};
+    var sampled = 0;
+    var inspected = 0;
+    _walk(tryDecode(body), segments, 2048, (node) {
+      if (++sampled > 32) return false;
+      if (node is! Map) return true;
+      for (final key in node.keys.cast<String>()) {
+        if (++inspected > 512) return false;
+        if (key.length > 128 ||
+            key.contains(']') ||
+            results.containsKey(key) ||
+            !key.toLowerCase().startsWith(prefix)) {
+          continue;
+        }
+        final head = JsonPathBuilder.appendKey(parent, key);
+        if ('$head$tail' == path) continue;
+        results[key] = (key: key, path: '$head$tail', offset: head.length);
+        if (results.length == 12) return false;
+      }
+      return true;
+    });
+    return results.values.toList(growable: false);
+  }
+
+  /// Returns true on exhaustion of the visit or callback budget.
+  static bool _walk(
+    Object? root,
+    List<Object> segments,
+    int budget,
+    bool Function(Object?) accept,
+  ) {
+    var remaining = budget;
+    bool visit(Object? node, int at) {
+      if (--remaining < 0) return true;
+      if (at == segments.length) return !accept(node);
+      final key = segments[at];
+      if (key == _Segment.wildcard) {
+        final children = switch (node) {
+          List() => node,
+          Map() => node.values,
+          _ => const <Object?>[],
+        };
+        for (final value in children) {
+          if (visit(value, at + 1)) return true;
+        }
+      } else if (key is int && node is List && key < node.length) {
+        return visit(node[key], at + 1);
+      } else if (key is String && node is Map && node.containsKey(key)) {
+        return visit(node[key], at + 1);
+      }
+      return false;
+    }
+
+    return visit(root, 0);
   }
 
   /// Whether [path] is syntactically valid (distinguishes "bad path" from

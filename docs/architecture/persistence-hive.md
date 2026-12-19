@@ -72,8 +72,8 @@ tests exercise the actual native owner against temporary real Hive files.
 | 0 | `SettingsModel` | `settings` | Single key `'current'`; box open awaited before `runApp`, then synchronous snapshot read |
 | 1 | `HttpRequestConfig` | `history` | Shared between history and collection nodes; `List<ParkedParamModel>? disabledParams` at `HiveField(16)` + `List<String>? disabledHeaderKeys` at `HiveField(17)` (B1 per-row disable); `DateTime? sentAt` at `HiveField(18)` (nullable — stamped by the history repository at send time, drives the HISTORY day-group headers, excluded from the dedup `==`/`hashCode`) `Map<String, dynamic>? scripts` at `HiveField(19)` stores only API version, source and enablement for each stage; missing maps read as empty v1 bundles, unknown versions are preserved (next free: 20) |
 | 2 | `HttpRequestTabModel` | `tabs` | Tab state including response cache; `List<StoredResponseModel> responseHistory` at `HiveField(9)` — time-travel history (next free: 10) |
-| 3 | `CollectionNode` | `collections` | Nested (children list stored as `HiveField(3)`); `String? description` at `HiveField(6)`; `List<SavedExampleModel> examples` at `HiveField(7)`; `Map<String,String> variables` at `HiveField(8)`; `List<String> secretKeys` at `HiveField(9)`, nullable `String defaultsJson` at `HiveField(10)` for folder HTTP defaults (next free 11) |
-| 4 | `EnvironmentModel` | `environments` | Flat list; `variables` is `Map<String, String>` at `HiveField(2)`; `List<String> secretKeys` at `HiveField(3)` (next free: 4) |
+| 3 | `CollectionNode` | `collections` | Nested (children list stored as `HiveField(3)`); `String? description` at `HiveField(6)`; `List<SavedExampleModel> examples` at `HiveField(7)`; `Map<String,String> variables` at `HiveField(8)`; `List<String> secretKeys` at `HiveField(9)`, nullable `String defaultsJson` at `HiveField(10)` for folder HTTP defaults, nullable `List<String> sharedTags` at `HiveField(11)` for direct Git tags (next free 12) |
+| 4 | `EnvironmentModel` | `environments` | Flat list; `variables` is `Map<String, String>` at `HiveField(2)`; `List<String> secretKeys` at `HiveField(3)`, nullable `String restrictedJson` at `HiveField(4)` (next free: 5) |
 | 5 | `MultipartFieldModel` | (embedded) | Multipart/form-data field; nested inside `HttpRequestConfig` |
 | 6 | `StoredCookieModel` | `cookies` | Cookie jar; keyed by `domain\|path\|name` (one put/delete per cookie); `bool hostOnly` at `HiveField(7)` (default `false` — RFC 6265 host-only flag; absent Domain attribute → exact-host match; next free: 8) |
 | 7 | Retired Rules model | — | Never reuse; no adapter registered, no migration or automatic deletion |
@@ -223,3 +223,27 @@ reopen and compare all rows before retiring a source. Desktop migration
 records permission to recover a partial copy. A conflicting encrypted copy
 fails closed. Settings, tab bodies, history, cookies, journals and external
 workspace files remain outside this scope. There are no new type IDs.
+
+## Storage inspector
+
+**Inspect local storage** reads a snapshot of aggregate record counts.
+The storage owner uses `StorageOperation.inspect` to identify protection
+from each open box's physical name. It opens lazy journals and script trust
+stores only if they already exist. `StorageInspectorImpl` adds settings
+and the staged restore count on the UI isolate. Activation remains pending
+until the next unlock. Counts reflect persisted rows, so a metadata row
+may contain multiple snippets. Physical file sizes include Hive overhead.
+The web implementation omits byte counts.
+
+No paths, credentials, values or keys cross the inspection boundary.
+The Git workspace is outside Hive and is never scanned. The sole cleanup
+action dispatches `historyClear` after confirmation. Existing history
+watchers receive that mutation.
+
+## Environment file imports
+
+**Import .env** uses the assignment parser from `SmartPaste` on an
+explicitly selected UTF-8 file. The preview lists names and conflicts,
+keeps existing keys by default and blocks restricted names. Confirmation
+merges only selected values via the editor's ordinary update event.
+They enter `secretKeys` so the editor starts with their values masked.

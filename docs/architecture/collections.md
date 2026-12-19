@@ -50,7 +50,7 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 ## Folder defaults
 
 `UpdateFolderDefaults` commits one draft to a folder. The defaults payload
-holds HTTP auth, headers and a pre-request source. It travels once per folder
+holds HTTP auth, headers and pre-request and post-response sources. It travels once per folder
 in `.folder.json` as `defaults`. Git review masks the block and conflict
 resolution picks a whole side if both branches changed it. Postman v2.1 uses
 native auth and an inert `x-getman-defaults` extension for headers and hooks.
@@ -101,8 +101,13 @@ Flutter web `compute` still runs on the main event loop (no Worker implied).
 
 `migration_preview.dart` returns fresh nodes, inactive environments and
 affected paths for one Postman, Bruno or Insomnia import. Confirmation is
-the only write point. The desktop Bruno reader scans a bounded directory
-without following links or any document-supplied paths. The local library's
+the only write point. The desktop Bruno and Postman v3 readers share a scan
+limited to 12,000 entries, 60 levels and 32 MiB of input, without following
+links or document-supplied paths. For v3 the scanner only reads request YAML
+and scope definitions in `.resources`. Other resources reach `postman_v3.dart`
+as paths with empty content. The projection checks case-insensitive sibling
+uniqueness, preserves numeric ordering and leaves auth on its owning scope.
+Scripts and examples are reported by path and never executed. The local library's
 `sourceOrder` preserves imported sequence in the tree view after storage sorts
 nodes. The repository's alphabetical order still applies to unrelated nodes.
 
@@ -110,12 +115,19 @@ nodes. The repository's alphabetical order still applies to unrelated nodes.
 in `CollectionLibrary.operations`. The snapshot includes method, path,
 operation ID, digests of generated fields and resolved response schemas.
 These records travel with local backups and stay out of Git and Postman exports.
-Re-importing links older collections as new collections. Sync compares the
-snapshot, current saved request and selected file in a worker. A changed root
+`planAttachments` matches unlinked HTTP leaves by literal URL prefix, method
+and path segments. Only one-to-one matches start checked. The confirmed patch
+keeps the original root object and stores rebased spec-generated snapshots,
+so local edits pre-dating the link stay protected. Import, attachment and
+sync share `diagnoseSpec` for operation IDs, path parameters and offline
+reference checks. Sync compares the snapshot, current saved request and
+selected file in a worker. A changed root
 aborts apply. Selection advances only accepted snapshots, preserves changed
 local fields and detaches removed operations without deleting their requests.
 Open tabs stay untouched. `response_contract.dart` reports unsupported JSON
-Schema keywords and traversal limits as unchecked.
+Schema keywords and traversal limits as unchecked. All composed branches
+share the traversal budget. A confirmed match decides `anyOf`, two matches
+reject `oneOf`, and ambiguous outcomes remain unchecked.
 
 On web, a link of the form `#/?openapi=<encoded HTTPS URL>` only pre-fills
 the dialog. Explicit fetch uses browser CORS with credentials omitted and
@@ -135,7 +147,10 @@ Export serializes the active request using enabled headers and inline data.
 `collection_library_dialog.dart` opens from the tree, Request tools and
 command palette. `searchWorkspace` combines terms with AND and evaluates
 tag, method, status, favorite and source filters. Tags and favorites flow
-down the tree. Results carry stable IDs. The debounced dialog discards
+down the tree. Results carry stable IDs and a `TagOrigin` per label and
+source node, including its path and visibility. `SetNodeTags` edits the
+private library. `SetSharedTags` writes direct labels on the collection node
+for Git sync. Inherited labels are calculated during search. The debounced dialog discards
 stale compute results and resolves IDs against the current state on open.
 Smart collections store a name and query and search only saved requests.
 Changes to the collections tree or annotations refresh an open search.

@@ -200,10 +200,11 @@ class _Execution {
         }
       }
 
-      if (inherited ||
+      final inheritedPre = variables.folders.preHooks.isNotEmpty;
+      if (inheritedPre ||
           scripts.preRequestEnabled && scripts.preRequest.trim().isNotEmpty) {
         onPhase?.call(ScriptExecutionPhase.preRequest);
-        final failure = inherited ? await _prepareChain() : await _prepare();
+        final failure = inheritedPre ? await _runChain() : await _prepare();
         if (failure != null) return failure;
       }
       if (!current()) return const ExecuteRequestResult.cancelled();
@@ -261,16 +262,38 @@ class _Execution {
   }
 
   // Each source gets an isolated runtime. Transfer only validated data, and
-  // stage environment writes until every source and pre-request test succeeds.
-  Future<ExecuteRequestResult?> _prepareChain() async {
+  // stage environment writes until every source and test succeeds.
+  Future<ExecuteRequestResult?> _runChain() async {
     const budget = ScriptLimits();
     final scripts = config.scripts;
+    final after = phase == ScriptPhase.postResponse;
+    final stage = after ? 'Post-response' : 'Pre-request';
+    final hooks = after
+        ? variables.folders.postHooks
+        : variables.folders.preHooks;
+    final source = after ? scripts.postResponse : scripts.preRequest;
+    final enabled = after
+        ? scripts.postResponseEnabled
+        : scripts.preRequestEnabled;
     final steps = [
-      for (final hook in variables.folders.hooks)
-        (label: hook.name, source: hook.defaults.preRequest),
-      if (scripts.preRequestEnabled && scripts.preRequest.trim().isNotEmpty)
-        (label: 'Request', source: scripts.preRequest),
+      for (final hook in hooks)
+        (
+          label: hook.name,
+          source: after ? hook.defaults.postResponse : hook.defaults.preRequest,
+        ),
+      if (enabled && source.trim().isNotEmpty)
+        (label: 'Request', source: source),
     ];
+    ScriptOutput? aggregate;
+    void publish(ScriptOutput output) {
+      aggregate = output;
+      if (after) {
+        post = output;
+      } else {
+        pre = output;
+      }
+    }
+
     ExecuteRequestResult fail(ScriptErrorKind kind, String message) =>
         result(ScriptError(kind: kind, message: message, phase: phase));
     if (steps.length > 32 ||
@@ -278,7 +301,7 @@ class _Execution {
             budget.sourceBytes) {
       return fail(
         ScriptErrorKind.inputTooLarge,
-        'Pre-request chain exceeds source limit',
+        '$stage chain exceeds source limit',
       );
     }
     final sets = <String, String>{};
@@ -288,7 +311,7 @@ class _Execution {
     for (final (index, step) in steps.indexed) {
       final left = budget.timeout - clock.elapsed;
       if (left.inMilliseconds <= 0) {
-        return fail(ScriptErrorKind.timeout, 'Pre-request chain timed out');
+        return fail(ScriptErrorKind.timeout, '$stage chain timed out');
       }
       final output = await run(
         step.source,
@@ -299,14 +322,17 @@ class _Execution {
       captureSecrets(output);
       final label = '[${index + 1} · ${step.label}]';
       final logs = [
-        ...?pre?.logs,
+        ...?aggregate?.logs,
         for (final log in output.logs)
           log.copyWith(message: '$label ${log.message}'),
       ];
       final tests = [
-        ...?pre?.tests,
+        ...?aggregate?.tests,
         for (final t in output.tests)
-          t.copyWith(id: '$index-${t.id}', name: '$label ${t.name}'),
+          t.copyWith(
+            id: '${phase.name}-$index-${t.id}',
+            name: '$label ${t.name}',
+          ),
       ];
       logBytes += output.logs.fold<int>(
         0,
@@ -317,19 +343,18 @@ class _Execution {
           logBytes > budget.logBytes) {
         return fail(
           ScriptErrorKind.outputTooLarge,
-          'Pre-request chain exceeds output limit',
+          '$stage chain exceeds output limit',
         );
       }
-      pre = output.copyWith(logs: logs, tests: tests, duration: clock.elapsed);
+      publish(
+        output.copyWith(logs: logs, tests: tests, duration: clock.elapsed),
+      );
       if (!output.succeeded) return result(output.error);
       if (clock.elapsed > budget.timeout) {
-        return fail(ScriptErrorKind.timeout, 'Pre-request chain timed out');
+        return fail(ScriptErrorKind.timeout, '$stage chain timed out');
       }
       if (output.tests.any((t) => !t.passed)) {
-        return fail(
-          ScriptErrorKind.runtime,
-          'Pre-request tests failed in $label',
-        );
+        return fail(ScriptErrorKind.runtime, '$stage tests failed in $label');
       }
       final patch = output.environmentPatch;
       for (final key in patch.unsets) {
@@ -341,14 +366,16 @@ class _Execution {
       sets.addAll(patch.sets);
       env.addAll(patch.sets);
       temporary = output.temporaryVariables;
-      _applyPatch(output);
+      if (!after) _applyPatch(output);
     }
-    final combined = pre = pre!.copyWith(
+    final combined = aggregate!.copyWith(
       environmentPatch: ScriptPatch(sets: sets, unsets: unsets),
       secretValues: secrets,
     );
+    publish(combined);
     onProgress?.call(result());
     await commit(combined);
+    if (!current()) return const ExecuteRequestResult.cancelled();
     return null;
   }
 
@@ -388,6 +415,8 @@ class _Execution {
         historyConfig: config,
         canRecordHistory: () => recordHistory && current(),
         envVars: {...variables.collectionVariables, ...env, ...temporary},
+        restricted: variables.restricted,
+        secretKeys: variables.secretKeys,
         cancelHandle: cancelHandle,
       );
     } on NetworkFailure catch (f) {
@@ -406,6 +435,10 @@ class _Execution {
 
   Future<ExecuteRequestResult> _finish() async {
     final scripts = config.scripts;
+    if (variables.folders.postHooks.isNotEmpty) {
+      onPhase?.call(ScriptExecutionPhase.postResponse);
+      return await _runChain() ?? result();
+    }
     if (scripts.postResponseEnabled && scripts.postResponse.trim().isNotEmpty) {
       onPhase?.call(ScriptExecutionPhase.postResponse);
       final post = this.post = await run(scripts.postResponse, phase);

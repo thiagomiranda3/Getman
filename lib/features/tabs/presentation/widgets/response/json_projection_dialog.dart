@@ -1,5 +1,7 @@
 // An isolated read-only projection of the response selected when the menu
 // opened. No editor writes, no change to raw exports or response history.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -29,7 +31,51 @@ class JsonProjectionDialog extends StatefulWidget {
 
 class _JsonProjectionDialogState extends State<JsonProjectionDialog> {
   final _controller = TextEditingController();
+  final _focus = FocusNode();
+  List<ProjectionSuggestion> _keys = const [];
+  Timer? _timer;
+  int _revision = 0;
   JsonProjection? _result;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_schedule);
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    final revision = ++_revision;
+    if (_keys.isNotEmpty) setState(() => _keys = const []);
+    final path = _controller.text;
+    final selection = _controller.selection;
+    if (!selection.isCollapsed || !path.contains('.')) return;
+    final input = (
+      body: widget.body,
+      path: path,
+      caret: selection.extentOffset,
+    );
+    _timer = Timer(const Duration(milliseconds: 180), () async {
+      final keys = input.body.length < 65536
+          ? JsonPath.suggest(input)
+          : await compute(JsonPath.suggest, input);
+      if (mounted && revision == _revision) setState(() => _keys = keys);
+    });
+  }
+
+  void _apply(ProjectionSuggestion suggestion) {
+    if (!_keys.contains(suggestion)) return;
+    _controller.value = TextEditingValue(
+      text: suggestion.path,
+      selection: TextSelection.collapsed(offset: suggestion.offset),
+    );
+    _focus.requestFocus();
+    setState(() {
+      _result = null;
+      _error = false;
+    });
+  }
+
   bool _error = false;
   bool _busy = false;
 
@@ -67,6 +113,8 @@ class _JsonProjectionDialogState extends State<JsonProjectionDialog> {
 
   @override
   void dispose() {
+    _timer?.cancel();
+    _focus.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -80,6 +128,7 @@ class _JsonProjectionDialogState extends State<JsonProjectionDialog> {
       [
         TextField(
           autofocus: true,
+          focusNode: _focus,
           controller: _controller,
           autocorrect: false,
           onChanged: (_) => setState(() {
@@ -98,6 +147,17 @@ class _JsonProjectionDialogState extends State<JsonProjectionDialog> {
             ),
           ),
         ),
+        if (_keys.isNotEmpty)
+          Wrap(
+            spacing: context.appLayout.controlSpacing,
+            children: [
+              for (final item in _keys)
+                ActionChip(
+                  label: Text(item.key.isEmpty ? '""' : item.key),
+                  onPressed: () => _apply(item),
+                ),
+            ],
+          ),
         if (_busy) const LinearProgressIndicator(),
         if (result != null) ...[
           if (result.limited) Text(s.editorPathLimit),

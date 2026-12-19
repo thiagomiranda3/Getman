@@ -29,17 +29,33 @@ import 'package:uuid/uuid.dart';
 
 enum LibraryView { search, smart, trash }
 
-Future<void> editTags(BuildContext context, String id) {
+String _label(BuildContext context, TagOrigin origin) {
+  final s = context.l10n;
+  final visibility = origin.shared ? s.sharedTags : s.personalTags;
+  return '#${origin.tag} ($visibility · ${origin.path})';
+}
+
+Future<void> editTags(BuildContext context, String id, {bool shared = false}) {
   final bloc = context.read<CollectionsBloc>();
   final s = context.l10n;
   return NamePromptDialog.show(
     context,
-    title: s.workTags,
-    hintText: s.workTagHint,
-    initialText: bloc.state.library.tags[id]?.join(', '),
+    title: shared ? s.sharedTags : s.workTags,
+    hintText: shared ? s.sharedTagHint : s.workTagHint,
+    initialText:
+        (shared
+                ? CollectionsTreeHelper.findNode(
+                    bloc.state.collections,
+                    id,
+                  )?.sharedTags
+                : bloc.state.library.tags[id])
+            ?.join(', '),
     allowEmpty: true,
     confirmLabel: s.save,
-    onConfirm: (value) => bloc.add(SetNodeTags(id, value.split(',').toSet())),
+    onConfirm: (value) {
+      final tags = value.split(',').toSet();
+      bloc.add(shared ? SetSharedTags(id, tags) : SetNodeTags(id, tags));
+    },
   );
 }
 
@@ -270,7 +286,7 @@ class _BrowserState extends State<_Browser> {
                 SearchSource.history => s.history,
                 SearchSource.example => s.workExampleLabel,
               },
-              ...hit.tags.map((t) => '#$t'),
+              for (final origin in hit.origins) _label(context, origin),
             ].join(' · '),
           ),
           trailing: hit.source == SearchSource.collection

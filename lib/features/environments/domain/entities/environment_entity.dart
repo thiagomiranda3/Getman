@@ -2,6 +2,7 @@
 // secretKeys flagging which variables render masked in the editor/export.
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:uuid/uuid.dart';
 
 class EnvironmentEntity extends Equatable {
@@ -10,6 +11,7 @@ class EnvironmentEntity extends Equatable {
     String? id,
     this.variables = const {},
     this.secretKeys = const {},
+    this.restricted = const {},
   }) : id = id ?? const Uuid().v4();
   final String id;
   final String name;
@@ -19,16 +21,26 @@ class EnvironmentEntity extends Equatable {
   /// masked on export. Resolution at send time is unaffected.
   final Set<String> secretKeys;
 
+  // Separate from variables so export, code generation and scripts cannot
+  // resolve these values. Masking also shadows an identically named folder key.
+  final Map<String, RestrictedSecret> restricted;
+  Map<String, String> get previewVariables => restricted.isEmpty
+      ? variables
+      : {...variables, for (final key in restricted.keys) key: '***'};
+  Set<String> get maskedKeys => {...secretKeys, ...restricted.keys};
+
   EnvironmentEntity copyWith({
     String? name,
     Map<String, String>? variables,
     Set<String>? secretKeys,
+    Map<String, RestrictedSecret>? restricted,
   }) {
     return EnvironmentEntity(
       id: id,
       name: name ?? this.name,
       variables: variables ?? this.variables,
       secretKeys: secretKeys ?? this.secretKeys,
+      restricted: restricted ?? this.restricted,
     );
   }
 
@@ -43,5 +55,6 @@ class EnvironmentEntity extends Equatable {
     // the stale order until restart.
     variables.keys.toList(),
     secretKeys,
+    restricted,
   ];
 }

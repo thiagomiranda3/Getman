@@ -18,6 +18,9 @@ class NetworkCancelHandle {
 
   /// Prompted sends must never populate persistent cookie or token caches.
   bool transientInput = false;
+
+  /// Intersection of all required secret origins for this HTTP send.
+  Set<String>? secretDestinations;
   bool _cancelled = false;
   String _reason = 'Cancelled';
   void Function(String reason)? _onCancel;

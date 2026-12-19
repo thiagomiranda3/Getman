@@ -135,6 +135,12 @@ List<PopupMenuEntry<String>> _menuItems(
       ),
     ],
     actionMenuItem(context, 'tags', strings.workTags, Icons.label_outline),
+    actionMenuItem(
+      context,
+      'sharedTags',
+      strings.sharedTags,
+      Icons.group_outlined,
+    ),
     PopupMenuDivider(height: layout.controlSpacing),
     actionMenuItem(
       context,
@@ -165,6 +171,8 @@ void _handleSelection(
   String value,
 ) {
   switch (value) {
+    case 'sharedTags':
+      unawaited(editTags(context, node.id, shared: true));
     case 'tags':
       unawaited(editTags(context, node.id));
     case 'rename':

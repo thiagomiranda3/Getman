@@ -62,6 +62,19 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     on<DeleteNode>(_onDeleteNode);
     on<RenameNode>(_onRenameNode);
     on<UpdateNodeDescription>(_onUpdateNodeDescription);
+    on<SetSharedTags>((event, emit) async {
+      if (CollectionsTreeHelper.findNode(state.collections, event.id) == null) {
+        return;
+      }
+      await _commit(
+        emit,
+        CollectionsTreeHelper.setSharedTags(
+          state.collections,
+          event.id,
+          event.tags,
+        ),
+      );
+    });
     on<UpdateFolderDefaults>((event, emit) {
       if (CollectionsTreeHelper.findNode(
             state.collections,
@@ -91,6 +104,18 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       if (!state.collections.any((n) => identical(n, event.original))) return;
       final links = {...state.library.operations, ...event.updated}
         ..removeWhere((id, _) => event.detached.contains(id));
+      if (identical(event.original, event.next)) {
+        // Attachment changes only local metadata. Keep the tree intact.
+        if (event.updated.keys.any(state.library.operations.containsKey)) {
+          return;
+        }
+        _updateLibrary(
+          emit,
+          state.library.copyWith(operations: Map.unmodifiable(links)),
+        );
+        await _flush();
+        return;
+      }
       await _commitNow(emit, [
         for (final n in state.collections)
           if (n.id == event.original.id) event.next else n,

@@ -27,6 +27,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
@@ -66,6 +67,8 @@ class NetworkService {
   /// configures the adapter.
   NetworkConfig? _adapterConfig;
 
+  static final _verifyTls = Expando<bool>();
+
   static Dio buildDio([
     NetworkConfig config = NetworkConfig.defaults,
     Interceptor? cookieInterceptor,
@@ -85,6 +88,7 @@ class NetworkService {
         responseType: ResponseType.stream,
       ),
     );
+    _verifyTls[dio] = config.verifySsl;
     configureHttpAdapter(
       dio,
       verifySsl: config.verifySsl,
@@ -116,6 +120,7 @@ class NetworkService {
       return;
     }
     _adapterConfig = config;
+    _verifyTls[_dio] = config.verifySsl;
     final old = _dio.httpClientAdapter;
     configureHttpAdapter(
       _dio,
@@ -157,6 +162,7 @@ class NetworkService {
           _dio,
           cancelToken,
           transient: cancelHandle?.transientInput ?? false,
+          allowedOrigins: cancelHandle?.secretDestinations,
         );
         final status = response.statusCode ?? 0;
         final trace = cancelHandle?.inspection;
@@ -181,6 +187,9 @@ class NetworkService {
           cancelToken,
         ).read(chain.method);
       }
+    } on NetworkFailure {
+      stopwatch.stop();
+      rethrow;
     } on DioException catch (e) {
       stopwatch.stop();
       final trace = cancelHandle?.inspection;

@@ -70,9 +70,11 @@ import 'package:getman/features/settings/data/models/settings_model.dart';
 import 'package:getman/features/settings/data/repositories/backup_repository_impl.dart';
 import 'package:getman/features/settings/data/repositories/local_vault.dart';
 import 'package:getman/features/settings/data/repositories/settings_repository_impl.dart';
+import 'package:getman/features/settings/data/repositories/storage_inspector_impl.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/repositories/settings_repository.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -161,6 +163,13 @@ Future<void> initServices(SettingsEntity initialSettings) async {
     )
     ..registerSingleton<BackupRepository>(
       BackupRepositoryImpl(storage, vaultKey: sl<LocalVault>().storageKey),
+    )
+    ..registerSingleton<StorageInspector>(
+      StorageInspectorImpl(
+        storage,
+        sl<BackupRepository>(),
+        vaultActive: sl<LocalVault>().storageKey != null,
+      ),
     );
   _registerSettings(initialSettings);
   _registerHistory(storage);

@@ -7,6 +7,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/openapi/import_selection.dart';
@@ -14,24 +15,36 @@ import 'package:getman/core/utils/openapi/operation_sync.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
 import 'package:getman/l10n/l10n.dart';
 
-Future<void> showOpenApiSync(BuildContext context) async {
+Future<void> showOpenApiSync(
+  BuildContext context, {
+  bool attach = false,
+}) async {
   final bloc = context.read<CollectionsBloc>();
   final state = bloc.state;
   final links = state.library.operations;
   final roots = state.collections
-      .where((r) => r.isFolder && collectLeafIds(r).any(links.containsKey))
+      .where(
+        (r) =>
+            r.isFolder &&
+            collectLeafIds(r).any((id) => links.containsKey(id) != attach),
+      )
       .toList();
   final s = context.l10n;
+  final title = attach ? s.specReviewAttach : s.migrationSync;
   if (roots.isEmpty) {
-    showAppSnackBar(context, s.migrationNoSource);
+    showAppSnackBar(
+      context,
+      attach ? s.specReviewNoMatch : s.migrationNoSource,
+    );
     return;
   }
   final root = await showResponsiveDialog<CollectionNodeEntity>(
     context,
     builder: (dialog) => ResponsiveDialogScaffold(
-      title: Text(s.migrationSync),
+      title: Text(title),
       content: SizedBox(
         width: dialog.appLayout.dialogWidth,
         child: ListView.builder(
@@ -62,13 +75,16 @@ Future<void> showOpenApiSync(BuildContext context) async {
     if (file == null) return;
     final content = await readPickedFile(file);
     if (content == null) throw const FormatException();
-    final changes = await compute(planOperationSync, (
-      root: root,
-      baselines: links,
-      spec: content,
-    ));
     if (!context.mounted) return;
-    if (changes.isEmpty) {
+    final input = (root: root, baselines: links, spec: content);
+    if (attach) {
+      await _attach(context, input, bloc);
+      return;
+    }
+    final review = await compute(reviewOperationSync, input);
+    final changes = review.changes;
+    if (!context.mounted) return;
+    if (changes.isEmpty && review.diagnostics.isEmpty) {
       showAppSnackBar(context, s.migrationNoDrift);
       return;
     }
@@ -82,9 +98,10 @@ Future<void> showOpenApiSync(BuildContext context) async {
             width: dialog.appLayout.dialogWidth,
             child: ListView.builder(
               shrinkWrap: true,
-              itemCount: changes.length,
+              itemCount: changes.length + 1,
               itemBuilder: (_, i) {
-                final item = changes[i];
+                if (i == 0) return SpecDiagnostics(review.diagnostics);
+                final item = changes[i - 1];
                 final label = switch (item.kind) {
                   Drift.ambiguous => s.migrationAmbiguous,
                   Drift.removed => s.migrationRemoved,
@@ -154,4 +171,127 @@ Future<void> showOpenApiSync(BuildContext context) async {
   } on Object catch (e) {
     if (context.mounted) showAppSnackBar(context, s.importFailed(e));
   }
+}
+
+Future<void> _attach(
+  BuildContext context,
+  SyncInput input,
+  CollectionsBloc bloc,
+) async {
+  final s = context.l10n;
+  String? base;
+  await NamePromptDialog.show(
+    context,
+    title: s.specReviewBase,
+    initialText: '{{baseUrl}}',
+    confirmLabel: s.preview,
+    hintText: 'https://api.example.org/v1',
+    onConfirm: (value) => base = value,
+  );
+  if (!context.mounted || base == null) return;
+  final plan = await compute(planAttachments, (input: input, baseUrl: base!));
+  if (!context.mounted) return;
+  await showAttachmentPreview(context, input, plan, bloc);
+}
+
+Future<void> showAttachmentPreview(
+  BuildContext context,
+  SyncInput input,
+  AttachmentPlan plan,
+  CollectionsBloc bloc,
+) async {
+  final s = context.l10n;
+  final selected = <String, OperationLink>{
+    for (final m in plan.candidates)
+      if (plan.unique.contains(m.id)) m.id: m,
+  };
+  final claimed = selected.values.map((m) => m.route).toSet();
+  final accepted = await showResponsiveDialog<bool>(
+    context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (_, refresh) => ResponsiveDialogScaffold(
+        title: Text('${s.specReviewAttach} · ${input.root.name}'),
+        content: SizedBox(
+          width: dialog.appLayout.dialogWidth,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: plan.candidates.length + 1,
+            itemBuilder: (_, index) {
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SpecDiagnostics(plan.diagnostics),
+                    if (plan.candidates.isEmpty) Text(s.specReviewNoMatch),
+                  ],
+                );
+              }
+              final m = plan.candidates[index - 1];
+              final checked = selected[m.id] == m;
+              final disabled =
+                  !checked &&
+                  (claimed.contains(m.route) || selected.containsKey(m.id));
+              return CheckboxListTile(
+                value: checked,
+                title: Text(m.route),
+                subtitle: Text(
+                  [
+                    m.name,
+                    if (!plan.unique.contains(m.id)) s.specReviewChoose,
+                  ].join('\n'),
+                ),
+                onChanged: disabled
+                    ? null
+                    : (value) => refresh(() {
+                        if (value ?? false) {
+                          selected[m.id] = m;
+                          claimed.add(m.route);
+                        } else {
+                          selected.remove(m.id);
+                          claimed.remove(m.route);
+                        }
+                      }),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(s.cancel),
+          ),
+          TextButton(
+            onPressed: selected.isEmpty
+                ? null
+                : () => Navigator.pop(dialog, true),
+            child: Text('${s.specReviewAttach} (${selected.length})'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted || accepted != true) return;
+  await ConfirmDialog.show(
+    context,
+    title: s.specReviewAttach,
+    message: s.specReviewLinkConfirm,
+    confirmLabel: s.specReviewAttach,
+    destructive: false,
+    onConfirm: () {
+      if (!context.mounted) return;
+      if (!identical(bloc.state.library.operations, input.baselines) ||
+          !bloc.state.collections.any((r) => identical(r, input.root))) {
+        showAppSnackBar(context, s.migrationStale);
+        return;
+      }
+      bloc.add(
+        ApplyOpenApiSync(
+          input.root,
+          input.root,
+          selected.map((id, m) => MapEntry(id, m.baseline)),
+          const {},
+        ),
+      );
+    },
+  );
 }

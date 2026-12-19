@@ -103,9 +103,7 @@ class VariableHighlightController extends TextEditingController {
         );
       }
       // Built-in dynamic vars ({{$timestamp}}, {{$guid}}, …) always resolve.
-      final resolved =
-          _variables.containsKey(match.name) ||
-          EnvironmentResolver.isDynamic(match.name);
+      final resolved = EnvironmentResolver.isDefined(match.name, _variables);
       final highlightStyle = (style ?? const TextStyle()).copyWith(
         color: resolved ? resolvedColor : unresolvedColor,
         fontWeight: FontWeight.w800,

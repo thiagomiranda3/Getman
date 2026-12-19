@@ -124,6 +124,14 @@ class _SheetBody extends StatelessWidget {
               },
             ),
           _Action(
+            icon: Icons.group_outlined,
+            label: context.l10n.sharedTags,
+            onTap: () {
+              Navigator.of(context).pop();
+              unawaited(editTags(context, node.id, shared: true));
+            },
+          ),
+          _Action(
             icon: Icons.label_outline,
             label: context.l10n.workTags,
             onTap: () {

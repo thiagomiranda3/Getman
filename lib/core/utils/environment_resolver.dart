@@ -13,6 +13,7 @@
 // dynamic (e.g. what the URL highlighter uses for resolved/unresolved
 // coloring).
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:uuid/uuid.dart';
@@ -89,7 +90,58 @@ class EnvironmentResolver {
   /// from looping forever.
   static const int _maxResolveDepth = 10;
 
-  static String resolve(String input, Map<String, String> variables) {
+  // Exact names have precedence, even if they look like transformations.
+  static String sourceKey(String name, Map<String, String> variables) {
+    if (variables.containsKey(name)) return name;
+    if (name.startsWith(r'$url:') || name.startsWith(r'$base64:')) {
+      final key = name.substring(name.indexOf(':') + 1).trim();
+      if (key.isNotEmpty) return key;
+    }
+    return name;
+  }
+
+  static bool isDefined(String name, Map<String, String> variables) {
+    final key = sourceKey(name, variables);
+    return variables.containsKey(key) || isDynamic(key);
+  }
+
+  // Follow only reachable names, including aliases under a transformation.
+  // A cycle never expands into a tree of repeated references.
+  static Set<String> dependencies(
+    Iterable<String> texts,
+    Map<String, String> variables,
+  ) {
+    final keys = <String>{};
+    final seen = <String, int>{};
+    void visit(String text, int depth) {
+      if (depth >= _maxResolveDepth) return;
+      for (final token in findVariables(text)) {
+        final name = token.name;
+        if ((seen[name] ?? _maxResolveDepth) <= depth) continue;
+        seen[name] = depth;
+        final key = sourceKey(name, variables);
+        keys
+          ..add(name)
+          ..add(key);
+        final value = variables[key];
+        if (value != null && value.contains('{{')) visit(value, depth + 1);
+      }
+    }
+
+    for (final text in texts) {
+      visit(text, 0);
+    }
+    return keys;
+  }
+
+  static String resolve(String input, Map<String, String> variables) =>
+      _resolve(input, variables, _maxResolveDepth);
+
+  static String _resolve(
+    String input,
+    Map<String, String> variables,
+    int remaining,
+  ) {
     // No early-out on empty variables: dynamic vars resolve without an env.
     if (input.isEmpty) return input;
     // Iterate to a fixpoint (Postman-compatible): a substituted value may
@@ -97,12 +149,22 @@ class EnvironmentResolver {
     // imported-environment shape) — a single pass shipped the inner token
     // literally while the UI showed the outer one as resolved.
     var current = input;
-    for (var depth = 0; depth < _maxResolveDepth; depth++) {
+    for (var depth = 0; depth < remaining; depth++) {
       if (!current.contains('{{')) break;
       var substituted = false;
       current = current.replaceAllMapped(_pattern, (match) {
         final name = _name(match);
-        final value = variables[name] ?? _resolveDynamic(name);
+        final key = sourceKey(name, variables);
+        var value = variables[key] ?? _resolveDynamic(key);
+        if (key != name && value != null) {
+          if (value.contains('{{')) {
+            value = _resolve(value, variables, remaining - depth - 1);
+            if (value.contains('{{')) return match.group(0)!;
+          }
+          value = name.startsWith(r'$url:')
+              ? Uri.encodeComponent(value)
+              : base64Encode(utf8.encode(value));
+        }
         if (value == null) return match.group(0)!; // unknown → verbatim
         substituted = true;
         return value;

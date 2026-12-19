@@ -45,10 +45,13 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
   late Map<String, String> headers = source.headers;
   late final CodeLineEditingController script = createScriptCodeController()
     ..text = source.preRequest;
+  late final CodeLineEditingController postScript = createScriptCodeController()
+    ..text = source.postResponse;
 
   @override
   void dispose() {
     script.dispose();
+    postScript.dispose();
     super.dispose();
   }
 
@@ -73,7 +76,12 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
     widget.bloc.add(
       UpdateFolderDefaults(
         widget.node.id,
-        FolderDefaults(auth: map, headers: headers, preRequest: script.text),
+        FolderDefaults(
+          auth: map,
+          headers: headers,
+          preRequest: script.text,
+          postResponse: postScript.text,
+        ),
       ),
     );
     Navigator.pop(context);
@@ -92,12 +100,12 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
         width: layout.settingsDialogWidth,
         height: layout.settingsDialogHeight,
         child: DefaultTabController(
-          length: 3,
+          length: 4,
           child: Column(
             children: [
               Text(s.folderDefaultsHelp),
               BrandedTabBar(
-                labels: [s.auth, s.headers, s.preRequest],
+                labels: [s.auth, s.headers, s.preRequest, s.postResponse],
                 isScrollable: true,
               ),
               Expanded(
@@ -121,6 +129,7 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
                       onChanged: (map) => headers = map,
                     ),
                     JsonCodeEditor(controller: script, autofocus: false),
+                    JsonCodeEditor(controller: postScript, autofocus: false),
                   ],
                 ),
               ),

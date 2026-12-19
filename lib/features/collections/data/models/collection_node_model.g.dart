@@ -23,7 +23,8 @@ class CollectionNodeAdapter extends TypeAdapter<CollectionNode> {
         field7,
         field8,
         field9,
-        field10;
+        field10,
+        field11;
     for (var i = 0; i < numOfFields; i++) {
       switch (reader.readByte()) {
         case 0:
@@ -48,6 +49,8 @@ class CollectionNodeAdapter extends TypeAdapter<CollectionNode> {
           field9 = reader.read();
         case 10:
           field10 = reader.read();
+        case 11:
+          field11 = reader.read();
         default:
           reader.read();
       }
@@ -64,13 +67,14 @@ class CollectionNodeAdapter extends TypeAdapter<CollectionNode> {
       variables: (field8 as Map?)?.cast<String, String>(),
       secretKeys: (field9 as List?)?.cast<String>(),
       defaultsJson: field10 as String?,
+      sharedTags: (field11 as List?)?.cast<String>(),
     );
   }
 
   @override
   void write(BinaryWriter writer, CollectionNode obj) {
     writer
-      ..writeByte(11)
+      ..writeByte(12)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -92,7 +96,9 @@ class CollectionNodeAdapter extends TypeAdapter<CollectionNode> {
       ..writeByte(9)
       ..write(obj.secretKeys)
       ..writeByte(10)
-      ..write(obj.defaultsJson);
+      ..write(obj.defaultsJson)
+      ..writeByte(11)
+      ..write(obj.sharedTags);
   }
 
   @override

@@ -44,6 +44,11 @@ class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
         if (current == null) {
           throw const PersistenceFailure('Environment no longer exists');
         }
+        if (patch.sets.keys.any(current.toEntity().restricted.containsKey)) {
+          throw const PersistenceFailure(
+            'A restricted secret cannot be set by a script',
+          );
+        }
         final variables = {...current.variables, ...patch.sets}
           ..removeWhere((key, _) => patch.unsets.contains(key));
         await localDataSource.putEnvironment(
@@ -100,6 +105,30 @@ class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
                 entry.key: entry.value,
           }
         : variables;
+    final restricted = {...current.restricted};
+    for (final key in {
+      ...previous.restricted.keys,
+      ...environment.restricted.keys,
+    }) {
+      if (environment.restricted[key] == previous.restricted[key]) continue;
+      if (current.restricted[key] != previous.restricted[key] &&
+          current.restricted[key] != environment.restricted[key]) {
+        throw const PersistenceFailure(
+          'Secret destinations changed during editing',
+        );
+      }
+      final value = environment.restricted[key];
+      if (value == null) {
+        restricted.remove(key);
+      } else {
+        restricted[key] = value;
+      }
+    }
+    if (ordered.keys.any(restricted.containsKey)) {
+      throw const PersistenceFailure(
+        'Name already used by a restricted secret',
+      );
+    }
     final secrets = {...current.secretKeys}
       ..removeAll(previous.secretKeys.difference(environment.secretKeys))
       ..addAll(environment.secretKeys.difference(previous.secretKeys));
@@ -110,6 +139,7 @@ class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
               ? current.name
               : environment.name,
           variables: ordered,
+          restricted: restricted,
           secretKeys: secrets.intersection(ordered.keys.toSet()),
         ),
       ),

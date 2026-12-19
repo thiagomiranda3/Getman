@@ -38,8 +38,8 @@ Map<String, Object?> responseSchemas(Object? responses, RefResolver refs) {
 }
 
 ContractReport checkContract(ContractInput input) {
-  final issues = <String>[];
-  final unknown = <String>{};
+  var issues = <String>[];
+  var unknown = <String>{};
   final spec = jsonDecode(input.baseline) as Map;
   final responses = spec['responses'] as Map;
   final media = input.media.split(';').first.trim().toLowerCase();
@@ -89,10 +89,67 @@ ContractReport checkContract(ContractInput input) {
         'items',
         'additionalProperties',
         'enum',
+        'allOf',
+        'oneOf',
+        'anyOf',
       }.contains(key)) {
         unknown.add('$path · $key');
       }
     }
+    // Branch reports are isolated. Depth and work limits are shared.
+    // A definite error dominates an unsupported keyword in that branch.
+    void composition() {
+      for (final key in const ['allOf', 'anyOf', 'oneOf']) {
+        if (!rule.containsKey(key)) continue;
+        final branches = rule[key];
+        if (branches is! List || branches.isEmpty) {
+          unknown.add('$path · $key');
+          continue;
+        }
+        if (key == 'allOf') {
+          for (final branch in branches) {
+            visit(value, branch, path, depth + 1);
+            if (budget < 0 || issues.length + unknown.length > 99) {
+              unknown.add('$path · $key');
+              break;
+            }
+          }
+          continue;
+        }
+        var matches = 0;
+        var incomplete = false;
+        for (final branch in branches) {
+          final savedIssues = issues;
+          final savedUnknown = unknown;
+          issues = <String>[];
+          unknown = <String>{};
+          visit(value, branch, path, depth + 1);
+          if (issues.isEmpty) {
+            if (unknown.isEmpty) {
+              matches++;
+            } else {
+              incomplete = true;
+            }
+          }
+          issues = savedIssues;
+          unknown = savedUnknown;
+          if (budget < 0) incomplete = true;
+          if (budget < 0 || matches > 1 || (key == 'anyOf' && matches == 1)) {
+            break;
+          }
+        }
+        if (key == 'anyOf' && matches > 0) continue;
+        if (key == 'oneOf' && matches > 1) {
+          issues.add('$path · oneOf (≥ 2)');
+        } else if (incomplete) {
+          unknown.add('$path · $key');
+        } else if (matches == 0) {
+          issues.add('$path · $key (0)');
+        }
+      }
+    }
+
+    composition();
     final type = rule['type'];
     final actual = kind(value);
     if (value == null && rule['nullable'] == true) return;
@@ -118,6 +175,7 @@ ContractReport checkContract(ContractInput input) {
       }
       final props = rule['properties'];
       final extra = rule['additionalProperties'];
+      if (props is! Map && extra != false && extra is! Map) return;
       for (final e in value.entries) {
         if (--budget < 0 || issues.length + unknown.length > 99) {
           unknown.add('…');

@@ -11,11 +11,13 @@ import 'package:getman/core/utils/workspace/workspace_collection_serializer.dart
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
+import 'package:getman/features/scripting/domain/entities/script_error.dart';
 import 'package:getman/features/scripting/domain/entities/script_error_kind.dart';
 import 'package:getman/features/scripting/domain/entities/script_log_entry.dart';
 import 'package:getman/features/scripting/domain/entities/script_output.dart';
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 import 'package:getman/features/scripting/domain/entities/script_request_patch.dart';
+import 'package:getman/features/scripting/domain/entities/script_test_result.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 
 import '../../support/script_execution_harness.dart';
@@ -54,6 +56,119 @@ FolderChain _resolve(CollectionNodeEntity root) =>
 
 void main() {
   final chain = _resolve(_root);
+  final nestedPost = _child.copyWith(
+    folderDefaults: const FolderDefaults(postResponse: 'innerAfter()'),
+  );
+  final postRoot = _root.copyWith(
+    folderDefaults: const FolderDefaults(postResponse: 'rootAfter()'),
+    children: [nestedPost],
+  );
+  final postChain = _resolve(postRoot);
+  final after = ScriptVariableSnapshot(
+    environmentId: 'env',
+    folders: postChain,
+  );
+
+  test(
+    'shared post-response source travels without trust and edits revoke it',
+    () async {
+      final file = WorkspaceCollectionSerializer.folderToJson(postRoot, [
+        'nested',
+      ]);
+      expect(file.toString(), contains('rootAfter()'));
+      expect(file.toString(), isNot(contains('trust')));
+      final checkedOut = WorkspaceCollectionSerializer.folderFromJson(file, [
+        nestedPost,
+      ]);
+      expect(CollectionNode.fromEntity(checkedOut).toEntity(), postRoot);
+      expect(
+        PostmanCollectionMapper.fromJson(
+          PostmanCollectionMapper.toJson(postRoot),
+        ).folderDefaults,
+        postRoot.folderDefaults,
+      );
+      const request = RequestScripts();
+      final changed = postRoot.copyWith(
+        folderDefaults: const FolderDefaults(postResponse: 'changed()'),
+      );
+      expect(
+        postChain.approval(request),
+        isNot(_resolve(changed).approval(request)),
+      );
+      final h = ScriptExecutionHarness()..trust.trusted = false;
+      expect(
+        (await h.send(variables: after)).error?.kind,
+        ScriptErrorKind.untrusted,
+      );
+      expect(h.networkCalls, 0);
+      expect(h.runtime.inputs, isEmpty);
+    },
+  );
+
+  test(
+    'post-response chain shares time, stages and labels root to request',
+    () async {
+      final h = ScriptExecutionHarness();
+      h.runtime.run = (input) async {
+        expect(input.response?.status, 200);
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        return ScriptOutput(
+          environmentPatch: ScriptPatch(sets: {input.source: 'ok'}),
+          tests: [
+            ScriptTestResult(
+              id: 'test',
+              name: 'check',
+              phase: input.phase,
+              passed: true,
+            ),
+          ],
+        );
+      };
+      final result = await h.send(variables: after, post: 'requestAfter()');
+      expect(result.error, isNull);
+      expect(result.preRequest, isNull);
+      expect(h.runtime.inputs.map((i) => i.source), [
+        'rootAfter()',
+        'innerAfter()',
+        'requestAfter()',
+      ]);
+      expect(h.runtime.deadlines.last, lessThan(h.runtime.deadlines.first));
+      expect(result.postResponse!.tests.map((t) => t.name), [
+        '[1 · Root] check',
+        '[2 · Nested] check',
+        '[3 · Request] check',
+      ]);
+      expect(result.postResponse!.tests.map((t) => t.id).toSet(), hasLength(3));
+      expect(h.environment.ids, ['env']);
+      expect(
+        h.environment.values.keys,
+        containsAll(['rootAfter()', 'innerAfter()', 'requestAfter()']),
+      );
+    },
+  );
+
+  for (final failure in [ScriptErrorKind.runtime, ScriptErrorKind.timeout]) {
+    test('post-response $failure discards writes and retains HTTP', () async {
+      final h = ScriptExecutionHarness();
+      h.runtime.run = (input) async => input.source == 'innerAfter()'
+          ? ScriptOutput(
+              error: ScriptError(
+                kind: failure,
+                message: 'failed',
+                phase: input.phase,
+              ),
+            )
+          : ScriptOutput(
+              environmentPatch: ScriptPatch(sets: const {'write': 'no'}),
+            );
+      final result = await h.send(variables: after, post: 'unreachable()');
+      expect(h.runtime.inputs, hasLength(2));
+      expect(result.error?.kind, failure);
+      expect(result.response?.statusCode, 200);
+      expect(h.environment.ids, isEmpty);
+    });
+  }
+
   final variables = ScriptVariableSnapshot(
     environmentId: 'env',
     folders: chain,

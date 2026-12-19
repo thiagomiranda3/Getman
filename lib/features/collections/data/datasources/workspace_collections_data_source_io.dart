@@ -315,6 +315,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
       isFavorite: node.isFavorite,
       description: node.description,
       examples: node.examples,
+      sharedTags: node.sharedTags,
       folderDefaults: node.folderDefaults,
       variables: node.variables,
       secretKeys: node.secretKeys,

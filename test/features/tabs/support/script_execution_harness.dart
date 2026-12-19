@@ -1,5 +1,6 @@
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
@@ -47,6 +48,7 @@ class ScriptEnvironment extends Mock implements EnvironmentsRepository {
 
 class ScriptRuntime implements ScriptRuntimeRepository {
   final inputs = <ScriptInput>[];
+  final deadlines = <Duration>[];
   Future<ScriptOutput> Function(ScriptInput)? run;
   @override
   Future<ScriptOutput> execute(
@@ -55,6 +57,7 @@ class ScriptRuntime implements ScriptRuntimeRepository {
     ScriptLimits limits = const ScriptLimits(),
   }) async {
     inputs.add(input);
+    deadlines.add(limits.timeout);
     return await run?.call(input) ?? ScriptOutput();
   }
 
@@ -88,6 +91,8 @@ class RecordingSend extends SendRequestUseCase {
   Future<HttpResponseEntity> call({
     required HttpRequestConfigEntity config,
     Map<String, String> envVars = const {},
+    Map<String, RestrictedSecret> restricted = const {},
+    Set<String> secretKeys = const {},
     NetworkCancelHandle? cancelHandle,
     HttpRequestConfigEntity? historyConfig,
     bool Function()? canRecordHistory,

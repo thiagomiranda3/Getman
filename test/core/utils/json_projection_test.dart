@@ -48,4 +48,62 @@ void main() {
     await tester.pump();
     expect(find.text('No matches'), findsOneWidget);
   });
+
+  test('samples later rows, quotes keys and preserves the next segment', () {
+    final body = jsonEncode({
+      'orders': [
+        {'id': 4},
+        {'item.id': 5, 'two words': 1},
+        ...List.filled(31, {'id': 0}),
+        {'late': 6},
+      ],
+    });
+    const prefix = r'$.orders[*].';
+    final choices = JsonPath.suggest((
+      body: body,
+      path: prefix,
+      caret: prefix.length,
+    ));
+    expect(choices.map((e) => e.key), ['id', 'item.id', 'two words']);
+    expect(choices[1].path, r'$.orders[*]["item.id"]');
+    expect(
+      JsonPath.project((body: body, path: choices[1].path))!.output,
+      '[5]',
+    );
+    final edit = JsonPath.suggest((
+      body: body,
+      path: '${prefix}twOld.more',
+      caret: prefix.length + 2,
+    )).single;
+    expect(edit.path, r'$.orders[*]["two words"].more');
+    expect(edit.path.substring(edit.offset), '.more');
+  });
+
+  testWidgets('edits discard stale choices, tapping inserts a quoted key', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: const Scaffold(
+          body: JsonProjectionDialog(body: '{"orders":[{},{"item.id":1}]}'),
+        ),
+      ),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, r'$.orders[*].');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('item.id'), findsOneWidget);
+    await tester.enterText(field, r'$.orders[0].');
+    await tester.pump();
+    expect(find.text('item.id'), findsNothing);
+    await tester.enterText(field, r'$.orders[*].it');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('item.id'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      r'$.orders[*]["item.id"]',
+    );
+  });
 }

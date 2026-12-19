@@ -62,7 +62,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/utils/apidoc` | Collection → OpenAPI/Markdown API-docs export. | `collection_to_api_doc.dart`, `openapi_serializer.dart`, `markdown_doc_serializer.dart` |
 | `lib/core/utils/io` | File-byte reader (io/stub conditional export). | `file_reader.dart`, `file_reader_io.dart`, `file_reader_stub.dart` |
 | `lib/core/utils/openapi` | OpenAPI 3.x / Swagger 2.0 import pipeline. | `spec_normalizer.dart`, `openapi_v3_normalizer.dart`, `collection_builder.dart`, `auth_mapper.dart` |
-| `lib/core/utils/postman` | Postman v2.1 collection/environment mappers. | `postman_collection_mapper.dart`, `postman_import.dart`, `postman_export.dart`, `postman_request.dart`, `postman_url.dart`, `postman_auth.dart`, `postman_body.dart`, `postman_environment_mapper.dart` |
+| `lib/core/utils/postman` | Postman v2.1 collection/environment mappers and v3 directory import. | `postman_collection_mapper.dart`, `postman_import.dart`, `postman_export.dart`, `postman_request.dart`, `postman_url.dart`, `postman_auth.dart`, `postman_body.dart`, `postman_environment_mapper.dart` |
 | `lib/core/utils/workspace` | On-disk git-workspace (de)serialization + picker. | `workspace_collection_serializer.dart`, `workspace_picker.dart`, `workspace_bookmark.dart` |
 
 ### `collections` — tree of folders/requests, git workspace, imports
@@ -219,14 +219,18 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 |---|---|
 | API docs export (OpenAPI/Markdown) | `lib/core/utils/apidoc/collection_to_api_doc.dart`, `lib/features/collections/presentation/widgets/export_api_docs_dialog.dart` |
 | Client certificates by host and port | `lib/core/domain/entities/client_certificate.dart`, `lib/core/network/dio_adapter_config_io.dart` |
-| Credential review for sharing | `lib/features/collections/domain/logic/credential_review.dart`, `lib/features/collections/presentation/widgets/credential_review_dialog.dart` |
+| Credential review for sharing, including query and form fields | `lib/features/collections/domain/logic/credential_review.dart`, `lib/features/collections/presentation/widgets/credential_review_dialog.dart` |
 | GraphQL suggestions and field diagnostics | `lib/features/tabs/domain/logic/graphql_completion.dart`, `lib/features/tabs/presentation/bloc/graph_editor_cubit.dart` |
 | Import Bruno, Insomnia and Postman with review | `lib/core/utils/postman/migration_preview.dart`, `lib/features/collections/presentation/widgets/migration_dialog.dart` |
 | JSONPath projection | `lib/core/utils/json_path.dart`, `lib/features/tabs/presentation/widgets/response/json_projection_dialog.dart` |
+| Restricted secrets by HTTPS origin | `lib/core/domain/entities/restricted_secret.dart`, `lib/features/environments/presentation/widgets/secret_destinations.dart`, `lib/features/tabs/domain/logic/private_inputs.dart`, `lib/core/network/redirect_chain.dart` |
+| Local storage inspector | `lib/features/settings/domain/repositories/storage_inspector.dart`, `lib/features/settings/data/repositories/storage_inspector_impl.dart`, `lib/features/settings/presentation/widgets/storage_inspector_dialog.dart`, `lib/core/storage/storage_backend.dart` |
+| .env file import and variable transformations | `lib/features/environments/presentation/widgets/env_file_import.dart`, `lib/core/utils/smart_paste.dart`, `lib/core/utils/environment_resolver.dart`, `lib/core/utils/variable_suggestions.dart` |
+| Postman v3 HTTP directory preview | `lib/core/utils/postman/postman_v3.dart`, `lib/core/utils/postman/bruno_directory_io.dart`, `lib/features/collections/presentation/widgets/migration_dialog.dart` |
 | Local vault | `lib/features/settings/data/repositories/local_vault.dart`, `lib/core/storage/vault_boxes.dart`, `lib/features/home/presentation/widgets/startup_gate.dart` |
 | One-time input | `lib/features/tabs/domain/logic/one_time_input.dart`, `lib/features/tabs/domain/usecases/send_request_use_case.dart` |
-| OpenAPI links, drift, selective sync and contract checks | `lib/core/utils/openapi/public_spec.dart`, `lib/core/utils/openapi/operation_sync.dart`, `lib/core/utils/openapi/response_contract.dart`, `lib/features/collections/presentation/widgets/openapi_sync_dialog.dart` |
-| Folder defaults, inherited auth, headers and pre-request scripts | `lib/core/domain/entities/folder_chain.dart`, `lib/features/collections/presentation/widgets/folder_defaults_dialog.dart`, `lib/features/tabs/domain/usecases/execute_request_use_case.dart` |
+| OpenAPI attachment, diagnostics, drift, selective sync and composed contract checks | `lib/core/utils/openapi/public_spec.dart`, `lib/core/utils/openapi/operation_sync.dart`, `lib/core/utils/openapi/response_contract.dart`, `lib/features/collections/presentation/widgets/openapi_sync_dialog.dart` |
+| Folder defaults, inherited auth, headers and both script stages | `lib/core/domain/entities/folder_chain.dart`, `lib/features/collections/presentation/widgets/folder_defaults_dialog.dart`, `lib/features/tabs/domain/usecases/execute_request_use_case.dart` |
 | OAuth 2.0, client credentials, PKCE and refresh | `lib/core/domain/entities/oauth2_config.dart`, `lib/features/tabs/domain/usecases/acquire_oauth2_token.dart`, `lib/features/tabs/data/repositories/oauth2_repository_impl.dart`, `lib/core/network/oauth_callback_io.dart` |
 | Auth (bearer/basic/api-key/OAuth 2.0) | `lib/core/domain/entities/auth_config.dart`, `lib/core/domain/auth_application.dart`, `lib/features/tabs/presentation/widgets/auth_tab_view.dart` |
 | Auto-update | `lib/features/updates/presentation/update_gate.dart`, `lib/features/updates/presentation/update_decision.dart` |
@@ -303,7 +307,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Large responses | `lib/core/utils/large_response_text.dart`, `lib/features/tabs/presentation/widgets/response/large_response_text_view.dart`, `lib/core/domain/persistence_limits.dart`, `lib/features/tabs/presentation/widgets/response/response_large_body_view.dart` |
 | Agent pairing, scope and auto-start | `agent_server_io.dart`, `agent_server_dialog.dart`, `agent_server_cubit.dart` |
 | MCP events, agent cursor and semantic UI control | `agent_events.dart`, `agent_workspace.dart`, `agent_cursor.dart`, `agent_semantics.dart` |
-| Universal search, collection tags, smart collections and trash | `features/collections/domain/logic/workspace_search.dart`, `collection_library.dart`, `collection_library_impl.dart`, `collection_library_dialog.dart`, [Collections](architecture/collections.md) |
+| Universal search, private and Git-shared collection tags, smart collections and trash | `features/collections/domain/logic/workspace_search.dart`, `collection_library.dart`, `collection_library_impl.dart`, `collection_library_dialog.dart`, [Collections](architecture/collections.md) |
 | MCP full access / desktop control | `lib/features/mcp/domain/agent_commands.dart`, `lib/features/mcp/presentation/widgets/agent_desktop.dart`, `lib/features/mcp/presentation/widgets/agent_window.dart` |
 | MCP server / local AI agent | `lib/features/mcp/presentation/bloc/agent_server_cubit.dart`, `tool/getman_mcp.py`, [MCP architecture](architecture/mcp.md) |
 | MCP (Model Context Protocol) | `lib/core/network/mcp_service.dart`, `lib/features/mcp/presentation/bloc/mcp_bloc.dart` |

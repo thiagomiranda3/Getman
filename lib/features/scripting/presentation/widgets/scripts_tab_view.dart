@@ -261,7 +261,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(context.l10n.scriptWarning),
-                                  for (final layer in folders.hooks) ...[
+                                  for (final layer in folders.preHooks) ...[
                                     const Divider(),
                                     Text(
                                       '${context.l10n.preRequest} · '
@@ -277,6 +277,15 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
                                         : context.l10n.disabled,
                                   ),
                                   SelectableText(scripts.preRequest),
+                                  for (final layer in folders.postHooks) ...[
+                                    const Divider(),
+                                    Text(
+                                      '${context.l10n.postResponse} · '
+                                      '${layer.name}',
+                                    ),
+                                    SelectableText(layer.defaults.postResponse),
+                                  ],
+                                  const Divider(),
                                   Text(context.l10n.postResponse),
                                   Text(
                                     scripts.postResponseEnabled

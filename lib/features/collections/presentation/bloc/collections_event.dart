@@ -15,6 +15,14 @@ abstract class CollectionsEvent extends Equatable {
   List<Object?> get props => [];
 }
 
+class SetSharedTags extends CollectionsEvent {
+  const new(this.id, this.tags);
+  final String id;
+  final Set<String> tags;
+  @override
+  List<Object> get props => [id, tags];
+}
+
 class UpdateFolderDefaults extends CollectionsEvent {
   const new(this.id, this.defaults);
   final String id;

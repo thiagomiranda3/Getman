@@ -28,6 +28,7 @@ import 'package:getman/features/collections/presentation/widgets/node_action_she
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// A single collection-tree row (folder or request) with hover highlight and
 /// drag-and-drop. Expansion is owned by the parent coordinator: this row only
@@ -231,10 +232,18 @@ class _NodeLabel extends StatelessWidget {
     final tags = context.select<CollectionsBloc?, Set<String>?>(
       (bloc) => bloc?.state.library.tags[node.id],
     );
-    final tagIndicator = tags == null || tags.isEmpty
+    String label(String title, Set<String> values) =>
+        '$title · ${values.map((tag) => '#$tag').join(' ')}';
+    final tagIndicator =
+        (tags == null || tags.isEmpty) && node.sharedTags.isEmpty
         ? null
         : Tooltip(
-            message: tags.map((tag) => '#$tag').join(' · '),
+            message: [
+              if (tags != null && tags.isNotEmpty)
+                label(context.l10n.personalTags, tags),
+              if (node.sharedTags.isNotEmpty)
+                label(context.l10n.sharedTags, node.sharedTags),
+            ].join('\n'),
             child: Icon(
               Icons.label_outline,
               size: layout.iconSize,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/scripting/domain/entities/script_error.dart';
@@ -248,5 +249,27 @@ void main() {
       ),
     );
     expect(h.network.variables?['token'], 'confirmed');
+  });
+
+  test('neither script stage receives a restricted value', () async {
+    final protected = RestrictedSecret(
+      value: 'secret-only-on-wire',
+      destinations: const ['https://a.test'],
+    );
+    final snapshot = ScriptVariableSnapshot(
+      environmentId: 'env',
+      restricted: {'token': protected},
+      environmentVariables: const {'host': 'a.test', 'token': '***'},
+      secretKeys: const {'token'},
+    );
+    await h.send(pre: 'prepare()', post: 'finish()', variables: snapshot);
+    expect(h.runtime.inputs, hasLength(2));
+    for (final input in h.runtime.inputs) {
+      expect(input.environmentVariables['token'], '***');
+      expect(
+        input.collectionVariables.values,
+        isNot(contains(protected.value)),
+      );
+    }
   });
 }

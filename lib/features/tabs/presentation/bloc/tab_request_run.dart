@@ -67,7 +67,9 @@ class TabRequestRun {
         config: effective,
         historyConfig: identical(effective, tab.config) ? null : tab.config,
         canRecordHistory: tab.playground == null ? null : () => false,
-        envVars: event.envVars,
+        envVars: event.variables?.resolved ?? event.envVars,
+        restricted: event.variables?.restricted ?? const {},
+        secretKeys: event.variables?.secretKeys ?? const {},
         cancelHandle: _handle,
       );
       if (!_current) return false;

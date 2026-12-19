@@ -64,6 +64,32 @@ class UrlQueryUtils {
 
   static List<QueryParamEntity> parseQuery(String url) => parse(url).params;
 
+  /// Rewrite selected query values without re-encoding unrelated pairs,
+  /// duplicate keys, separators or the fragment. Callbacks see the decoded
+  /// value, exactly as on the request execution path.
+  static String mapValues(
+    String url,
+    String Function(String key, String value) map,
+  ) {
+    final start = url.indexOf('?');
+    final hash = url.indexOf('#');
+    if (start < 0 || (hash >= 0 && hash < start)) return url;
+    final end = hash < 0 ? url.length : hash;
+    final pairs = url.substring(start + 1, end).split('&');
+    for (final (index, pair) in pairs.indexed) {
+      final eq = pair.indexOf('=');
+      if (eq <= 0) continue;
+      final key = _decode(pair.substring(0, eq));
+      final value = _decode(pair.substring(eq + 1));
+      final next = map(key, value);
+      if (next != value) {
+        pairs[index] = '${pair.substring(0, eq + 1)}${encodeComponent(next)}';
+      }
+    }
+    return '${url.substring(0, start + 1)}'
+        '${pairs.join('&')}${url.substring(end)}';
+  }
+
   static String replaceQuery(String url, List<QueryParamEntity> params) {
     final parts = parse(url);
     return build(base: parts.base, params: params, fragment: parts.fragment);

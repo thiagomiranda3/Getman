@@ -178,31 +178,53 @@ typedef _Workspace = ({
 
 typedef _Locations = Map<String, Set<String>>;
 
+// Bulk operations address keys across the entire workspace. Collect every
+// definition first, so a literal transform-like name declared later wins too.
+// Neither this inventory nor the references index stores variable values.
+Map<String, String> _names(_Workspace input) => {
+  for (final env in input.envs) ...{
+    for (final key in env.variables.keys) key: '',
+    for (final key in env.restricted.keys) key: '',
+  },
+  for (final r in _walk(input.forest))
+    for (final key in r.node.variables.keys) key: '',
+};
+
 (List<String>, _Locations, _Locations) _indexVariables(_Workspace input) {
   final (:forest, :envs, tabs: _) = input;
+  final names = _names(input);
   final definitions = <String, Set<String>>{};
   final usage = <String, Set<String>>{};
   void track(
     String label,
     Map<String, String> vars,
-    HttpRequestConfigEntity? c,
-  ) {
+    HttpRequestConfigEntity? c, [
+    Iterable<String> defaults = const [],
+  ]) {
     for (final key in vars.keys) {
       (definitions[key] ??= {}).add(label);
     }
     for (final key in references([
       ...vars.values,
+      ...defaults,
       if (c != null) ...requestStrings(c),
-    ])) {
+    ], variables: names)) {
       (usage[key] ??= {}).add(label);
     }
   }
 
   for (final env in envs) {
-    track(env.name, env.variables, null);
+    track(env.name, env.previewVariables, null);
   }
   for (final r in _walk(forest)) {
-    track(r.path, r.node.variables, r.node.config);
+    final defaults = r.node.folderDefaults;
+    track(r.path, r.node.variables, r.node.config, [
+      ...defaults.auth.values,
+      ...defaults.headers.keys,
+      ...defaults.headers.values,
+      defaults.preRequest,
+      defaults.postResponse,
+    ]);
   }
   for (final t in input.tabs) {
     track(
@@ -225,9 +247,12 @@ typedef _RenamePlan = ({
 // the caller has confirmed the original workspace snapshot is still current.
 _RenamePlan? _planRename((_Workspace, String, String) args) {
   final (input, from, to) = args;
+  final names = _names(input);
+  if (names.containsKey(to)) return null;
+  String rename(String value) => renameToken(value, from, to, variables: names);
   String key(String name) => name == from ? to : name;
   Map<String, String> changed(Map<String, String> vars) =>
-      vars.map((k, v) => MapEntry(key(k), renameToken(v, from, to)));
+      vars.map((k, v) => MapEntry(key(k), rename(v)));
   Set<String> secrets(Set<String> names) => names.map(key).toSet();
   final environments = <UpdateEnvironment>[];
   final nodes = <CollectionsEvent>[];
@@ -236,6 +261,7 @@ _RenamePlan? _planRename((_Workspace, String, String) args) {
     for (final env in input.envs) {
       final next = env.copyWith(
         variables: changed(env.variables),
+        restricted: env.restricted.map((k, v) => MapEntry(key(k), v)),
         secretKeys: secrets(env.secretKeys),
       );
       if (next != env) environments.add(UpdateEnvironment(next, previous: env));
@@ -244,10 +270,24 @@ _RenamePlan? _planRename((_Workspace, String, String) args) {
       final node = r.node;
       final c = node.config;
       if (c != null) {
-        final next = renameReferences(c, from, to);
+        final next = renameReferences(c, from, to, variables: names);
         if (c != next) nodes.add(UpdateNodeRequest(node.id, next));
       }
       if (node.isFolder) {
+        final defaults = node.folderDefaults;
+        if (!defaults.isEmpty) {
+          final headers = defaults.headers.map(
+            (k, v) => MapEntry(rename(k), rename(v)),
+          );
+          if (headers.length != defaults.headers.length) return null;
+          final next = defaults.copyWith(
+            auth: defaults.auth.map((k, v) => MapEntry(k, rename(v))),
+            headers: headers,
+            preRequest: rename(defaults.preRequest),
+            postResponse: rename(defaults.postResponse),
+          );
+          if (next != defaults) nodes.add(UpdateFolderDefaults(node.id, next));
+        }
         final vars = changed(node.variables);
         if (!mapEquals(vars, node.variables)) {
           nodes.add(
@@ -257,7 +297,7 @@ _RenamePlan? _planRename((_Workspace, String, String) args) {
       }
     }
     for (final t in input.tabs) {
-      final next = renameReferences(t.config, from, to);
+      final next = renameReferences(t.config, from, to, variables: names);
       if (next != t.config) {
         if (t.sending) return null;
         tabs[t.id] = next;

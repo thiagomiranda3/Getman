@@ -5,8 +5,14 @@ import 'package:getman/features/tabs/domain/logic/graphql_completion.dart';
 import 'package:getman/features/tabs/domain/logic/graphql_schema.dart';
 import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 
-GraphField _field(String name, String type) =>
-    (name: name, type: type, target: type, doc: '', args: const {});
+GraphField _field(String name, String type) => (
+  name: name,
+  type: type,
+  target: type,
+  doc: '',
+  args: const {},
+  defaults: const {},
+);
 
 void main() {
   final schema = (
@@ -74,4 +80,56 @@ void main() {
       expect(cubit.state.lookup('1', key), isNull);
     },
   );
+
+  final inputs = GraphIndex(
+    parseSchema('''
+    {"data":{"__schema":{"queryType":{"name":"Query"},"types":[
+      {"name":"Query","fields":[{"name":"lookup","type":{"name":"String"},
+      "args":[
+        {"name":"id","type":{"kind":"NON_NULL","ofType":{"name":"ID"}},"defaultValue":null},
+        {"name":"limit","type":{"kind":"NON_NULL","ofType":{"name":"Int"}},"defaultValue":"0"},
+        {"name":"filter","type":{"name":"Input"}}
+      ]}]}]}}}
+  '''),
+  );
+  GraphAnalysis atEnd(String text) => inputs.analyze(text, caret: text.length);
+  test(
+    'non-null default is optional, advisory checks ignore strings and spreads',
+    () {
+      expect(schemaQuery, contains('defaultValue'));
+      expect(inputs.analyze('{ lookup }').missing, 'lookup(id: ID!)');
+      expect(inputs.analyze('{ lookup(id:"x") }').missing, isNull);
+      expect(
+        inputs.analyze('{ alias:lookup(filter: { id:3 }) }').missing,
+        'lookup(id: ID!)',
+      );
+      expect(
+        inputs
+            .analyze('{ ...lookup # lookup\n ... on Unknown { lookup } }')
+            .missing,
+        isNull,
+      );
+      expect(inputs.analyze('{ lookup(id: "lookup") }').missing, isNull);
+      expect(atEnd('{ lookup(id:"test').suggestions, isEmpty);
+      expect(atEnd('{ lookup( # id').suggestions, isEmpty);
+    },
+  );
+
+  test('suggests unused args and compatible variables', () {
+    final arg = atEnd('{ lookup(id: 2, li');
+    expect(arg.suggestions.single.name, 'limit');
+    expect(arg.target!.insertion('limit'), 'limit: ');
+    expect(atEnd('{ lookup(id: 2, ').suggestions.map((e) => e.name), [
+      'limit',
+      'filter',
+    ]);
+    const query =
+        r'query Q($key: ID!, $nullable: ID, $num: Int, $list: [ID!]) { lookup(';
+    expect(atEnd('${query}id: \$').suggestions.single.name, r'$key');
+    expect(atEnd('${query}limit: ').suggestions.single.name, r'$num');
+    expect(
+      atEnd('${query}id: 1) } query B { lookup(id: ').suggestions,
+      isEmpty,
+    );
+  });
 }

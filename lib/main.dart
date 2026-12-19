@@ -59,6 +59,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -273,6 +274,10 @@ class MyApp extends StatelessWidget {
         if (di.sl.isRegistered<VaultRepository>())
           RepositoryProvider<VaultRepository>.value(
             value: di.sl<VaultRepository>(),
+          ),
+        if (di.sl.isRegistered<StorageInspector>())
+          RepositoryProvider<StorageInspector>.value(
+            value: di.sl<StorageInspector>(),
           ),
         RepositoryProvider<BackupRepository>.value(
           value: di.sl<BackupRepository>(),

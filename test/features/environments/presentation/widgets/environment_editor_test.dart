@@ -424,4 +424,34 @@ void main() {
         .text;
     expect([keyAt(0), keyAt(1), keyAt(2)], ['b', 'a', 'script']);
   });
+
+  testWidgets('bind a masked variable without showing its value', (
+    tester,
+  ) async {
+    final env = EnvironmentEntity(
+      name: 'dev',
+      variables: const {'TOKEN': 'test-private-value'},
+      secretKeys: const {'TOKEN'},
+    );
+    final bloc = _makeBloc(repo, [env]);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc: bloc, environment: env);
+    await tester.tap(find.byKey(const ValueKey('secret_destinations')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('secret_origins'));
+    await tester.enterText(field, 'https://*.test');
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    expect(field, findsOneWidget);
+    await tester.enterText(field, 'https://api.example.test');
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    final updated = bloc.state.environments.single;
+    expect(updated.variables, isEmpty);
+    expect(updated.restricted['TOKEN']?.destinations, {
+      'https://api.example.test',
+    });
+    expect(updated.previewVariables['TOKEN'], '***');
+  });
 }

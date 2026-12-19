@@ -12,8 +12,10 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/widgets/storage_inspector_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -91,6 +93,7 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
     final backups = context.read<BackupRepository?>();
     if (backups == null) return const SizedBox.shrink();
     final vault = context.read<VaultRepository?>();
+    final inspector = context.read<StorageInspector?>();
     final strings = context.l10n;
     final layout = context.appLayout;
     return Padding(
@@ -158,6 +161,20 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
                       }),
                     ),
             ),
+            if (inspector != null)
+              TextButton.icon(
+                icon: const Icon(Icons.storage),
+                label: Text(strings.storageInspect),
+                onPressed: _busy
+                    ? null
+                    : () => showResponsiveDialog<void>(
+                        context,
+                        builder: (_) => StorageInspectorDialog(
+                          inspector: inspector,
+                          vault: vault,
+                        ),
+                      ),
+              ),
             const Divider(),
           ],
           if (_busy) const LinearProgressIndicator(),

@@ -402,6 +402,49 @@ void main() {
       expect(find.text('OpenAPI 3.0.3 (JSON)'), findsOneWidget);
     });
 
+    testWidgets('cancelling credential review leaves the request intact', (
+      tester,
+    ) async {
+      final leaf = _requestNode.copyWith(
+        config: _requestNode.config!.copyWith(
+          url: 'https://host.test/?api_key=dummy-one&api_key=dummy-two',
+        ),
+      );
+      final folder = _folderNode.copyWith(children: [leaf]);
+      final bloc = await openMenu(tester, folder, seedTree: [folder]);
+      addTearDown(bloc.close);
+      clearInteractions(repo);
+      await tester.tap(find.text('EXPORT TO POSTMAN'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review credentials'), findsOneWidget);
+      expect(find.textContaining('query[1].api_key'), findsOneWidget);
+      expect(find.textContaining('query[2].api_key'), findsOneWidget);
+      expect(find.textContaining('dummy-'), findsNothing);
+      await tester.tap(find.text('CANCEL'));
+      await tester.pumpAndSettle();
+      expect(bloc.state.collections, [folder]);
+      verifyNever(() => repo.saveCollections(any()));
+    });
+
+    testWidgets('shared tag edits leave private tags alone', (tester) async {
+      final bloc = await openMenu(tester, _folderNode, seedTree: [_folderNode]);
+      addTearDown(bloc.close);
+      bloc.add(const SetNodeTags('f1', {'private'}));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Shared tags (Git)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('private'), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('name_prompt_field')),
+        'Team, API, Team',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+      expect(bloc.state.collections.single.sharedTags, {'team', 'api'});
+      expect(bloc.state.library.tags['f1'], {'private'});
+    });
+
     testWidgets(
       'EXPORT TO POSTMAN writes the collection JSON to the picked path and '
       'confirms with a snackbar',
