@@ -200,6 +200,29 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      # Enable only for protected stable tags after provisioning the signer.
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+        with:
+          sdk: '3.14.0'
+
+      - name: Prepare the pinned update publisher
+        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+        run: |
+          dart pub global activate fvm 4.3.2
+          dart pub global run fvm:main install
+          dart pub global run fvm:main flutter pub get --enforce-lockfile
+
+      - name: Sign and verify installer block maps
+        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+        env:
+          UPDATE_SIGNING_SEED: ${{ secrets.GETMAN_UPDATE_SIGNING_SEED }}
+          UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -eo pipefail
+          test -n "$UPDATE_SIGNING_SEED"
+          printf '%s' "$UPDATE_SIGNING_SEED" | env -u UPDATE_SIGNING_SEED dart pub global run fvm:main dart run tool/update_pilot/sign_desktop.dart artifacts "$GITHUB_REF_NAME" "$UPDATE_PUBLIC_KEY"
+
       - name: List artifacts
         run: ls -lh artifacts
 

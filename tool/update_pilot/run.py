@@ -90,7 +90,7 @@ def verify_release(app):
             timeout=90, env={**os.environ, "GETMAN_RECOVERY": recovery})
 
 
-def pilot(root, delta, release, native, fallback):
+def pilot(root, delta, release, native, fallback, on_quit):
     app, kit = root / "getman", root / "flutter_update_kit"
     app.mkdir()
     package = root / "app.tar"
@@ -115,10 +115,10 @@ def pilot(root, delta, release, native, fallback):
         verify_delta(app, kit, seed)
     if release:
         verify_release(app)
-    if native or fallback:
+    if native or fallback or on_quit:
         sys.dont_write_bytecode = True
         from native import run as verify_native
-        verify_native(app, seed, fallback=fallback)
+        verify_native(app, seed, fallback=fallback, on_quit=on_quit)
 
 
 if __name__ == "__main__":
@@ -128,8 +128,9 @@ if __name__ == "__main__":
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--native", action="store_true", help="Install a Sparkle delta and verify tab recovery after relaunch")
     native.add_argument("--native-fallback", action="store_true", help="Fail the delta request and require a full install")
+    native.add_argument("--native-quit", action="store_true", help="Install on normal quit and verify the next launch")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This pilot uses the macOS runner and Sparkle")
     with tempfile.TemporaryDirectory(prefix="getman-update-") as temporary:
-        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback)
+        pilot(Path(temporary), args.delta, args.release, args.native, args.native_fallback, args.native_quit)

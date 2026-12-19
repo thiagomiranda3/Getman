@@ -120,6 +120,19 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 
 `checkForUpdatesOnStartup` at `HiveField(25)` (default `true`) and `skippedUpdateVersion` at `HiveField(26)` (nullable; set when the user picks "Skip this version" — never cleared, so a still-newer release re-prompts because `shouldPromptForUpdate` suppresses only the exact skipped version). See docs/architecture/persistence-hive.md for the full field ledger.
 
+### Signed desktop installer metadata
+
+On protected stable release tags, `.github/workflows/release.yml` can run
+`tool/update_pilot/sign_desktop.dart` after gathering the existing Windows
+and Linux artifacts. This is disabled unless the repository variable
+`GETMAN_SIGN_DESKTOP_UPDATES` is exactly `true`. Set the corresponding
+`GETMAN_UPDATE_PUBLIC_KEY` variable and private `GETMAN_UPDATE_SIGNING_SEED`
+secret only in a trusted release environment. Keep the appcast key separate.
+The publisher checks the public key and both signatures before adding
+`stable-windows-x64.json` and `stable-linux-x64.json` to the release.
+Each signed manifest includes SHA-256 digests of the installer and each
+2 MiB block. The ordinary Windows and Linux UI still uses updat.
+
 ### Opt-in Sparkle distribution (macOS)
 
 The Git dependency on flutter_update_kit and its SwiftPM plugin are pinned
@@ -169,7 +182,7 @@ screen description. Its host button dismisses the screen. The URL element,
 TabsBloc identity and active tab ID must all survive.
 
 The following flags exercise different parts of the update cycle. Choose
-one native mode per invocation. Both native modes replace only the app in
+one native mode per invocation. All three modes replace only the app in
 the temporary test host directory.
 
 - `--native` builds two Getman release bundles, 203 and 204, with a unique
@@ -182,13 +195,17 @@ the temporary test host directory.
   and storage isolate while the ten-second debounce is still pending.
   Sparkle installs the delta and restarts the bundle. Build 204 must read
   the edited URL from the same profile. The server checks the lifecycle
-  sequence and verifies that the ZIP was never requested. Both native modes
+  sequence and verifies that the ZIP was never requested. All native modes
   also reconstruct the target offline and compare all files and symlinks.
   The independent launcher then seals two extracted app directories with
   a disposable key. It exercises early exit, timeout, successful activation,
   repeat launch after rejection and an invalid candidate signature. Each
   child reports health after mounting Getman and opening the tab store.
   Recovery switches the entire app directory. It cannot undo data migrations.
+- `--native-quit` waits until the update is ready, edits the active tab,
+  and issues a normal cancellable OS exit. The app uses ExitFlushGuard.
+  The test checks for installation without an automatic relaunch and then
+  explicitly opens the new app to verify the restored edit.
 - `--native-fallback` runs the same test but serves a 404 for the delta.
   The full ZIP must be requested, and the new app must still restore the tab.
 - `--release` compiles two widget versions and one pure Dart decision module

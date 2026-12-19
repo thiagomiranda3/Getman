@@ -2,6 +2,7 @@
 // loopback test server. Only the older build may request an update.
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitType;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   final info = await PackageInfo.fromPlatform();
+  const onQuit = bool.fromEnvironment('PILOT_QUIT');
   const revision = int.fromEnvironment('PILOT_AOT_REVISION');
   final trial = Platform.environment['GETMAN_TRIAL'];
   final port = int.parse(const String.fromEnvironment('PILOT_PORT'));
@@ -67,7 +69,7 @@ Future<void> main() async {
       }
     });
     if (startup) {
-      await MacUpdates.start(channel: 'beta', manageRelaunch: true);
+      await MacUpdates.start(channel: 'beta', manageRelaunch: !onQuit);
     }
     final settings = stored.copyWith(checkForUpdatesOnStartup: startup);
     await di.initServices(settings);
@@ -114,6 +116,12 @@ Future<void> main() async {
     if (build != '204') throw StateError('Wrong build');
     tabs.add(UpdateTab(tab.copyWith(config: tab.config.copyWith(url: url))));
     await tabs.stream.firstWhere((s) => s.activeTab?.config.url == url);
+    if (onQuit) {
+      await report('quitting-203');
+      await WidgetsBinding.instance.exitApplication(AppExitType.cancelable);
+      await Future<void>.delayed(const Duration(seconds: 30));
+      throw StateError('Expected a normal termination');
+    }
     await MacUpdates.quitAndInstall(
       build: build,
       flush: () async {
