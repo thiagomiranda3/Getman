@@ -268,7 +268,7 @@ jobs:
     if: (needs.policy.outputs.channel == 'stable' || needs.policy.outputs.channel == 'beta')
     runs-on: ubuntu-latest
     env:
-      CHANNEL: ${{ needs.policy.outputs.channel }}
+      GETMAN_RELEASE_CHANNEL: ${{ needs.policy.outputs.channel }}
     environment: ${{ github.event_name == 'push' && 'desktop-signing' || 'desktop-rehearsal' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -311,15 +311,15 @@ jobs:
         run: |
           cmp "windows/getman-${VERSION#v}-windows-x64-setup.exe" "signed/getman-${VERSION#v}-windows-x64-setup.exe"
           cmp "linux/getman-$VERSION-linux-x86_64.AppImage" "signed/getman-$VERSION-linux-x86_64.AppImage"
-          sha256sum "windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage" "signed/$CHANNEL-windows-x64.json" "signed/$CHANNEL-linux-x64.json" notes/release_notes.md >signed/SHA256SUMS
+          sha256sum "windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage" "signed/$GETMAN_RELEASE_CHANNEL-windows-x64.json" "signed/$GETMAN_RELEASE_CHANNEL-linux-x64.json" notes/release_notes.md >signed/SHA256SUMS
           sha256sum --check --strict signed/SHA256SUMS
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: github.event_name == 'push'
         with:
           name: signed
           path: |
-            artifacts/signed/${{ env.CHANNEL }}-windows-x64.json
-            artifacts/signed/${{ env.CHANNEL }}-linux-x64.json
+            artifacts/signed/${{ env.GETMAN_RELEASE_CHANNEL }}-windows-x64.json
+            artifacts/signed/${{ env.GETMAN_RELEASE_CHANNEL }}-linux-x64.json
             artifacts/signed/SHA256SUMS
           if-no-files-found: error
 
@@ -344,17 +344,17 @@ jobs:
         working-directory: artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.policy.outputs.channel }}
+          GETMAN_RELEASE_CHANNEL: ${{ needs.policy.outputs.channel }}
         run: |
           set -euo pipefail
           files=("windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage"
                  "macos/getman-$VERSION-macos-arm64.dmg" "macos/getman-$VERSION-macos-x86_64.dmg"
                  "web/getman-$VERSION-web.zip")
-          if [[ "$CHANNEL" == stable || "$CHANNEL" == beta ]]; then
+          if [[ "$GETMAN_RELEASE_CHANNEL" == stable || "$GETMAN_RELEASE_CHANNEL" == beta ]]; then
             sha256sum --check --strict signed/SHA256SUMS
-            files+=("signed/$CHANNEL-windows-x64.json" "signed/$CHANNEL-linux-x64.json")
+            files+=("signed/$GETMAN_RELEASE_CHANNEL-windows-x64.json" "signed/$GETMAN_RELEASE_CHANNEL-linux-x64.json")
           fi
-          if [[ "$CHANNEL" != stable ]]; then
+          if [[ "$GETMAN_RELEASE_CHANNEL" != stable ]]; then
             files+=(--prerelease)
           fi
           actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
@@ -380,5 +380,5 @@ jobs:
       - name: Check the tag, release status, exact filenames and all SHA-256 digests
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.policy.outputs.channel }}
+          GETMAN_RELEASE_CHANNEL: ${{ needs.policy.outputs.channel }}
         run: python3 -B tool/update_pilot/verify_assets.py

@@ -25,6 +25,13 @@ class ReleasePolicyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_channel("v1.2.3-" + suffix, PUBLIC_KEY)
 
+    def test_publisher_channel_cannot_override_flutter_sdk_channel(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/release.yml").read_text()
+        # flutter-action reads CHANNEL from the job environment even when
+        # 'with.channel' is explicitly stable.
+        self.assertNotRegex(workflow, r"(?m)^ +CHANNEL:")
+        self.assertIn("GETMAN_RELEASE_CHANNEL: ${{ needs.policy.outputs.channel }}", workflow)
+
     def test_rejects_ambiguous_tags_and_path_components(self):
         for value in ("1.2.3", "v01.2.3", "v1.2.3-", "v1.2.3/../x", "v1.2.3\n"):
             with self.subTest(value=value), self.assertRaises(ValueError):

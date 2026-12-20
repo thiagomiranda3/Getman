@@ -74,7 +74,7 @@ if __name__ == "__main__":
     env = os.environ
     for attempt in range(3):
         try:
-            verify(Path("artifacts"), env["VERSION"], env["CHANNEL"],
+            verify(Path("artifacts"), env["VERSION"], env["GETMAN_RELEASE_CHANNEL"],
                    env["GITHUB_REPOSITORY"], env["GITHUB_SHA"])
             break
         except subprocess.CalledProcessError:
