@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:getman/core/storage/hive_boxes.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/data/models/saved_example_model.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
@@ -97,6 +98,8 @@ class BackupCodec {
   static String encodeLibrary(CollectionLibrary data) => jsonEncode({
     'tags': data.tags.map((id, tags) => MapEntry(id, tags.toList())),
     'smart': data.smart,
+    if (data.sourceOrder.isNotEmpty) 'sourceOrder': data.sourceOrder,
+    if (data.operations.isNotEmpty) 'operations': data.operations,
     'trash': [
       for (final t in data.trash.values)
         {
@@ -125,6 +128,12 @@ class BackupCodec {
         (k, v) => MapEntry(k, Set<String>.from(v as List)),
       ),
       smart: Map<String, String>.from(data['smart'] as Map),
+      sourceOrder: Map<String, int>.from(
+        data['sourceOrder'] as Map? ?? const {},
+      ),
+      operations: Map<String, String>.from(
+        data['operations'] as Map? ?? const {},
+      ),
       trash: trash,
     );
   }
@@ -132,6 +141,7 @@ class BackupCodec {
   static SettingsEntity _portable(SettingsEntity settings) => settings.copyWith(
     workspacePath: null,
     workspaceBookmark: null,
+    clientCertificates: const [],
     clientCertPath: null,
     clientKeyPath: null,
     clientCertPassphrase: null,
@@ -143,7 +153,7 @@ class BackupCodec {
         'settings': SettingsModel.fromEntity(_portable(settings)).toJson(),
         for (final box in boxes)
           if (box.name != HiveBoxes.scriptTrust)
-            box.name: [
+            logicalName(box.name): [
               for (final key in box.keys) [key, _encode(box.get(key))],
             ],
       }),
@@ -178,7 +188,7 @@ class BackupCodec {
         values[key] = value;
       }
       writes.add(() async {
-        final box = Hive.box<T>(name);
+        final box = localBox<T>(name);
         await box.putAll(values);
         await box.deleteAll(
           box.keys.where((k) => !values.containsKey(k)).toList(),

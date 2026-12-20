@@ -26,8 +26,10 @@ Future<String> serializeTextBody({
     variables: variables,
     environment: environment,
   );
-  if (body.length + variables.length >= 64 * 1024) {
-    return compute(_serialize, input);
+  if (body.length + variables.length >= 64 * 1024 ||
+      body.contains('{{') ||
+      variables.contains('{{')) {
+    return compute(_serialize, input, debugLabel: 'send.resolveBody');
   }
   return Future.syncValue(_serialize(input));
 }

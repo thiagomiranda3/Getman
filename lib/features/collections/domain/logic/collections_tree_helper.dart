@@ -8,12 +8,16 @@
 // removeFromTree/removeExampleFromNode, restoring a captured node or example
 // back to a remembered position.
 //
-// Gotchas: every function returns a new tree and never mutates its input.
+// Edits only copy changed paths. A no-op can return its input unchanged.
 // addToParent does NOT treat a missing parentId as an error — it's a no-op
 // walk; CollectionsBloc verifies the parent exists via findNode first and
 // appends to root on a miss. sort() orders favorites, then folders, then
 // leaves, each group alphabetical (case-insensitive, tie-broken by id since
 // List.sort isn't stable).
+import 'dart:collection';
+
+import 'package:getman/core/domain/entities/folder_chain.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
@@ -27,44 +31,49 @@ typedef LocalOnlyNodeData = ({
   Map<String, String> secretValues,
 });
 
+// The marker travels with the tree from the storage isolate. Private
+// construction and a read-only view keep the sort invariant intact.
+class _OrderedNodes extends UnmodifiableListView<CollectionNodeEntity> {
+  new(super.source);
+}
+
 class CollectionsTreeHelper {
   static List<CollectionNodeEntity> sort(
     List<CollectionNodeEntity> collections,
   ) {
-    final sorted = List<CollectionNodeEntity>.from(collections)
-      ..sort((a, b) {
-        if (a.isFavorite && !b.isFavorite) return -1;
-        if (!a.isFavorite && b.isFavorite) return 1;
-        if (a.isFolder && !b.isFolder) return -1;
-        if (!a.isFolder && b.isFolder) return 1;
-        final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        if (byName != 0) return byName;
-        // Dart's List.sort is not stable — without a total order, siblings
-        // whose names differ only by case can swap on every re-sort.
-        return a.id.compareTo(b.id);
-      });
+    if (collections is _OrderedNodes) return collections;
+    final sorted = [
+      for (final node in collections)
+        if (node.children.isEmpty || node.children is _OrderedNodes)
+          node
+        else
+          node.copyWith(children: sort(node.children)),
+    ];
+    for (var i = 1; i < sorted.length; i++) {
+      if (_compare(sorted[i - 1], sorted[i]) > 0) {
+        sorted.sort(_compare);
+        break;
+      }
+    }
+    return _OrderedNodes(sorted);
+  }
 
-    return sorted.map((node) {
-      if (node.children.isEmpty) return node;
-      return node.copyWith(children: sort(node.children));
-    }).toList();
+  static int _compare(CollectionNodeEntity a, CollectionNodeEntity b) {
+    if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
+    if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
+    final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    return byName != 0 ? byName : a.id.compareTo(b.id);
   }
 
   static List<CollectionNodeEntity> addToParent(
     List<CollectionNodeEntity> nodes,
     String parentId,
     CollectionNodeEntity newNode,
-  ) {
-    return nodes.map((node) {
-      if (node.id == parentId) {
-        return node.copyWith(children: [...node.children, newNode]);
-      }
-      if (node.children.isEmpty) return node;
-      return node.copyWith(
-        children: addToParent(node.children, parentId, newNode),
-      );
-    }).toList();
-  }
+  ) => _updateNodeById(
+    nodes,
+    parentId,
+    (node) => node.copyWith(children: [...node.children, newNode]),
+  );
 
   /// Insert [newNode] into [parentId]'s children at [index] (clamped to the
   /// valid range). A null [parentId] inserts at the root level. Like
@@ -80,29 +89,37 @@ class CollectionsTreeHelper {
     if (parentId == null) {
       return [...nodes]..insert(index.clamp(0, nodes.length), newNode);
     }
-    return nodes.map((node) {
-      if (node.id == parentId) {
-        final children = [...node.children]
-          ..insert(index.clamp(0, node.children.length), newNode);
-        return node.copyWith(children: children);
-      }
-      if (node.children.isEmpty) return node;
-      return node.copyWith(
-        children: insertIntoTree(node.children, parentId, newNode, index),
-      );
-    }).toList();
+    return _updateNodeById(nodes, parentId, (node) {
+      final children = [...node.children]
+        ..insert(index.clamp(0, node.children.length), newNode);
+      return node.copyWith(children: children);
+    });
   }
 
   static List<CollectionNodeEntity> removeFromTree(
     List<CollectionNodeEntity> nodes,
     String id,
   ) {
-    return nodes
-        .where((node) => node.id != id)
-        .map(
-          (node) => node.copyWith(children: removeFromTree(node.children, id)),
-        )
-        .toList();
+    List<CollectionNodeEntity>? changed;
+    for (var i = 0; i < nodes.length; i++) {
+      final node = nodes[i];
+      if (node.id == id) {
+        changed ??= nodes.sublist(0, i);
+        continue;
+      }
+      final children = node.children.isEmpty
+          ? node.children
+          : removeFromTree(node.children, id);
+      if (identical(children, node.children)) {
+        changed?.add(node);
+      } else {
+        (changed ??= nodes.sublist(
+          0,
+          i,
+        )).add(node.copyWith(children: children));
+      }
+    }
+    return changed ?? nodes;
   }
 
   static List<CollectionNodeEntity> renameInTree(
@@ -135,6 +152,46 @@ class CollectionsTreeHelper {
     id,
     (node) => node.copyWith(description: description),
   );
+
+  static List<CollectionNodeEntity> setSharedTags(
+    List<CollectionNodeEntity> nodes,
+    String id,
+    Set<String> tags,
+  ) => _updateNodeById(
+    nodes,
+    id,
+    (node) => node.copyWith(
+      sharedTags: Set.unmodifiable({
+        for (final tag in tags)
+          if (tag.trim().isNotEmpty) tag.trim().toLowerCase(),
+      }),
+    ),
+  );
+
+  static List<CollectionNodeEntity> setFolderDefaults(
+    List<CollectionNodeEntity> nodes,
+    String id,
+    FolderDefaults defaults,
+  ) => _updateNodeById(
+    nodes,
+    id,
+    (node) => node.isFolder ? node.copyWith(folderDefaults: defaults) : node,
+  );
+
+  static FolderChain folderChain(
+    List<CollectionNodeEntity> nodes,
+    String? leafId,
+  ) {
+    if (leafId == null) return const FolderChain();
+    final path = _pathTo(nodes, leafId);
+    if (path == null) return const FolderChain();
+    return FolderChain(
+      List.unmodifiable([
+        for (final n in path)
+          if (n.isFolder) (id: n.id, name: n.name, defaults: n.folderDefaults),
+      ]),
+    );
+  }
 
   /// Sets the collection-scoped [variables] + [secretKeys] on the node with
   /// [id]. No-op if the id is missing.
@@ -467,12 +524,20 @@ class CollectionsTreeHelper {
     String id,
     CollectionNodeEntity Function(CollectionNodeEntity node) transform,
   ) {
-    return nodes.map((node) {
-      if (node.id == id) return transform(node);
-      if (node.children.isEmpty) return node;
-      return node.copyWith(
-        children: _updateNodeById(node.children, id, transform),
-      );
-    }).toList();
+    List<CollectionNodeEntity>? changed;
+    for (var i = 0; i < nodes.length; i++) {
+      final node = nodes[i];
+      final CollectionNodeEntity next;
+      if (node.id == id) {
+        next = transform(node);
+      } else {
+        if (node.children.isEmpty) continue;
+        final children = _updateNodeById(node.children, id, transform);
+        if (identical(children, node.children)) continue;
+        next = node.copyWith(children: children);
+      }
+      (changed ??= [...nodes])[i] = next;
+    }
+    return changed ?? nodes;
   }
 }

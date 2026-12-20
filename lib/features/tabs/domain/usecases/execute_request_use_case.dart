@@ -1,4 +1,6 @@
 // Coordinates trusted pre-script, HTTP and post-script with guarded commits.
+import 'dart:convert';
+
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
@@ -7,7 +9,9 @@ import 'package:getman/features/environments/domain/repositories/environments_re
 import 'package:getman/features/scripting/domain/entities/script_error.dart';
 import 'package:getman/features/scripting/domain/entities/script_error_kind.dart';
 import 'package:getman/features/scripting/domain/entities/script_input.dart';
+import 'package:getman/features/scripting/domain/entities/script_limits.dart';
 import 'package:getman/features/scripting/domain/entities/script_output.dart';
+import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 import 'package:getman/features/scripting/domain/entities/script_response.dart';
 import 'package:getman/features/scripting/domain/logic/script_cancellation.dart';
@@ -87,7 +91,7 @@ class _Execution {
   ScriptOutput? pre;
   ScriptOutput? post;
   HttpResponseEntity? response;
-  late HttpRequestConfigEntity effective = config;
+  late HttpRequestConfigEntity effective = variables.folders.apply(config);
   late final env = Map<String, String>.of(variables.environmentVariables);
   Map<String, String> temporary = <String, String>{};
   late final secrets = <String>{
@@ -132,7 +136,11 @@ class _Execution {
     env.addAll(patch.sets);
   }
 
-  Future<ScriptOutput> run(String source, ScriptPhase stage) {
+  Future<ScriptOutput> run(
+    String source,
+    ScriptPhase stage, {
+    ScriptLimits limits = const ScriptLimits(),
+  }) {
     final response = this.response;
     return useCase.runtime.execute(
       ScriptInput(
@@ -155,6 +163,7 @@ class _Execution {
                 durationMs: response.durationMs,
               ),
       ),
+      limits: limits,
       cancellation: cancellation,
     );
   }
@@ -164,7 +173,8 @@ class _Execution {
     try {
       if (!current()) return const ExecuteRequestResult.cancelled();
       final scripts = config.scripts;
-      if (scripts.hasEnabledScripts) {
+      final inherited = variables.folders.hooks.isNotEmpty;
+      if (inherited || scripts.hasEnabledScripts) {
         if (scripts.apiVersion != 1) {
           return result(
             const ScriptError(
@@ -174,7 +184,10 @@ class _Execution {
             ),
           );
         }
-        final trusted = await useCase.trust.isTrusted(config.id, scripts);
+        final trusted = await useCase.trust.isTrusted(
+          config.id,
+          variables.folders.approval(scripts),
+        );
         if (!current()) return const ExecuteRequestResult.cancelled();
         if (!trusted) {
           return result(
@@ -187,8 +200,11 @@ class _Execution {
         }
       }
 
-      if (scripts.preRequestEnabled && scripts.preRequest.trim().isNotEmpty) {
-        final failure = await _prepare();
+      final inheritedPre = variables.folders.preHooks.isNotEmpty;
+      if (inheritedPre ||
+          scripts.preRequestEnabled && scripts.preRequest.trim().isNotEmpty) {
+        onPhase?.call(ScriptExecutionPhase.preRequest);
+        final failure = inheritedPre ? await _runChain() : await _prepare();
         if (failure != null) return failure;
       }
       if (!current()) return const ExecuteRequestResult.cancelled();
@@ -223,7 +239,6 @@ class _Execution {
 
   Future<ExecuteRequestResult?> _prepare() async {
     final scripts = config.scripts;
-    onPhase?.call(ScriptExecutionPhase.preRequest);
     final pre = this.pre = await run(scripts.preRequest, phase);
     if (!current()) return const ExecuteRequestResult.cancelled();
     captureSecrets(pre);
@@ -246,7 +261,126 @@ class _Execution {
     return null;
   }
 
+  // Each source gets an isolated runtime. Transfer only validated data, and
+  // stage environment writes until every source and test succeeds.
+  Future<ExecuteRequestResult?> _runChain() async {
+    const budget = ScriptLimits();
+    final scripts = config.scripts;
+    final after = phase == ScriptPhase.postResponse;
+    final stage = after ? 'Post-response' : 'Pre-request';
+    final hooks = after
+        ? variables.folders.postHooks
+        : variables.folders.preHooks;
+    final source = after ? scripts.postResponse : scripts.preRequest;
+    final enabled = after
+        ? scripts.postResponseEnabled
+        : scripts.preRequestEnabled;
+    final steps = [
+      for (final hook in hooks)
+        (
+          label: hook.name,
+          source: after ? hook.defaults.postResponse : hook.defaults.preRequest,
+        ),
+      if (enabled && source.trim().isNotEmpty)
+        (label: 'Request', source: source),
+    ];
+    ScriptOutput? aggregate;
+    void publish(ScriptOutput output) {
+      aggregate = output;
+      if (after) {
+        post = output;
+      } else {
+        pre = output;
+      }
+    }
+
+    ExecuteRequestResult fail(ScriptErrorKind kind, String message) =>
+        result(ScriptError(kind: kind, message: message, phase: phase));
+    if (steps.length > 32 ||
+        steps.fold<int>(0, (n, s) => n + utf8.encode(s.source).length) >
+            budget.sourceBytes) {
+      return fail(
+        ScriptErrorKind.inputTooLarge,
+        '$stage chain exceeds source limit',
+      );
+    }
+    final sets = <String, String>{};
+    final unsets = <String>{};
+    final clock = Stopwatch()..start();
+    var logBytes = 0;
+    for (final (index, step) in steps.indexed) {
+      final left = budget.timeout - clock.elapsed;
+      if (left.inMilliseconds <= 0) {
+        return fail(ScriptErrorKind.timeout, '$stage chain timed out');
+      }
+      final output = await run(
+        step.source,
+        phase,
+        limits: budget.copyWith(timeout: left),
+      );
+      if (!current()) return const ExecuteRequestResult.cancelled();
+      captureSecrets(output);
+      final label = '[${index + 1} · ${step.label}]';
+      final logs = [
+        ...?aggregate?.logs,
+        for (final log in output.logs)
+          log.copyWith(message: '$label ${log.message}'),
+      ];
+      final tests = [
+        ...?aggregate?.tests,
+        for (final t in output.tests)
+          t.copyWith(
+            id: '${phase.name}-$index-${t.id}',
+            name: '$label ${t.name}',
+          ),
+      ];
+      logBytes += output.logs.fold<int>(
+        0,
+        (bytes, log) => bytes + utf8.encode('$label ${log.message}').length,
+      );
+      if (tests.length > budget.testCount ||
+          logs.length > budget.logEntries ||
+          logBytes > budget.logBytes) {
+        return fail(
+          ScriptErrorKind.outputTooLarge,
+          '$stage chain exceeds output limit',
+        );
+      }
+      publish(
+        output.copyWith(logs: logs, tests: tests, duration: clock.elapsed),
+      );
+      if (!output.succeeded) return result(output.error);
+      if (clock.elapsed > budget.timeout) {
+        return fail(ScriptErrorKind.timeout, '$stage chain timed out');
+      }
+      if (output.tests.any((t) => !t.passed)) {
+        return fail(ScriptErrorKind.runtime, '$stage tests failed in $label');
+      }
+      final patch = output.environmentPatch;
+      for (final key in patch.unsets) {
+        sets.remove(key);
+        unsets.add(key);
+        env.remove(key);
+      }
+      unsets.removeAll(patch.sets.keys);
+      sets.addAll(patch.sets);
+      env.addAll(patch.sets);
+      temporary = output.temporaryVariables;
+      if (!after) _applyPatch(output);
+    }
+    final combined = aggregate!.copyWith(
+      environmentPatch: ScriptPatch(sets: sets, unsets: unsets),
+      secretValues: secrets,
+    );
+    publish(combined);
+    onProgress?.call(result());
+    await commit(combined);
+    if (!current()) return const ExecuteRequestResult.cancelled();
+    return null;
+  }
+
   void _applyPatch(ScriptOutput pre) {
+    final config = effective;
     final patch = pre.requestPatch;
     final headers = Map<String, String>.of(config.headers);
     for (final entry in patch.headerSets.entries) {
@@ -281,6 +415,8 @@ class _Execution {
         historyConfig: config,
         canRecordHistory: () => recordHistory && current(),
         envVars: {...variables.collectionVariables, ...env, ...temporary},
+        restricted: variables.restricted,
+        secretKeys: variables.secretKeys,
         cancelHandle: cancelHandle,
       );
     } on NetworkFailure catch (f) {
@@ -299,6 +435,10 @@ class _Execution {
 
   Future<ExecuteRequestResult> _finish() async {
     final scripts = config.scripts;
+    if (variables.folders.postHooks.isNotEmpty) {
+      onPhase?.call(ScriptExecutionPhase.postResponse);
+      return await _runChain() ?? result();
+    }
     if (scripts.postResponseEnabled && scripts.postResponse.trim().isNotEmpty) {
       onPhase?.call(ScriptExecutionPhase.postResponse);
       final post = this.post = await run(scripts.postResponse, phase);

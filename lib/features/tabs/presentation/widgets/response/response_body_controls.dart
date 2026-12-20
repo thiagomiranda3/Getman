@@ -33,10 +33,11 @@ import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/json_projection_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
-enum _ResponseAction { compare, saveExample, report }
+enum _ResponseAction { projection, compare, saveExample, report }
 
 /// The action-button cluster shown in both the small and large response-body
 /// views: find (optional), copy, copy-as-bug-report, save-to-file, compare,
@@ -396,6 +397,14 @@ class ResponseBodyControls extends StatelessWidget {
         enabled: canCompare,
         tooltip: canCompare ? null : strings.noComparison,
       ),
+      if (copyEnabled && !isResponseBodyPlaceholder(tab.response!.body))
+        actionMenuItem(
+          context,
+          _ResponseAction.projection,
+          strings.editorProject,
+          Icons.filter_alt_outlined,
+          key: const ValueKey('jsonpath_projection_button'),
+        ),
       if (tab.collectionNodeId != null)
         actionMenuItem(
           context,
@@ -437,6 +446,7 @@ class ResponseBodyControls extends StatelessWidget {
             menuPadding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
             itemBuilder: _items,
             onSelected: (action) => unawaited(switch (action) {
+              _ResponseAction.projection => showJsonProjection(context, tabId),
               _ResponseAction.compare => _compareResponse(context),
               _ResponseAction.saveExample => _saveAsExample(context),
               _ResponseAction.report => _copyBugReport(context),

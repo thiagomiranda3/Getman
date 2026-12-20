@@ -30,6 +30,10 @@ ImportResult applySelection(ImportResult full, Set<String> selectedLeafIds) {
     root: pruned ?? full.root.copyWith(children: const []),
     environments: full.environments,
     warnings: full.warnings,
+    baselines: {
+      for (final e in full.baselines.entries)
+        if (selectedLeafIds.contains(e.key)) e.key: e.value,
+    },
   );
 }
 

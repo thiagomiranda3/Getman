@@ -5,6 +5,193 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Large request editing and local restoration — 2026-12-19
+
+[Raw samples](../tool/performance/typing-macos.json) compare `279ef0ac` with
+the updated build on the same Mac in arm64 release mode, alternating order
+and using fresh processes. Each editor session opens compact and indented
+versions of a 40,000-item request containing repeated `{{value}}` references.
+See [reproduction steps](../tool/performance/README.md#repeated-editing).
+
+| Metric (ms) | Before | After |
+|---|---:|---:|
+| Compact JSON, longest opening build | 29.56 | 11.11 |
+| Compact JSON, synchronous insert | 0.56 | 0.54 |
+| Compact JSON, largest timer gap during edits | 13.46 | 8.87 |
+| Indented JSON, longest opening build | 28.23 | 6.63 |
+| Indented JSON, synchronous insert | 36.99 | 1.29 |
+| Indented JSON, largest timer gap during edits | 38.35 | 3.15 |
+
+The indented document has 200,004 lines. Values are medians across four
+sessions per build. Synchronous insert timings pool all 36 calls per format
+and build, from controller entry through synchronous listeners. Each call
+inserts one space near the beginning. The driver checks the final body in
+the tab state. Physical keyboard, IME and display latency were not measured.
+Frame builds and the UI timer include work outside the insert call. The
+timer also covers debounced diagnostics after the last edit.
+
+Repeated variable checks now use a Rust worker to discard duplicate token
+spellings before applying the existing resolver. The controller listeners
+reuse a single joined string per edit. Adjacent untouched pages come from
+one source slice. Publishing a complete request still requires a string
+proportional to its size.
+
+| Metric (ms) | Empty before | Empty after | 500 before | 500 after |
+|---|---:|---:|---:|---:|
+| Process to first raster | 334.21 | 298.34 | 318.89 | 319.43 |
+| Process to workspace | 392.90 | 353.08 | 409.79 | 423.32 |
+| Dart entry to workspace | 83.16 | 76.30 | 121.18 | 114.72 |
+| Longest frame build | 9.92 | 14.11 | 7.95 | 8.13 |
+| Largest UI timer gap | 22.49 | 34.00 | 53.72 | 53.53 |
+
+The launch figures use eight fresh processes per cell, warm filesystem
+caches and the same synthetic profiles as the previous run. Local sessions
+start loading collections and tabs before the shell mounts. Connected
+workspaces retain their original ordering to preserve the disk import.
+Starting these reads earlier reduced the median Dart-to-workspace interval
+by about 6–7 ms in this sample. The empty profile built more UI together
+in its first shell frame and had a higher peak timer gap. Total time for
+500 tabs increased by about 14 ms. A prior eight-pair trial had varied in
+the other direction (447 to 440 ms). Pre-Dart variability dominates the
+difference. There is no reliable acceleration of large-session launch here.
+The storage worker still reads the full persisted tab models.
+
+## Native document core and parallel startup — 2026-12-19
+
+The [recorded release samples](../tool/performance/native-macos.json) compare
+the current build with `d6068a70` on Apple Silicon. See the
+[reproduction steps](../tool/performance/README.md#native-document-core).
+Ten launches per cell alternated builds with warm filesystem caches. Each
+sample starts a new process. The workspace boundary is a completed Flutter
+frame with tabs and collections loaded. The first raster can show the themed
+progress screen. Values are medians in milliseconds.
+
+| Metric | Empty before | Empty after | 500 before | 500 after |
+|---|---:|---:|---:|---:|
+| Process launch to Dart | 333.28 | 302.72 | 333.33 | 297.72 |
+| Process launch to first raster | 357.11 | 327.62 | 361.48 | 324.37 |
+| Process launch to workspace | 440.12 | 395.81 | 463.23 | 457.98 |
+| Dart entry to workspace | 106.83 | 105.85 | 135.04 | 135.40 |
+| Longest frame build per launch | 9.85 | 9.56 | 8.50 | 8.10 |
+| Largest UI timer gap per launch | 54.52 | 57.95 | 56.69 | 60.36 |
+
+The change in launch time is dominated by variation before Dart entry.
+The post-entry times barely moved and the largest timer gaps increased by
+3–4 ms. This run provides no evidence of a consistent cold-start speedup.
+In the Mac runner, window setup including controller construction took
+44.74 ms and generated plugin registration took 0.105 ms (medians). Plugin
+registration therefore stays in its current order. The startup gate waits
+for session open errors before mounting the workspace.
+
+For the six document jobs below the same release process alternated Dart and
+Rust nine times. The measurements include data transfer and isolate startup.
+The line index defers creation of line objects until the editor reads them.
+Its timing ends at the initial data structure and excludes layout and painting.
+
+| Task | Dart | Rust |
+|---|---:|---:|
+| Format JSON with 40,000 objects | 66.24 | 20.23 |
+| Prepare the formatted document for editing | 251.72 | 14.45 |
+| Compare two sets of 900 different lines | 2.94 | 1.07 |
+| Index 4 Ki character chunks | 0.11 | 8.88 |
+| Find a substring in compact JSON | 5.00 | 7.82 |
+| Rank 50,000 command labels | 3.84 | 4.89 |
+
+The full editor workload recorded a 30.42 ms longest build when opening
+200,004 lines and 33.43 ms with a single long line. These are individual
+observations, both over a 60 Hz frame budget. Applying controller state and
+text layout still need attention. Opening Find and locating the first match
+on that long line had longest builds of 2.47 and 2.09 ms respectively.
+
+Desktop calls native functions from isolates. For chunk boundaries, substring
+search and command ranking, the Dart isolates were faster across these inputs,
+so desktop keeps them. The [Flutter isolate guide](https://docs.flutter.dev/perf/isolates)
+explains why `compute` on the web still uses the main event loop. A dedicated
+[Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers)
+runs these jobs with WebAssembly, filters large response trees, and handles
+large text encoding and decoding. The Worker returns transferable typed buffers
+where applicable. Input strings and some results still cross a message port.
+Blocked scripts, rejected jobs and timeouts can select the Dart fallback.
+
+The benchmark covers one Mac. The optional desktop `--keep-running` mode
+minimizes the window to reuse the same process and consumes memory while
+minimized. No resident restore timing is included. Tab and panel stores still
+load whole saved models. A future on-demand store must preserve inactive
+bodies across saves, undo, duplication, backup and MCP access. Moving the
+journal and script trust store to first use avoids a data migration.
+
+## Workspace and editor measurements — 2026-12-19
+
+Compared with `9f70e3f3` in macOS arm64 release builds using Flutter 3.50.3.
+[Reproduction steps](../tool/performance/README.md) and
+[measurements](../tool/performance/workspace-macos.json) cover 40 fresh
+processes, alternating build order, ten launches per column. Each large
+fixture holds 500 tabs with 128 KiB of response text each. OS caches were warm.
+
+Values are medians in ms unless labeled otherwise. Process durations sum
+the launch and Dart intervals **per sample**. The workspace boundary is the
+end of a frame after tabs and collections load. The first raster can show
+the themed progress indicator. Neither measures a user's first keystroke.
+Frame percentiles use nearest rank on pooled frames for each column.
+
+| Metric | Empty before | Empty after | 500 before | 500 after |
+|---|---:|---:|---:|---:|
+| Process launch to Dart entry | 299.34 | 288.00 | 305.00 | 283.50 |
+| Process launch to first raster | 323.20 | 313.52 | 330.80 | 309.56 |
+| Dart entry to first raster | 24.44 | 24.04 | 26.93 | 26.52 |
+| Process launch to workspace frame | 402.11 | 365.96 | 552.20 | 426.30 |
+| Slowest launch to workspace frame | 441.80 | 435.26 | 665.90 | 515.06 |
+| Dart entry to workspace frame | 103.84 | 98.68 | 239.03 | 127.61 |
+| Longest build per launch | 9.29 | 9.40 | 96.03 | 8.23 |
+| Slowest build across all launches | 15.99 | 15.73 | 109.84 | 8.66 |
+| Build p95 across frames | 6.35 | 6.64 | 16.73 | 7.43 |
+| Raster p95 across frames | 9.02 | 8.97 | 7.26 | 5.66 |
+| Largest UI timer gap per launch | 52.14 | 48.82 | 97.57 | 56.80 |
+| Largest UI timer gap across launches | 56.60 | 59.19 | 111.55 | 62.06 |
+| Resident memory (MiB) | 174.48 | 172.97 | 362.73 | 305.64 |
+| Peak resident memory (MiB) | 175.23 | 174.62 | 401.88 | 356.98 |
+
+The biggest avoidable build came from starting every tab chip at zero width.
+The horizontal list kept asking for more children to fill the viewport.
+Restoring full-width chips lets Flutter build just the visible range and
+cache extent. Removing the editor crossfade also makes the first workspace
+frame visible without waiting for its opacity animation.
+
+| Workload (median ms) | Before | After |
+|---|---:|---:|
+| 20 MiB UTF-8 upload, largest UI timer gap | 77.312 | 2.366 |
+| 20 MiB UTF-8 upload, elapsed through frame | 79.802 | 47.394 |
+| Rename and sort a leaf among 50,000 requests | 8.462 | 0.395 |
+| Replace 4,096 occurrences of a variable | 238.420 | 1.142 |
+| Rank 50,000 indexed labels for a common prefix | 8.777 | 2.903 |
+
+Uploads use a counting adapter, five rounds per build, with no real network.
+Offloading UTF-8 encoding prioritizes responsiveness over total latency.
+A [prior run](../tool/performance/workspace-pilot-macos.json) before the
+collection sort marker change showed a similar drop in UI gaps (61.1 to
+3.4 ms) but a longer overall upload (64.5 to 79.0 ms). The elapsed times
+include the next frame and varied between runs. Do not infer a network
+throughput gain. In that run the empty workspace was nearly unchanged
+(371 to 368 ms), while the 500-tab workspace went from 517 to 399 ms.
+
+The last three rows are standalone AOT algorithms with 21 samples each.
+They exclude rendering, spawning workers, transferring input and persistence.
+
+### Limits and next measurements
+
+- The empty workspace still spends most of the launch before Dart entry.
+  Trace native loader, plugin registration and engine initialization separately
+  before attributing a change in this interval to Dart code.
+- The synthetic sandbox skips production path lookup, automatic updates and
+  real workspace bookmarks. Measure cold filesystems, slow volumes and real
+  network uploads separately. Timer gaps include OS scheduling, AppKit
+  activation and frame waits. A gap alone cannot identify a busy function.
+- [Flutter isolates](https://docs.flutter.dev/perf/isolates) provide parallel
+  execution on native targets. Web `compute` shares the UI event loop.
+  [Sending mutable data](https://api.dart.dev/dart-isolate/SendPort/send.html)
+  can cost time proportional to the object graph. Keep port messages small
+  and profile large imports, search catalogs and variable indexes separately.
+
 ## Timeline instrumentation
 
 Key pipeline spans are wrapped with `dart:developer` Timeline events (see
@@ -16,7 +203,7 @@ Current spans:
 | Event | Where | What it covers |
 |---|---|---|
 | `startup.settings` | `main` | minimum persisted appearance before first frame |
-| `startup.services` | `main` | feature stores, migrations, DI and workspace bookmark after first frame |
+| `startup.services` | `main` | feature stores, migrations, DI and workspace bookmark alongside the first frame |
 | `send.request` | `SendRequestUseCase` | URL/auth/body assembly + the network round-trip |
 | `send.recordHistory` | `SendRequestUseCase` | best-effort history write |
 | `tabs.putTab` | `TabsBloc._flushDirtyTabs` | debounced incremental tab persistence |
@@ -39,15 +226,17 @@ Events** for the spans above:
    Frames coalesce (~1 emission per 16 ms window); the live panel should scroll
    without dropping frames.
 3. **Cold start** — relaunch with real data (large `tabs.hive` / `history.hive`).
-   Only settings open before the loading window; other Hive boxes open after
-   the first frame in the native storage worker. Cookies hydrate before request controls are exposed. QuickJS loads lazily on the
+   Only settings gate the loading window. The native storage worker opens
+   feature boxes alongside the first frame. Cookies hydrate before request
+   controls are exposed. QuickJS loads lazily on the
    first nonempty script.
 4. **Rapid edits** — create/rename/move collections, edit environments, trigger
    `Set-Cookie` responses. Environments/cookies persist per-key (no whole-list
    rewrite); collections persist immediately; workspace mirror writes are debounced.
 5. **Splitter drag + search typing** — dragging the split divider relayouts the
-   panes without rebuilding the editors; search fields are debounced (~220 ms)
-   and only the results list rebuilds.
+   panes without rebuilding the editors. The command palette filters small
+   catalogs immediately and ranks large searches after a 40 ms pause in a
+   worker. Only labels and ranked positions cross the isolate boundary.
 
 If a scenario shows a UI-isolate stall, capture the offending Timeline span and
 open an issue with the trace.
@@ -68,7 +257,7 @@ open an issue with the trace.
   cancellation check before publishing the result.
 - **Import/export:** large Postman/OpenAPI parsing and text decoding use workers;
   Postman/API-doc export serialization uses workers. Export reuses encoded bytes.
-- **Native persistence:** a persistent isolate owns all nine feature boxes.
+- **Native persistence:** a persistent isolate owns all ten feature boxes.
   Repository RPC moves box decoding, legacy migrations, model conversion,
   history dedup/sorting and write serialization off the UI isolate. Settings
   stay UI-side. Existing file formats, caps, watcher semantics and boot cookie
@@ -87,7 +276,7 @@ open an issue with the trace.
 | P1 | Collection sorting/filtering, command-palette matching, script protocol encoding/validation and MCP JSON have not been covered by the release corpus below. | Profile large collection counts and protocol payloads before choosing batching, indexes or more workers. Large raw/GraphQL preparation now has a worker, but small input expanding through very large environment values remains a risk. |
 | P2 | `dio_adapter_config_io.dart` uses synchronous `SecurityContext.useCertificateChain/usePrivateKey` at configuration and WS connect. Local synthetic certificate setup measured a small delay; slow filesystems and larger chains remain untested. | Defer a transport-owner redesign on the evidence available. Async file loading plus a transport isolate may be appropriate if those cases exceed budget. SecurityContext/socket objects cannot simply be sent with `compute`; preserve errors and config/cancellation ordering. |
 | P2 | JSON prettification can expand deeply nested input; isolates share the process memory budget. Depth 1,000 kept the UI responsive in this corpus, but there is no total output/memory bound. Response caps are per response, not across all tabs/history. | Test output growth and total-memory pressure, then add explicit user-facing fallbacks before claiming robustness to arbitrary input. |
-| P2 | `compute` is synchronous on Flutter web; engine startup, native plugin registration, fonts, GPU/raster work and OS scheduling are outside these Dart workers. | Dedicated web Workers for heavy web paths; native profile/release traces and cold-start measurements on target machines. |
+| P2 | `compute` is synchronous on Flutter web; engine startup, native plugin registration, fonts, GPU/raster work and OS scheduling are outside these Dart workers. | Measure the remaining browser fallbacks, import/export and storage separately from the document Worker. Profile cold starts on each target. |
 
 The 64 KiB cutoff is an engineering starting point, not a measured guarantee on
 all hardware. Worker startup/message copying have costs, so trivial operations

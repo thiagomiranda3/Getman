@@ -5,6 +5,7 @@
 import 'package:collection/collection.dart';
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -74,6 +75,22 @@ const _parkedParamsEq = ListEquality<ParkedParamEntity>();
 class ThreeWayMerge {
   const new _();
 
+  // A tag has binary membership. Both sides changing it implies agreement.
+  static Set<String> _mergeTags(
+    CollectionNodeEntity? base,
+    CollectionNodeEntity? incoming,
+    CollectionNodeEntity? yours,
+  ) {
+    final old = base?.sharedTags ?? const <String>{};
+    final remote = incoming?.sharedTags ?? const <String>{};
+    final local = yours?.sharedTags ?? const <String>{};
+    return {
+      ...remote.intersection(local),
+      ...remote.difference(old),
+      ...local.difference(old),
+    };
+  }
+
   /// Merges a request leaf. [base]/[incoming]/[yours] may each be null (e.g.
   /// [base] is null for an add/add conflict).
   static NodeMergeResult mergeRequest(
@@ -127,6 +144,7 @@ class ThreeWayMerge {
       // normalized to '' — the serializer omits empty descriptions, making
       // null and '' the same "no description" on the wire.
       description: description ?? '',
+      sharedTags: _mergeTags(base, incoming, yours),
       config: mergedConfig,
     );
     return NodeMergeResult(merged: merged, conflicts: conflicts);
@@ -177,6 +195,17 @@ class ThreeWayMerge {
       yours?.description,
       _displayString,
     );
+    final original = base?.folderDefaults ?? const FolderDefaults();
+    final remote = incoming?.folderDefaults ?? const FolderDefaults();
+    final local = yours?.folderDefaults ?? const FolderDefaults();
+    if (local != remote && local != original && remote != original) {
+      conflicts.add(
+        const FieldConflict(
+          field: 'folder defaults',
+          kind: FieldConflictKind.opaque,
+        ),
+      );
+    }
     final variables = _mergeMap(
       conflicts,
       'variable',
@@ -207,6 +236,8 @@ class ThreeWayMerge {
       isFavorite: isFavorite,
       // See mergeRequest: '' (not null) so a picked deletion actually clears.
       description: description ?? '',
+      sharedTags: _mergeTags(base, incoming, yours),
+      folderDefaults: remote == original ? local : remote,
       variables: variables,
       secretKeys: secretKeys,
     );

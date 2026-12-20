@@ -13,6 +13,7 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/graphql_schema.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
@@ -30,6 +31,11 @@ Future<void> showGraph(BuildContext context, HttpRequestTabEntity tab) async {
   final path = <GraphField>[];
   final config = tab.config;
   final vars = currentVariables(context, tab);
+  final effective = currentFolders(
+    context,
+    tab,
+  ).apply(config).withBodyType(BodyType.graphql);
+  final cache = context.read<GraphEditorCubit?>();
   final repo = context.read<TabsRepository>();
   try {
     await showResponsiveDialog<void>(
@@ -47,13 +53,11 @@ Future<void> showGraph(BuildContext context, HttpRequestTabEntity tab) async {
               failed = false;
             });
             try {
-              final request = config
-                  .withBodyType(BodyType.graphql)
-                  .copyWith(
-                    method: 'POST',
-                    body: schemaQuery,
-                    graphqlVariables: '{}',
-                  );
+              final request = effective.copyWith(
+                method: 'POST',
+                body: schemaQuery,
+                graphqlVariables: '{}',
+              );
               final response = await repo.sendRequest(
                 request,
                 envVars: vars,
@@ -66,6 +70,15 @@ Future<void> showGraph(BuildContext context, HttpRequestTabEntity tab) async {
               final parsed = await compute(parseSchema, response.body);
               if (parsed.roots.isEmpty) throw const FormatException();
               if (ctx.mounted) {
+                if (cache != null &&
+                    !cache.isClosed &&
+                    liveTab(ctx, tab.tabId) != null) {
+                  cache.loaded(
+                    tab.tabId,
+                    GraphEditorCubit.scope(effective, vars),
+                    parsed,
+                  );
+                }
                 update(() {
                   schema = parsed;
                   root = parsed.roots.keys.first;

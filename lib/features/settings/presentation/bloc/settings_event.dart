@@ -2,6 +2,7 @@
 // group, e.g. UpdateClientCertificate's cert/key/passphrase trio).
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 
 abstract class SettingsEvent extends Equatable {
   const new();
@@ -154,6 +155,23 @@ class UpdateClientCertificate extends SettingsEvent {
   final String? passphrase;
   @override
   List<Object?> get props => [certPath, keyPath, passphrase];
+}
+
+/// Commit a certificate draft or undo a removal. A stale undo cannot replace
+/// a newer binding for the same destination.
+class BindClientCertificate extends SettingsEvent {
+  const new(this.identity, {this.undo = false});
+  final ClientCertificate identity;
+  final bool undo;
+  @override
+  List<Object?> get props => [identity, undo];
+}
+
+class UnbindClientCertificate extends SettingsEvent {
+  const new(this.authority);
+  final String authority;
+  @override
+  List<Object?> get props => [authority];
 }
 
 class UpdateProxyUrl extends SettingsEvent {

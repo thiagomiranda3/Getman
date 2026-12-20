@@ -1,13 +1,14 @@
 name: getman
 description: "A fast and nice http program"
 publish_to: 'none'
-version: 1.13.1+3
+version: 1.14.0+4
 
 environment:
   sdk: ^3.14.0
 
 dependencies:
   auris: ^0.2.0
+  code_assets: ^2.2.0
   collection: ^1.19.1
   crypto: ^3.0.8
   cryptography: ^2.9.0
@@ -20,6 +21,7 @@ dependencies:
   flutter_bloc: ^9.1.4
   flutter_localizations:
     sdk: flutter
+  flutter_update_kit: 0.3.0-dev.3
   get_it: ^9.3.0
   getman_quickjs:
     path: packages/getman_quickjs
@@ -29,6 +31,7 @@ dependencies:
   google_fonts: ^8.2.1
   hive_ce: ^2.25.0
   hive_ce_flutter: ^2.6.2
+  hooks: ^2.2.0
   intl: ^0.20.3
   media_kit: ^1.2.6
   media_kit_libs_video: ^1.0.7
@@ -89,9 +92,23 @@ dev_dependencies:
 flutter:
   generate: true
   uses-material-design: true
+  fonts:
+    - family: QuestGrid
+      fonts:
+        - asset: assets/QuestGrid.ttf
+  shaders:
+    - assets/interstellar.frag
+    - assets/liquid_glass.frag
   assets:
+    # Desktop uses native QuickJS. Only the bootstrap is shared with web.
+    - assets/scripting/gm_bootstrap.js
+    - path: assets/scripting/quickjs_worker.js
+      platforms: [web]
+    - path: assets/scripting/emscripten-module.wasm
+      platforms: [web]
+    - path: assets/scripting/quickjs-emscripten-LICENSE
+      platforms: [web]
     # Pre-bundled Google Fonts (named per google_fonts' asset convention) so
     # no font is ever fetched over HTTP at runtime. Licenses live alongside
     # in assets/google_fonts/licenses/ (OFL).
-    - assets/scripting/
     - assets/google_fonts/

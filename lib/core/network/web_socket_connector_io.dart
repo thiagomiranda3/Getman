@@ -7,6 +7,9 @@
 // headers ride the same upgrade request (the HEADERS tab's Authorization
 // etc. reaches the server on desktop instead of being silently dropped).
 // Selected by web_socket_connector.dart's conditional export.
+import 'dart:io';
+
+import 'package:collection/collection.dart';
 import 'package:getman/core/network/dio_adapter_config_io.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:web_socket_channel/io.dart';
@@ -23,17 +26,46 @@ WebSocketChannel connectWebSocketChannel(
   final connectTimeout = config.connectTimeoutMs > 0
       ? Duration(milliseconds: config.connectTimeoutMs)
       : null;
+  final identity = config.clientCertificates.firstWhereOrNull(
+    (c) => c.matches(uri),
+  );
+  final client = identity == null
+      ? buildConfiguredHttpClient(
+          verifySsl: config.verifySsl,
+          proxyUrl: config.proxyUrl,
+          connectionTimeout: connectTimeout,
+        )
+      : buildScopedClient(
+          identity,
+          verifySsl: config.verifySsl,
+          proxyUrl: config.proxyUrl,
+          timeout: connectTimeout,
+        );
   return IOWebSocketChannel.connect(
     uri,
     headers: headers.isEmpty ? null : headers,
     connectTimeout: connectTimeout,
-    customClient: buildConfiguredHttpClient(
-      verifySsl: config.verifySsl,
-      proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
-      connectionTimeout: connectTimeout,
-    ),
+    customClient: config.clientCertificates.isEmpty
+        ? client
+        : _UpgradeClient(client),
   );
+}
+
+// WebSocket.connect calls openUrl to upgrade. Disallow automatic redirects
+// while scoped identities are configured so one cannot cross origins.
+class _UpgradeClient implements HttpClient {
+  new(this.client);
+  final HttpClient client;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    return (await client.openUrl(method, url))..followRedirects = false;
+  }
+
+  @override
+  void close({bool force = false}) => client.close(force: force);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('Only WebSocket upgrades are supported');
 }

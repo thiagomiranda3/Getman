@@ -67,7 +67,7 @@ void main() {
       expect(identical(result, child), isTrue);
     });
 
-    testWidgets('selected tab is a glass lozenge (gradient + border + glow)', (
+    testWidgets('selected tab uses a rounded neutral fill and matching ink', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -85,10 +85,12 @@ void main() {
               );
               expect(active.gradient, isNotNull, reason: 'needs a gradient');
               expect(active.border, isNotNull, reason: 'needs a border');
-              expect(active.boxShadow, isNotEmpty, reason: 'needs a glow');
-              // BrandedTabBar indicator override is wired up.
-              expect(deco.brandedTabIndicator, isNotNull);
-              final indicator = deco.brandedTabIndicator!(ctx) as BoxDecoration;
+              expect(active.boxShadow, isNotEmpty, reason: 'needs separation');
+              expect(active.borderRadius, isA<BorderRadius>());
+              final theme = Theme.of(ctx);
+              expect(deco.useTabBarTheme, isTrue);
+              expect(theme.tabBarTheme.labelColor, theme.colorScheme.onSurface);
+              final indicator = theme.tabBarTheme.indicator! as BoxDecoration;
               expect(indicator.gradient, isNotNull);
               expect(indicator.border, isNotNull);
               // Inactive tab has no fill (wallpaper shows through).

@@ -5,15 +5,9 @@
 // listing up to 10 names + "Open environment editor…". Purely advisory —
 // it never blocks SEND. Hidden when the count is zero.
 //
-// Gotchas: this chip rebuilds per config keystroke (unlike UrlBar's outer
-// builder, whose buildWhen deliberately excludes url/body edits). FIX I3:
-// the collect() scan is now debounced (Debouncer, debounceDuration) rather
-// than run synchronously in build — a keystroke burst only re-runs the
-// regex scan over the (possibly large) body/headers/params/auth once typing
-// quiets down, so the chip may lag briefly but never blocks the typing hot
-// path. The FIRST schedule after a mount (fresh tab / LRU re-creation, see
-// tab_content_stack.dart) computes immediately so an already-unresolved tab
-// doesn't show a blank chip for the debounce window.
+// Small requests are checked on first build. Large raw/GraphQL bodies go
+// straight to a worker on mount. Subsequent edits debounce either path.
+// Only the latest generation can publish a warning, even after A → B → A.
 
 import 'dart:async';
 
@@ -22,6 +16,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
+import 'package:getman/core/ui/widgets/tab_folder_chain.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
@@ -63,9 +58,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
   HttpRequestConfigEntity? _scheduledConfig;
   LayeredVariableContext? _scheduledContext;
 
-  // The currently-DISPLAYED result. Updated synchronously on the very first
-  // schedule (so a freshly-opened tab shows its unresolved count instantly)
-  // and via the debounced timer thereafter.
+  int _generation = 0;
   List<String> _displayed = const [];
 
   @override
@@ -84,32 +77,39 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
     final isFirstSchedule = _scheduledConfig == null;
     _scheduledConfig = config;
     _scheduledContext = varsContext;
-    if (isFirstSchedule) {
+    final generation = ++_generation;
+    final large = UnresolvedVariableCollector.needsWorker(config);
+    if (isFirstSchedule && !large) {
       _displayed = UnresolvedVariableCollector.collect(
         config: config,
         variables: varsContext.allVariables,
       );
       return;
     }
-    _debouncer.run(() {
-      if (!mounted) return;
-      final result = UnresolvedVariableCollector.collect(
-        config: config,
-        variables: varsContext.allVariables,
-      );
-      // Only commit if these are still the latest inputs — a stale timer
-      // firing after a newer schedule already ran is a no-op (shouldn't
-      // happen given Debouncer.run always cancels the previous timer, but
-      // keeps this defensive rather than relying on that invariant).
-      if (config != _scheduledConfig || varsContext != _scheduledContext) {
-        return;
-      }
+    Future<void> refresh() async {
+      final result = large
+          ? await UnresolvedVariableCollector.collectLarge(
+              config: config,
+              variables: varsContext.allVariables,
+            )
+          : UnresolvedVariableCollector.collect(
+              config: config,
+              variables: varsContext.allVariables,
+            );
+      if (!mounted || generation != _generation) return;
       setState(() => _displayed = result);
-    });
+    }
+
+    if (isFirstSchedule) {
+      unawaited(refresh());
+    } else {
+      _debouncer.run(refresh);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final folders = watchTabFolders(context, widget.tabId);
     return TabVariableContextBuilder(
       tabId: widget.tabId,
       builder: (context, varsContext) {
@@ -120,7 +120,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
           builder: (context, state) {
             final config = state.tabs.byId(widget.tabId)?.config;
             if (config == null) return const SizedBox.shrink();
-            _scheduleRecompute(config, varsContext);
+            _scheduleRecompute(folders.apply(config), varsContext);
             final unresolved = _displayed;
             if (unresolved.isEmpty) return const SizedBox.shrink();
             return Padding(

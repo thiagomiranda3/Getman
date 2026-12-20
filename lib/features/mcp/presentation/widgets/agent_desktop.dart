@@ -20,6 +20,7 @@ import 'package:getman/features/collections/domain/entities/collection_library.d
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/domain/logic/workspace_search.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';

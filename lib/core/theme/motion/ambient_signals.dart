@@ -15,8 +15,8 @@ import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 class AmbientSignals {
   const new({required this.pointer, required this.pulse, required this.isDark});
 
-  /// Normalized pointer position (theme-specific convention: rpg uses -1..1
-  /// from centre, glass uses 0..1). Widget keeps its convention.
+  /// Normalized pointer position. Each painter owns its convention, e.g.
+  /// Arcane Quest uses -1..1 from the center.
   final ValueListenable<Offset> pointer;
 
   /// Session idle/presence rhythm. Also a `Listenable`, so merge it into the

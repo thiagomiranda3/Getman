@@ -62,8 +62,8 @@ LayeredVariableContext readTabVariables(BuildContext context, String tabId) {
           nodeId,
         );
   return LayeredVariableContext(
-    environmentVariables: env?.variables ?? const {},
-    environmentSecrets: env?.secretKeys ?? const {},
+    environmentVariables: env?.previewVariables ?? const {},
+    environmentSecrets: env?.maskedKeys ?? const {},
     collectionVariables: collected.variables,
     collectionSecrets: collected.secretKeys,
     environmentName: env?.name,

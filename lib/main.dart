@@ -1,5 +1,5 @@
 // App entry point: loads only saved settings before the themed StartupGate.
-// After its first frame, boots feature DI and re-acquires macOS workspace
+// During the first frame, boots feature DI and re-acquires macOS workspace
 // access before the first git-mirror write, then runs MyApp with repository
 // and bloc providers wiring every
 // feature bloc (settings/history/collections/tabs/environments/scripting/
@@ -59,6 +59,8 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
+import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -68,6 +70,7 @@ import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
@@ -82,16 +85,41 @@ void main() async {
   // Disallow runtime fetching so a missing variant fails loudly in debug
   // instead of silently downloading over HTTP (jank + offline breakage).
   GoogleFonts.config.allowRuntimeFetching = false;
-  final initialSettings = await traceAsync('startup.settings', di.initSettings);
-  runApp(
-    StartupGate(
-      settings: initialSettings,
-      initialize: () => traceAsync('startup.services', () async {
-        await di.initServices(initialSettings);
-        final settings = await _resumeWorkspaceAccess(initialSettings);
-        return MyApp(initialSettings: settings);
-      }),
-    ),
+  runApp(await prepareStartup());
+}
+
+/// Even if the vault metadata or saved settings cannot be opened, the
+/// startup gate must paint a failure instead of leaving a blank window.
+/// Never initialize storage or create a fresh key after a read failure.
+Future<StartupGate> prepareStartup({String? storageDirectoryOverride}) async {
+  late SettingsEntity initialSettings;
+  try {
+    initialSettings = await traceAsync(
+      'startup.settings',
+      () => di.initSettings(storageDirectoryOverride: storageDirectoryOverride),
+    );
+  } on Object catch (error, stack) {
+    return StartupGate(
+      settings: const SettingsEntity(),
+      initialize: () => Future<Widget>.error(error, stack),
+    );
+  }
+  final vault = di.sl<VaultRepository>();
+  return StartupGate(
+    settings: initialSettings,
+    vault: vault,
+    initialize: () => traceAsync('startup.services', () async {
+      if (vault.enabled) initialSettings = await di.unlockedSettings();
+      final bookmark = initialSettings.workspaceBookmark;
+      final (_, access) = await (
+        di.initServices(initialSettings),
+        bookmark != null && WorkspaceBookmarks.supported
+            ? WorkspaceBookmarks.resolveAndAccess(bookmark)
+            : Future<WorkspaceAccessResult?>.value(),
+      ).wait;
+      final settings = await _resumeWorkspaceAccess(initialSettings, access);
+      return MyApp.forStartup(initialSettings: settings);
+    }),
   );
 }
 
@@ -101,10 +129,11 @@ void main() async {
 /// stale, the refreshed bookmark is persisted so it keeps resolving. No-op on
 /// other platforms / when no bookmark is stored; returns the settings to boot
 /// with (refreshed when the bookmark changed, otherwise unchanged).
-Future<SettingsEntity> _resumeWorkspaceAccess(SettingsEntity settings) async {
+Future<SettingsEntity> _resumeWorkspaceAccess(
+  SettingsEntity settings,
+  WorkspaceAccessResult? access,
+) async {
   final bookmark = settings.workspaceBookmark;
-  if (bookmark == null || !WorkspaceBookmarks.supported) return settings;
-  final access = await WorkspaceBookmarks.resolveAndAccess(bookmark);
   // Null → access could not be re-acquired; the mirror quietly fails until the
   // user reconnects the folder (the settings tile surfaces a reconnect hint).
   if (access == null) return settings;
@@ -208,17 +237,48 @@ final Map<ShortcutActivator, Intent> appShortcuts = buildAppShortcuts(
 );
 
 class MyApp extends StatelessWidget {
-  const new({required this.initialSettings, super.key});
+  const new({required this.initialSettings, super.key})
+    : _initialCollections = null,
+      _initialTabs = null;
 
-  // Part of the public constructor consumed by widget tests; the boot settings
-  // are applied via SettingsBloc seeding in di.init(), so the field itself is
-  // not read inside build().
+  // Start local reads between service readiness and the first shell frame.
+  // Keep the regular constructor free of side effects on widget rebuilds.
+  factory forStartup({required SettingsEntity initialSettings}) {
+    // A connected workspace must first mount WorkspaceSyncListener so it
+    // observes the load and imports disk changes before any mirror.
+    final path = initialSettings.workspacePath;
+    if (path != null && path.isNotEmpty) {
+      return MyApp(initialSettings: initialSettings);
+    }
+    return MyApp._restoring(
+      initialSettings,
+      di.sl<CollectionsBloc>()..add(const LoadCollections()),
+      di.sl<TabsBloc>()..add(const LoadTabs()),
+    );
+  }
+
+  const new _restoring(
+    this.initialSettings,
+    this._initialCollections,
+    this._initialTabs,
+  );
+
+  final CollectionsBloc? _initialCollections;
+  final TabsBloc? _initialTabs;
   final SettingsEntity initialSettings;
 
   @override
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
+        if (di.sl.isRegistered<VaultRepository>())
+          RepositoryProvider<VaultRepository>.value(
+            value: di.sl<VaultRepository>(),
+          ),
+        if (di.sl.isRegistered<StorageInspector>())
+          RepositoryProvider<StorageInspector>.value(
+            value: di.sl<StorageInspector>(),
+          ),
         RepositoryProvider<BackupRepository>.value(
           value: di.sl<BackupRepository>(),
         ),
@@ -272,9 +332,14 @@ class MyApp extends StatelessWidget {
           BlocProvider(create: (_) => di.sl<HistoryBloc>()),
           BlocProvider(
             create: (_) =>
-                di.sl<CollectionsBloc>()..add(const LoadCollections()),
+                _initialCollections ??
+                (di.sl<CollectionsBloc>()..add(const LoadCollections())),
           ),
-          BlocProvider(create: (_) => di.sl<TabsBloc>()..add(const LoadTabs())),
+          BlocProvider(
+            create: (_) =>
+                _initialTabs ?? (di.sl<TabsBloc>()..add(const LoadTabs())),
+          ),
+          BlocProvider(create: (_) => GraphEditorCubit()),
           BlocProvider(create: (_) => di.sl<BodyFieldDictionaryCubit>()),
           BlocProvider(
             create: (_) =>
@@ -342,17 +407,11 @@ class MyApp extends StatelessWidget {
                           themeAnimationDuration: Duration.zero,
                           theme: resolveThemeData(
                             settings.themeId,
-                            Brightness.light,
+                            settings.isDarkMode
+                                ? Brightness.dark
+                                : Brightness.light,
                             isCompact: settings.isCompactMode,
                           ),
-                          darkTheme: resolveThemeData(
-                            settings.themeId,
-                            Brightness.dark,
-                            isCompact: settings.isCompactMode,
-                          ),
-                          themeMode: settings.isDarkMode
-                              ? ThemeMode.dark
-                              : ThemeMode.light,
                           routerConfig: di.sl<AppRouter>().router,
                           builder: (context, child) {
                             return Focus(

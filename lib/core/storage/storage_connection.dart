@@ -6,6 +6,7 @@ import 'package:getman/core/storage/storage_connection_stub.dart'
     as platform;
 
 enum StorageOperation {
+  inspect,
   collectionLibraryGet,
   collectionLibraryPut,
   libraryGet,
@@ -51,6 +52,7 @@ enum StorageOperation {
   trustSave,
   historyWatch,
   environmentsWatch,
+  sessionReady,
   flush,
   close,
 }
@@ -64,5 +66,7 @@ abstract class StorageConnection {
 
 /// [settingsPath] identifies the already-open settings file. Feature boxes
 /// use its directory, but the worker never opens the settings box itself.
-Future<StorageConnection> openStorageConnection(String? settingsPath) =>
-    platform.openStorageConnection(settingsPath);
+Future<StorageConnection> openStorageConnection(
+  String? settingsPath, {
+  List<int>? vaultKey,
+}) => platform.openStorageConnection(settingsPath, vaultKey: vaultKey);

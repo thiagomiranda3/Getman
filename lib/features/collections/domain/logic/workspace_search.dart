@@ -6,6 +6,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 
 enum SearchSource { tab, collection, example, history }
 
+typedef TagOrigin = ({String tag, String id, String path, bool shared});
 typedef SearchHit = ({
   SearchSource source,
   String id,
@@ -13,6 +14,7 @@ typedef SearchHit = ({
   String title,
   String method,
   Set<String> tags,
+  List<TagOrigin> origins,
 });
 typedef WorkspaceQuery = ({
   String text,
@@ -31,6 +33,7 @@ List<SearchHit> searchWorkspace(WorkspaceQuery input) {
       .toList();
   final hits = <SearchHit>[];
   final favorites = <String>{};
+  final origins = <String, List<TagOrigin>>{};
   final inherited = <String, Set<String>>{};
   void check(
     SearchSource source,
@@ -94,6 +97,7 @@ List<SearchHit> searchWorkspace(WorkspaceQuery input) {
       title: title,
       method: c.method,
       tags: tags,
+      origins: origins[node] ?? const [],
     ));
   }
 
@@ -101,11 +105,20 @@ List<SearchHit> searchWorkspace(WorkspaceQuery input) {
     List<CollectionNodeEntity> nodes,
     String prefix,
     Set<String> parentTags, {
+    List<TagOrigin> parentOrigins = const [],
     bool parentFavorite = false,
   }) {
     for (final n in nodes) {
       final title = '$prefix${n.name}';
-      final tags = {...parentTags, ...?input.tags[n.id]};
+      final personal = input.tags[n.id] ?? const <String>{};
+      final tags = {...parentTags, ...personal, ...n.sharedTags};
+      final sources = origins[n.id] = [
+        ...parentOrigins,
+        for (final tag in personal)
+          (tag: tag, id: n.id, path: title, shared: false),
+        for (final tag in n.sharedTags)
+          (tag: tag, id: n.id, path: title, shared: true),
+      ];
       inherited[n.id] = tags;
       final favorite = parentFavorite || n.isFavorite;
       if (favorite) favorites.add(n.id);
@@ -134,7 +147,13 @@ List<SearchHit> searchWorkspace(WorkspaceQuery input) {
           );
         }
       }
-      walk(n.children, '$title / ', tags, parentFavorite: favorite);
+      walk(
+        n.children,
+        '$title / ',
+        tags,
+        parentOrigins: sources,
+        parentFavorite: favorite,
+      );
     }
   }
 

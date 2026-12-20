@@ -4,6 +4,7 @@
 // be explicitly cleared (e.g. activeEnvironmentId back to null).
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 
@@ -29,6 +30,7 @@ class SettingsEntity extends Equatable {
     this.maxRedirects = 5,
     this.verifySsl = true,
     this.proxyUrl,
+    this.clientCertificates = const [],
     this.clientCertPath,
     this.clientKeyPath,
     this.clientCertPassphrase,
@@ -83,6 +85,7 @@ class SettingsEntity extends Equatable {
   /// ignores them). PEM cert + PEM key file paths + optional passphrase. The
   /// passphrase is stored in plaintext in the local settings box, like the
   /// proxy — acceptable for a local-only app.
+  final List<ClientCertificate> clientCertificates;
   final String? clientCertPath;
   final String? clientKeyPath;
   final String? clientCertPassphrase;
@@ -136,6 +139,7 @@ class SettingsEntity extends Equatable {
     int? maxRedirects,
     bool? verifySsl,
     Object? proxyUrl = _unchanged,
+    List<ClientCertificate>? clientCertificates,
     Object? clientCertPath = _unchanged,
     Object? clientKeyPath = _unchanged,
     Object? clientCertPassphrase = _unchanged,
@@ -174,6 +178,7 @@ class SettingsEntity extends Equatable {
       proxyUrl: identical(proxyUrl, _unchanged)
           ? this.proxyUrl
           : proxyUrl as String?,
+      clientCertificates: clientCertificates ?? this.clientCertificates,
       clientCertPath: identical(clientCertPath, _unchanged)
           ? this.clientCertPath
           : clientCertPath as String?,
@@ -218,6 +223,7 @@ class SettingsEntity extends Equatable {
     maxRedirects: maxRedirects,
     verifySsl: verifySsl,
     proxyUrl: proxyUrl,
+    clientCertificates: clientCertificates,
     clientCertPath: clientCertPath,
     clientKeyPath: clientKeyPath,
     clientCertPassphrase: clientCertPassphrase,
@@ -246,6 +252,7 @@ class SettingsEntity extends Equatable {
     clientCertPath,
     clientKeyPath,
     clientCertPassphrase,
+    clientCertificates,
     workspacePath,
     workspaceBookmark,
     responseHistoryLimit,

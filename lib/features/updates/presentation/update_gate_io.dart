@@ -2,7 +2,9 @@
 // package_info_plus; one of the io-gated (*_io.dart) importers of dart:io and
 // path_provider (the web-safety gate — see update_gate.dart's conditional
 // export to update_gate_stub.dart on web).
-// Two flows: macOS hands the download to the browser, flushes tabs and quits
+// Distribution builds prepared by tool/update_pilot/distribution.py use
+// Sparkle for both startup and manual checks. It owns install-on-quit.
+// By default macOS opens the browser, flushes tabs and quits
 // after the OS accepts the asset URL (a file downloaded by
 // this sandboxed, unsigned app carries a strict com.apple.quarantine flag
 // that Gatekeeper reports as "damaged", and the sandbox forbids clearing it);
@@ -10,9 +12,11 @@
 // launch the installer and quit (finishInAppUpdate). See class doc below.
 
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_update_kit/macos.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -28,6 +32,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:updat/updat.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+/// Match the running app, including an Intel build running under Rosetta.
+UpdatePlatform macosUpdatePlatform(Abi abi) => switch (abi) {
+  Abi.macosArm64 || Abi.macosArm64e => UpdatePlatform.macosArm64,
+  Abi.macosX64 => UpdatePlatform.macosX64,
+  _ => throw UnsupportedError('Unsupported macOS ABI: $abi'),
+};
 
 /// Invisible widget mounted in `MainScreen`. Hosts one `UpdatWidget` for the
 /// GitHub version *check* (and, on Windows/Linux, the in-app download),
@@ -73,6 +84,26 @@ class _UpdateGateState extends State<UpdateGate> {
   String? _currentVersion;
   Timer? _startupRetry;
   bool _checking = false;
+  UpdateController? _nativeController;
+
+  bool get _useSparkle =>
+      Platform.isMacOS && const bool.fromEnvironment('GETMAN_SPARKLE');
+
+  void _manualSparkleCheck() => unawaited(_checkSparkle(background: false));
+
+  Future<void> _checkSparkle({required bool background}) async {
+    try {
+      await MacUpdates.start();
+      if (mounted) await MacUpdates.check(background: background);
+    } on Object catch (error) {
+      debugPrint('Sparkle check failed: $error');
+      if (!background && mounted) {
+        showAppSnackBar(context, context.l10n.checkFailed);
+      }
+    } finally {
+      if (!background) _nativeController?.manualInFlight = false;
+    }
+  }
 
   /// The installer download target, remembered by [_downloadLocationFor] so
   /// the finish/error paths can launch it or name it in messages.
@@ -117,7 +148,7 @@ class _UpdateGateState extends State<UpdateGate> {
       Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
   UpdatePlatform get _platform => Platform.isMacOS
-      ? UpdatePlatform.macos
+      ? macosUpdatePlatform(Abi.current())
       : Platform.isWindows
       ? UpdatePlatform.windows
       : UpdatePlatform.linux;
@@ -126,13 +157,28 @@ class _UpdateGateState extends State<UpdateGate> {
   void initState() {
     super.initState();
     if (_supported) {
-      context.read<UpdateController>().installsInApp = _installsInApp;
+      final controller = context.read<UpdateController>()
+        ..installsInApp = _installsInApp;
+      if (_useSparkle) {
+        _nativeController = controller;
+        controller.triggerCheck = _manualSparkleCheck;
+        if (context
+            .read<SettingsBloc>()
+            .state
+            .settings
+            .checkForUpdatesOnStartup) {
+          unawaited(_checkSparkle(background: true));
+        }
+      }
       unawaited(_loadVersion());
     }
   }
 
   @override
   void dispose() {
+    if (_nativeController?.triggerCheck == _manualSparkleCheck) {
+      _nativeController?.triggerCheck = null;
+    }
     _startupRetry?.cancel();
     _downloadWatchdog?.cancel();
     super.dispose();
@@ -147,7 +193,9 @@ class _UpdateGateState extends State<UpdateGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_supported || _currentVersion == null) return const SizedBox.shrink();
+    if (!_supported || _currentVersion == null || _useSparkle) {
+      return const SizedBox.shrink();
+    }
     final controller = context.read<UpdateController>();
 
     return UpdatWidget(

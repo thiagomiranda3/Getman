@@ -13,7 +13,7 @@
 // `newLine` (so SendRequestIntent fires), and Cmd/Ctrl+/ from
 // `singleLineComment` (so ShowShortcutsIntent fires) while this editor has
 // focus. The editor is keyed by GlobalObjectKey(controller) so a theme
-// switch toggling the glass frost wrapper reparents the element instead of
+// switch changing the panel wrapper reparents the element instead of
 // disposing/remounting it (remounting while the old element is still
 // subscribed crashes re_editor).
 import 'package:flutter/services.dart';
@@ -21,6 +21,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/large_line_find_guard.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_json_span_builder.dart';
 import 'package:re_editor/re_editor.dart';
@@ -138,6 +139,22 @@ TextSpan jsonHighlightSpanBuilder({
   final tokenTheme = Theme.of(context).brightness == Brightness.dark
       ? atomOneDarkTheme
       : atomOneLightTheme;
+  if (codeLine is IndexedCodeLine) {
+    const scopes = ['', 'attr', 'string', 'number', 'literal', 'punctuation'];
+    var start = 0;
+    final spans = <InlineSpan>[];
+    for (final token in codeLine.tokens) {
+      final end = token >> 3;
+      spans.add(
+        TextSpan(
+          text: text.substring(start, end),
+          style: tokenTheme[scopes[token & 7]] ?? style,
+        ),
+      );
+      start = end;
+    }
+    return TextSpan(style: style, children: spans);
+  }
   final renderer = TextSpanRenderer(style, tokenTheme);
   try {
     _jsonHighlight.highlight(code: text, language: 'json').render(renderer);
@@ -226,7 +243,7 @@ class JsonCodeEditor extends StatelessWidget {
         lineLimit: maxRenderedLineChars,
         editorBuilder: (finder) => CodeEditor(
           // A stable global key tied to the (retained) controller. When a theme
-          // switch toggles the glass `frost` wrapper around this editor, the
+          // switch changes the surrounding document surface, the
           // element type at the panel slot changes, which would otherwise tear
           // down and remount this CodeEditor. The controller outlives the
           // rebuild, the remounted editor's initState notifies it while the

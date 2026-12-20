@@ -14,6 +14,7 @@ closing removes it.
 
 - `TabsBloc` owns a `RequestManager` mapping each tab ID to its active cancel handle. `TabRequestRun` checks the handle before applying progress and results to the live tab.
 - `TabWrites.schedule` debounces edits for 10 seconds. Structural writes run immediately. After an await, use `putLivePanel` to preserve concurrent edits. Closing the bloc cancels requests and flushes outstanding writes.
+- Tab chips start at full width. A zero-width entrance animation defeats horizontal viewport laziness during restoration. Only closing shrinks a chip.
 - On `LoadTabs`, the BLoC sanitizes persisted tabs by resetting `isSending=false` — no real network call is alive after a restart.
 - `_onRemoveTab` cancels the tab's handle before dropping the tab.
 - `SendRequestUseCase` couples the network call with history persistence. History writes are best-effort: failures are caught and logged via `debugPrint` (never fail the request), but they are **not silent** — a regression in persistence shows up in console logs.
@@ -123,6 +124,22 @@ duration to display. Ordinary HTTP errors still use the theme's metric slots.
 
 `JsonCodeEditor` (`json_code_editor.dart`) must never set `CodeEditorStyle.codeTheme` — re_editor's built-in highlighter runs in an `isolate_manager` worker whose colored results never reach the paint path in this app, so setting `codeTheme` silently reverts everything to a single color. Highlighting instead comes from a synchronous per-line `jsonHighlightSpanBuilder` wired via the controller's `spanBuilder`. Always build controllers fed to `JsonCodeEditor` with `createJsonCodeController()` — it backs both the request body and response body editors in `request_view.dart`.
 
+### Native document index
+
+`indexCodeLines` asks the Rust core for UTF-16 line starts and JSON token
+scopes. Desktop runs FFI in a worker isolate. The browser sends jobs to
+`web/processing/worker.js` and transfers typed results back from WebAssembly.
+Read-only 256-line segments materialize text on access. re_editor copies
+the affected segment on edit and keeps the original for undo. Existing
+lines use their precomputed scopes with the current theme. A replacement
+line or unfamiliar input uses the live highlighter. On edit, adjacent
+unchanged pages are sliced as a single range. The editor, completion and
+diagnostics share the latest joined text per controller, keyed by CodeLines
+identity and line ending. This relies on re_editor publishing a fresh
+CodeLines after each edit. Undo revisions do not retain a flattened copy. The original worker
+loader remains available on a rejected job. For A/B runs use
+`--dart-define=GETMAN_DART_ONLY=true` in the Flutter build.
+
 ### Request-body autocomplete and syntax diagnostics
 
 Large native request bodies and GraphQL variables (at least 64 Ki characters)
@@ -152,8 +169,9 @@ See the measured cases and remaining work in
 not gain parallelism from these helpers.
 
 `RequestSerializer` delegates raw substitution and GraphQL variable
-decode/envelope encode to `text_body_serializer.dart`. Inputs whose body plus
-variables reach 64 Ki characters use a worker; smaller inputs stay local.
+decode/envelope encode to `text_body_serializer.dart`. Inputs with template
+markers or at least 64 Ki characters use a worker. Preflight also counts
+active headers, form fields and GraphQL variables.
 Only text/maps are transferred, retaining Content-Type and typed invalid
 GraphQL-variable errors. Transport/cancellation objects stay with the caller.
 
@@ -232,6 +250,9 @@ with at most 4096 UTF-16 units per text layout, including unbroken JSON strings.
 newlines, CRLF and surrogate pairs. Selection copies preserve chunk boundaries;
 select-all copies the entire displayed document, including unmounted chunks.
 Toolbar Copy/Save always uses the full body, even during the shortened preview.
+Both regular and opt-in formatted responses prepare editor lines at 64 Ki
+characters in a worker. A newer response invalidates pending work before
+it can replace controller text or change the selected mode.
 
 PRETTIFY ANYWAY and `alwaysPrettifyLargeResponses` format through
 `JsonUtils.prettify` off-isolate. FORMATTING… disables duplicate requests; async
@@ -343,3 +364,35 @@ Response insights use the retained tab history and the same byte counts
 as the status ribbon. The pagination navigator accepts same-origin GET
 links and selected JSON pagination conventions. Following a link creates
 a temporary Playground editor with the original variable scope.
+
+## JSONPath projection
+
+**More actions → Filter with JSONPath** opens an isolated response snapshot.
+`JsonPath.project` accepts the scalar lookup grammar plus `[*]` and `.*`.
+The output is a JSON array. Missing keys are skipped and matched nulls retained.
+Projection stops at 1,000 complete matches, 128 Ki UTF-16 units of output or
+250,000 node visits. Inputs above 8 Mi UTF-16 units and queries above 4,096
+units or 128 segments are rejected. Closing the dialog leaves the original
+editor, history and exports untouched. Singular script lookups are unchanged.
+
+The completion pass reuses the projection walker. `JsonPath.suggest` visits
+up to 2,048 nodes, samples 32 matched parents and inspects up to 512 keys.
+It returns at most 12 distinct suggestions, formatted by `JsonPathBuilder`.
+The dialog debounces text and caret changes for 180 ms, rejects stale
+revisions and uses a worker on native for bodies of at least 65,536 units.
+
+## GraphQL editor assistance
+
+**GraphQL explorer → Load schema** also builds a session-only `GraphIndex`.
+`GraphEditorCubit` retains the last four tab indexes. A scope fingerprint
+includes the URL, effective auth, enabled headers and variable values. Closing
+a tab drops its schema. The query editor uses `graphql_completion.dart`
+to track parent types across nested selections and inserts plain field names.
+Explicit introspection requests argument defaults. A non-null argument is
+required only when no default exists. Suggestions omit supplied arguments
+and filter declared variables by type, list nesting and nullability within
+the current operation. The first missing argument or unknown field produces
+an advisory warning. The scanner skips comments, quoted content and
+unresolved spreads. It does no general literal validation or fragment expansion.
+Queries above 65,536 UTF-16 units skip the scan. Editing never triggers
+introspection.

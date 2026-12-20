@@ -14,14 +14,22 @@ typedef _Snippet = ({
   HttpRequestConfigEntity config,
   CodeGenTarget target,
   Map<String, String>? variables,
+  bool inheritedScripts,
 });
 
 String _generate(_Snippet input) {
   final vars = input.variables;
-  if (vars == null) return CodeGenService.generate(input.config, input.target);
+  if (vars == null) {
+    return CodeGenService.generate(
+      input.config,
+      input.target,
+      inheritedScripts: input.inheritedScripts,
+    );
+  }
   return CodeGenService.generate(
     input.config,
     input.target,
+    inheritedScripts: input.inheritedScripts,
     resolve: (s) => EnvironmentResolver.resolve(s, vars),
   );
 }
@@ -32,6 +40,7 @@ FutureOr<String> generateRequestSnippet(
   HttpRequestConfigEntity config,
   CodeGenTarget target, {
   Map<String, String>? variables,
+  bool inheritedScripts = false,
 }) {
   final size =
       config.url.length +
@@ -42,11 +51,17 @@ FutureOr<String> generateRequestSnippet(
         (total, f) => total + f.name.length + f.value.length,
       );
   if (size < _workerThreshold) {
-    return _generate((config: config, target: target, variables: variables));
+    return _generate((
+      config: config,
+      target: target,
+      variables: variables,
+      inheritedScripts: inheritedScripts,
+    ));
   }
   return compute(_generate, (
     config: config.copyWith(responseBody: null, responseHeaders: null),
     target: target,
+    inheritedScripts: inheritedScripts,
     variables: variables,
   ), debugLabel: 'request.snippet');
 }

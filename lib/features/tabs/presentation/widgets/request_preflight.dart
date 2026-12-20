@@ -4,10 +4,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/domain/entities/folder_chain.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/request_variable_resolver.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -17,6 +19,12 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
+
+FolderChain currentFolders(BuildContext context, HttpRequestTabEntity tab) =>
+    CollectionsTreeHelper.folderChain(
+      context.read<CollectionsBloc>().state.collections,
+      tab.variableNodeId,
+    );
 
 Map<String, String> currentVariables(
   BuildContext ctx,
@@ -53,6 +61,17 @@ void dispatchPreflight(BuildContext context, String tabId) {
   unawaited(showPreflight(context, tab, event: event));
 }
 
+// A short template can expand into a very large document. Include headers,
+// form fields and GraphQL variables, even when the raw body is empty.
+bool _needsWorker(Preflight input) {
+  var size = 0;
+  for (final text in requestStrings(input.request, active: true)) {
+    size += text.length;
+    if (size >= 64 * 1024 || text.contains('{{')) return true;
+  }
+  return false;
+}
+
 Future<void> showPreflight(
   BuildContext ctx,
   HttpRequestTabEntity tab, {
@@ -60,21 +79,26 @@ Future<void> showPreflight(
 }) async {
   final c = tab.config;
   if (c.kind != RequestKind.http) return;
+  final folders = event?.variables?.folders ?? currentFolders(ctx, tab);
   final input = (
-    request: c,
+    request: folders.apply(c),
     variables:
         event?.variables?.resolved ??
         event?.envVars ??
         currentVariables(ctx, tab),
   );
-  final issues = c.body.length > 65536
-      ? await compute(checkRequest, input)
+  final issues = _needsWorker(input)
+      ? await compute(checkRequest, input, debugLabel: 'send.preflight')
       : checkRequest(input);
   if (!ctx.mounted) return;
   final s = ctx.l10n;
   void send() {
     final live = liveTab(ctx, tab.tabId);
-    if (live == null || live.isSending || live.config != c || event == null) {
+    if (live == null ||
+        live.isSending ||
+        live.config != c ||
+        event == null ||
+        currentFolders(ctx, live) != folders) {
       return;
     }
     ctx.read<TabsBloc>().add(event);

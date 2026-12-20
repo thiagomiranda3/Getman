@@ -6,6 +6,7 @@
 // window is minimized must not be declared a timeout and abandoned).
 
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -56,6 +57,12 @@ class _MockSave extends Mock implements SaveSettingsUseCase;
 class _MockTabs extends Mock implements TabsBloc;
 
 void main() {
+  test('macOS updates target the architecture of the running app', () {
+    expect(macosUpdatePlatform(Abi.macosArm64), UpdatePlatform.macosArm64);
+    expect(macosUpdatePlatform(Abi.macosArm64e), UpdatePlatform.macosArm64);
+    expect(macosUpdatePlatform(Abi.macosX64), UpdatePlatform.macosX64);
+  });
+
   setUpAll(() {
     registerFallbackValue(const SettingsEntity());
     PackageInfo.setMockInitialValues(

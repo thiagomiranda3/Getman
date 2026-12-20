@@ -2,6 +2,9 @@
 // Converts CollectionNode <-> CollectionNodeEntity; nests SavedExampleModel
 // (examples) and HttpRequestConfig (config); consumed by
 // CollectionsLocalDataSourceImpl / CollectionsRepositoryImpl.
+import 'dart:convert';
+
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/features/collections/data/models/saved_example_model.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/history/data/models/request_config_model.dart';
@@ -23,6 +26,8 @@ class CollectionNode extends HiveObject {
     List<SavedExampleModel>? examples,
     Map<String, String>? variables,
     List<String>? secretKeys,
+    this.defaultsJson,
+    this.sharedTags,
   }) : id = id ?? const Uuid().v4(),
        children = children ?? [],
        examples = examples ?? [],
@@ -42,6 +47,12 @@ class CollectionNode extends HiveObject {
     examples: entity.examples.map(SavedExampleModel.fromEntity).toList(),
     variables: Map<String, String>.from(entity.variables),
     secretKeys: entity.secretKeys.toList(),
+    sharedTags: entity.sharedTags.isEmpty
+        ? null
+        : (entity.sharedTags.toList()..sort()),
+    defaultsJson: entity.folderDefaults.isEmpty
+        ? null
+        : jsonEncode(entity.folderDefaults.toJson()),
   );
   @HiveField(0)
   String id;
@@ -73,6 +84,12 @@ class CollectionNode extends HiveObject {
   @HiveField(9)
   List<String> secretKeys;
 
+  @HiveField(10)
+  String? defaultsJson;
+
+  @HiveField(11)
+  List<String>? sharedTags;
+
   CollectionNodeEntity toEntity() => CollectionNodeEntity(
     id: id,
     name: name,
@@ -84,5 +101,9 @@ class CollectionNode extends HiveObject {
     examples: examples.map((e) => e.toEntity()).toList(),
     variables: Map<String, String>.from(variables),
     secretKeys: secretKeys.toSet(),
+    sharedTags: sharedTags?.toSet() ?? const {},
+    folderDefaults: FolderDefaults.fromJson(
+      defaultsJson == null ? null : jsonDecode(defaultsJson!),
+    ),
   );
 }

@@ -14,7 +14,8 @@ class _CollectionFilter {
   List<CollectionNodeEntity> filter(List<CollectionNodeEntity> nodes) {
     final result = <CollectionNodeEntity>[];
     for (final node in nodes) {
-      if (tags[node.id]?.any((tag) => tag.contains(tagQuery)) ?? false) {
+      if (node.sharedTags.any((tag) => tag.contains(tagQuery)) ||
+          (tags[node.id]?.any((tag) => tag.contains(tagQuery)) ?? false)) {
         result.add(node);
         continue;
       }

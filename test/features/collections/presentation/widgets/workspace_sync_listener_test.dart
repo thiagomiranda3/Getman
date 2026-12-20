@@ -171,6 +171,24 @@ void main() {
     return (collectionsBloc, sync);
   }
 
+  testWidgets('preserve both copies when a blocked mirror diverges', (
+    tester,
+  ) async {
+    final local = onlyInHive.copyWith(
+      config: onlyInHive.config!.copyWith(
+        headers: const {'Authorization': 'Bearer local-value'},
+      ),
+    );
+    when(() => collectionsRepo.getCollections())
+        .thenAnswer((_) async => [local]);
+    final (bloc, _) = await pumpBoot(tester);
+    expect(bloc.state.collections, [local]);
+    expect(written, isEmpty);
+    expect(find.textContaining('workspace was disconnected'), findsOneWidget);
+    expect(find.textContaining('local-value'), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'boot imports the on-disk workspace into the tree BEFORE any mirror '
     'write can touch it (M3)',

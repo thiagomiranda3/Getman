@@ -6,10 +6,12 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -84,7 +86,8 @@ class _FakePanel extends Fake implements PanelEntity;
 
 class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
     implements CollectionsBloc {
-  new() : super(CollectionsState());
+  new([List<CollectionNodeEntity> tree = const []])
+    : super(CollectionsState(collections: tree));
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -179,6 +182,7 @@ void main() {
     required TabsBloc bloc,
     required RequestSectionIndex sectionIndex,
     required Widget child,
+    List<CollectionNodeEntity> tree = const [],
   }) {
     return MaterialApp(
       theme: brutalistTheme(Brightness.light),
@@ -193,7 +197,7 @@ void main() {
                 create: (_) => _environmentsBloc(),
               ),
               BlocProvider<CollectionsBloc>(
-                create: (_) => _FakeCollectionsBloc(),
+                create: (_) => _FakeCollectionsBloc(tree),
               ),
               BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
             ],
@@ -203,6 +207,50 @@ void main() {
       ),
     );
   }
+
+  testWidgets('review includes inherited scripts even on an empty leaf', (
+    tester,
+  ) async {
+    final bloc = await _loadedBloc(repository, sendUseCase);
+    addTearDown(bloc.close);
+    final trust = _Trust();
+    final index = RequestSectionIndex();
+    addTearDown(index.dispose);
+    final tab = bloc.state.tabs.byId('t1')!;
+    bloc.add(UpdateTab(tab.copyWith(collectionNodeId: 'leaf')));
+    await tester.pump();
+    await tester.pumpWidget(
+      host(
+        bloc: bloc,
+        sectionIndex: index,
+        tree: const [
+          CollectionNodeEntity(
+            id: 'parent',
+            name: 'Parent',
+            folderDefaults: FolderDefaults(preRequest: 'console.log(123);'),
+            children: [
+              CollectionNodeEntity(id: 'leaf', name: 'Leaf', isFolder: false),
+            ],
+          ),
+        ],
+        child: RepositoryProvider<ScriptTrustRepository>.value(
+          value: trust,
+          child: const ScriptsTabView(tabId: 't1'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.textContaining('Review inherited scripts'));
+    await tester.pumpAndSettle();
+    expect(trust.approved, isEmpty);
+    expect(find.text('console.log(123);'), findsOneWidget);
+    await tester.tap(find.text('TRUST EXACT CONTENT'));
+    await tester.pumpAndSettle();
+    expect(trust.approved.single.preRequest, contains('parent'));
+    expect(find.textContaining('✓ Review inherited scripts'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(bloc.close);
+  });
 
   testWidgets('script help stays readable on a wide desktop', (tester) async {
     tester.view.devicePixelRatio = 1;

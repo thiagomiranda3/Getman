@@ -57,10 +57,11 @@ class CodeGenService {
     HttpRequestConfigEntity config,
     CodeGenTarget target, {
     String Function(String value) resolve = _identity,
+    bool inheritedScripts = false,
   }) {
     final eff = _effective(config, resolve);
     final code = _generate(eff, target);
-    if (config.scripts.isEmpty) return code;
+    if (config.scripts.isEmpty && !inheritedScripts) return code;
     final comment =
         target == CodeGenTarget.curl || target == CodeGenTarget.pythonRequests
         ? '#'

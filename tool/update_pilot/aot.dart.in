@@ -1,0 +1,127 @@
+// Disposable sandboxed release entry point. Only the compiled revision changes.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_update_kit/macos.dart';
+import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/navigation/app_messenger.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/updates/presentation/update_decision.dart';
+import 'package:getman/main.dart' as app;
+import 'package:google_fonts/google_fonts.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+
+Future<Uint8List> _download(String number) async {
+  final client = HttpClient();
+  try {
+    final port = Platform.environment['PILOT_PORT']!;
+    final request = await client.getUrl(
+      Uri.http('127.0.0.1:$port', '/$number'),
+    );
+    final response = await request.close();
+    if (response.statusCode != 200) throw StateError('Missing patch');
+    final data = BytesBuilder(copy: false);
+    await response.forEach(data.add);
+    return data.takeBytes();
+  } finally {
+    client.close();
+  }
+}
+
+Future<void> _reject(Uint8List bytes, String reason) async {
+  try {
+    await MacAotUpdates.stage(bytes);
+    throw StateError('Accepted invalid patch');
+  } on PlatformException catch (error) {
+    if (error.code != 'aot_rejected' || error.message != reason) rethrow;
+  }
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+  // Derive the running version strictly from compiled Getman behavior.
+  final lower = isNewerVersion('v1.2', '1.1');
+  final upper = isNewerVersion('V1.2', '1.1');
+  final revision = switch ((lower, upper)) {
+    (false, false) => 301,
+    (true, false) => 302,
+    (true, true) => 303,
+    _ => throw StateError('Unexpected version parser'),
+  };
+  final action = Platform.environment['AOT_ACTION'];
+  try {
+    final info = await PackageInfo.fromPlatform();
+    if (!info.packageName.startsWith('br.com.tommiranda.getman.pilot.aot') ||
+        info.buildNumber != '301') {
+      throw StateError('Expected original pilot host');
+    }
+    stdout.writeln('host=${info.buildNumber} code=$revision action=$action');
+    if (action == 'crash') exit(17);
+    final support = await getApplicationSupportDirectory();
+    final profile = Directory('${support.path}/isolated-aot');
+    final stored = await di.initSettings(
+      storageDirectoryOverride: profile.path,
+    );
+    final settings = stored.copyWith(checkForUpdatesOnStartup: false);
+    await di.initServices(settings);
+    runApp(app.MyApp(initialSettings: settings));
+    await WidgetsBinding.instance.endOfFrame;
+    final context = appMessengerKey.currentContext!;
+    if (!context.mounted) throw StateError('Getman did not mount');
+    final tabs = context.read<TabsBloc>();
+    final guard = context.findAncestorWidgetOfExactType<ExitFlushGuard>()!;
+    if (tabs.state.isLoading || tabs.state.activeTab == null) {
+      await tabs.stream.firstWhere((s) => !s.isLoading && s.activeTab != null);
+    }
+    final tab = tabs.state.activeTab!;
+    const url = 'https://updates.invalid/aot/preserved';
+    if (action == 'first') {
+      tabs.add(UpdateTab(tab.copyWith(config: tab.config.copyWith(url: url))));
+      await tabs.stream.firstWhere((s) => s.activeTab?.config.url == url);
+    } else if (tab.config.url != url) {
+      throw StateError('Tab edit was lost');
+    }
+    await tabs.flushPendingSaves();
+    await guard.flushStorage!();
+    await MacAotUpdates.confirm();
+    switch (action) {
+      case 'first':
+        final bytes = await _download('1');
+        bytes[184] ^= 1;
+        await _reject(bytes, 'invalidPatch');
+        bytes[184] ^= 1;
+        bytes.last ^= 1;
+        await _reject(bytes, 'corrupt');
+        bytes.last ^= 1;
+        await MacAotUpdates.stage(bytes);
+      case 'retry':
+        await _reject(await _download('1'), 'stale');
+        await MacAotUpdates.stage(await _download('2'));
+      case 'upgrade':
+        await MacAotUpdates.stage(await _download('3'));
+      case 'damage':
+        final file = File(
+          '${support.path}/flutter_update_kit/aot-v1/patch-2.bin',
+        );
+        final out = await file.open(mode: FileMode.append);
+        await out.writeByte(0);
+        await out.close();
+    }
+    runApp(const SizedBox.shrink());
+    await WidgetsBinding.instance.endOfFrame;
+    await di.reset();
+    if (action == 'finish') await profile.delete(recursive: true);
+    stdout.writeln('healthy $revision');
+    exit(0);
+  } on Object catch (error, stack) {
+    stderr.writeln('$error\n$stack');
+    exit(1);
+  }
+}

@@ -8,8 +8,16 @@ class BackgroundEditorLibrary implements EditorLibraryRepository {
   const new(this.storage);
   final StorageConnection storage;
   @override
-  Future<EditorLibrary> load() async {
-    final raw = await storage.invoke<String?>(StorageOperation.libraryGet);
+  Future<EditorLibrary> load() => storage.invoke(StorageOperation.libraryGet);
+
+  @override
+  Future<void> save(EditorLibrary library) =>
+      storage.invoke(StorageOperation.libraryPut, library);
+}
+
+// Invoked by the storage owner. Snippets can contain entire request bodies.
+abstract final class EditorLibraryCodec {
+  static EditorLibrary decode(String? raw) {
     if (raw == null) return const EditorLibrary();
     final data = jsonDecode(raw) as Map<String, dynamic>;
     final snippets = data['snippets'] as Map<String, dynamic>;
@@ -27,17 +35,13 @@ class BackgroundEditorLibrary implements EditorLibraryRepository {
     );
   }
 
-  @override
-  Future<void> save(EditorLibrary library) => storage.invoke(
-    StorageOperation.libraryPut,
-    jsonEncode({
-      'groups': library.groups,
-      'colors': library.colors,
-      'collapsed': library.collapsed.toList(),
-      'snippets': {
-        for (final e in library.snippets.entries)
-          e.key: [e.value.kind.name, e.value.text],
-      },
-    }),
-  );
+  static String encode(EditorLibrary library) => jsonEncode({
+    'groups': library.groups,
+    'colors': library.colors,
+    'collapsed': library.collapsed.toList(),
+    'snippets': {
+      for (final e in library.snippets.entries)
+        e.key: [e.value.kind.name, e.value.text],
+    },
+  });
 }

@@ -14,24 +14,85 @@ class _RedirectChain {
   dynamic data;
   Map<String, dynamic>? query;
   final Map<String, dynamic> headers;
+  Uint8List? _encoded;
 
   static const Set<int> _redirectStatuses = {301, 302, 303, 307, 308};
 
-  Future<Response<ResponseBody>> send(Dio client, CancelToken cancelToken) {
+  Future<Response<ResponseBody>> send(
+    Dio client,
+    CancelToken cancelToken, {
+    required bool transient,
+    required Set<String>? allowedOrigins,
+  }) async {
+    if (allowedOrigins != null) {
+      // Enforce after all script and variable edits and after every Location.
+      // Browser adapters can follow redirects before Dart sees them.
+      final uri = Uri.tryParse(url);
+      if (kIsWeb ||
+          NetworkService._verifyTls[client] != true ||
+          uri == null ||
+          !RestrictedSecret.validTarget(uri) ||
+          !allowedOrigins.contains(uri.origin) ||
+          headers.keys.any((k) => k.trim().toLowerCase() == 'host')) {
+        throw const NetworkFailure(
+          'Restricted secret blocked. Check the HTTPS destination, '
+          'TLS verification and redirect settings.',
+          type: NetworkFailureType.unknown,
+        );
+      }
+    }
     final currentData = data;
+    if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+    // Dio otherwise encodes and eagerly copies the entire upload into
+    // 1 KiB lists on the caller. Stream views over one buffer instead.
+    if (currentData is String && currentData.length >= _uploadChunkSize) {
+      if (kIsWeb) {
+        _encoded ??= await processDocument<Uint8List>(
+          DocumentTask.encodeUtf8,
+          currentData,
+        );
+      }
+      _encoded ??= await compute(
+        _encodeUpload,
+        currentData,
+        debugLabel: 'send.utf8',
+      );
+      if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+      if (!headers.keys.any(
+            (k) => k.toLowerCase() == Headers.contentTypeHeader,
+          ) &&
+          client.options.contentType == null) {
+        headers[Headers.contentTypeHeader] = Headers.jsonContentType;
+      }
+    } else if (currentData is Uint8List &&
+        currentData.length >= _uploadChunkSize) {
+      _encoded = currentData;
+    }
+    final bytes = _encoded;
+    if (bytes != null) {
+      headers.removeWhere(
+        (k, _) => k.toLowerCase() == Headers.contentLengthHeader,
+      );
+      headers[Headers.contentLengthHeader] = bytes.length.toString();
+    }
     // Dio finalizes a FormData on send, and a finalized instance throws if
     // reused — so a body-preserving redirect (307/308, or 301/302 on a
     // non-POST) would fail on hop 2 with an opaque StateError. Send a
     // clone each hop and keep the original pristine (FormData.clone() is
     // dio's documented retry mechanism). String/Map/List bodies re-send
     // safely as-is.
-    final hopData = currentData is FormData ? currentData.clone() : currentData;
-    return client.request<ResponseBody>(
+    final hopData = bytes != null
+        ? _UploadStream(bytes, currentData as Object)
+        : currentData is FormData
+        ? currentData.clone()
+        : currentData;
+    return await client.request<ResponseBody>(
       url,
       data: hopData,
       queryParameters: query,
       options: Options(
         method: method,
+        extra: transient ? {CookieInterceptor.transientKey: true} : null,
         headers: headers,
         responseType: ResponseType.stream,
         followRedirects: false,
@@ -75,6 +136,7 @@ class _RedirectChain {
     if (toGet) {
       method = 'GET';
       data = null;
+      _encoded = null;
       headers.removeWhere((k, _) {
         final lk = k.toLowerCase();
         return lk == 'content-type' || lk == 'content-length';
@@ -117,6 +179,30 @@ class _RedirectChain {
     } on Object catch (_) {
       // Ignore: the redirect's body is irrelevant, and any error will resurface
       // on the next hop's request if the connection is truly broken.
+    }
+  }
+}
+
+const int _uploadChunkSize = 64 * 1024;
+
+Uint8List _encodeUpload(String value) => utf8.encode(value);
+
+// A fresh stream per hop allows retries of 307/308 without re-encoding.
+// Keep the original type for the inspector's bounded text/binary preview.
+class _UploadStream extends StreamView<Uint8List> {
+  new(Uint8List bytes, this.original)
+    : super(Stream.fromIterable(_chunks(bytes)));
+
+  final Object original;
+
+  static Iterable<Uint8List> _chunks(Uint8List bytes) sync* {
+    for (var start = 0; start < bytes.length; start += _uploadChunkSize) {
+      final end = start + _uploadChunkSize;
+      yield Uint8List.sublistView(
+        bytes,
+        start,
+        end < bytes.length ? end : bytes.length,
+      );
     }
   }
 }

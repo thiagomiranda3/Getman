@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/git/git_service.dart';
 import 'package:getman/core/network/request_kind.dart';
@@ -361,6 +362,12 @@ class GitConflictService implements ConflictService {
       } else if (field == 'description') {
         // '' clears — see _applyRequestChoices.
         node = node.copyWith(description: value);
+      } else if (field == 'folder defaults') {
+        node = node.copyWith(
+          folderDefaults:
+              (value == 'yours' ? yours : incoming)?.folderDefaults ??
+              const FolderDefaults(),
+        );
       } else if (field == 'secret keys') {
         secretKeys =
             (value == 'yours' ? yours : incoming)?.secretKeys ?? const {};

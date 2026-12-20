@@ -24,7 +24,7 @@ class ActiveVariableQuery {
   final bool hasClosingBraces;
 }
 
-final RegExp _identifierChar = RegExp(r'[A-Za-z0-9_\-.$]');
+final RegExp _identifierChar = RegExp(r'[A-Za-z0-9:_\-.$]');
 
 /// Detects the open `{{` token at [caretOffset], or null if the caret is not
 /// inside an in-progress `{{name` (e.g. no opening braces, a closed token, or

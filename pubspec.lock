@@ -25,6 +25,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.1"
+  ansi_modifier:
+    dependency: transitive
+    description:
+      name: ansi_modifier
+      sha256: d9524ae6bda0a5c6abf2691da27ec27d1f5c3f4296cb6f13a1b3cdf660110bc5
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.1"
   archive:
     dependency: transitive
     description:
@@ -145,6 +153,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "8.13.1"
+  change_case:
+    dependency: transitive
+    description:
+      name: change_case
+      sha256: e41ef3df58521194ef8d7649928954805aeb08061917cf658322305e61568003
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
   characters:
     dependency: transitive
     description:
@@ -186,7 +202,7 @@ packages:
     source: hosted
     version: "1.1.3"
   code_assets:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: code_assets
       sha256: "1ef22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
@@ -201,6 +217,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  control_flow_graph:
+    dependency: transitive
+    description:
+      name: control_flow_graph
+      sha256: "30e929a1d0b15b493f472e7c46f500b19194c9be628be8ca59d788e1e345e859"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.4.0"
   convert:
     dependency: transitive
     description:
@@ -257,6 +281,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.8"
+  dart_eval:
+    dependency: transitive
+    description:
+      name: dart_eval
+      sha256: "80cba1faf5204972a5ff3fcef99bb2d929ebc8b3a500a64d8f666b49361782e0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.2"
   dart_style:
     dependency: transitive
     description:
@@ -297,6 +329,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.2"
+  directed_graph:
+    dependency: transitive
+    description:
+      name: directed_graph
+      sha256: c946c77cdfc865d9f9442a3764db4b2f090ef40b5694734254125c51a85c47b7
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.3.0"
   dispose_scope:
     dependency: transitive
     description:
@@ -313,6 +353,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
+  exception_templates:
+    dependency: transitive
+    description:
+      name: exception_templates
+      sha256: f0bbdfb2ac5bdeb9bfa2143ff5f75cb963379c1de8a41a16f308c5bee944dd9a
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.0"
   extension:
     dependency: transitive
     description:
@@ -419,6 +467,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_eval:
+    dependency: transitive
+    description:
+      name: flutter_eval
+      sha256: bbe735f76a5e18b190ad1cfa8da685f4c5b2ba45182efa09e4694ff7142935ee
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.1"
   flutter_lints:
     dependency: "direct dev"
     description:
@@ -437,6 +493,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_update_kit:
+    dependency: "direct main"
+    description:
+      name: flutter_update_kit
+      sha256: aa67dbe397c74b8fa8f45137733454f9add3294d54e1f7ab7e2ed2d2edcf7c6a
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.0-dev.3"
   flutter_web_plugins:
     dependency: transitive
     description: flutter
@@ -527,7 +591,7 @@ packages:
     source: hosted
     version: "1.12.2"
   hooks:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: hooks
       sha256: eaac480a35ec0814146c2c48d96aaa829e0e44a7662c88ae84c9edf4bc35651f
@@ -651,6 +715,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.3"
+  lazy_memo:
+    dependency: transitive
+    description:
+      name: lazy_memo
+      sha256: "4c00b1abcfbc9f76ff281985a5c6051eb503ce22106923eacdbe5d03ab4c2383"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.1"
   leak_tracker:
     dependency: transitive
     description:
@@ -837,6 +909,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.5"
+  more:
+    dependency: transitive
+    description:
+      name: more
+      sha256: d32259c6bc2d5415a8a6f11a565fe22729af90b7ca129bdf5aad59f3c16f71c7
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.10.0"
   mustache_template:
     dependency: transitive
     description:
@@ -1077,6 +1157,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.7.0"
+  quote_buffer:
+    dependency: transitive
+    description:
+      name: quote_buffer
+      sha256: b8221289e0bde4b937ef7c288c18e9b70c3f2b7b8684f7e9f9ca465c727b4fc8
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.0"
   re_editor:
     dependency: "direct main"
     description:
@@ -1572,4 +1660,4 @@ packages:
     version: "2.1.0"
 sdks:
   dart: ">=3.14.0 <4.0.0"
-  flutter: ">=3.47.0"
+  flutter: ">=3.50.0"

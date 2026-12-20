@@ -1,0 +1,213 @@
+// A document-wide UTF-16 index, split into re_editor's copy-on-write pages.
+// Reading a line materializes only that line. A write clones only its page.
+// The original source and offsets remain immutable for undo and redo.
+import 'dart:collection';
+
+import 'package:getman/core/processing/engine.dart';
+import 'package:re_editor/re_editor.dart';
+
+Future<CodeLines> indexCodeLines(String text) async {
+  final starts = await processDocument<List<int>>(DocumentTask.lines, text);
+  if (starts == null) return await text.codeLinesAsync;
+  final count = starts.first;
+  const pageSize = 256;
+  final document = _Source(text);
+  return _IndexedDocument(document, [
+    for (var i = 0; i < count; i += pageSize)
+      _Page(_Lines(document, starts, i, (count - i).clamp(0, pageSize))),
+  ]);
+}
+
+// An immutable input shared across copy-on-write pages, including after edits.
+class _Source {
+  new(this.text);
+  final String text;
+  late final bool hasCr = text.contains('\r');
+  late final String lf = normalize(text);
+
+  String normalize(String value) =>
+      hasCr ? value.replaceAll('\r\n', '\n').replaceAll('\r', '\n') : value;
+}
+
+// re_editor normally joins every line for controller.text. Request
+// diagnostics and completion ask for text at mount, before the first edit.
+class _IndexedDocument extends CodeLines {
+  new(this.source, List<CodeLineSegment> pages)
+    : original = List.of(pages),
+      super(pages);
+
+  final _Source source;
+  final List<CodeLineSegment> original;
+  String get lf => source.lf;
+
+  @override
+  String asString(TextLineBreak lineBreak, [bool expandChunks = true]) {
+    if (segments.length != original.length) {
+      return super.asString(lineBreak, expandChunks);
+    }
+    for (var i = 0; i < segments.length; i++) {
+      if (!identical(segments[i], original[i])) {
+        return super.asString(lineBreak, expandChunks);
+      }
+    }
+    return lineBreak == TextLineBreak.lf
+        ? lf
+        : lf.replaceAll('\n', lineBreak.value);
+  }
+}
+
+// Each editor edit publishes new CodeLines. Keep one snapshot per live
+// controller so listeners share the result without pinning undo revisions.
+final _snapshots =
+    Expando<({CodeLines lines, TextLineBreak separator, String text})>();
+
+String currentDocumentText(CodeLineEditingController controller) {
+  final lines = controller.codeLines;
+  final separator = controller.options.lineBreak;
+  final cached = _snapshots[controller];
+  if (cached != null &&
+      identical(cached.lines, lines) &&
+      cached.separator == separator) {
+    return cached.text;
+  }
+  if (lines is _IndexedDocument || !lines.segments.any((s) => s is _Page)) {
+    _snapshots[controller] = null;
+    return controller.text;
+  }
+  final text = _joinPages(lines, separator);
+  _snapshots[controller] = (lines: lines, separator: separator, text: text);
+  return text;
+}
+
+// Adjacent original pages form a single slice. Preserve a separator between
+// runs, including when the last line is empty or an edit removed a whole page.
+String _joinPages(CodeLines lines, TextLineBreak separator) {
+  final parts = <String>[];
+  final pages = lines.segments;
+  for (var i = 0; i < pages.length; i++) {
+    final page = pages[i].codeLines;
+    if (page.isEmpty) continue;
+    if (page is! _Lines) {
+      parts.add(
+        page.map((line) => line.asString(0, separator)).join(separator.value),
+      );
+      continue;
+    }
+    var end = page.firstIndex + page.length;
+    while (i + 1 < pages.length) {
+      final next = pages[i + 1].codeLines;
+      if (next is! _Lines ||
+          !identical(page.document, next.document) ||
+          next.firstIndex != end) {
+        break;
+      }
+      end += next.length;
+      i++;
+    }
+    parts.add(page.asText(separator, end));
+  }
+  return parts.join(separator.value);
+}
+
+/// Native scopes reference this line only. Replacing a line via re_editor
+/// creates a regular CodeLine and uses the live editor highlighter.
+class IndexedCodeLine extends CodeLine {
+  const new(super.text, this.tokens);
+  final List<int> tokens;
+}
+
+/// Inspect the compact offsets without constructing every CodeLine on Find.
+/// Mutable pages can contain folds and need the standard recursive check.
+bool? indexedPageHasLongLine(CodeLineSegment segment, int limit) {
+  final page = segment.codeLines;
+  if (page is! _Lines) return null;
+  return page.longest > limit;
+}
+
+class _Page extends CodeLineSegment {
+  const new(List<CodeLine> lines) : super(codeLines: lines, dirty: true);
+
+  // Indexed lines never contain folded subtrees. Mutable clones use the
+  // standard segment implementation, including its nested line counter.
+  @override
+  int get lineCount => length;
+
+  @override
+  CodeLineSegment copyWith({List<CodeLine>? codeLines, bool? dirty}) {
+    if (codeLines == null && dirty != false) return this;
+    return CodeLineSegment.of(
+      codeLines: codeLines ?? this.codeLines.toList(),
+      dirty: dirty ?? this.dirty,
+    );
+  }
+}
+
+class _Lines extends ListBase<CodeLine> {
+  new(this.document, this.starts, this.firstIndex, this.length);
+
+  final _Source document;
+  String get text => document.text;
+  final List<int> starts;
+  final int firstIndex;
+  final _loaded = <int, CodeLine>{};
+
+  @override
+  final int length;
+  @override
+  set length(int value) => throw UnsupportedError('Immutable document page');
+
+  @override
+  CodeLine operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    return _loaded[index] ??= _read(firstIndex + index);
+  }
+
+  late final int longest = _longest();
+
+  int _longest() {
+    var max = 0;
+    for (var i = firstIndex; i < firstIndex + length; i++) {
+      final start = starts[1 + i * 2];
+      final end = _endOfLine(i);
+      if (end - start > max) max = end - start;
+    }
+    return max;
+  }
+
+  int _endOfLine(int line) {
+    final start = starts[1 + line * 2];
+    final next = starts[3 + line * 2];
+    if (line + 1 == starts.first) return next;
+    final crlf =
+        next - start >= 2 &&
+        text.codeUnitAt(next - 1) == 10 &&
+        text.codeUnitAt(next - 2) == 13;
+    return next - (crlf ? 2 : 1);
+  }
+
+  String asText(TextLineBreak lineBreak, int endIndex) {
+    final start = starts[1 + firstIndex * 2];
+    final end = _endOfLine(endIndex - 1);
+    final slice = document.normalize(text.substring(start, end));
+    return lineBreak == TextLineBreak.lf
+        ? slice
+        : slice.replaceAll('\n', lineBreak.value);
+  }
+
+  CodeLine _read(int line) {
+    final pos = 1 + line * 2;
+    final start = starts[pos];
+    final end = _endOfLine(line);
+    final base = 3 + starts.first * 2;
+    final value = text.substring(start, end);
+    if (starts[pos + 1] == starts[pos + 3]) return CodeLine(value);
+    return IndexedCodeLine(
+      value,
+      starts.sublist(base + starts[pos + 1], base + starts[pos + 3]),
+    );
+  }
+
+  @override
+  void operator []=(int index, CodeLine value) =>
+      throw UnsupportedError('Immutable document page');
+}

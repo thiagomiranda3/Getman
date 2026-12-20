@@ -133,6 +133,15 @@ class _WorkspaceActions extends StatelessWidget {
             ),
             onSelected: (val) {
               switch (val) {
+                case 'review':
+                case 'insomnia':
+                case 'postman3':
+                case 'bruno':
+                  unawaited(showMigration(context, val));
+                case 'attach':
+                  unawaited(showOpenApiSync(context, attach: true));
+                case 'sync':
+                  unawaited(showOpenApiSync(context));
                 case 'postman':
                   unawaited(_importCollections(context));
                 case 'openapi':
@@ -152,6 +161,44 @@ class _WorkspaceActions extends StatelessWidget {
                 context.l10n.fromOpenApi,
                 Icons.description_outlined,
               ),
+              actionMenuItem(
+                context,
+                'review',
+                context.l10n.migrationReview,
+                Icons.preview_outlined,
+              ),
+              if (!kIsWeb)
+                actionMenuItem(
+                  context,
+                  'bruno',
+                  'Bruno · OpenCollection',
+                  Icons.folder_open,
+                ),
+              actionMenuItem(
+                context,
+                'insomnia',
+                'Insomnia · YAML v5',
+                Icons.description_outlined,
+              ),
+              actionMenuItem(
+                context,
+                'sync',
+                context.l10n.migrationSync,
+                Icons.sync,
+              ),
+              actionMenuItem(
+                context,
+                'attach',
+                context.l10n.specReviewAttach,
+                Icons.link,
+              ),
+              if (!kIsWeb)
+                actionMenuItem(
+                  context,
+                  'postman3',
+                  context.l10n.specReviewPostman,
+                  Icons.folder_open,
+                ),
             ],
           ),
         ),

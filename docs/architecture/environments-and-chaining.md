@@ -18,6 +18,35 @@ Resolution is **recursive to a fixpoint** (Postman-compatible, depth-capped at 1
 
 A leading `$` marks a built-in resolved at send time without an environment — `{{$guid}}`/`{{$randomUUID}}`, `{{$timestamp}}` (unix seconds), `{{$isoTimestamp}}` (UTC ISO-8601), `{{$randomInt}}` (0–1000). Each occurrence resolves independently; an env var of the same name still wins. `EnvironmentResolver.isDynamic(name)` is the source of truth (the URL highlighter colors dynamic vars as resolved).
 
+### Explicit transformations and destination restrictions
+
+`{{$url:key}}` encodes a UTF-8 component and `{{$base64:key}}` encodes UTF-8
+bytes. `EnvironmentResolver.sourceKey` prefers a literal variable of the
+entire name before interpreting the prefix. Unknown and cyclic inputs
+remain templates. `dependencies` walks nested references without generating
+dynamic values. Autocomplete, hover, preflight and send share these rules.
+The variable explorer checks exact names and rename collisions across the
+workspace. Smart Paste and manual .env file selection share the assignment
+parser. Only explicitly selected keys enter the edited environment.
+
+`EnvironmentEntity.restricted` stores individual literal secrets alongside
+their permitted HTTPS origins, separately from the ordinary variable map.
+The editor moves a masked value into this map when a binding is saved.
+The combined preview map exposes a mask that also shadows folder values.
+The script runtime receives the preview. Only the dispatch snapshot carries
+the separate restricted map to `SendRequestUseCase`. After folder hooks and
+request patches, `private_inputs.dart` collects references, including decoded
+query rows, and supplies only the required values for serialization.
+A sensitive transformation is materialized once so dynamic substitutions in
+the actual request and the echo redaction set agree.
+
+The per-send handle carries the intersection of permitted origins. An empty
+intersection or OAuth exchange rejects the send. Guarded requests suppress
+inspection and cookie capture and mask direct echoes before history and
+post-response scripts. See [redirect checks](network-and-cookies.md#restricted-http-sends).
+A destination rule does not retroactively clean old responses or old backups.
+The optional local vault covers the entire environment box.
+
 ### Substitution scope
 
 `TabsRepositoryImpl.sendRequest` resolves against URL, query-param keys AND values, header values, and body (header *keys* only stay unresolved — the warning chip flags those) before dispatching via `networkService.request`. Param keys resolve so send matches code-gen (which resolves the whole URL) and the urlencoded/multipart form-field names. **History records the templated (unresolved) config** — the user should be able to re-send a history entry under a different environment, matching Postman/Insomnia. Never resolve env vars in `SendRequestUseCase._record`.
@@ -51,6 +80,16 @@ the unresolved-variable chip's concern, and neither advisory blocks sending.
 `VariableHighlightController` colors each `{{var}}` token in `buildTextSpan`. `UrlField` initializes variables via `readTabVariables` in `initState` and refreshes them when the environment, collections or tab link changes. `didChangeDependencies` supplies `AppPalette.variableResolved` and `variableUnresolved`. The controller only notifies listeners when variables or colors change.
 
 ### Unresolved-variable warning chip (E3)
+
+For raw and GraphQL inputs of at least 64 Ki UTF-16 units, the first scan
+starts asynchronously. Edits debounce for 300 ms. Rust on desktop and
+WebAssembly in a browser Worker reduce repeated tokens to their first exact
+spelling. The reference collector still handles whitespace, environment
+lookup, dynamic variables and header-key rules. Reduced input is private to
+the warning chip. If a reduced document exceeds 16 Ki UTF-16 units, the
+original collector runs via `compute` (a desktop isolate, UI event loop
+on Web). A generation counter discards late results after subsequent edits.
+
 
 `UnresolvedVarsChip` (left of SEND in `UrlBar`) is purely advisory — it never blocks sending. `UnresolvedVariableCollector.collect` is **wire-accurate**: it scans only what send transmits (URL, ENABLED header values, raw/graphql body, form fields for urlencoded/multipart, auth — parked params and disabled header rows never ship, so they're skipped), and any `{{var}}` in an enabled header KEY is flagged even when defined (send never resolves header keys, so it ships as a literal header name). Tokens that resolve to nothing are checked against the same `LayeredVariableContext` (env layered over inherited collection variables, via `TabVariableContextBuilder`) every other variable-aware field uses — no separate resolution path. The scan is memoized in the widget's `State` on the `(config, LayeredVariableContext)` pair so a keystroke that changes neither input doesn't re-run the regex. Clicking the chip lists up to `UnresolvedVarsChip.maxListedNames` (10) names plus an "Open environment editor…" action that reopens `EnvironmentsDialog`.
 
@@ -102,3 +141,14 @@ live collection forest, environments and tabs across panels. Rename
 requires confirmation, rejects collisions, migrates secret flags and
 checks that the original snapshots are still current before dispatch.
 History, examples and arbitrary JavaScript string keys stay unchanged.
+
+## One-time HTTP inputs
+
+`{{$prompt:OTP}}` is a reserved dynamic token. SendRequestUseCase collects
+unique names from the effective request after pre-request patches and asks
+through a callback injected in DI. Cancellation raises a cancelled network
+failure before dispatch. Only the repository's send map receives the values.
+Prompted calls suppress inspection, token caching and desktop cookie capture
+on every redirect. Common textual echoes are masked before the response
+reaches scripts, history and the editor. A server that transforms submitted
+values cannot be comprehensively redacted.

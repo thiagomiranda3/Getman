@@ -3,6 +3,7 @@
 // of the request file on purpose (response cache fields, saved examples).
 
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -30,6 +31,12 @@ class WorkspaceCollectionSerializer {
 
   static const int version = 1;
 
+  static Set<String> _sharedTags(Map<String, dynamic> data) => {
+    for (final value
+        in ((data['sharedTags'] as List?) ?? const []).cast<String>())
+      if (value.trim().isNotEmpty) value.trim().toLowerCase(),
+  };
+
   // ---- request leaf ----
 
   static Map<String, dynamic> requestToJson(CollectionNodeEntity leaf) {
@@ -39,6 +46,8 @@ class WorkspaceCollectionSerializer {
       'id': leaf.id,
       'name': leaf.name,
       'isFavorite': leaf.isFavorite,
+      if (leaf.sharedTags.isNotEmpty)
+        'sharedTags': leaf.sharedTags.toList()..sort(),
       if (description != null && description.isNotEmpty)
         'description': description,
       'request': _configToJson(c),
@@ -52,6 +61,7 @@ class WorkspaceCollectionSerializer {
       id: (json['id'] as String?) ?? '',
       name: (json['name'] as String?) ?? 'Request',
       isFolder: false,
+      sharedTags: _sharedTags(json),
       isFavorite: json['isFavorite'] == true,
       description: json['description'] as String?,
       config: _configFromJson(request),
@@ -68,7 +78,11 @@ class WorkspaceCollectionSerializer {
     final json = <String, dynamic>{
       'id': folder.id,
       'name': folder.name,
+      if (!folder.folderDefaults.isEmpty)
+        'defaults': folder.folderDefaults.toJson(),
       'isFavorite': folder.isFavorite,
+      if (folder.sharedTags.isNotEmpty)
+        'sharedTags': folder.sharedTags.toList()..sort(),
       if (description != null && description.isNotEmpty)
         'description': description,
       'childOrder': childOrder,
@@ -103,6 +117,8 @@ class WorkspaceCollectionSerializer {
       isFavorite: json['isFavorite'] == true,
       description: json['description'] as String?,
       children: children,
+      sharedTags: _sharedTags(json),
+      folderDefaults: FolderDefaults.fromJson(json['defaults']),
       variables: variables,
       secretKeys: secretKeys,
     );

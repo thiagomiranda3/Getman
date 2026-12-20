@@ -24,7 +24,7 @@ use that theme's own palette constants and effect-specific literals.)
 | `AppPalette` | `context.appPalette` | method/status/variable/diff colors, `codeBackground`, `statusColor(int)` |
 | `AppShape` | `context.appShape` | panel/button/input/dialog/sheet radii |
 | `AppTypography` | `context.appTypography` | `TextTheme`, `codeFontFamily`, display/title/body weights |
-| `AppDecoration` | `context.appDecoration` | `panelBox`, `tabShape`, `wrapInteractive`, `scaffoldBackground`, `frost`, `brandedTabIndicator` |
+| `AppDecoration` | `context.appDecoration` | `panelBox`, `tabShape`, `wrapInteractive`, `scaffoldBackground`, `navigationSurface`, `frost`, `dialogSurface`, `brandedTabIndicator` |
 | `AppCopy` | `context.appCopy` | user-facing strings (e.g. `emptyResponse`) |
 | **`AppMotion`** | `context.appMotion` | **`treeDragFeedback`, `treeDropHighlight`, `treeExpandFlourish`** — collections-tree drag/drop juice |
 | **`AppComponents`** | `context.appComponents` | **per-theme widget builders** for slottable UI atoms (`surface`, `methodBadge`, `statusBadge`, `metric`, `toggle`, `logView`, `dataRow`, `select`, `pendingIndicator`, `statusBanner`) — see §10 |
@@ -84,8 +84,8 @@ theme's personality:
 - [ ] **`reduceEffects`** — define the degraded form of every animated item
   above (see §5). This is not optional.
 
-Use the existing themes as a tonal map: **Glass** = elegant/fluid (frost blur,
-cursor sheen), **Arcane** = game-y/magical (starfield, runic drag handles),
+Use the existing themes as a tonal map: **Glass** = floating navigation (edge refraction,
+cursor sheen, opaque documents), **Arcane** = game-y/magical (starfield, runic drag handles),
 **Brutalist** = blunt/impactful (halftone-dot ambient), **AURIS** = sci-fi HUD
 (grid wallpaper, radar sweep), **Calm** (Classic/Editorial/Dracula) = static
 background, identity tree hooks.
@@ -149,8 +149,8 @@ for full effects and a static one for `reduceEffects` (see `rpg_decorations.dart
 - make any theme-switch transition an instant cut.
 
 Pointer-reactive ambient (cursor parallax/sheen) must be gated so it neither
-subscribes nor repaints in the static path (see the `pointer: animate ? … : null`
-gating in `glass_decorations.dart`).
+subscribes nor repaints in the static path (see the `interactive` gate in
+`glass_material.dart`).
 
 ---
 
@@ -178,7 +178,7 @@ gating in `glass_decorations.dart`).
 - **Calm / identity tree hooks**: `themes/shared/calm_motion.dart`
   (shared by Classic/Editorial/Dracula — all three hooks are identity-pass).
 - **Animated vs static ambient + pointer gating**: `themes/rpg/rpg_decorations.dart`,
-  `themes/glass/glass_decorations.dart`.
+  `themes/glass/glass_material.dart`.
 - **AmbientSignals (pointer + pulse)**: `motion/ambient_signals.dart`.
 - **WorkspacePulseController (session rhythm)**: `motion/workspace_pulse_controller.dart`.
 - **Theme-switch sweep**: `motion/theme_switch_transition.dart`.
@@ -236,8 +236,8 @@ live terminal-style log, and status "badges" read as a different *product*, not 
 re-skin. Each theme customizes a subset of the slots — study
 the one nearest your new theme's tone as a reference: `brutalist_components.dart`
 (ink-press, the cleanest hand-authored example), `rpg_components.dart` (runic
-panels + a faceted-gem `CustomPainter`), `glass_components.dart` (reuses the
-theme's real `frost`), `editorial_components.dart` (fully static / calm),
+panels + a faceted-gem `CustomPainter`), `glass_components.dart` (solid content below
+[floating controls](architecture/theming.md#liquid-glass)), `editorial_components.dart` (fully static / calm),
 `dracula_components.dart` (a ≤1.5 Hz blinking cursor — the flash-safe animated
 example), and `auris_components.dart` (composes an external kit). Classic overrides
 only the panel surface and HTTP method tag in `classic_components.dart`.
@@ -281,7 +281,7 @@ slot, so **no app-widget edits are ever needed** to change how these render.
   override is attached *only* by your theme so other themes never construct it.
 
 > The per-theme bespoke sets (Brutalist ink-stamps, Arcane runic panels, Glass
-> frosted tiles, Editorial article panels, Dracula console log, …) shipped under
+> documents, Editorial article panels, Dracula console log, …) shipped under
 > [`BACKLOG.md`](BACKLOG.md) **VM-F1** — see each `<name>_components.dart` for the
 > concrete reference. The `select` slot is still inherited everywhere (VM-F2).
 

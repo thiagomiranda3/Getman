@@ -3,8 +3,10 @@
 // watch semantics, and exit/error handling fails pending calls instead of
 // hanging the UI. Closing drains accepted commands and releases Hive locks.
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/storage/storage_backend.dart';
@@ -13,7 +15,10 @@ import 'package:hive_ce/hive.dart';
 
 final _activeDirectories = <String>{};
 
-Future<StorageConnection> openStorageConnection(String? settingsPath) async {
+Future<StorageConnection> openStorageConnection(
+  String? settingsPath, {
+  List<int>? vaultKey,
+}) async {
   if (settingsPath == null) throw StateError('Missing native storage path');
   if (StorageBackend.boxNames.any(Hive.isBoxOpen)) {
     throw StateError('Feature boxes must be closed on the UI isolate');
@@ -24,7 +29,7 @@ Future<StorageConnection> openStorageConnection(String? settingsPath) async {
   }
   final client = _IsolateStorageConnection(path);
   try {
-    await client.start();
+    await client.start(vaultKey);
     return client;
   } on Object {
     client.dispose();
@@ -45,11 +50,11 @@ class _IsolateStorageConnection extends StorageConnection {
   bool _disposed = false;
   Future<void>? _closing;
 
-  Future<void> start() async {
+  Future<void> start(List<int>? vaultKey) async {
     _responses.listen(_onResponse);
     _isolate = await Isolate.spawn(
       _storageMain,
-      (path, _responses.sendPort),
+      (path, _responses.sendPort, vaultKey),
       onError: _responses.sendPort,
       onExit: _responses.sendPort,
       debugName: 'getman.storage',
@@ -181,14 +186,15 @@ class _IsolateStorageConnection extends StorageConnection {
   }
 }
 
-Future<void> _storageMain((String, SendPort) boot) async {
-  final (path, replies) = boot;
+Future<void> _storageMain((String, SendPort, List<int>?) boot) async {
+  final (path, replies, vaultKey) = boot;
   // This isolate is the sole owner of feature boxes. UI ownership is checked
   // before spawn, and a second owner for the directory is rejected. Hive's
   // name-based warning cannot recognize this RPC owner. Keep other warnings.
   HiveLogger.unsafeIsolateWarning = false;
+  _enableNativeChecksums();
   Hive.init(path);
-  final backend = StorageBackend();
+  final backend = StorageBackend(vaultKey: vaultKey);
   await backend.open();
   final commands = ReceivePort();
   final subscriptions = <int, StreamSubscription<Object?>>{};
@@ -234,5 +240,35 @@ Future<void> _storageMain((String, SendPort) boot) async {
         '$stack',
       ]);
     }
+  }
+}
+
+// Hive.initFlutter installs zlib only on the calling isolate. This owner
+// uses Hive.init with an explicit path and cannot initialize Flutter bindings.
+// Use the same public accelerator hook here. Verify the standard check vector
+// before opening files and retain Hive's Dart fallback on unsupported hosts.
+@Native<UnsignedLong Function(UnsignedLong, Pointer<Uint8>, UnsignedInt)>(
+  symbol: 'crc32',
+  isLeaf: true,
+)
+external int _crc32(int seed, Pointer<Uint8> bytes, int length);
+
+int _checksum(Uint8List data, int seed, int offset, int length) {
+  if (length == 0) return seed;
+  final range = Uint8List.sublistView(data, offset, offset + length);
+  return _crc32(seed, range.address, length);
+}
+
+void _enableNativeChecksums() {
+  final probe = Uint8List.fromList('0123456789'.codeUnits);
+  try {
+    final first = _checksum(probe, 0, 1, 4);
+    if (_checksum(probe, first, 5, 5) == 0xcbf43926) {
+      installCrc32Accelerator(_checksum);
+    }
+    // Native symbol resolution throws ArgumentError when zlib is unavailable.
+    // ignore: avoid_catching_errors
+  } on ArgumentError {
+    return;
   }
 }

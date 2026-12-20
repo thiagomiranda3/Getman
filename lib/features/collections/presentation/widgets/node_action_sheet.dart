@@ -16,14 +16,17 @@ import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_menu.dart'
     show renameOpenTabsForNode;
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/folder_defaults_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -121,6 +124,14 @@ class _SheetBody extends StatelessWidget {
               },
             ),
           _Action(
+            icon: Icons.group_outlined,
+            label: context.l10n.sharedTags,
+            onTap: () {
+              Navigator.of(context).pop();
+              unawaited(editTags(context, node.id, shared: true));
+            },
+          ),
+          _Action(
             icon: Icons.label_outline,
             label: context.l10n.workTags,
             onTap: () {
@@ -199,6 +210,15 @@ class _SheetBody extends StatelessWidget {
               onTap: () {
                 Navigator.of(context).pop();
                 unawaited(CollectionVariablesDialog.show(context, node));
+              },
+            ),
+          if (node.isFolder)
+            _Action(
+              icon: Icons.tune,
+              label: context.l10n.folderDefaults,
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(showFolderDefaults(context, node));
               },
             ),
           _Action(
@@ -428,6 +448,9 @@ CollectionNodeEntity _liveNode(
     node;
 
 Future<void> _exportNode(BuildContext context, CollectionNodeEntity node) {
+  if (CredentialReview.scan([node]).isNotEmpty) {
+    return reviewCredentials(context, [node]);
+  }
   // Capture snackbar ownership before the action sheet/menu is disposed.
   return saveJsonFileWithFeedback(
     context,

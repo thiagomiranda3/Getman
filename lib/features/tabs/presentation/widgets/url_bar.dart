@@ -35,24 +35,25 @@ class UrlBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    return context.appDecoration.frost(
-      context,
-      borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-      child: Container(
-        padding: EdgeInsets.all(layout.inputPaddingVertical),
-        decoration: context.appDecoration.panelBox(
-          context,
-          offset: layout.cardOffset,
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) => _Toolbar(
-            tabId: tabId,
-            onSave: onSave,
-            isNarrow: constraints.maxWidth < layout.urlOverflowWidth,
-            field: UrlField(key: ValueKey(tabId), tabId: tabId),
-          ),
-        ),
+    final toolbar = LayoutBuilder(
+      builder: (context, constraints) => _Toolbar(
+        tabId: tabId,
+        onSave: onSave,
+        isNarrow: constraints.maxWidth < layout.urlOverflowWidth,
+        field: UrlField(key: ValueKey(tabId), tabId: tabId),
       ),
+    );
+    final frame = context.appDecoration.navigationSurface;
+    if (frame != null) {
+      return frame(context, NavigationSurface.toolbar, toolbar);
+    }
+    return Container(
+      padding: EdgeInsets.all(layout.inputPaddingVertical),
+      decoration: context.appDecoration.panelBox(
+        context,
+        offset: layout.cardOffset,
+      ),
+      child: toolbar,
     );
   }
 }
@@ -72,10 +73,12 @@ class _Toolbar extends StatelessWidget {
   void _export(BuildContext context) {
     final tab = liveTab(context, tabId);
     if (tab != null) {
+      final folders = currentFolders(context, tab);
       unawaited(
         CodeExportDialog.show(
           context,
-          tab.config,
+          folders.apply(tab.config),
+          inheritedScripts: folders.hooks.isNotEmpty,
           vars: currentVariables(context, tab),
         ),
       );

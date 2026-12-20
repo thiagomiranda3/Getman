@@ -5,6 +5,28 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-20
+
+### Added
+
+- Choose from 18 themes. Matrix joins Outrun, Sakura, Pixel Quest,
+  Interstellar, Pip-Boy, Windows 95, VHS, Ocean, Lofi and Circuit Board.
+  Liquid Glass now keeps request and response editors on solid backgrounds.
+- Review imports and shared credentials, limit where secrets are sent,
+  and inspect local storage. Use a local vault and per-host client certificates.
+- Attach OpenAPI specifications, review changes and check responses against
+  contracts. Use completion for GraphQL and JSONPath expressions.
+
+### Changed
+
+- Large documents and variable searches move more work off the UI thread.
+  Getman reuses unchanged editor pages and restores workspace data earlier.
+- macOS installers now come in separate Apple Silicon and Intel downloads.
+  Choose `-macos-arm64.dmg` for Apple Silicon or `-macos-x86_64.dmg` for Intel.
+  If upgrading from an older universal build on Intel, download the Intel
+  installer manually this time. Subsequent update checks select the matching
+  build. Standard macOS releases still open downloads in the browser.
+
 ## [1.13.1] - 2026-12-17
 
 ### Fixed

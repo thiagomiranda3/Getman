@@ -78,7 +78,8 @@ void main() {
   });
 
   const files = {
-    UpdatePlatform.macos: 'getman-v1.13.1-macos-arm64.dmg',
+    UpdatePlatform.macosArm64: 'getman-v1.13.1-macos-arm64.dmg',
+    UpdatePlatform.macosX64: 'getman-v1.13.1-macos-x86_64.dmg',
     UpdatePlatform.windows: 'getman-1.13.1-windows-x64-setup.exe',
     UpdatePlatform.linux: 'getman-v1.13.1-linux-x86_64.AppImage',
   };
@@ -103,7 +104,7 @@ void main() {
     () async {
       malformed = true;
       missing = _notes;
-      final info = await source.fetchLatestRelease(UpdatePlatform.macos);
+      final info = await source.fetchLatestRelease(UpdatePlatform.macosArm64);
       expect(info.changelog, isNull);
       expect(info.version, '1.13.1');
     },
@@ -118,7 +119,7 @@ void main() {
     test('rejects unexpected release redirect $bad', () async {
       redirect = bad;
       await expectLater(
-        source.fetchLatestRelease(UpdatePlatform.macos),
+        source.fetchLatestRelease(UpdatePlatform.macosArm64),
         throwsFormatException,
       );
       expect(requests.length, 2);

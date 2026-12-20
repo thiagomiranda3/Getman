@@ -32,24 +32,22 @@ jobs:
           channel: stable
           cache: true
 
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get
       # Stamp the app version from the git tag (strip leading `v`) so the in-app
       # updater compares against the tag, not whatever is in pubspec.yaml.
       - run: flutter build macos --release --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
 
-      - name: Package .dmg
-        run: |
-          mkdir -p dmg_staging
-          cp -R build/macos/Build/Products/Release/getman.app dmg_staging/
-          ln -s /Applications dmg_staging/Applications
-          hdiutil create -volname "Getman" -srcfolder dmg_staging \
-            -ov -format UDZO "getman-${VERSION}-macos-arm64.dmg"
+      - name: Package Apple Silicon and Intel disk images
+        run: bash tool/package_macos.sh "$VERSION"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: macos
-          path: getman-*-macos-arm64.dmg
+          path: |
+            build/macos/installers/getman-*-macos-arm64.dmg
+            build/macos/installers/getman-*-macos-x86_64.dmg
           if-no-files-found: error
 
   build-windows:
@@ -199,6 +197,29 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      # Enable only for protected stable tags after provisioning the signer.
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+        with:
+          sdk: '3.14.0'
+
+      - name: Prepare the pinned update publisher
+        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+        run: |
+          dart pub global activate fvm 4.3.2
+          dart pub global run fvm:main install
+          dart pub global run fvm:main flutter pub get --enforce-lockfile
+
+      - name: Sign and verify installer block maps
+        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+        env:
+          UPDATE_SIGNING_SEED: ${{ secrets.GETMAN_UPDATE_SIGNING_SEED }}
+          UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -eo pipefail
+          test -n "$UPDATE_SIGNING_SEED"
+          printf '%s' "$UPDATE_SIGNING_SEED" | env -u UPDATE_SIGNING_SEED dart pub global run fvm:main dart run tool/update_pilot/sign_desktop.dart artifacts "$GITHUB_REF_NAME" "$UPDATE_PUBLIC_KEY"
 
       - name: List artifacts
         run: ls -lh artifacts

@@ -1,11 +1,13 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <chrono>
+#include <cstdio>
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool keep_running)
+    : project_(project), keep_running_(keep_running) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -14,6 +16,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  const auto start = std::chrono::steady_clock::now();
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -24,7 +27,17 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
+  const auto ready = std::chrono::steady_clock::now();
   RegisterPlugins(flutter_controller_->engine());
+  const auto finish = std::chrono::steady_clock::now();
+  wchar_t profile[2] = {};
+  if (GetEnvironmentVariableW(L"GETMAN_PROFILE_STARTUP", profile, 2) == 1 &&
+      profile[0] == L'1') {
+    using namespace std::chrono;
+    std::fprintf(stderr, "Getman startup window_us=%lld plugins_us=%lld\n",
+                 duration_cast<microseconds>(ready - start).count(),
+                 duration_cast<microseconds>(finish - ready).count());
+  }
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -51,6 +64,12 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Leave WM_CLOSE and session termination to Flutter for normal flushing.
+  if (keep_running_ && message == WM_SYSCOMMAND &&
+      (wparam & 0xFFF0) == SC_CLOSE && !(GetKeyState(VK_SHIFT) & 0x8000)) {
+    ShowWindow(hwnd, SW_MINIMIZE);
+    return 0;
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

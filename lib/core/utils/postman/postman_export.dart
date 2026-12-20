@@ -14,11 +14,21 @@ List<Map<String, dynamic>> _variablesToPostman(
   ];
 }
 
+Map<String, dynamic> _folderToPostman(FolderDefaults defaults) {
+  final extra = defaults.copyWith(auth: const {});
+  return {
+    if (defaults.auth.isNotEmpty && defaults.auth['type'] != 'inherit')
+      'auth': _authToPostman(AuthConfig.fromMap(defaults.auth)),
+    if (!extra.isEmpty) 'x-getman-defaults': extra.toJson(),
+  };
+}
+
 Map<String, dynamic> _nodeToItem(CollectionNodeEntity node) {
   final description = node.description;
   if (node.isFolder) {
     final item = <String, dynamic>{
       'name': node.name,
+      ..._folderToPostman(node.folderDefaults),
       if (description != null && description.isNotEmpty)
         'description': description,
       'item': node.children.map(_nodeToItem).toList(),

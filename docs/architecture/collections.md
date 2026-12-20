@@ -11,6 +11,11 @@ All mutations go through **pure** `CollectionsTreeHelper` functions (`addToParen
 **Parent-lookup pattern:** `CollectionsTreeHelper.addToParent` does **not** signal a missing parent — it is a no-op on a missing `parentId`. So the BLoC verifies the parent exists via `findNode` *before* calling it; if the parent is not found, the node is appended to root instead (the deliberate root-fallback behavior).
 
 **Sort order:** favorites first, then folders, then leaves, each group alphabetical.
+The storage owner sorts the initial snapshot. The private read-only list
+type `_OrderedNodes` survives the isolate transfer, so the BLoC can skip
+sorting that snapshot again. Path edits retain unchanged sibling identities
+and reuse sorted child lists.
+Always replace the ancestor chain when changing children.
 
 ## Drag-and-drop
 
@@ -42,6 +47,23 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 
 `collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive stays the source of truth during a session: opening a workspace imports disk → Hive once (`read`), then every mutation debounces a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
 
+## Folder defaults
+
+`UpdateFolderDefaults` commits one draft to a folder. The defaults payload
+holds HTTP auth, headers and pre-request and post-response sources. It travels once per folder
+in `.folder.json` as `defaults`. Git review masks the block and conflict
+resolution picks a whole side if both branches changed it. Postman v2.1 uses
+native auth and an inert `x-getman-defaults` extension for headers and hooks.
+
+`CollectionsTreeHelper.folderChain` captures the linked tab's ancestor chain.
+`ScriptVariableSnapshot.folders` freezes it for send. `FolderChain.apply`
+overlays templates on a transient copy before scripts, serialization, preflight
+and code generation. Request headers (including disabled ones) override folder
+headers by case-insensitive name. Folder headers exclude Authorization.
+A request must explicitly select inheritance. Empty request auth disables it.
+Empty folder auth inherits and `noauth` blocks the walk. Omitted Postman auth
+inherits, explicit Postman `noauth` stays public.
+
 ## Script sharing
 
 Workspace request JSON stores a nonempty `request.scripts` primitive bundle
@@ -56,8 +78,9 @@ preflights every collection, folder and request before constructing the tree.
 Empty event placeholders (including `script.exec: [""]` and whitespace-only
 sources) are ignored. Actual external script code, source references and
 malformed events abort the entire import with `Postman scripts are not supported`
-and the offending item path. The import UI therefore dispatches
-no partial collection. Code generation and API-doc export omit scripts and
+and the offending item path. Strict batch import rejects that file. The opt-in
+review path strips well-formed foreign hooks from an in-memory copy and
+reports all affected descendants before dispatch. Code generation and API-doc export omit scripts and
 surface `Scripts are not included in generated code`; neither evaluates source.
 
 ## Import/export processing
@@ -74,6 +97,42 @@ are top-level/static so widget contexts and services never cross the boundary.
 File export encodes once and reuses those bytes for the picker and disk write.
 Flutter web `compute` still runs on the main event loop (no Worker implied).
 
+## Migration previews and OpenAPI links
+
+`migration_preview.dart` returns fresh nodes, inactive environments and
+affected paths for one Postman, Bruno or Insomnia import. Confirmation is
+the only write point. The desktop Bruno and Postman v3 readers share a scan
+limited to 12,000 entries, 60 levels and 32 MiB of input, without following
+links or document-supplied paths. For v3 the scanner only reads request YAML
+and scope definitions in `.resources`. Other resources reach `postman_v3.dart`
+as paths with empty content. The projection checks case-insensitive sibling
+uniqueness, preserves numeric ordering and leaves auth on its owning scope.
+Scripts and examples are reported by path and never executed. The local library's
+`sourceOrder` preserves imported sequence in the tree view after storage sorts
+nodes. The repository's alphabetical order still applies to unrelated nodes.
+
+`buildImport` pairs each selected OpenAPI leaf with a local operation snapshot
+in `CollectionLibrary.operations`. The snapshot includes method, path,
+operation ID, digests of generated fields and resolved response schemas.
+These records travel with local backups and stay out of Git and Postman exports.
+`planAttachments` matches unlinked HTTP leaves by literal URL prefix, method
+and path segments. Only one-to-one matches start checked. The confirmed patch
+keeps the original root object and stores rebased spec-generated snapshots,
+so local edits pre-dating the link stay protected. Import, attachment and
+sync share `diagnoseSpec` for operation IDs, path parameters and offline
+reference checks. Sync compares the snapshot, current saved request and
+selected file in a worker. A changed root
+aborts apply. Selection advances only accepted snapshots, preserves changed
+local fields and detaches removed operations without deleting their requests.
+Open tabs stay untouched. `response_contract.dart` reports unsupported JSON
+Schema keywords and traversal limits as unchecked. All composed branches
+share the traversal budget. A confirmed match decides `anyOf`, two matches
+reject `oneOf`, and ambiguous outcomes remain unchecked.
+
+On web, a link of the form `#/?openapi=<encoded HTTPS URL>` only pre-fills
+the dialog. Explicit fetch uses browser CORS with credentials omitted and
+redirects refused. Host syntax checks cannot determine DNS resolution.
+
 ## HAR and plain HTTP imports
 
 The sidebar and palette invoke request_file_dialog.dart. Parse HAR or
@@ -88,7 +147,10 @@ Export serializes the active request using enabled headers and inline data.
 `collection_library_dialog.dart` opens from the tree, Request tools and
 command palette. `searchWorkspace` combines terms with AND and evaluates
 tag, method, status, favorite and source filters. Tags and favorites flow
-down the tree. Results carry stable IDs. The debounced dialog discards
+down the tree. Results carry stable IDs and a `TagOrigin` per label and
+source node, including its path and visibility. `SetNodeTags` edits the
+private library. `SetSharedTags` writes direct labels on the collection node
+for Git sync. Inherited labels are calculated during search. The debounced dialog discards
 stale compute results and resolves IDs against the current state on open.
 Smart collections store a name and query and search only saved requests.
 Changes to the collections tree or annotations refresh an open search.

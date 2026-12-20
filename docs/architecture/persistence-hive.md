@@ -8,12 +8,22 @@ Persistence is `hive_ce` + `hive_ce_flutter` (the community Hive fork — binary
 
 Native builds have one persistent storage isolate (`getman.storage`). Only the
 small `settings` box belongs to the UI isolate, so the first frame has the saved
-appearance. After that frame, `di.initServices` opens `StorageConnection`; its
+appearance. Alongside that frame, `di.initServices` opens `StorageConnection`; its
 worker owns **all ten feature boxes** (tabs, panels, tabs_meta, history,
 collections, environments, cookies, body_field_dictionary, script_trust and
 request_journal).
+The six boot stores open concurrently with tabs and panels. Session I/O overlaps setup of
+the UI providers. The final DI readiness check, tab operations, backup, flush
+and shutdown await that pair. A failed open reaches the startup error screen.
+The request journal and script trust store open on first use. Backup export
+includes the journal even on a fresh launch and excludes script trust.
+Restore opens both before applying data and clearing trust.
 Opening/decoding, legacy migrations, model/entity conversion, deduplication,
 sorting and Hive serialization run inside `StorageBackend` in that isolate.
+The native owner explicitly installs Hive CE's per-isolate checksum hook
+when the host provides zlib and its seeded range probe succeeds. The Flutter
+initializer enables it only for its caller. Unavailable symbols leave the
+Dart fallback in place. Editor library JSON also stays in the storage owner.
 Settings writes remain on the UI isolate. No schema, typeId, field index, file
 name or user limit changed as part of this move.
 
@@ -62,8 +72,8 @@ tests exercise the actual native owner against temporary real Hive files.
 | 0 | `SettingsModel` | `settings` | Single key `'current'`; box open awaited before `runApp`, then synchronous snapshot read |
 | 1 | `HttpRequestConfig` | `history` | Shared between history and collection nodes; `List<ParkedParamModel>? disabledParams` at `HiveField(16)` + `List<String>? disabledHeaderKeys` at `HiveField(17)` (B1 per-row disable); `DateTime? sentAt` at `HiveField(18)` (nullable — stamped by the history repository at send time, drives the HISTORY day-group headers, excluded from the dedup `==`/`hashCode`) `Map<String, dynamic>? scripts` at `HiveField(19)` stores only API version, source and enablement for each stage; missing maps read as empty v1 bundles, unknown versions are preserved (next free: 20) |
 | 2 | `HttpRequestTabModel` | `tabs` | Tab state including response cache; `List<StoredResponseModel> responseHistory` at `HiveField(9)` — time-travel history (next free: 10) |
-| 3 | `CollectionNode` | `collections` | Nested (children list stored as `HiveField(3)`); `String? description` at `HiveField(6)`; `List<SavedExampleModel> examples` at `HiveField(7)`; `Map<String,String> variables` at `HiveField(8)`; `List<String> secretKeys` at `HiveField(9)` (next free: 10) |
-| 4 | `EnvironmentModel` | `environments` | Flat list; `variables` is `Map<String, String>` at `HiveField(2)`; `List<String> secretKeys` at `HiveField(3)` (next free: 4) |
+| 3 | `CollectionNode` | `collections` | Nested (children list stored as `HiveField(3)`); `String? description` at `HiveField(6)`; `List<SavedExampleModel> examples` at `HiveField(7)`; `Map<String,String> variables` at `HiveField(8)`; `List<String> secretKeys` at `HiveField(9)`, nullable `String defaultsJson` at `HiveField(10)` for folder HTTP defaults, nullable `List<String> sharedTags` at `HiveField(11)` for direct Git tags (next free 12) |
+| 4 | `EnvironmentModel` | `environments` | Flat list; `variables` is `Map<String, String>` at `HiveField(2)`; `List<String> secretKeys` at `HiveField(3)`, nullable `String restrictedJson` at `HiveField(4)` (next free: 5) |
 | 5 | `MultipartFieldModel` | (embedded) | Multipart/form-data field; nested inside `HttpRequestConfig` |
 | 6 | `StoredCookieModel` | `cookies` | Cookie jar; keyed by `domain\|path\|name` (one put/delete per cookie); `bool hostOnly` at `HiveField(7)` (default `false` — RFC 6265 host-only flag; absent Domain attribute → exact-host match; next free: 8) |
 | 7 | Retired Rules model | — | Never reuse; no adapter registered, no migration or automatic deletion |
@@ -112,7 +122,7 @@ are checkpointed, never the resolved Inspector trace.
 `body_field_dictionary` (`HiveBoxes.bodyFieldDictionary`) stores global, local
 JSON property-name usage counts as `Box<int>`: name → cumulative count. It has
 no model, adapter, or typeId and is opened alongside the other feature boxes during
-`di.initServices`, inside the native worker after the themed first frame. `BodyFieldDictionaryRepositoryImpl` exposes immutable snapshots
+`di.initServices`, inside the native worker during startup. `BodyFieldDictionaryRepositoryImpl` exposes immutable snapshots
 ranked by descending usage count, then lexical name for ties.
 
 Only property names are persisted, never request values or complete bodies.
@@ -143,7 +153,9 @@ interrupting editing.
 
 - **`tabSplitRatio`** at `HiveField(31)` — left editor fraction in split view. Defaults to 0.5 and persists independently of the request/response split.
 
-**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 32.)**
+- **`clientCertificates`** at `HiveField(32)` stores local mTLS bindings as a list of JSON rows (authority, certificate path, key path, passphrase). Missing rows mean no active binding. Fields 19–21 remain an unassigned draft. Backups omit both the list and the draft.
+
+**Retired fields — do not reuse these indices:** `HiveField(22)` (`reduceVisualEffects`, removed) and `HiveField(27)` (`enableThemeSounds`, removed). **(Next free: 33.)**
 
 ## Entity ↔ Model boundary
 
@@ -195,3 +207,43 @@ immediately. It writes newly trashed subtrees before removing live nodes and
 retains earlier trash until the tree is saved. Restoring therefore writes
 the recovered tree before dropping the snapshot. MCP pairing lives outside
 the boxes and stays out of backups.
+
+## Optional local vault
+
+The settings-owned LocalVault stores a password-wrapped random Hive key
+in a separate primitive box. The existing authenticated backup envelope
+handles wrapping. Rotation rewrites the envelope. No password is persisted.
+Activation is deferred until the next boot. StartupGate withholds all
+services until unlock, including workspace access, pending restore and MCP.
+
+StorageBackend uses openLocalBox for environments, collections and tabs_meta.
+The same helper protects pending_restore. The encrypted physical boxes have
+a vault_ prefix. BackupCodec maps them to stable logical names. After copying,
+reopen and compare all rows before retiring a source. Desktop migration
+records permission to recover a partial copy. A conflicting encrypted copy
+fails closed. Settings, tab bodies, history, cookies, journals and external
+workspace files remain outside this scope. There are no new type IDs.
+
+## Storage inspector
+
+**Inspect local storage** reads a snapshot of aggregate record counts.
+The storage owner uses `StorageOperation.inspect` to identify protection
+from each open box's physical name. It opens lazy journals and script trust
+stores only if they already exist. `StorageInspectorImpl` adds settings
+and the staged restore count on the UI isolate. Activation remains pending
+until the next unlock. Counts reflect persisted rows, so a metadata row
+may contain multiple snippets. Physical file sizes include Hive overhead.
+The web implementation omits byte counts.
+
+No paths, credentials, values or keys cross the inspection boundary.
+The Git workspace is outside Hive and is never scanned. The sole cleanup
+action dispatches `historyClear` after confirmation. Existing history
+watchers receive that mutation.
+
+## Environment file imports
+
+**Import .env** uses the assignment parser from `SmartPaste` on an
+explicitly selected UTF-8 file. The preview lists names and conflicts,
+keeps existing keys by default and blocks restricted names. Confirmation
+merges only selected values via the editor's ordinary update event.
+They enter `secretKeys` so the editor starts with their values masked.

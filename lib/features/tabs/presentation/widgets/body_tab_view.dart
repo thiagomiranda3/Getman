@@ -21,6 +21,7 @@ import 'package:getman/core/utils/path_utils.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -31,6 +32,7 @@ import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/graphql_explorer.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -363,11 +365,36 @@ class _GraphqlBodyEditor extends StatelessWidget {
             tabId: tabId,
             child: TabVariableContextBuilder(
               tabId: tabId,
-              builder: (context, varContext) => BodyCodeEditor(
-                controller: queryController,
-                variableContext: varContext,
-                fieldsEnabled: false,
-              ),
+              builder: (context, varContext) {
+                final state = context
+                    .select<GraphEditorCubit?, GraphEditorState?>(
+                      (c) => c?.state,
+                    );
+                // Provider compares these fields deeply. Body edits and
+                // response updates should never rehash credentials.
+                context.select<TabsBloc, List<Object?>?>((b) {
+                  if (state?.contains(tabId) != true) return null;
+                  final c = b.state.tabs.byId(tabId)?.config;
+                  return [c?.url, c?.auth, c?.headers, c?.disabledHeaderKeys];
+                });
+                final tab = state?.contains(tabId) == true
+                    ? context.read<TabsBloc>().state.tabs.byId(tabId)
+                    : null;
+                return BodyCodeEditor(
+                  controller: queryController,
+                  variableContext: varContext,
+                  fieldsEnabled: false,
+                  graph: tab == null
+                      ? null
+                      : state?.lookup(
+                          tabId,
+                          GraphEditorCubit.scope(
+                            currentFolders(context, tab).apply(tab.config),
+                            varContext.allVariables,
+                          ),
+                        ),
+                );
+              },
             ),
           ),
         ),

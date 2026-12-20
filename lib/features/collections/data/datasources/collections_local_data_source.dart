@@ -6,6 +6,7 @@
 import 'package:getman/core/error/exceptions.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/hive_helpers.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
@@ -30,7 +31,7 @@ abstract class CollectionsLocalDataSource {
 /// (favorites → folders → leaves, alphabetical), so `box.values` order is moot.
 class CollectionsLocalDataSourceImpl implements CollectionsLocalDataSource {
   static Box<CollectionNode> _box() =>
-      Hive.box<CollectionNode>(HiveBoxes.collections);
+      localBox<CollectionNode>(HiveBoxes.collections);
 
   @override
   Future<List<CollectionNode>> getCollections() async {

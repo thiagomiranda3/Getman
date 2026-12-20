@@ -17,6 +17,23 @@ Desktop-only (web-gated). Getman stores no credentials — `git` uses the OS git
 
 The feature builds on the diff-friendly on-disk mirror written by `WorkspaceSyncService` (see docs/architecture/collections.md): a `.getman/workspace.json` manifest + one `.folder.json` per folder + one `*.req.json` per request, with a stable field order and orphan reconciliation. Response-cache fields and saved examples are curated out on purpose. Hive stays the in-session source of truth; disk is reloaded → Hive after a git op changes files.
 
+### Shared metadata and credential review
+
+`WorkspaceCollectionSerializer` writes sorted direct `sharedTags` to folders
+and requests only when nonempty. Inherited tags and `CollectionLibrary`
+labels stay off disk in the Git workspace. Review shows the old and new sets.
+Three-way merge decides each tag independently against the base, so removing
+one tag on one branch and adding another on the other branch preserves both
+edits. Folder defaults carry both script stages. Approvals remain local.
+
+`CredentialReview.scan` blocks the full mirror and Postman export for literal
+structured credentials. It also checks enabled and parked query rows and text
+form fields by key. Review displays one-based positions within each list.
+`UrlQueryUtils.mapValues` preserves unrelated bytes and replaces only matching
+values with local folder references. Values in the secret store use the same
+decoded representation as the HTTP sender. Neither the review nor replacement
+reads file attachments or parses unstructured bodies.
+
 ## Components & where things live
 
 **Core CLI gateways (`lib/core/git/`)** — the only process boundaries:
@@ -80,3 +97,12 @@ Changes to different phases auto-merge; divergent edits to the same source
 require a field choice. The resolver persists the selected source verbatim,
 never concatenating JavaScript. Workspace reload imports source only and cannot
 supply local trust or execution results.
+
+## Credential review
+
+CredentialReview checks structured auth and sensitive headers before a
+workspace mirror or interactive Postman export. A blocked mirror fails the
+flush guard and leaves the previous disk tree intact. ReviewChangesButton
+offers an explicit bulk conversion to randomized secret variable references.
+Root requests require a manual edit or a parent. If an unsynced local tree
+with literals differs from disk at the next boot, disconnect to preserve both versions. Existing Git history is outside the guard.

@@ -15,6 +15,7 @@ import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/openapi/collection_builder.dart';
 import 'package:getman/core/utils/openapi/import_selection.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
+import 'package:getman/core/utils/openapi/public_spec.dart';
 import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/core/utils/openapi/spec_normalizer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -40,11 +41,13 @@ class SpecImportDialog extends StatefulWidget {
     required this.networkService,
     required this.onImport,
     this.initialText,
+    this.initialUrl,
     super.key,
   });
 
   /// Used only by the URL source; `null` disables remote fetch.
   final String? initialText;
+  final String? initialUrl;
   final NetworkService? networkService;
 
   /// Receives the final, selection-pruned [ImportResult] on Import.
@@ -56,10 +59,12 @@ class SpecImportDialog extends StatefulWidget {
     required NetworkService? networkService,
     required void Function(ImportResult) onImport,
     String? initialText,
+    String? initialUrl,
   }) {
     return showResponsiveDialog<void>(
       context,
       builder: (_) => SpecImportDialog(
+        initialUrl: initialUrl,
         initialText: initialText,
         networkService: networkService,
         onImport: onImport,
@@ -71,7 +76,11 @@ class SpecImportDialog extends StatefulWidget {
   /// [NetworkService] here, captures the
   /// messenger before the dialog, then dispatches the import to both blocs on
   /// commit — no bloc→bloc coupling.
-  static void openImporter(BuildContext context, {String? initialText}) {
+  static void openImporter(
+    BuildContext context, {
+    String? initialText,
+    String? initialUrl,
+  }) {
     final collectionsBloc = context.read<CollectionsBloc>();
     final environmentsBloc = context.read<EnvironmentsBloc>();
     final strings = context.l10n;
@@ -79,10 +88,13 @@ class SpecImportDialog extends StatefulWidget {
     unawaited(
       SpecImportDialog.show(
         context,
+        initialUrl: initialUrl,
         initialText: initialText,
         networkService: context.read<NetworkService>(),
         onImport: (result) {
-          collectionsBloc.add(ImportCollections([result.root]));
+          collectionsBloc.add(
+            ImportCollections([result.root], operations: result.baselines),
+          );
           if (result.environments.isNotEmpty) {
             environmentsBloc.add(ImportEnvironments(result.environments));
           }
@@ -109,6 +121,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
 
   SpecImportSource _source = SpecImportSource.file;
   ImportResult? _result;
+  List<SpecDiagnostic> _diagnostics = const [];
   Set<String> _selected = <String>{};
   String? _error;
   bool _fetching = false;
@@ -116,6 +129,12 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
   @override
   void initState() {
     super.initState();
+    final link = widget.initialUrl;
+    if (link != null) {
+      _source = SpecImportSource.url;
+      if (isPublicSpecUrl(link)) _urlController.text = link;
+      return;
+    }
     final text = widget.initialText;
     if (text != null) {
       _source = SpecImportSource.paste;
@@ -146,6 +165,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
       setState(() {
         _result = parsed.$1;
         _selected = parsed.$2;
+        _diagnostics = parsed.$3;
         _error = null;
       });
     } on FormatException catch (e) {
@@ -191,6 +211,30 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
     final url = _urlController.text.trim();
     if (url.isEmpty) {
       setState(() => _error = context.l10n.enterUrl);
+      return;
+    }
+    if (widget.initialUrl != null) {
+      if (!isPublicSpecUrl(url)) {
+        setState(() => _error = context.l10n.migrationLink);
+        return;
+      }
+      final generation = _parseGeneration;
+      setState(() => _fetching = true);
+      try {
+        final content = await fetchPublicSpec(url);
+        if (!mounted ||
+            generation != _parseGeneration ||
+            url != _urlController.text.trim()) {
+          return;
+        }
+        await _parse(content);
+      } on Object {
+        if (mounted && generation == _parseGeneration) {
+          setState(() => _error = context.l10n.migrationCors);
+        }
+      } finally {
+        if (mounted) setState(() => _fetching = false);
+      }
       return;
     }
     setState(() => _fetching = true);
@@ -278,6 +322,14 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
                         onChanged: _setSource,
                       ),
                       SizedBox(height: layout.sectionSpacing),
+                      if (widget.initialUrl != null &&
+                          _source == SpecImportSource.url) ...[
+                        Text(context.l10n.migrationLink),
+                        ValueListenableBuilder(
+                          valueListenable: _urlController,
+                          builder: (_, value, _) => Text(value.text),
+                        ),
+                      ],
                       _buildSourceInput(context),
                       if (_error != null) ...[
                         SizedBox(height: layout.tabSpacing),
@@ -300,6 +352,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
               Flexible(
                 child: SingleChildScrollView(
                   child: SpecImportPreview(
+                    diagnostics: _diagnostics,
                     result: result,
                     selected: _selected,
                     onToggleFolder: _toggleFolder,
@@ -370,7 +423,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
                 decoration: const InputDecoration(
                   hintText: 'https://example.com/openapi.json',
                 ),
-                onSubmitted: (_) => _fetchUrl(),
+                onSubmitted: _fetching || _parsing ? null : (_) => _fetchUrl(),
               ),
             ),
             SizedBox(width: layout.tabSpacing),
@@ -385,7 +438,8 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
 }
 
 // Includes preview selection traversal so large specs do not walk twice on UI.
-(ImportResult, Set<String>) _parseSpec(String text) {
-  final result = buildImport(normalizeSpec(loadSpec(text)));
-  return (result, collectLeafIds(result.root));
+(ImportResult, Set<String>, List<SpecDiagnostic>) _parseSpec(String text) {
+  final doc = loadSpec(text);
+  final result = buildImport(normalizeSpec(doc));
+  return (result, collectLeafIds(result.root), diagnoseSpec(doc));
 }

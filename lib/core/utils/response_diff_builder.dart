@@ -152,7 +152,7 @@ Future<({List<DiffLine> lines, bool identical, bool tooLarge})> _buildBodyDiff(
     return (lines: const <DiffLine>[], identical: false, tooLarge: true);
   }
   try {
-    final lines = LineDiff.diffText(prettyLeft, prettyRight);
+    final lines = await LineDiff.compare(prettyLeft, prettyRight);
     return (
       lines: lines,
       identical: lines.every((line) => line.kind == DiffLineKind.equal),

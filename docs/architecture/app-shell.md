@@ -6,9 +6,24 @@
 
 1. `WidgetsFlutterBinding.ensureInitialized()`.
 2. `di.initSettings()` initializes Hive/adapters and opens **only settings**. The saved language preference, theme, dark mode and compact mode are available before `runApp`, so there is no default-theme flash.
-3. `StartupGate` paints a themed loading window. After the first frame (and an event-loop yield), `di.initServices(settings)` starts the persistent native storage isolate. That owner opens the nine feature boxes, migrates legacy keys, and performs repository mapping/serialization. DI receives domain snapshots for environments, cookies and learned JSON names before mounting `MyApp`. Workspace bookmark access is also resumed before mounting. The loading gate exposes no request controls: early sends cannot race cookie or environment readiness. Initialization failures leave a visible error. `di.init()` composes both phases for test harnesses. Web uses the same repository API with a local backend (no Dart isolates). QuickJS and MediaKit initialize only on first script/media use. See [storage ownership](persistence-hive.md#storage-ownership) and `docs/PERFORMANCE.md`.
+3. `StartupGate` paints a themed loading window. On mount, `di.initServices(settings)` starts the persistent native storage isolate alongside the themed first frame. That owner opens the boot stores, starts tab and panel restoration alongside provider setup, and opens the request journal and script trust stores on demand. It migrates legacy keys and performs repository mapping and serialization. DI receives domain snapshots for environments, cookies and learned JSON names before mounting `MyApp`. The macOS bookmark resolves on a background queue in parallel with storage. Both must finish before the editor can mount or mirror a file. The loading gate exposes no request controls: early sends cannot race cookie or environment readiness. Initialization failures leave a visible error. `di.init()` composes both phases for test harnesses. Web uses the same repository API with a local backend (no Dart isolates). QuickJS and MediaKit initialize only on first script/media use. See [storage ownership](persistence-hive.md#storage-ownership) and `docs/PERFORMANCE.md`.
 4. `MultiRepositoryProvider` exposes cross-feature services to the widget tree: `TabDirtyChecker`, `NetworkService`, `CookieStore`, `WorkspaceSyncService`, `ScriptTrustRepository`, and `UrlFocusRegistry` (the last lets the Cmd/Ctrl+L action focus the active tab's URL field — each `UrlBar` registers its `FocusNode` keyed by tab id).
-5. `MultiBlocProvider` creates `SettingsBloc`, `HistoryBloc`, `CollectionsBloc`, `TabsBloc`, `BodyFieldDictionaryCubit`, `EnvironmentsBloc` (plus the git blocs and `McpBloc`). Collections/Tabs/Environments dispatch their `Load*` event eagerly; `HistoryBloc` has no load event — it starts with `isLoading: true` and populates from its `watchHistory()` subscription (the stream yields the current list on subscribe). The root `BlocBuilder<SettingsBloc>` has a `buildWhen` gated to `languageCode`/`themeId`/`isDarkMode`/`isCompactMode` — anything else would rebuild the whole `MaterialApp` per settings keystroke.
+5. `MultiBlocProvider` creates `SettingsBloc`, `HistoryBloc`, `CollectionsBloc`, `TabsBloc`, `BodyFieldDictionaryCubit`, `EnvironmentsBloc` (plus the git blocs and `McpBloc`). For local sessions, `MyApp.forStartup` starts `LoadCollections` and
+`LoadTabs` once services and bookmark resolution finish. The providers take
+ownership of those same blocs without dispatching a second load. A connected
+workspace or the regular constructor dispatches these events at mount to
+preserve the boot import in `WorkspaceSyncListener`. Environments load at mount.
+`HistoryBloc` has no load event — it starts with `isLoading: true` and populates from its `watchHistory()` subscription (the stream yields the current list on subscribe). The root `BlocBuilder<SettingsBloc>` has a `buildWhen` gated to `languageCode`/`themeId`/`isDarkMode`/`isCompactMode` — anything else would rebuild the whole `MaterialApp` per settings keystroke.
+
+### Desktop launch options
+
+`--keep-running` opts a single launch into minimizing the main window on
+close. Restore that window from the Dock or taskbar. The process keeps its
+memory and connections. The default close and explicit exit paths still use
+the normal shutdown guard. Use Quit on macOS, Shift-close on Windows, or
+close the minimized window on Linux. The flag does not register a login item.
+`GETMAN_PROFILE_STARTUP=1` writes window and generated plugin setup timings
+to the runner log. Each platform measures its own window construction scope.
 
 ## Dependency injection
 

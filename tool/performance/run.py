@@ -47,6 +47,10 @@ def main():
     parser.add_argument('--counts', type=int, nargs='+', default=[0, 500])
     parser.add_argument('--skip-workloads', action='store_true')
     parser.add_argument('--baseline')
+    parser.add_argument('--uploads', action='store_true')
+    parser.add_argument('--typing', type=int, default=0, metavar='ROUNDS',
+                        help='Run paired, fresh-session editor trials')
+    parser.add_argument('--documents', action='store_true')
     parser.add_argument('--sample-editors', action='store_true')
     args = parser.parse_args()
     output = Path(args.output)
@@ -81,6 +85,7 @@ def main():
         checkpoint()
         env = dict(os.environ, GETMAN_PERF_URL=f'http://127.0.0.1:{server.server_port}', GETMAN_PERF_MODE=mode)
         env.update({f'GETMAN_PERF_{k}': str(v) for k, v in variables.items()})
+        launch_epoch_us = time.time_ns() // 1000
         start = time.perf_counter_ns()
         with (logs / f'{len(result["runs"])}-{mode}.log').open('wb') as log:
             proc = subprocess.Popen([executable], env=env, stdout=log, stderr=log)
@@ -88,6 +93,8 @@ def main():
                 while True:
                     stamp, report = server.reports.get(timeout=120)
                     report['host_elapsed_us'] = (stamp - start) // 1000
+                    if 'entry_epoch_us' in report:
+                        record['launch_to_dart_us'] = report['entry_epoch_us'] - launch_epoch_us
                     record['reports'].append(report)
                     checkpoint()
                     if args.sample_editors and report.get('name') == 'mtls_configure' and sum(p.get('name') == 'mtls_configure' for p in record['reports']) == 5:
@@ -128,6 +135,21 @@ def main():
                 variants = [args.baseline, args.executable] if args.baseline else [args.executable]
                 for executable in (variants if i % 2 == 0 else variants[::-1]):
                     launch('startup', executable=executable, STORAGE=root, TABS=count, SAMPLE=i)
+            if count == 0:
+                for sample in range(args.typing):
+                    builds = [args.baseline, args.executable] if args.baseline else [args.executable]
+                    for executable in (builds if sample % 2 == 0 else builds[::-1]):
+                        trial = launch('seed', TABS=0)['reports'][0]['directory']
+                        try:
+                            launch('typing', executable=executable, STORAGE=trial, SAMPLE=sample)
+                        finally:
+                            launch('cleanup', STORAGE=trial)
+            if count == 0 and args.documents:
+                launch('documents', STORAGE=root)
+            if count == 0 and args.uploads:
+                if args.baseline:
+                    launch('uploads', executable=args.baseline, STORAGE=root)
+                launch('uploads', STORAGE=root)
             if count == 0 and not args.skip_workloads:
                 launch('workloads', STORAGE=root)
             launch('cleanup', STORAGE=root)

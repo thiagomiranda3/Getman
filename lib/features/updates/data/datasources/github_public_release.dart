@@ -15,7 +15,8 @@ String releaseVersion(String tag) {
 
 extension ReleaseAsset on UpdatePlatform {
   String get assetSuffix => switch (this) {
-    UpdatePlatform.macos => '-macos-arm64.dmg',
+    UpdatePlatform.macosArm64 => '-macos-arm64.dmg',
+    UpdatePlatform.macosX64 => '-macos-x86_64.dmg',
     UpdatePlatform.windows => '-windows-x64-setup.exe',
     UpdatePlatform.linux => '-linux-x86_64.AppImage',
   };

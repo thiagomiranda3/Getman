@@ -5,6 +5,7 @@
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/processing/engine.dart';
 
 /// Whether a line is unchanged, present only on the right (added), or present
 /// only on the left (removed) in a unified line diff.
@@ -107,6 +108,29 @@ class LineDiff {
   /// so `"a\nb\n"` diffs as `["a", "b"]`, matching what the body viewer shows.
   static List<DiffLine> diffText(String left, String right) {
     return diff(_lines(left), _lines(right));
+  }
+
+  /// The worker returns only the edit script. Reuse Dart strings for display.
+  static Future<List<DiffLine>> compare(String left, String right) async {
+    if (left.length + right.length < 2048) return diffText(left, right);
+    final steps = await processDocument<List<int>>(
+      DocumentTask.diff,
+      left,
+      right,
+    );
+    if (steps == null) return diffText(left, right);
+    final a = _lines(left);
+    final b = _lines(right);
+    var i = 0;
+    var j = 0;
+    final out = <DiffLine>[];
+    for (final step in steps) {
+      final kind = DiffLineKind.values[step];
+      final text = kind == DiffLineKind.added ? b[j] : a[i++];
+      if (kind != DiffLineKind.removed) j++;
+      out.add(DiffLine(kind, text));
+    }
+    return out;
   }
 
   static List<String> _lines(String text) {

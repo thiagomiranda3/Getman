@@ -19,6 +19,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
@@ -137,10 +138,13 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
     }
     setState(() => _scanning = true);
     // Off the UI isolate: the body here is >512 KiB by definition.
-    final offsets = await compute(
-      findMatchOffsets,
-      PlainTextFindArgs(haystack: widget.body, query: q),
-    );
+    final body = widget.body;
+    final offsets =
+        await browserIndex(DocumentTask.find, body, q) ??
+        await compute<PlainTextFindArgs, List<int>>(
+          findMatchOffsets,
+          PlainTextFindArgs(haystack: body, query: q),
+        );
     if (!mounted || gen != _scanGen) return;
     setState(() {
       _offsets = offsets;

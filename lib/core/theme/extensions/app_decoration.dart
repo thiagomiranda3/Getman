@@ -2,7 +2,7 @@
 // panel), tabShape (per-tab chrome), wrapInteractive (tap animation
 // wrapper), scaffoldBackground (ambient), plus the optional frost
 // (frosted-glass blur), brandedTabIndicator (BrandedTabBar selected-tab
-// override), and dialogSurface (custom frosted dialog card) hooks. frost /
+// override), navigationSurface (floating chrome) and dialogSurface. frost /
 // brandedTabIndicator / dialogSurface default to identity/null, so only
 // themes that opt in (chiefly Liquid Glass, plus AURIS for
 // brandedTabIndicator) are affected.
@@ -33,6 +33,16 @@ typedef ScaffoldBackgroundWrapper = Widget Function(
   BuildContext context, {
   required Widget child,
 });
+
+/// Navigation and editing have different material requirements. A theme
+/// can take over the outer frame without changing the controls or their keys.
+enum NavigationSurface { sidebar, requests, toolbar, segments }
+
+typedef NavigationSurfaceBuilder = Widget Function(
+  BuildContext context,
+  NavigationSurface role,
+  Widget child,
+);
 
 typedef FrostWrapper = Widget Function(
   BuildContext context, {
@@ -69,22 +79,23 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
     this.brandedTabIndicator,
     this.useTabBarTheme = false,
     this.dialogSurface,
+    this.navigationSurface,
   });
   final PanelBoxBuilder panelBox;
   final TabShapeBuilder tabShape;
   final InteractiveWrapper wrapInteractive;
   final ScaffoldBackgroundWrapper scaffoldBackground;
 
-  /// Wraps a panel in real frosted-glass blur (`ClipRRect` + `BackdropFilter`).
+  /// Wraps a floating overlay in blur (`ClipRRect` + `BackdropFilter`).
   /// Identity for every theme except Liquid Glass.
   final FrostWrapper frost;
 
-  /// Use the theme’s tab indicator and ink together for unfilled navigation.
+  /// Use the theme’s tab indicator and ink together for neutral navigation.
   final bool useTabBarTheme;
 
   /// Optional override for `BrandedTabBar`'s selected-tab indicator. When null
   /// (e.g. Brutalist) BrandedTabBar keeps its signature solid filled
-  /// look. Glass supplies a translucent gradient-frosted lozenge, and AURIS a
+  /// look. AURIS supplies a
   /// light-filled tab (its `primaryColor` defaults dark, which would leave the
   /// label unreadable). The `topBorder` argument is honored by the override so
   /// the Settings tab strip — which frames the tabs with its own dividers — can
@@ -95,6 +106,7 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
   /// See [DialogSurfaceBuilder]. Glass sets this at full effects; everything
   /// else leaves it null and keeps the standard `AlertDialog`.
   final DialogSurfaceBuilder? dialogSurface;
+  final NavigationSurfaceBuilder? navigationSurface;
 
   @override
   AppDecoration copyWith({
@@ -107,6 +119,7 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
     brandedTabIndicator,
     bool? useTabBarTheme,
     DialogSurfaceBuilder? dialogSurface,
+    NavigationSurfaceBuilder? navigationSurface,
   }) {
     return AppDecoration(
       panelBox: panelBox ?? this.panelBox,
@@ -117,6 +130,7 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
       brandedTabIndicator: brandedTabIndicator ?? this.brandedTabIndicator,
       useTabBarTheme: useTabBarTheme ?? this.useTabBarTheme,
       dialogSurface: dialogSurface ?? this.dialogSurface,
+      navigationSurface: navigationSurface ?? this.navigationSurface,
     );
   }
 

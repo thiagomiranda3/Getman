@@ -21,20 +21,24 @@
 // (SSL/proxy/cert), closing the replaced adapter — timeout/redirect-count
 // edits just mutate BaseOptions in place.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/content_encoding.dart';
+import 'package:getman/core/network/cookie_interceptor.dart';
 import 'package:getman/core/network/default_user_agent.dart';
 import 'package:getman/core/network/dio_adapter_config.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/network/request_inspection.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/core/utils/header_utils.dart';
 import 'package:getman/core/utils/response_media.dart';
@@ -63,6 +67,8 @@ class NetworkService {
   /// configures the adapter.
   NetworkConfig? _adapterConfig;
 
+  static final _verifyTls = Expando<bool>();
+
   static Dio buildDio([
     NetworkConfig config = NetworkConfig.defaults,
     Interceptor? cookieInterceptor,
@@ -82,13 +88,12 @@ class NetworkService {
         responseType: ResponseType.stream,
       ),
     );
+    _verifyTls[dio] = config.verifySsl;
     configureHttpAdapter(
       dio,
       verifySsl: config.verifySsl,
       proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
+      clientCertificates: config.clientCertificates,
     );
     if (cookieInterceptor != null) dio.interceptors.add(cookieInterceptor);
     // No dio LogInterceptor: it dumps a verbose *** Request *** / *** Response ***
@@ -115,14 +120,13 @@ class NetworkService {
       return;
     }
     _adapterConfig = config;
+    _verifyTls[_dio] = config.verifySsl;
     final old = _dio.httpClientAdapter;
     configureHttpAdapter(
       _dio,
       verifySsl: config.verifySsl,
       proxyUrl: config.proxyUrl,
-      clientCertPath: config.clientCertPath,
-      clientKeyPath: config.clientKeyPath,
-      clientCertPassphrase: config.clientCertPassphrase,
+      clientCertificates: config.clientCertificates,
     );
     // Release the replaced adapter's connections. The web stub leaves the
     // adapter untouched (no-op), so only close when it was actually swapped.
@@ -154,7 +158,12 @@ class NetworkService {
 
     try {
       while (true) {
-        final response = await chain.send(_dio, cancelToken);
+        final response = await chain.send(
+          _dio,
+          cancelToken,
+          transient: cancelHandle?.transientInput ?? false,
+          allowedOrigins: cancelHandle?.secretDestinations,
+        );
         final status = response.statusCode ?? 0;
         final trace = cancelHandle?.inspection;
         if (trace != null) _inspect(trace, response.requestOptions, status);
@@ -178,6 +187,9 @@ class NetworkService {
           cancelToken,
         ).read(chain.method);
       }
+    } on NetworkFailure {
+      stopwatch.stop();
+      rethrow;
     } on DioException catch (e) {
       stopwatch.stop();
       final trace = cancelHandle?.inspection;

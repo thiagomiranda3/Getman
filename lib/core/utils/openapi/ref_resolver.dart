@@ -87,6 +87,9 @@ class RefResolver {
     return node;
   }
 
+  /// Diagnostics follow document-local pointers only.
+  Object? localTarget(String ref) => ref.startsWith('#/') ? _follow(ref) : null;
+
   Object? _follow(String ref) {
     // '#/components/schemas/User' -> ['components','schemas','User']
     final parts = ref
@@ -97,6 +100,10 @@ class RefResolver {
     for (final part in parts) {
       if (current is Map && current.containsKey(part)) {
         current = current[part];
+      } else if (current is List) {
+        final index = int.tryParse(part);
+        if (index == null || index < 0 || index >= current.length) return null;
+        current = current[index];
       } else {
         return null;
       }

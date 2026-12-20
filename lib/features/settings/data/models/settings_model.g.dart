@@ -42,7 +42,8 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
         field28,
         field29,
         field30,
-        field31;
+        field31,
+        field32;
     for (var i = 0; i < numOfFields; i++) {
       switch (reader.readByte()) {
         case 0:
@@ -105,6 +106,8 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
           field30 = reader.read();
         case 31:
           field31 = reader.read();
+        case 32:
+          field32 = reader.read();
         default:
           reader.read();
       }
@@ -128,6 +131,9 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
       maxRedirects: field18 == null ? 5 : (field18 as num).toInt(),
       verifySsl: field13 == null ? true : field13 as bool,
       proxyUrl: field14 as String?,
+      clientCertificates: field32 == null
+          ? []
+          : (field32 as List).cast<String>(),
       clientCertPath: field19 as String?,
       clientKeyPath: field20 as String?,
       clientCertPassphrase: field21 as String?,
@@ -146,7 +152,7 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
   @override
   void write(BinaryWriter writer, SettingsModel obj) {
     writer
-      ..writeByte(30)
+      ..writeByte(31)
       ..writeByte(0)
       ..write(obj.historyLimit)
       ..writeByte(1)
@@ -206,7 +212,9 @@ class SettingsModelAdapter extends TypeAdapter<SettingsModel> {
       ..writeByte(30)
       ..write(obj.languageCode)
       ..writeByte(31)
-      ..write(obj.tabSplitRatio);
+      ..write(obj.tabSplitRatio)
+      ..writeByte(32)
+      ..write(obj.clientCertificates);
   }
 
   @override

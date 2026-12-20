@@ -7,11 +7,22 @@ class MainFlutterWindow: NSWindow {
   // Retained so its handler stays alive (test-only window sizing channel).
   private var testWindowChannel: FlutterMethodChannel?
 
+  // Opt in per launch. Explicit Quit still reaches the existing flush guard.
+  override func performClose(_ sender: Any?) {
+    if CommandLine.arguments.contains("--keep-running"),
+      !NSEvent.modifierFlags.contains(.shift), attachedSheet == nil {
+      miniaturize(sender)
+      return
+    }
+    super.performClose(sender)
+  }
+
   override func awakeFromNib() {
-    let flutterViewController = FlutterViewController()
-    let windowFrame = self.frame
-    self.contentViewController = flutterViewController
-    self.setFrame(windowFrame, display: true)
+    let profile = ProcessInfo.processInfo.environment["GETMAN_PROFILE_STARTUP"] == "1"
+    let start = DispatchTime.now().uptimeNanoseconds
+    // Restore geometry before attaching Flutter so the engine starts at
+    // the final viewport size, without a synchronous intermediate draw.
+    self.animationBehavior = .none
 
     // Remember the window's size and position across launches. `setFrameUsingName`
     // restores the frame saved from a previous session (no-op on first run, so the
@@ -21,7 +32,16 @@ class MainFlutterWindow: NSWindow {
     _ = self.setFrameUsingName(autosaveName)
     _ = self.setFrameAutosaveName(autosaveName)
 
+    let windowFrame = self.frame
+    let flutterViewController = FlutterViewController()
+    self.contentViewController = flutterViewController
+    self.setFrame(windowFrame, display: false)
+    let ready = DispatchTime.now().uptimeNanoseconds
     RegisterGeneratedPlugins(registry: flutterViewController)
+    if profile {
+      let end = DispatchTime.now().uptimeNanoseconds
+      NSLog("Getman startup window_us=%llu plugins_us=%llu", (ready-start)/1000, (end-ready)/1000)
+    }
     workspaceBookmarkPlugin.register(
       registrar: flutterViewController.registrar(forPlugin: "WorkspaceBookmarkPlugin"))
 
@@ -80,6 +100,9 @@ class WorkspaceBookmarkPlugin {
   // URLs we hold security-scoped access to for the process lifetime. Released
   // implicitly on exit; never grows beyond the single active workspace.
   private var accessing: [URL] = []
+  // Resolving a moved folder may involve disk or a network volume. Serialize
+  // bookmark work here and deliver Flutter results on the platform thread.
+  private let bookmarks = DispatchQueue(label: "getman.bookmarks", qos: .userInitiated)
 
   func register(registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
@@ -119,43 +142,39 @@ class WorkspaceBookmarkPlugin {
       result(nil)
       return
     }
-    do {
-      let data = try url.bookmarkData(
+    bookmarks.async {
+      let data = try? url.bookmarkData(
         options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
-      result(["path": url.path, "bookmark": data.base64EncodedString()])
-    } catch {
-      // Bookmark creation failed, but the folder is still writable THIS session
-      // via the open-panel grant — return the path with no bookmark.
-      result(["path": url.path])
+      DispatchQueue.main.async {
+        var location = ["path": url.path]
+        // The panel grant remains valid this session even if creation failed.
+        location["bookmark"] = data?.base64EncodedString()
+        result(location)
+      }
     }
   }
 
   private func resolveBookmark(base64: String, result: @escaping FlutterResult) {
-    guard let data = Data(base64Encoded: base64) else {
-      result(nil)
-      return
-    }
-    var stale = false
-    do {
-      let url = try URL(
-        resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil,
-        bookmarkDataIsStale: &stale)
-      guard url.startAccessingSecurityScopedResource() else {
-        result(nil)
+    bookmarks.async {
+      var stale = false
+      guard let data = Data(base64Encoded: base64),
+        let url = try? URL(
+          resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil,
+          bookmarkDataIsStale: &stale),
+        url.startAccessingSecurityScopedResource()
+      else {
+        DispatchQueue.main.async { result(nil) }
         return
       }
-      accessing.append(url)
-      var out: [String: Any] = ["path": url.path, "stale": stale]
-      if stale,
-        let fresh = try? url.bookmarkData(
-          options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
-      {
-        // Recreate so the stored bookmark keeps resolving on future launches.
-        out["bookmark"] = fresh.base64EncodedString()
+      let refreshed = stale ? try? url.bookmarkData(
+        options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil
+      ) : nil
+      DispatchQueue.main.async { [stale] in
+        self.accessing.append(url)
+        var location: [String: Any] = ["path": url.path, "stale": stale]
+        location["bookmark"] = refreshed?.base64EncodedString()
+        result(location)
       }
-      result(out)
-    } catch {
-      result(nil)
     }
   }
 }

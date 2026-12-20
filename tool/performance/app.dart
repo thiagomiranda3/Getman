@@ -3,12 +3,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/dio_adapter_config_io.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/storage/background_repositories.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
@@ -28,7 +32,10 @@ import 'package:getman/main.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hive_ce/hive.dart';
 
+import 'document_tasks.dart';
+
 Future<void> main() async {
+  final entryUs = DateTime.now().microsecondsSinceEpoch;
   final boot = Stopwatch()..start();
   final binding = WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -116,13 +123,19 @@ Future<void> main() async {
         initialize: () async {
           await di.initServices(settings);
           servicesReady.complete();
-          return MyApp(initialSettings: settings);
+          return MyApp.forStartup(initialSettings: settings);
         },
       ),
     );
     await binding.waitUntilFirstFrameRasterized;
     final firstUs = boot.elapsedMicroseconds;
-    await report({'event': 'first_frame', 'dart_us': firstUs});
+    // Foreground activation still uses this report, but network round trips
+    // must not be a prerequisite for measuring editor readiness.
+    final rasterReport = report({
+      'event': 'first_frame',
+      'entry_epoch_us': entryUs,
+      'dart_us': firstUs,
+    });
     await servicesReady.future;
     final tabs = di.sl<TabsBloc>();
     if (tabs.state.isLoading || tabs.state.tabs.isEmpty) {
@@ -134,7 +147,10 @@ Future<void> main() async {
     }
     await binding.endOfFrame;
     final readyUs = boot.elapsedMicroseconds;
-    final startupGap = maxGap;
+    // Include the last frame even if the heartbeat has not run again.
+    final tail = readyUs - last;
+    final startupGap = tail > maxGap ? tail : maxGap;
+    await rasterReport;
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     await report({
       'event': 'startup',
@@ -168,7 +184,29 @@ Future<void> main() async {
       });
     }
 
-    if (mode == 'workloads') {
+    if (mode == 'documents') {
+      await report({'event': 'documents', 'samples': await measureDocuments()});
+    }
+    if (mode == 'uploads') {
+      final adapter = _DrainAdapter();
+      final dio = NetworkService.buildDio()..httpClientAdapter = adapter;
+      final network = NetworkService(dio: dio);
+      final payload = 'ação🚀' * (1 << 21);
+      final expected = utf8.encode(payload).length;
+      for (var i = 0; i < 5; i++) {
+        await measure('upload_utf8', () async {
+          await network.request(
+            url: 'https://example.test/echo',
+            method: 'POST',
+            data: payload,
+            headers: {'Content-Type': 'text/plain'},
+          );
+          if (adapter.received != expected) throw StateError('Missing bytes');
+        });
+      }
+      dio.close();
+    }
+    if (mode == 'workloads' || mode == 'typing') {
       final raw = jsonEncode({
         'items': List.generate(
           40000,
@@ -182,7 +220,7 @@ Future<void> main() async {
       final graphql = jsonEncode({
         'items': List.generate(80000, (i) => {'id': i, 'name': '{{value}}'}),
       });
-      for (var round = 0; round < 5; round++) {
+      for (var round = 0; mode == 'workloads' && round < 5; round++) {
         await measure('prepare_raw', () async {
           final result = await RequestSerializer.buildBody(
             config: HttpRequestConfigEntity(id: 'raw', body: raw),
@@ -257,7 +295,49 @@ Future<void> main() async {
             if (editor == null) throw StateError('Editor not ready');
           },
         );
-        if (!content.contains('\n')) {
+        if (mode == 'typing') {
+          JsonCodeEditor? editor;
+          void visit(Element element) {
+            final widget = element.widget;
+            if (widget is JsonCodeEditor && widget.controller.text == content) {
+              editor = widget;
+            }
+            element.visitChildElements(visit);
+          }
+
+          binding.rootElement!.visitChildElements(visit);
+          final controller = editor!.controller;
+          final times = <int>[];
+          final multiline = content.contains('\n');
+          await measure(
+            multiline ? 'edit_multiline' : 'edit_singleline',
+            () async {
+              for (var i = 0; i < 9; i++) {
+                final edit = Stopwatch()..start();
+                controller.replaceSelection(' ');
+                times.add(edit.elapsedMicroseconds);
+                await binding.endOfFrame;
+                await Future<void>.delayed(const Duration(milliseconds: 80));
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 600));
+              final expected = '${' ' * 9}$content';
+              if (tabs.state.tabs
+                      .firstWhere(
+                        (t) => t.config.id == 'large-${content.length}',
+                      )
+                      .config
+                      .body !=
+                  expected) {
+                throw StateError('Lost edits');
+              }
+            },
+          );
+          await report({
+            'event': 'edits',
+            'multiline': multiline,
+            'samples_us': times,
+          });
+        } else if (!content.contains('\n')) {
           JsonCodeEditor? editor;
           void visit(Element element) {
             final widget = element.widget;
@@ -322,4 +402,25 @@ Future<void> main() async {
     client.close(force: true);
     exit(1);
   }
+}
+
+// Consume the actual Dio wire stream without network variability.
+class _DrainAdapter implements HttpClientAdapter {
+  int received = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    received = await requestStream!.fold<int>(
+      0,
+      (n, chunk) => n + chunk.length,
+    );
+    return ResponseBody.fromString('ok', 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

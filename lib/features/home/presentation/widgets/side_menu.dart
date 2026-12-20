@@ -27,7 +27,9 @@ class SideMenu extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Material(
-        color: theme.colorScheme.surface,
+        color: context.appDecoration.navigationSurface == null
+            ? theme.colorScheme.surface
+            : Colors.transparent,
         child: Column(
           children: [
             const _SideMenuHeader(),

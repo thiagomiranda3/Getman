@@ -5,9 +5,11 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
@@ -80,28 +82,31 @@ class CommandPalette extends StatefulWidget {
 
 class _CommandPaletteState extends State<CommandPalette> {
   final TextEditingController _query = TextEditingController();
-  // Debounced query drives only the results list, so typing doesn't rebuild the
-  // whole dialog or re-run FuzzyMatcher over every command on each keystroke.
-  final ValueNotifier<String> _queryText = ValueNotifier<String>('');
-  // Index of the keyboard-highlighted row; reset to 0 whenever the query
-  // changes (results reorder).
+  final _resultsList = ValueNotifier<List<_Command>>(const []);
   final ValueNotifier<int> _selected = ValueNotifier<int>(0);
-  final Debouncer _debouncer = Debouncer();
-  late FuzzyIndex<_Command> _index;
+  final Debouncer _debouncer = Debouncer(
+    duration: const Duration(milliseconds: 40),
+  );
+  late List<_Command> _commands;
+  late FuzzyIndex<_Command> _actions;
+  FuzzyIndex<_Command>? _small;
+  List<String>? _labels;
+  int _generation = 0;
+  String? _renderedQuery;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _index = FuzzyIndex(
-      _CommandCatalog(widget, context).build(),
+    _commands = _CommandCatalog(widget, context).build();
+    _actions = FuzzyIndex(
+      _commands.where((c) => c.action),
       (c) => c.searchText,
     );
+    _small = null;
+    _labels = null;
+    _debouncer.cancel();
+    unawaited(_search(_query.text));
   }
-
-  // Latest results, cached from the list builder so the key handlers can move
-  // the selection / run a row without recomputing on every event.
-  String? _renderedQuery;
-  List<_Command> _currentResults = const [];
 
   // Keeps the keyboard-highlighted row scrolled into view. Rows may be
   // scrolled out of the ListView's lazy build range (not just clipped), so a
@@ -124,30 +129,64 @@ class _CommandPaletteState extends State<CommandPalette> {
   void dispose() {
     _selected.removeListener(_scrollSelectedIntoView);
     _debouncer.dispose();
-    _queryText.dispose();
+    _resultsList.dispose();
     _selected.dispose();
     _query.dispose();
     _resultsScrollController.dispose();
     super.dispose();
   }
 
-  List<_Command> _resultsFor(String query) => query.startsWith('>')
-      ? _index.search(query.substring(1).trimLeft(), include: (c) => c.action)
-      : _index.search(query);
+  bool _largeSearch(String query) =>
+      _commands.length >= 2000 &&
+      query.trim().isNotEmpty &&
+      !query.startsWith('>');
 
-  void _onQueryChanged(String v) {
-    _debouncer.run(() {
-      _queryText.value = v;
-      _selected.value = 0;
-    });
+  void _onQueryChanged(String query) {
+    _generation++;
+    _debouncer.cancel();
+    if (_largeSearch(query)) {
+      _debouncer.run(() => unawaited(_search(query)));
+    } else {
+      unawaited(_search(query));
+    }
+  }
+
+  Future<void> _search(String query, {bool submit = false}) async {
+    final generation = ++_generation;
+    final List<_Command> results;
+    if (query.trim().isEmpty) {
+      results = _commands;
+    } else if (query.startsWith('>')) {
+      results = _actions.search(query.substring(1).trimLeft());
+    } else if (_largeSearch(query)) {
+      // Only labels cross the port. Commands capture the UI and live blocs.
+      final labels = _labels ??= [for (final c in _commands) c.searchText];
+      final hits =
+          await browserIndex(DocumentTask.rank, '', query, labels) ??
+          await compute<(List<String>, String), List<int>>(_rankLabels, (
+            labels,
+            query,
+          ), debugLabel: 'palette.rank');
+      if (!mounted ||
+          generation != _generation ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      results = [for (final i in hits) _commands[i]];
+    } else {
+      final index = _small ??= FuzzyIndex(_commands, (c) => c.searchText);
+      results = index.search(query);
+    }
+    _renderedQuery = query;
+    _selected.value = 0;
+    _resultsList.value = results;
+    if (submit && results.isNotEmpty) _invoke(results.first);
   }
 
   void _moveSelection(int delta) {
-    if (_currentResults.isEmpty) return;
-    _selected.value = (_selected.value + delta).clamp(
-      0,
-      _currentResults.length - 1,
-    );
+    final results = _resultsList.value;
+    if (results.isEmpty) return;
+    _selected.value = (_selected.value + delta).clamp(0, results.length - 1);
   }
 
   /// Reads the first row's laid-out height once, so scroll math has a real
@@ -186,18 +225,18 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 
   void _runSelected() {
-    // The visible snapshot is valid unless Enter beats the debouncer.
-    final visible = _query.text == _renderedQuery;
-    final results = visible ? _currentResults : _resultsFor(_query.text);
-    if (results.isEmpty) return;
-    // The arrow-key index belongs to the DEBOUNCED result list; against a
-    // fresh query it can point at a different row than the visible highlight
-    // (the debounce handler resets it to 0 — mirror that here).
-    final index = visible ? _selected.value : 0;
-    _invoke(results[index.clamp(0, results.length - 1)]);
+    if (_query.text != _renderedQuery) {
+      _debouncer.cancel();
+      unawaited(_search(_query.text, submit: true));
+      return;
+    }
+    final results = _resultsList.value;
+    if (results.isNotEmpty) _invoke(results[_selected.value]);
   }
 
   void _invoke(_Command command) {
+    _generation++;
+    _debouncer.cancel();
     if (command.action && widget.shell != null) {
       Navigator.of(context).pop(command.run);
       return;
@@ -272,9 +311,9 @@ class _CommandPaletteState extends State<CommandPalette> {
             SizedBox(height: layout.sectionSpacing),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: layout.quickListMaxHeight),
-              child: ValueListenableBuilder<String>(
-                valueListenable: _queryText,
-                builder: (context, query, _) => _results(context, query),
+              child: ValueListenableBuilder<List<_Command>>(
+                valueListenable: _resultsList,
+                builder: (context, results, _) => _results(context, results),
               ),
             ),
           ],
@@ -283,11 +322,8 @@ class _CommandPaletteState extends State<CommandPalette> {
     );
   }
 
-  Widget _results(BuildContext context, String query) {
+  Widget _results(BuildContext context, List<_Command> results) {
     final layout = context.appLayout;
-    final results = _resultsFor(query);
-    _currentResults = results;
-    _renderedQuery = query;
     if (results.isEmpty) {
       return Padding(
         padding: EdgeInsets.all(layout.pagePadding),
@@ -367,4 +403,13 @@ class _MoveSelectionIntent extends Intent {
 
 class _RunSelectionIntent extends Intent {
   const new();
+}
+
+List<int> _rankLabels((List<String>, String) input) {
+  final (labels, query) = input;
+  return FuzzyMatcher.filter(
+    query,
+    Iterable<int>.generate(labels.length),
+    (i) => labels[i],
+  );
 }

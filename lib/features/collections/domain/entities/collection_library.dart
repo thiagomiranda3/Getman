@@ -15,23 +15,31 @@ class CollectionLibrary extends Equatable {
   const new({
     this.tags = const {},
     this.smart = const {},
+    this.operations = const {},
+    this.sourceOrder = const {},
     this.trash = const {},
   });
   final Map<String, Set<String>> tags;
+  final Map<String, String> operations;
+  final Map<String, int> sourceOrder;
   final Map<String, String> smart;
   final Map<String, TrashedNode> trash;
 
   CollectionLibrary copyWith({
     Map<String, Set<String>>? tags,
+    Map<String, String>? operations,
+    Map<String, int>? sourceOrder,
     Map<String, String>? smart,
     Map<String, TrashedNode>? trash,
   }) => CollectionLibrary(
     tags: tags ?? this.tags,
     smart: smart ?? this.smart,
+    operations: operations ?? this.operations,
+    sourceOrder: sourceOrder ?? this.sourceOrder,
     trash: trash ?? this.trash,
   );
   @override
-  List<Object?> get props => [tags, smart, trash];
+  List<Object?> get props => [tags, smart, trash, operations, sourceOrder];
 
   CollectionLibrary tag(String id, Iterable<String> input) {
     final next = {...tags}..remove(id);
@@ -76,10 +84,14 @@ class CollectionLibrary extends Equatable {
     final item = trash[id];
     if (item == null) return this;
     final labels = {...tags};
+    final links = {...operations};
+    final positions = {...sourceOrder};
     void clear(CollectionNodeEntity node) {
       if (purgeAgainst != null &&
           CollectionsTreeHelper.findNode(purgeAgainst, node.id) == null) {
         labels.remove(node.id);
+        links.remove(node.id);
+        positions.remove(node.id);
       }
       node.children.forEach(clear);
     }
@@ -87,6 +99,8 @@ class CollectionLibrary extends Equatable {
     if (purgeAgainst != null) clear(item.node);
     return copyWith(
       tags: Map.unmodifiable(labels),
+      operations: Map.unmodifiable(links),
+      sourceOrder: Map.unmodifiable(positions),
       trash: Map.unmodifiable({...trash}..remove(id)),
     );
   }
@@ -100,3 +114,40 @@ abstract interface class CollectionLibraryRepository {
 bool canRestore(List<CollectionNodeEntity> roots, CollectionNodeEntity node) =>
     CollectionsTreeHelper.findNode(roots, node.id) == null &&
     node.children.every((child) => canRestore(roots, child));
+
+/// Preserve explicit source order only in the local tree view. Unrelated
+/// collections retain their ordinary alphabetical order and object identity.
+List<CollectionNodeEntity> inSourceOrder(
+  List<CollectionNodeEntity> nodes,
+  Map<String, int> positions,
+) {
+  if (positions.isEmpty ||
+      nodes.length < 2 ||
+      !nodes.any((n) => positions.containsKey(n.id))) {
+    return nodes;
+  }
+  final sorted = nodes.indexed.toList()
+    ..sort((a, b) {
+      if (a.$2.isFavorite != b.$2.isFavorite) return a.$2.isFavorite ? -1 : 1;
+      final left = positions[a.$2.id];
+      final right = positions[b.$2.id];
+      if (left == null && right == null) return a.$1.compareTo(b.$1);
+      if (left == null) return 1;
+      if (right == null) return -1;
+      return left.compareTo(right);
+    });
+  return sorted.map((e) => e.$2).toList();
+}
+
+Map<String, int> sourceOrderFor(CollectionNodeEntity root) {
+  final result = <String, int>{};
+  void visit(CollectionNodeEntity node) {
+    for (final (i, n) in node.children.indexed) {
+      result[n.id] = i;
+      visit(n);
+    }
+  }
+
+  visit(root);
+  return result;
+}

@@ -167,6 +167,24 @@ Future<void> _settleResponseWork(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a newer response wins during large line preparation', (
+    tester,
+  ) async {
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    final state = await _pump(
+      tester,
+      controller: controller,
+      body: 'payload line\n' * 30000,
+      settle: false,
+    );
+    state.tabs.push(TabsState(tabs: [_tabWith('latest')]));
+    await tester.pump();
+    expect(controller.text, 'latest');
+    await _settleResponseWork(tester);
+    expect(controller.text, 'latest');
+  });
+
   group('Copy during JSON formatting', () {
     testWidgets(
       'copies current raw response before initial formatting finishes',

@@ -21,7 +21,8 @@ void _inspect(RequestInspection trace, RequestOptions options, int status) {
       headers['Host'] = options.uri.replace(userInfo: '').authority;
     }
   }
-  final data = options.data;
+  final payload = options.data;
+  final data = payload is _UploadStream ? payload.original : payload;
   final preview = data is FormData || data is List<int>;
   final text = switch (data) {
     null => '',

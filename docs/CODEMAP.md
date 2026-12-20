@@ -36,31 +36,43 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib` | App entry point. | `main.dart` (DI boot, MultiBlocProvider, global `Shortcuts` map, `MaterialApp.router`) |
 | `lib/l10n` | English, Portuguese and Spanish ARB catalogs, system locale matching and English fallback. | `l10n.dart`, `app_en.arb`, `app_pt.arb`, `app_es.arb` |
 | `lib/l10n/generated` | Flutter-generated delegates and typed messages. | `app_localizations.dart` |
-| `lib/core/di` | GetIt bootstrap. | `injection_container.dart` (settings-only boot, then storage worker and DI after the first frame) |
+| `lib/core/di` | GetIt bootstrap. | `injection_container.dart` (settings-only boot, then storage worker and DI alongside the first frame) |
 | `lib/core/domain` | Cross-feature pure-domain helpers. | `auth_application.dart`, `persistence_limits.dart` |
 | `lib/core/domain/entities` | Shared entities used by >1 feature. | `request_config_entity.dart`, `auth_config.dart`, `body_type.dart`, `multipart_field_entity.dart` |
 | `lib/core/error` | Failure / Exception hierarchy. | `failures.dart`, `exceptions.dart`, `guard.dart` |
 | `lib/core/git` | Abstract `git`/`gh` CLI gateways (+ io/stub impls). | `git_service.dart`, `git_service_io.dart`, `gh_service.dart`, `gh_output_parser.dart` |
 | `lib/core/navigation` | Router + keyboard intents + shortcut labels. | `app_router.dart`, `intents.dart`, `url_focus_registry.dart`, `shortcut_catalog.dart`, `app_messenger.dart` (root ScaffoldMessenger key for coordinators above MaterialApp) |
 | `lib/core/network` | Dio client, cookies, realtime, MCP transport. | `network_service.dart`, `redirect_chain.dart`, `response_reader.dart`, `inspect_hop.dart`, `realtime_service.dart`, `mcp_service.dart`, `cookie_interceptor.dart`, `web_socket_connector.dart` (io/stub: WS handshake headers on desktop), `auto_generated_headers.dart` (what the client adds at send), `default_user_agent.dart` (io/stub) |
+| `lib/core/processing` | Shared document tasks via Rust desktop FFI or WebAssembly Worker, with Dart fallback. | `engine.dart`, `engine_io.dart`, `engine_web.dart` |
 | `lib/core/storage` | Persistent native storage owner and repository RPC; local web fallback. | `storage_connection.dart` (+ io/stub), `storage_backend.dart` (feature stores), `background_repositories.dart` (UI proxies), `hive_adapters.dart`, `hive_boxes.dart`, `hive_helpers.dart` |
 | `lib/core/theme` | Theme registry + responsive tiers. | `theme_registry.dart`, `theme_ids.dart`, `responsive.dart`, `app_theme.dart` |
 | `lib/core/theme/extensions` | The 8 `ThemeExtension`s + `context.app*` accessors. | `app_palette.dart`, `app_components.dart`, `component_parts.dart`, `app_theme_access.dart`, `app_layout.dart` |
 | `lib/core/theme/motion` | Ambient/pulse/theme-switch motion helpers. | `ambient_signals.dart`, `workspace_pulse_controller.dart`, `theme_switch_transition.dart` |
 | `lib/core/theme/themes/auris` | AURIS "sci-fi HUD" theme (composes `auris` pub kit). | `auris_theme.dart`, `auris_components.dart`, `auris_ambient.dart` |
 | `lib/core/theme/themes/brutalist` | Brutalist ink-press theme. | `brutalist_theme.dart`, `brutalist_components.dart`, `brutalist_palette.dart` |
+| `lib/core/theme/themes/circuit_board` | CIRCUIT BOARD. Copper PCB traces with traveling pulses, solder pads and chips. | `circuit_board_theme.dart` |
 | `lib/core/theme/themes/classic` | Classic calm/native default theme. | `classic_theme.dart`, `classic_palette.dart`, `classic_decorations.dart` |
 | `lib/core/theme/themes/dracula` | Dracula neon dev-console theme. | `dracula_theme.dart`, `dracula_components.dart`, `dracula_palette.dart` |
 | `lib/core/theme/themes/editorial` | Editorial print-magazine theme. | `editorial_theme.dart`, `editorial_components.dart`, `editorial_palette.dart` |
-| `lib/core/theme/themes/glass` | Liquid Glass frosted theme. | `glass_theme.dart`, `glass_components.dart`, `glass_decorations.dart` |
+| `lib/core/theme/themes/glass` | [Liquid Glass](architecture/theming.md#liquid-glass). Floating navigation, optical shader and solid editors. | `glass_theme.dart`, `glass_components.dart`, `glass_material.dart`, `glass_decorations.dart`, `assets/liquid_glass.frag` |
+| `lib/core/theme/themes/interstellar` | INTERSTELLAR. Lensed star field and rotating accretion disk. | `interstellar_theme.dart` |
+| `lib/core/theme/themes/lofi` | LOFI. Rainy window, desk, coffee and a cat in a room lit by local time. | `lofi_theme.dart` |
+| `lib/core/theme/themes/matrix` | Matrix terminal, falling glyphs and mint light mode. | `matrix_theme.dart`, `matrix_ambient.dart`, `matrix_components.dart` |
+| `lib/core/theme/themes/ocean` | OCEAN. Sunlight shafts, ripples and drifting bubbles above the ocean floor. | `ocean_theme.dart` |
+| `lib/core/theme/themes/outrun` | OUTRUN. Striped sunset, wireframe mountain ridges and scrolling perspective grid. | `outrun_theme.dart` |
+| `lib/core/theme/themes/pip_boy` | PIP-BOY. Phosphor scope with CRT sweep, scanlines and a battery readout. | `pip_boy_theme.dart` |
+| `lib/core/theme/themes/pixel_quest` | PIXEL QUEST. Pixel landscape, wandering sprites and a day and night cycle. | `pixel_quest_theme.dart` |
 | `lib/core/theme/themes/rpg` | Arcane Quest RPG grimoire theme. | `rpg_theme.dart`, `rpg_components.dart`, `rpg_decorations.dart` |
-| `lib/core/theme/themes/shared` | Motion/press helpers shared across themes. | `calm_motion.dart`, `subtle_press.dart` |
+| `lib/core/theme/themes/sakura` | SAKURA. Ink branches on rice paper and petals carried by the pointer. | `sakura_theme.dart` |
+| `lib/core/theme/themes/shared` | Shared motion, illustrated backgrounds and activity indicators. | `scene_theme.dart`, `scene_art.dart`, `scene_components.dart`, `scene_background.dart`, `calm_motion.dart`, `subtle_press.dart` |
+| `lib/core/theme/themes/vhs` | VHS. Tape transport, timecode, analog noise and tracking bands. | `vhs_theme.dart` |
+| `lib/core/theme/themes/windows_95` | WINDOWS 95. Desktop teal, raised controls, blue title bars and a pixel hourglass. | `windows_95_theme.dart` |
 | `lib/core/ui/widgets` | Cross-feature reusable atoms. | `key_value_list_editor.dart`, `key_value_editor_row.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `splitter.dart` |
 | `lib/core/utils` | Conversion, search, JSON, cURL, environment, diff and media helpers. | `json_utils.dart`, `curl_utils.dart`, `curl_flags.dart`, `curl_tokenizer.dart`, `environment_resolver.dart`, `fuzzy_matcher.dart`, `request_conversion.dart`, `code_gen_service.dart` and its `code_gen_*.dart` generators |
 | `lib/core/utils/apidoc` | Collection → OpenAPI/Markdown API-docs export. | `collection_to_api_doc.dart`, `openapi_serializer.dart`, `markdown_doc_serializer.dart` |
 | `lib/core/utils/io` | File-byte reader (io/stub conditional export). | `file_reader.dart`, `file_reader_io.dart`, `file_reader_stub.dart` |
 | `lib/core/utils/openapi` | OpenAPI 3.x / Swagger 2.0 import pipeline. | `spec_normalizer.dart`, `openapi_v3_normalizer.dart`, `collection_builder.dart`, `auth_mapper.dart` |
-| `lib/core/utils/postman` | Postman v2.1 collection/environment mappers. | `postman_collection_mapper.dart`, `postman_import.dart`, `postman_export.dart`, `postman_request.dart`, `postman_url.dart`, `postman_auth.dart`, `postman_body.dart`, `postman_environment_mapper.dart` |
+| `lib/core/utils/postman` | Postman v2.1 collection/environment mappers and v3 directory import. | `postman_collection_mapper.dart`, `postman_import.dart`, `postman_export.dart`, `postman_request.dart`, `postman_url.dart`, `postman_auth.dart`, `postman_body.dart`, `postman_environment_mapper.dart` |
 | `lib/core/utils/workspace` | On-disk git-workspace (de)serialization + picker. | `workspace_collection_serializer.dart`, `workspace_picker.dart`, `workspace_bookmark.dart` |
 
 ### `collections` — tree of folders/requests, git workspace, imports
@@ -134,7 +146,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 |---|---|
 | `lib/features/home/domain/usecases` | `tab_dirty_checker.dart` (unsaved-changes detection). |
 | `lib/features/home/presentation/screens` | `main_screen.dart` (workspace layout and navigation). |
-| `lib/features/home/presentation/widgets` | `side_menu.dart`, `main_screen_actions.dart`, `tab_strip.dart`, `request_tab_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame before feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
+| `lib/features/home/presentation/widgets` | `side_menu.dart`, `main_screen_actions.dart`, `tab_strip.dart`, `request_tab_menu.dart`, `request_tab_chip.dart`, `tab_content_stack.dart`, `tab_chip.dart`, `add_tab_button.dart`, `tab_strip_double_click.dart`, `empty_tabs_placeholder.dart`, `startup_gate.dart` (saved-theme first frame during feature initialization), `exit_flush_guard.dart` (flush debounced saves on app exit/hide), `tab_close_teardown_listener.dart` (close realtime/MCP sessions when their tab closes). |
 
 ### `mcp` — Model Context Protocol client and desktop server
 
@@ -216,6 +228,19 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Concept | File(s) |
 |---|---|
 | API docs export (OpenAPI/Markdown) | `lib/core/utils/apidoc/collection_to_api_doc.dart`, `lib/features/collections/presentation/widgets/export_api_docs_dialog.dart` |
+| Client certificates by host and port | `lib/core/domain/entities/client_certificate.dart`, `lib/core/network/dio_adapter_config_io.dart` |
+| Credential review for sharing, including query and form fields | `lib/features/collections/domain/logic/credential_review.dart`, `lib/features/collections/presentation/widgets/credential_review_dialog.dart` |
+| GraphQL suggestions and field diagnostics | `lib/features/tabs/domain/logic/graphql_completion.dart`, `lib/features/tabs/presentation/bloc/graph_editor_cubit.dart` |
+| Import Bruno, Insomnia and Postman with review | `lib/core/utils/postman/migration_preview.dart`, `lib/features/collections/presentation/widgets/migration_dialog.dart` |
+| JSONPath projection | `lib/core/utils/json_path.dart`, `lib/features/tabs/presentation/widgets/response/json_projection_dialog.dart` |
+| Restricted secrets by HTTPS origin | `lib/core/domain/entities/restricted_secret.dart`, `lib/features/environments/presentation/widgets/secret_destinations.dart`, `lib/features/tabs/domain/logic/private_inputs.dart`, `lib/core/network/redirect_chain.dart` |
+| Local storage inspector | `lib/features/settings/domain/repositories/storage_inspector.dart`, `lib/features/settings/data/repositories/storage_inspector_impl.dart`, `lib/features/settings/presentation/widgets/storage_inspector_dialog.dart`, `lib/core/storage/storage_backend.dart` |
+| .env file import and variable transformations | `lib/features/environments/presentation/widgets/env_file_import.dart`, `lib/core/utils/smart_paste.dart`, `lib/core/utils/environment_resolver.dart`, `lib/core/utils/variable_suggestions.dart` |
+| Postman v3 HTTP directory preview | `lib/core/utils/postman/postman_v3.dart`, `lib/core/utils/postman/bruno_directory_io.dart`, `lib/features/collections/presentation/widgets/migration_dialog.dart` |
+| Local vault | `lib/features/settings/data/repositories/local_vault.dart`, `lib/core/storage/vault_boxes.dart`, `lib/features/home/presentation/widgets/startup_gate.dart` |
+| One-time input | `lib/features/tabs/domain/logic/one_time_input.dart`, `lib/features/tabs/domain/usecases/send_request_use_case.dart` |
+| OpenAPI attachment, diagnostics, drift, selective sync and composed contract checks | `lib/core/utils/openapi/public_spec.dart`, `lib/core/utils/openapi/operation_sync.dart`, `lib/core/utils/openapi/response_contract.dart`, `lib/features/collections/presentation/widgets/openapi_sync_dialog.dart` |
+| Folder defaults, inherited auth, headers and both script stages | `lib/core/domain/entities/folder_chain.dart`, `lib/features/collections/presentation/widgets/folder_defaults_dialog.dart`, `lib/features/tabs/domain/usecases/execute_request_use_case.dart` |
 | OAuth 2.0, client credentials, PKCE and refresh | `lib/core/domain/entities/oauth2_config.dart`, `lib/features/tabs/domain/usecases/acquire_oauth2_token.dart`, `lib/features/tabs/data/repositories/oauth2_repository_impl.dart`, `lib/core/network/oauth_callback_io.dart` |
 | Auth (bearer/basic/api-key/OAuth 2.0) | `lib/core/domain/entities/auth_config.dart`, `lib/core/domain/auth_application.dart`, `lib/features/tabs/presentation/widgets/auth_tab_view.dart` |
 | Auto-update | `lib/features/updates/presentation/update_gate.dart`, `lib/features/updates/presentation/update_decision.dart` |
@@ -223,6 +248,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Autocomplete (learned JSON property names) | `lib/features/tabs/presentation/widgets/body_code_editor.dart`, `lib/features/tabs/domain/logic/body_completion.dart`, `lib/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart`, `lib/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart` |
 | Beautify / prettify JSON | `lib/core/utils/json_utils.dart` |
 | Body types (raw/urlencoded/multipart/binary/graphql) | `lib/core/domain/entities/body_type.dart`, `lib/features/tabs/presentation/widgets/body_tab_view.dart` |
+| Keep running on close (`--keep-running`) and startup timing | `macos/Runner/MainFlutterWindow.swift`, `windows/runner/flutter_window.cpp`, `linux/runner/my_application.cc` |
 | Boot / dependency injection | `lib/main.dart`, `lib/core/di/injection_container.dart` |
 | Bug report (COPY AS BUG REPORT) | `lib/core/utils/bug_report_composer.dart`, `lib/features/tabs/presentation/widgets/response/response_body_controls.dart` |
 | Bulk edit (key/value) | `lib/core/ui/widgets/bulk_kv_editor.dart`, `lib/core/utils/bulk_kv_codec.dart`, `lib/features/tabs/presentation/widgets/bulk_mode_toggle.dart` |
@@ -291,7 +317,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Large responses | `lib/core/utils/large_response_text.dart`, `lib/features/tabs/presentation/widgets/response/large_response_text_view.dart`, `lib/core/domain/persistence_limits.dart`, `lib/features/tabs/presentation/widgets/response/response_large_body_view.dart` |
 | Agent pairing, scope and auto-start | `agent_server_io.dart`, `agent_server_dialog.dart`, `agent_server_cubit.dart` |
 | MCP events, agent cursor and semantic UI control | `agent_events.dart`, `agent_workspace.dart`, `agent_cursor.dart`, `agent_semantics.dart` |
-| Universal search, collection tags, smart collections and trash | `features/collections/domain/logic/workspace_search.dart`, `collection_library.dart`, `collection_library_impl.dart`, `collection_library_dialog.dart`, [Collections](architecture/collections.md) |
+| Universal search, private and Git-shared collection tags, smart collections and trash | `features/collections/domain/logic/workspace_search.dart`, `collection_library.dart`, `collection_library_impl.dart`, `collection_library_dialog.dart`, [Collections](architecture/collections.md) |
 | MCP full access / desktop control | `lib/features/mcp/domain/agent_commands.dart`, `lib/features/mcp/presentation/widgets/agent_desktop.dart`, `lib/features/mcp/presentation/widgets/agent_window.dart` |
 | MCP server / local AI agent | `lib/features/mcp/presentation/bloc/agent_server_cubit.dart`, `tool/getman_mcp.py`, [MCP architecture](architecture/mcp.md) |
 | MCP (Model Context Protocol) | `lib/core/network/mcp_service.dart`, `lib/features/mcp/presentation/bloc/mcp_bloc.dart` |
@@ -400,10 +426,14 @@ features; follow them to trace an end-to-end behavior.
 ### 9. Auto-update
 
 1. `lib/main.dart` provides `UpdateController` above `MaterialApp` via `ChangeNotifierProvider`; the startup check itself runs in `lib/features/updates/presentation/update_gate.dart` (conditional export; native = `update_gate_io.dart`, web = `update_gate_stub.dart`), rendered as a `Stack` overlay by `lib/features/home/presentation/screens/main_screen.dart`.
-2. `lib/features/updates/data/datasources/github_release_data_source.dart` — fetches the latest GitHub release.
+2. `lib/features/updates/data/datasources/github_release_data_source.dart` — fetches the latest GitHub release and selects the matching installer. On macOS, `update_gate_io.dart` supplies the running ABI and `tool/package_macos.sh` produces the arm64 and x86_64 DMGs.
 3. `lib/features/updates/presentation/update_decision.dart` — `isNewerVersion` + `shouldPromptForUpdate`.
 4. `lib/features/updates/presentation/update_controller.dart` — drives dialog state (a `ChangeNotifier`).
 5. `lib/features/updates/presentation/widgets/update_dialog.dart` — Update now / Skip this version / Later (UPDATE NOW: macOS opens the browser; Windows/Linux confirm, download in-app, launch the installer, and quit).
+
+On macOS, `tool/update_pilot/distribution.py` prepares an opt-in Sparkle build with a pinned public key and a signed HTTPS appcast. The native gate handles both manual and startup checks. Default builds retain the browser flow.
+
+The [isolated macOS update pilot](architecture/settings-history-updates.md#isolated-flutter-update-kit-pilot-macos) lives in `tool/update_pilot/`. Run `python3 tool/update_pilot/run.py` for the signed widget flow, or add `--native` to install an AOT delta, restore the edited tab after relaunch and test whole-app rollback with the external launcher. Use `--native-quit` for install on normal exit, `--native-fallback` to test recovery from a missing delta, `--release` to check offline rollback between AOT processes or `--delta` for an archive comparison. Run `--aot` separately for code-only trials and offline recovery in the original macOS executable (`aot.py`, `aot.dart.in`).
 
 
 

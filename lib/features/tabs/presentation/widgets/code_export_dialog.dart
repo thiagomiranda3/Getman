@@ -20,8 +20,14 @@ import 'package:getman/l10n/l10n.dart';
 /// substituted into URL / header values / auth / body, producing a runnable
 /// snippet. Unknown variables are left verbatim.
 class CodeExportDialog extends StatefulWidget {
-  const new({required this.config, this.vars = const {}, super.key});
+  const new({
+    required this.config,
+    this.vars = const {},
+    this.inheritedScripts = false,
+    super.key,
+  });
   final HttpRequestConfigEntity config;
+  final bool inheritedScripts;
 
   /// Active environment (+ collection) variables, exactly as the SEND path
   /// constructs them. Substituted at generate time so the output is runnable.
@@ -31,10 +37,15 @@ class CodeExportDialog extends StatefulWidget {
     BuildContext context,
     HttpRequestConfigEntity config, {
     Map<String, String> vars = const {},
+    bool inheritedScripts = false,
   }) {
     return showResponsiveDialog(
       context,
-      builder: (_) => CodeExportDialog(config: config, vars: vars),
+      builder: (_) => CodeExportDialog(
+        config: config,
+        vars: vars,
+        inheritedScripts: inheritedScripts,
+      ),
     );
   }
 
@@ -47,13 +58,18 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
 
   late FutureOr<String> _snippet = _generate();
 
-  FutureOr<String> _generate() =>
-      generateRequestSnippet(widget.config, _target, variables: widget.vars);
+  FutureOr<String> _generate() => generateRequestSnippet(
+    widget.config,
+    _target,
+    variables: widget.vars,
+    inheritedScripts: widget.inheritedScripts,
+  );
 
   @override
   void didUpdateWidget(CodeExportDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.config, widget.config) ||
+    if (oldWidget.inheritedScripts != widget.inheritedScripts ||
+        !identical(oldWidget.config, widget.config) ||
         !identical(oldWidget.vars, widget.vars)) {
       _snippet = _generate();
     }

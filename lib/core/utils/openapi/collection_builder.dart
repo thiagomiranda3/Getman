@@ -6,11 +6,14 @@
 // single "Imported" environment when the spec declares no servers).
 
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/query_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/body_type_utils.dart';
 import 'package:getman/core/utils/openapi/auth_mapper.dart';
+import 'package:getman/core/utils/openapi/example_redaction.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
+import 'package:getman/core/utils/openapi/operation_baseline.dart';
 import 'package:getman/core/utils/url_query_utils.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -21,6 +24,8 @@ const _uuid = Uuid();
 /// Builds a collection tree + environments from a [NormalizedApi].
 ImportResult buildImport(NormalizedApi api) {
   final warnings = <String>[];
+  final baselines = <String, String>{};
+  final rootId = _uuid.v4();
   final secretVars = <String>{};
 
   // Group operations into folders (tag, else first path segment).
@@ -39,6 +44,7 @@ ImportResult buildImport(NormalizedApi api) {
       isFolder: false,
       config: _config(op, auth),
     );
+    baselines[leaf.id] = operationBaseline(rootId, leaf, op);
     final group = op.tag ?? _firstSegment(op.path);
     folders.putIfAbsent(group, () => []).add(leaf);
   }
@@ -53,7 +59,7 @@ ImportResult buildImport(NormalizedApi api) {
   ];
 
   final root = CollectionNodeEntity(
-    id: _uuid.v4(),
+    id: rootId,
     name: api.title,
     children: folderNodes,
   );
@@ -61,6 +67,7 @@ ImportResult buildImport(NormalizedApi api) {
   final environments = _environments(api.servers, secretVars);
   return ImportResult(
     root: root,
+    baselines: baselines,
     environments: environments,
     warnings: warnings,
   );
@@ -74,12 +81,12 @@ HttpRequestConfigEntity _config(NormalizedOperation op, NormalizedAuth auth) {
   if (op.queryParams.isNotEmpty) {
     url = UrlQueryUtils.replaceQuery(url, [
       for (final q in op.queryParams)
-        QueryParamEntity(key: q.name, value: q.value),
+        QueryParamEntity(key: q.name, value: safeExample(q.name, q.value)),
     ]);
   }
 
   final headers = <String, String>{
-    for (final h in op.headerParams) h.name: h.value,
+    for (final h in op.headerParams) h.name: safeExample(h.name, h.value),
   };
   final body = op.body;
   if (body != null &&
@@ -96,9 +103,12 @@ HttpRequestConfigEntity _config(NormalizedOperation op, NormalizedAuth auth) {
     // Form/raw bodies with no declared content type still get the row the
     // body type implies, matching a hand-built request's HEADERS tab.
     headers: BodyTypeUtils.withDefaultContentType(headers, bodyType),
-    body: body?.raw ?? '',
+    body: safeJsonExample(body?.raw ?? ''),
     bodyType: bodyType,
-    formFields: body?.formFields ?? const [],
+    formFields: [
+      for (final f in body?.formFields ?? const <MultipartFieldEntity>[])
+        f.copyWith(value: safeExample(f.name, f.value)),
+    ],
     auth: auth.config.toMap(),
   );
 }
@@ -147,6 +157,10 @@ String _concreteBaseUrl(NormalizedServer server) {
   server.variables.forEach((name, value) {
     url = url.replaceAll('{$name}', value);
   });
+  final uri = Uri.tryParse(url);
+  if (uri != null && uri.userInfo.isNotEmpty) {
+    url = uri.replace(userInfo: '').toString();
+  }
   if (url.endsWith('/')) url = url.substring(0, url.length - 1);
   return url;
 }

@@ -19,6 +19,7 @@ class NamePromptDialog extends StatefulWidget {
     this.cancelLabel,
     this.allowEmpty = false,
     this.multiline = false,
+    this.obscureText = false,
   });
   final String title;
   final String? initialText;
@@ -33,6 +34,7 @@ class NamePromptDialog extends StatefulWidget {
 
   /// When true, the field grows to multiple lines (notes / descriptions).
   final bool multiline;
+  final bool obscureText;
 
   /// Convenience wrapper around [showDialog] that builds a [NamePromptDialog].
   static Future<void> show(
@@ -45,6 +47,7 @@ class NamePromptDialog extends StatefulWidget {
     String? cancelLabel,
     bool allowEmpty = false,
     bool multiline = false,
+    bool obscureText = false,
   }) {
     return showResponsiveDialog<void>(
       context,
@@ -56,6 +59,7 @@ class NamePromptDialog extends StatefulWidget {
         cancelLabel: cancelLabel,
         allowEmpty: allowEmpty,
         multiline: multiline,
+        obscureText: obscureText,
         onConfirm: onConfirm,
       ),
     );
@@ -97,6 +101,10 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
         key: const ValueKey('name_prompt_field'),
         controller: _controller,
         autofocus: true,
+        obscureText: widget.obscureText,
+        enableSuggestions: !widget.obscureText,
+        autocorrect: !widget.obscureText,
+        enableIMEPersonalizedLearning: !widget.obscureText,
         minLines: widget.multiline ? 3 : 1,
         maxLines: widget.multiline ? 6 : 1,
         keyboardType: widget.multiline ? TextInputType.multiline : null,

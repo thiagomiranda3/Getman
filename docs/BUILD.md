@@ -18,6 +18,28 @@ or set up a fresh machine.
 
 ## 1. Prerequisites
 
+### Rust
+
+Install a stable [Rust toolchain](https://rustup.rs/) with Cargo before running
+desktop builds or tests. Use the MSVC target on Windows. For a universal
+macOS build install both targets, including on Apple Silicon.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+```
+
+The Dart build hook builds `native/getman_core` offline and bundles the dynamic
+library. The crate has no third-party dependencies. Web builds use the checked-in
+WebAssembly file. When changing Rust, regenerate and test it from the repo root.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo test --locked --manifest-path native/getman_core/Cargo.toml
+cargo build --locked --manifest-path native/getman_core/Cargo.toml --release --target wasm32-unknown-unknown
+cp native/getman_core/target/wasm32-unknown-unknown/release/getman_core.wasm web/processing/
+node tool/performance/worker_test.mjs
+```
+
 ### Flutter (via FVM)
 
 Getman pins **Flutter `3.50.3`** in [`.fvmrc`](../.fvmrc). Use
@@ -97,6 +119,10 @@ Use `fvm flutter devices` to list what's available on your machine.
 Each command below builds an optimized release binary **for the OS you run it
 on**. Output locations match what the release workflow packages.
 
+Desktop builds use native QuickJS. Keep the Worker, WebAssembly module and
+emscripten license scoped to web in `pubspec.yaml`. Both runtimes load
+`assets/scripting/gm_bootstrap.js`.
+
 #### macOS
 
 Getman requires **macOS 12 (Monterey) or later**. All native plugins use
@@ -129,8 +155,18 @@ fvm flutter build macos --release
 ```
 
 - **Output:** `build/macos/Build/Products/Release/getman.app`
-- The release workflow packages the app in a DMG. For a local ZIP archive
-  that preserves symlinks, run
+- Only the Runner target enables `COPY_PHASE_STRIP` and
+  `DEPLOYMENT_POSTPROCESSING` in Release. Xcode strips debug symbols from
+  eligible embedded binaries before signing. Keep these settings off the
+  SwiftPM build targets to preserve the Intel link inputs described above.
+- To reproduce the release workflow, run `bash tool/package_macos.sh v0.0.0-dev`
+  after the universal build. It writes `getman-v0.0.0-dev-macos-arm64.dmg`
+  and `getman-v0.0.0-dev-macos-x86_64.dmg` under `build/macos/installers/`.
+  Each `ditto --arch` copy keeps the original signature for that architecture.
+  The script checks all Mach-O files (including nested helpers), verifies the
+  signatures and checks the ULMO (LZMA) disk images. The source app stays
+  universal for local use and the separate Sparkle workflow.
+- For a local ZIP archive that preserves symlinks, run
   ```sh
   ditto -c -k --sequesterRsrc --keepParent \
     build/macos/Build/Products/Release/getman.app getman-macos.zip

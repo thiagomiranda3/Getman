@@ -6,8 +6,8 @@ import 'dart:convert';
 
 import 'package:equatable/equatable.dart';
 
-/// The two namespaces offered by the request body editor.
-enum BodyCompletionKind { field, variable }
+/// The namespaces offered by the request body editor.
+enum BodyCompletionKind { field, variable, graphField }
 
 /// Immutable replacement plan; offsets use the editor's UTF-16 coordinates.
 class BodyCompletionTarget extends Equatable {
@@ -38,6 +38,7 @@ class BodyCompletionTarget extends Equatable {
   /// Exact replacement; callers retain all text outside this plan's range.
   String insertion(String name) => switch (kind) {
     BodyCompletionKind.field => '${jsonEncode(name)}${appendColon ? ': ' : ''}',
+    BodyCompletionKind.graphField => appendColon ? '$name: ' : name,
     BodyCompletionKind.variable => '{{$name}}',
   };
 

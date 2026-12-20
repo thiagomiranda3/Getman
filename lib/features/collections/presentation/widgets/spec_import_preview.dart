@@ -5,6 +5,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
+import 'package:getman/core/utils/openapi/spec_normalizer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -16,10 +17,12 @@ class SpecImportPreview extends StatelessWidget {
     required this.selected,
     required this.onToggleFolder,
     required this.onToggleLeaf,
+    this.diagnostics = const [],
     super.key,
   });
 
   final ImportResult result;
+  final List<SpecDiagnostic> diagnostics;
   final Set<String> selected;
   final void Function(CollectionNodeEntity folder, {required bool select})
   onToggleFolder;
@@ -43,6 +46,7 @@ class SpecImportPreview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        SpecDiagnostics(diagnostics),
         for (final child in result.root.children) ...[
           if (child.isFolder)
             _FolderRow(
@@ -93,6 +97,32 @@ class SpecImportPreview extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Same localized report for import, attachment and sync.
+class SpecDiagnostics extends StatelessWidget {
+  const new(this.items, {super.key});
+  final List<SpecDiagnostic> items;
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final s = context.l10n;
+    String label(SpecProblem p) => switch (p) {
+      SpecProblem.duplicateId => s.specReviewDuplicate,
+      SpecProblem.missingPointer => s.specReviewMissing,
+      SpecProblem.externalPointer => s.specReviewExternal,
+      SpecProblem.missingParam => s.specReviewParameter,
+      SpecProblem.truncated => s.specReviewLimit,
+    };
+    return Text(
+      [
+        for (final d in items.take(100))
+          '${label(d.problem)} · ${d.detail}\n${d.location}',
+        if (items.length > 100) s.specReviewLimit,
+      ].join('\n\n'),
+      style: TextStyle(color: context.appPalette.statusWarning),
     );
   }
 }

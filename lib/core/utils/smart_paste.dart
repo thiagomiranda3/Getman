@@ -16,6 +16,41 @@ class SmartPaste {
   final String text;
   final Map<String, String> values;
 
+  /// Assignment-only mode for explicit .env selection. No interpolation,
+  /// command substitution, multiline values or access to the shell.
+  static ({Map<String, String> values, Set<String> duplicates})?
+  parseAssignments(Iterable<String> lines) {
+    final values = <String, String>{};
+    final duplicates = <String>{};
+    final assignment = RegExp(r'^(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$');
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final match = assignment.firstMatch(line);
+      if (match == null) return null;
+      var value = match[2]!;
+      if (value.startsWith('"') || value.startsWith("'")) {
+        var end = 1;
+        for (; end < value.length; end++) {
+          if (value[end] == value[0]) break;
+          if (value[end] == r'\') end++;
+        }
+        if (end >= value.length) return null;
+        final tail = value.substring(end + 1).trimLeft();
+        if (tail.isNotEmpty && !tail.startsWith('#')) return null;
+        value = value.substring(1, end);
+      } else {
+        value = value.startsWith('#')
+            ? ''
+            : value.split(RegExp(r'\s+#')).first.trimRight();
+      }
+      final key = match[1]!;
+      if (values.containsKey(key)) duplicates.add(key);
+      values[key] = value;
+    }
+    return values.isEmpty ? null : (values: values, duplicates: duplicates);
+  }
+
   static SmartPaste? parse(String input) {
     final text = input.trim();
     if (text.isEmpty) return null;
@@ -76,24 +111,9 @@ class SmartPaste {
     if (lines.length > 1 ||
         text.startsWith('export ') ||
         (RegExp('^[A-Z_][A-Z_0-9]*=').hasMatch(text) && !text.contains('&'))) {
-      for (final line in lines) {
-        if (line.startsWith('#')) continue;
-        final m = RegExp(r'^(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$')
-            .firstMatch(line);
-        if (m == null) return null;
-        var value = m[2]!;
-        if (value.startsWith('"') || value.startsWith("'")) {
-          final end = value.lastIndexOf(value[0]);
-          if (end == 0) return null;
-          value = value.substring(1, end);
-        } else {
-          value = value.split(RegExp(r'\s+#')).first.trimRight();
-        }
-        fields[m[1]!] = value;
-      }
-      if (fields.isNotEmpty) {
-        return SmartPaste(PasteKind.environment, text, fields);
-      }
+      final assignments = parseAssignments(lines);
+      if (assignments == null) return null;
+      return SmartPaste(PasteKind.environment, text, assignments.values);
     }
     if (RegExp(r'^\??[^:/?&=\s#]+=').hasMatch(text)) {
       return SmartPaste(

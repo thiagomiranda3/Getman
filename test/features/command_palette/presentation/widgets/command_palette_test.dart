@@ -123,12 +123,10 @@ void main() {
   testWidgets('typing filters the list', (tester) async {
     await pump(tester);
     await tester.enterText(find.byType(TextField), 'login');
-    // Search is debounced (~220ms) — advance past the window so the query
-    // lands.
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pumpAndSettle();
-    expect(find.text('Login'), findsOneWidget);
+    await tester.pump();
+    expect(find.text('Login').hitTestable(), findsOneWidget);
     expect(find.text('Production'), findsNothing);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Enter submits the top match without waiting for the debounce', (
@@ -140,6 +138,44 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets('a stale background search cannot replace a newer action query', (
+    tester,
+  ) async {
+    when(() => history.state).thenReturn(
+      HistoryState(
+        history: [
+          for (var i = 0; i < 2100; i++)
+            HttpRequestConfigEntity(
+              id: 'h$i',
+              url: 'https://test.dev/needle/$i',
+            ),
+        ],
+      ),
+    );
+    await pump(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'needle');
+    await tester.pump(const Duration(milliseconds: 41));
+    await tester.enterText(field, '>new tab');
+    await tester.pump();
+    expect(find.byIcon(Icons.add).hitTestable(), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 80)),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.add).hitTestable(), findsOneWidget);
+    await tester.enterText(field, 'login');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    for (var i = 0; i < 100 && find.text('Login').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('moving the highlight preserves the result tiles', (

@@ -31,10 +31,12 @@ class RequestVariableResolver {
         ? (variables: const <String, String>{}, secretKeys: const <String>{})
         : CollectionsTreeHelper.collectVariables(collections, collectionNodeId);
     return ScriptVariableSnapshot(
+      folders: CollectionsTreeHelper.folderChain(collections, collectionNodeId),
       environmentId: environment?.id,
-      environmentVariables: environment?.variables ?? const {},
+      restricted: environment?.restricted ?? const {},
+      environmentVariables: environment?.previewVariables ?? const {},
       collectionVariables: collection.variables,
-      secretKeys: {...collection.secretKeys, ...?environment?.secretKeys},
+      secretKeys: {...collection.secretKeys, ...?environment?.maskedKeys},
     );
   }
 

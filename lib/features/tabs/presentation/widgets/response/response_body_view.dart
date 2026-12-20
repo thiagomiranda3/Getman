@@ -38,6 +38,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
@@ -123,6 +124,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   // rebuilds (a fresh decode would reset the tree's expansion state). Null +
   // false when the body isn't a JSON object/array or is in large mode.
   Object? _decoded;
+  String? _treeSource;
   bool _treeAvailable = false;
 
   // True while a background (or inline) decode for the tree is in flight.
@@ -252,7 +254,12 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _pendingCopyBody = null;
       return;
     }
-    widget.responseController.text = text;
+    await replaceCodeText(
+      widget.responseController,
+      text,
+      isCurrent: () => mounted && syncId == _pendingSyncId,
+    );
+    if (!mounted || syncId != _pendingSyncId) return;
     _pendingCopyBody = null;
     // Tree decode is now LAZY (see _decodeForTree): enable TREE optimistically
     // from a cheap shape probe; the real (possibly off-isolate) decode happens
@@ -267,6 +274,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _highlightingOptedIn = false;
       _findActive = false;
       _decoded = null;
+      _treeSource = null;
       _treeDecoding = false;
       _treeAvailable = treeMaybe;
       if (_mode == _BodyMode.tree && !treeMaybe) _mode = _BodyMode.pretty;
@@ -314,6 +322,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _treeDecoding = false;
       if (treeOk) {
         _decoded = decoded;
+        _treeSource = body;
       } else {
         _treeAvailable = false;
         if (_mode == _BodyMode.tree) _mode = _BodyMode.pretty;
@@ -325,6 +334,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   /// Resets tree state (large mode has no tree). Call inside a setState.
   void _clearTreeState() {
     _decoded = null;
+    _treeSource = null;
     _treeAvailable = false;
     _treeDecoding = false;
     if (_mode == _BodyMode.tree) _mode = _BodyMode.pretty;
@@ -360,7 +370,14 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     final prettified = await JsonUtils.prettify(body);
     if (!mounted || syncId != _pendingSyncId) return;
     final useEditor = canHighlightBody(prettified.length);
-    if (useEditor) widget.responseController.text = prettified;
+    if (useEditor) {
+      await replaceCodeText(
+        widget.responseController,
+        prettified,
+        isCurrent: () => mounted && syncId == _pendingSyncId,
+      );
+      if (!mounted || syncId != _pendingSyncId) return;
+    }
     setState(() {
       _formatting = false;
       _highlightingOptedIn = useEditor;
@@ -470,6 +487,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
               ? (_decoded != null
                     ? JsonTreeView(
                         data: _decoded,
+                        source: _treeSource,
                         filterFocusNode: _treeFilterFocusNode,
                       )
                     : const Center(child: CircularProgressIndicator()))

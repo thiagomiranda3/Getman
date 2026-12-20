@@ -2,6 +2,9 @@
 // SettingsEntity field-for-field; copyWith uses an `_unchanged` sentinel so
 // nullable fields (e.g. activeEnvironmentId) can be explicitly cleared.
 
+import 'dart:convert';
+
+import 'package:getman/core/domain/entities/client_certificate.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:hive_ce/hive.dart';
@@ -31,6 +34,7 @@ class SettingsModel extends HiveObject {
     this.maxRedirects = 5,
     this.verifySsl = true,
     this.proxyUrl,
+    this.clientCertificates = const [],
     this.clientCertPath,
     this.clientKeyPath,
     this.clientCertPassphrase,
@@ -65,6 +69,9 @@ class SettingsModel extends HiveObject {
     maxRedirects: json['maxRedirects'] as int? ?? 5,
     verifySsl: json['verifySsl'] as bool? ?? true,
     proxyUrl: json['proxyUrl'] as String?,
+    clientCertificates: List<String>.from(
+      json['clientCertificates'] as List? ?? const [],
+    ),
     clientCertPath: json['clientCertPath'] as String?,
     clientKeyPath: json['clientKeyPath'] as String?,
     clientCertPassphrase: json['clientCertPassphrase'] as String?,
@@ -99,6 +106,15 @@ class SettingsModel extends HiveObject {
     maxRedirects: entity.maxRedirects,
     verifySsl: entity.verifySsl,
     proxyUrl: entity.proxyUrl,
+    clientCertificates: [
+      for (final cert in entity.clientCertificates)
+        jsonEncode([
+          cert.authority,
+          cert.certificate,
+          cert.privateKey,
+          cert.passphrase,
+        ]),
+    ],
     clientCertPath: entity.clientCertPath,
     clientKeyPath: entity.clientKeyPath,
     clientCertPassphrase: entity.clientCertPassphrase,
@@ -172,6 +188,9 @@ class SettingsModel extends HiveObject {
   @HiveField(18, defaultValue: 5)
   int maxRedirects;
 
+  @HiveField(32, defaultValue: <String>[])
+  List<String> clientCertificates;
+
   @HiveField(19)
   String? clientCertPath;
 
@@ -225,6 +244,7 @@ class SettingsModel extends HiveObject {
     int? maxRedirects,
     bool? verifySsl,
     Object? proxyUrl = _unchanged,
+    List<String>? clientCertificates,
     Object? clientCertPath = _unchanged,
     Object? clientKeyPath = _unchanged,
     Object? clientCertPassphrase = _unchanged,
@@ -263,6 +283,7 @@ class SettingsModel extends HiveObject {
       proxyUrl: identical(proxyUrl, _unchanged)
           ? this.proxyUrl
           : proxyUrl as String?,
+      clientCertificates: clientCertificates ?? this.clientCertificates,
       clientCertPath: identical(clientCertPath, _unchanged)
           ? this.clientCertPath
           : clientCertPath as String?,
@@ -317,6 +338,7 @@ class SettingsModel extends HiveObject {
     'maxRedirects': maxRedirects,
     'verifySsl': verifySsl,
     'proxyUrl': proxyUrl,
+    'clientCertificates': clientCertificates,
     'clientCertPath': clientCertPath,
     'clientKeyPath': clientKeyPath,
     'clientCertPassphrase': clientCertPassphrase,
@@ -350,6 +372,17 @@ class SettingsModel extends HiveObject {
     maxRedirects: maxRedirects,
     verifySsl: verifySsl,
     proxyUrl: proxyUrl,
+    clientCertificates: clientCertificates
+        .map((row) {
+          final data = jsonDecode(row) as List;
+          return ClientCertificate(
+            authority: data[0] as String,
+            certificate: data[1] as String,
+            privateKey: data[2] as String,
+            passphrase: data[3] as String?,
+          );
+        })
+        .toList(growable: false),
     clientCertPath: clientCertPath,
     clientKeyPath: clientKeyPath,
     clientCertPassphrase: clientCertPassphrase,

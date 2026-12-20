@@ -10,9 +10,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/logic/credential_review.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/review_event.dart';
 import 'package:getman/features/collections/presentation/bloc/review_state.dart';
+import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/review_changes_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -78,6 +81,25 @@ class _ReviewChangesButtonState extends State<ReviewChangesButton> {
         builder: (context, settingsState) {
           final root = settingsState.settings.workspacePath;
           final connected = root != null && root.isNotEmpty;
+          final collections = context.read<CollectionsBloc?>();
+          if (connected &&
+              collections != null &&
+              context.select<CollectionsBloc, bool>(
+                (bloc) =>
+                    CredentialReview.scan(bloc.state.collections).isNotEmpty,
+              )) {
+            return IconButton(
+              key: const ValueKey('review_changes_button'),
+              tooltip: context.l10n.credentialTitle,
+              icon: Icon(
+                Icons.lock_outline,
+                size: context.appLayout.iconSize,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () =>
+                  reviewCredentials(context, collections.state.collections),
+            );
+          }
           return BlocBuilder<ReviewBloc, ReviewState>(
             buildWhen: (p, n) => p.entries.length != n.entries.length,
             builder: (context, review) {

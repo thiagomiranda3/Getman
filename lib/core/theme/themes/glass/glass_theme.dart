@@ -1,6 +1,7 @@
 // Builds the Liquid Glass ThemeData (see the function doc below); attaches
 // Getman's eight theme extensions via ThemeData.copyWith.
 
+import 'package:flutter/foundation.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_components.dart';
 import 'package:getman/core/theme/themes/glass/glass_decorations.dart';
@@ -10,13 +11,8 @@ import 'package:getman/core/theme/themes/shared/subtle_press.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Apple "Liquid Glass" theme. Translucent frosted panels (real backdrop blur),
-/// generous rounding, hairline highlight edges, Apple-blue accent. Light =
-/// "Clear", dark = "Smoked". The Scaffold is transparent so [GlassWallpaper]
-/// (installed via scaffoldBackground) is the visible background.
-///
-/// When [reduceEffects] is true: no backdrop blur (frost stays identity), a
-/// static wallpaper, and instant (non-animated) presses.
+/// Regular Liquid Glass for navigation and overlays. Documents have a
+/// separate, solid neutral canvas in both appearances.
 ThemeData glassTheme(
   Brightness brightness, {
   bool isCompact = false,
@@ -35,16 +31,39 @@ ThemeData glassTheme(
       ? GlassPalette.codeBackgroundDark
       : GlassPalette.codeBackgroundLight;
 
-  final layout = isCompact ? AppLayout.compact : AppLayout.normal;
-  const shape = AppShape(
-    panelRadius: 20,
-    buttonRadius: 14,
-    inputRadius: 14,
-    dialogRadius: 24,
-    sheetRadius: 28,
+  final layout = (isCompact ? AppLayout.compact : AppLayout.normal).copyWith(
+    pagePadding: isCompact ? 10 : 16,
+    sectionSpacing: isCompact ? 6 : 10,
+    cardOffset: 0,
+    borderThin: .75,
+    borderThick: 1,
+    borderHeavy: 1.5,
+    badgePaddingHorizontal: isCompact ? 5 : 7,
+    buttonPaddingHorizontal: isCompact ? 12 : 18,
+    buttonPaddingVertical: isCompact ? 7 : 10,
+    inputPadding: isCompact ? 10 : 12,
+    iconSize: isCompact ? 18 : 20,
+    addIconSize: isCompact ? 18 : 20,
+    tabBarHeight: isCompact ? 46 : 54,
+    tabFontSize: isCompact ? 11 : 12,
+    headerFontSize: isCompact ? 16 : 19,
+    headerPaddingVertical: isCompact ? 8 : 12,
+    splitterLineSize: 2,
+    splitterGrabSize: 28,
   );
-
-  final inter = GoogleFonts.interTextTheme();
+  final shape = AppShape(
+    panelRadius: isCompact ? 12 : 16,
+    buttonRadius: isCompact ? 9 : 12,
+    inputRadius: isCompact ? 8 : 10,
+    dialogRadius: 28,
+    sheetRadius: isCompact ? 20 : 25,
+  );
+  final native =
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+  final inter = native
+      ? ThemeData(brightness: brightness).textTheme
+      : GoogleFonts.interTextTheme();
   final baseTextTheme = inter
       .apply(bodyColor: text, displayColor: text)
       .copyWith(
@@ -75,36 +94,40 @@ ThemeData glassTheme(
     bodyWeight: FontWeight.w400,
   );
 
+  final methods = isDark ? GlassPalette.darkMethods : GlassPalette.methodColors;
+  final success = methods['GET']!;
+  final warning = methods['PUT']!;
+  final failure = methods['DELETE']!;
   final palette = AppPalette(
-    methodColors: GlassPalette.methodColors,
+    methodColors: methods,
     methodFallback: GlassPalette.methodFallback,
-    statusSuccess: GlassPalette.statusSuccess,
-    statusWarning: GlassPalette.statusWarning,
-    statusError: GlassPalette.statusError,
-    statusAccentSuccess: GlassPalette.statusSuccess,
-    statusAccentWarning: GlassPalette.statusWarning,
-    statusAccentError: GlassPalette.statusError,
+    statusSuccess: success,
+    statusWarning: warning,
+    statusError: failure,
+    statusAccentSuccess: success,
+    statusAccentWarning: warning,
+    statusAccentError: failure,
     codeBackground: codeBackground,
-    variableResolved: GlassPalette.variableResolved,
-    variableUnresolved: GlassPalette.variableUnresolved,
+    variableResolved: success,
+    variableUnresolved: failure,
     selectorActive: accent,
     findMatchHighlight: accent.withValues(alpha: 0.3),
     findMatchActiveHighlight: accent.withValues(alpha: 0.65),
-    diffAddedForeground: GlassPalette.statusSuccess,
-    diffAddedBackground: GlassPalette.statusSuccess.withValues(alpha: 0.16),
-    diffRemovedForeground: GlassPalette.statusError,
-    diffRemovedBackground: GlassPalette.statusError.withValues(alpha: 0.16),
+    diffAddedForeground: success,
+    diffAddedBackground: success.withValues(alpha: 0.16),
+    diffRemovedForeground: failure,
+    diffRemovedBackground: failure.withValues(alpha: 0.16),
   );
 
+  final actionBlue = isDark ? const Color(0xFF006CE1) : accent;
   final onAccent = palette.onColor(accent);
 
-  // Full effects add real frost + an animated wallpaper + animated press;
-  // reduced effects keep the identity frost (default), a static wallpaper, and
-  // an instant press. Build the shared decoration once, then layer frost on.
   final decoration = AppDecoration(
     panelBox: glassPanelBox,
     tabShape: glassTabShape,
-    brandedTabIndicator: glassBrandedTabIndicator,
+    useTabBarTheme: true,
+    navigationSurface: (context, role, child) =>
+        glassNavigation(context, role, child, reduced: reduceEffects),
     wrapInteractive: ({required child, onTap, scaleDown}) => SubtlePress(
       animate: !reduceEffects,
       onTap: onTap,
@@ -127,13 +150,26 @@ ThemeData glassTheme(
     brightness: brightness,
     primaryColor: accent,
     // Transparent so GlassWallpaper (scaffoldBackground) is the visible base
-    // and panels frost over it.
+    // behind the floating navigation.
     scaffoldBackgroundColor: Colors.transparent,
+    drawerTheme: DrawerThemeData(
+      backgroundColor: reduceEffects ? panel : Colors.transparent,
+      elevation: 0,
+    ),
     canvasColor: panel,
     cardColor: panel,
     dividerColor: border,
     hoverColor: accent.withValues(alpha: 0.1),
-    splashColor: accent.withValues(alpha: 0.2),
+    splashFactory: NoSplash.splashFactory,
+    highlightColor: accent.withValues(alpha: .08),
+    iconTheme: IconThemeData(color: text, size: layout.iconSize),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        foregroundColor: text,
+        hoverColor: text.withValues(alpha: .08),
+        highlightColor: accent.withValues(alpha: .15),
+      ),
+    ),
     colorScheme:
         (isDark
                 ? ColorScheme.dark(primary: accent, secondary: accent)
@@ -143,6 +179,12 @@ ThemeData glassTheme(
               onSecondary: onAccent,
               surface: panel,
               onSurface: text,
+              onSurfaceVariant: textSoft,
+              outline: border,
+              outlineVariant: border,
+              surfaceTint: Colors.transparent,
+              error: failure,
+              onError: palette.onColor(failure),
             ),
     textTheme: baseTextTheme,
     appBarTheme: AppBarTheme(
@@ -157,32 +199,20 @@ ThemeData glassTheme(
     ),
     tabBarTheme: TabBarThemeData(
       dividerColor: Colors.transparent,
-      labelColor: onAccent,
+      labelColor: text,
       unselectedLabelColor: textSoft,
       indicatorSize: TabBarIndicatorSize.tab,
-      // Specular gradient lozenge (matches BrandedTabBar's glass indicator) so
-      // any bare TabBar stays consistent with the panel tab strips. Top-rounded
-      // only — the indicator sits flush on the tab content below it.
-      indicator: BoxDecoration(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(shape.buttonRadius),
-        ),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.alphaBlend(Colors.white.withValues(alpha: 0.32), accent),
-            accent.withValues(alpha: 0.94),
-            Color.alphaBlend(Colors.black.withValues(alpha: 0.10), accent),
-          ],
-          stops: const [0, 0.5, 1],
-        ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: isDark ? 0.30 : 0.55),
-          width: layout.borderThin,
-        ),
+      indicator: glassSegment(isDark, shape),
+      labelStyle: TextStyle(
+        fontWeight: FontWeight.w600,
+        fontSize: layout.fontSizeNormal,
+        letterSpacing: -.1,
       ),
-      labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+      unselectedLabelStyle: TextStyle(
+        fontWeight: FontWeight.w500,
+        fontSize: layout.fontSizeNormal,
+        letterSpacing: -.1,
+      ),
     ),
     // Use contrasting ink on the accent track and surface ink when off.
     switchTheme: SwitchThemeData(
@@ -203,17 +233,18 @@ ThemeData glassTheme(
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: accent,
-        foregroundColor: onAccent,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(shape.buttonRadius),
+        backgroundColor: actionBlue,
+        foregroundColor: palette.onColor(actionBlue),
+        elevation: 1,
+        shadowColor: actionBlue.withValues(alpha: .45),
+        shape: const StadiumBorder(
+          side: BorderSide(color: Color(0x40FFFFFF), width: .75),
         ),
         padding: EdgeInsets.symmetric(
           horizontal: layout.buttonPaddingHorizontal,
           vertical: layout.buttonPaddingVertical,
         ),
-        textStyle: TextStyle(
+        textStyle: baseTextTheme.labelLarge?.copyWith(
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w700,
         ),
@@ -230,7 +261,7 @@ ThemeData glassTheme(
           horizontal: layout.buttonPaddingHorizontal,
           vertical: layout.buttonPaddingVertical,
         ),
-        textStyle: TextStyle(
+        textStyle: baseTextTheme.labelLarge?.copyWith(
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w600,
         ),
@@ -239,7 +270,7 @@ ThemeData glassTheme(
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: accent,
-        textStyle: TextStyle(
+        textStyle: baseTextTheme.labelLarge?.copyWith(
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w600,
         ),
@@ -247,7 +278,7 @@ ThemeData glassTheme(
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: panel,
+      fillColor: text.withValues(alpha: isDark ? .075 : .05),
       border: OutlineInputBorder(
         borderSide: BorderSide(color: border, width: layout.borderThin),
         borderRadius: BorderRadius.circular(shape.inputRadius),
@@ -261,10 +292,10 @@ ThemeData glassTheme(
         borderRadius: BorderRadius.circular(shape.inputRadius),
       ),
       labelStyle: TextStyle(color: textSoft, fontWeight: FontWeight.w600),
-      hintStyle: TextStyle(color: textSoft.withValues(alpha: 0.7)),
+      hintStyle: TextStyle(color: textSoft),
       contentPadding: EdgeInsets.symmetric(
         horizontal: layout.inputPadding,
-        vertical: layout.inputPadding,
+        vertical: layout.inputPaddingVertical,
       ),
     ),
     cardTheme: CardThemeData(
@@ -277,6 +308,7 @@ ThemeData glassTheme(
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: dialogBg,
+      barrierColor: Colors.black.withValues(alpha: isDark ? .28 : .18),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(shape.dialogRadius),
         side: BorderSide(color: border, width: layout.borderThin),
@@ -289,10 +321,12 @@ ThemeData glassTheme(
       contentTextStyle: TextStyle(color: text, fontSize: layout.fontSizeTitle),
     ),
     listTileTheme: ListTileThemeData(
-      selectedTileColor: accent,
-      selectedColor: onAccent,
-      titleTextStyle: TextStyle(fontWeight: FontWeight.w600, color: text),
-      subtitleTextStyle: TextStyle(color: textSoft),
+      selectedTileColor: accent.withValues(alpha: .13),
+      selectedColor: text,
+      titleTextStyle: baseTextTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+      subtitleTextStyle: baseTextTheme.bodySmall?.copyWith(color: textSoft),
     ),
   );
 

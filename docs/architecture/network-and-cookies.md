@@ -10,6 +10,18 @@ records the outgoing hop with OAuth masking. `_ResponseReader` in
 `response_reader.dart` handles stream limits, decoding, timing and metadata
 for the final response.
 
+## Large uploads
+
+The redirect chain encodes strings of at least 64 Ki characters once in
+a desktop isolate or via TextEncoder in a Web Worker. The Worker also
+decodes large textual responses. Latin-1 preserves each byte as one code
+unit, matching Dart even for the C1 range. The redirect chain sends encoded
+text and binary buffers of at least 64 KiB as a fresh
+stream of 64 KiB views per hop. This bypasses Dio's eager 1 KiB chunk copies.
+Content-Length counts encoded bytes, the inspector can read the original
+text or binary size, and a bodyless redirect clears the buffer. Cancellation
+is checked on both sides of background encoding.
+
 ## Timing waterfall
 
 NetworkService records cumulative stopwatch microseconds after each redirect
@@ -18,6 +30,17 @@ The duration control opens the same waterfall on both response layouts.
 Connection setup, upload and server wait share the headers interval. Dio
 does not expose individual DNS, TCP or TLS measurements here. Decoding
 after the stopwatch stops is excluded. Missing measurements hide the chart.
+
+## Restricted HTTP sends
+
+`NetworkService.buildDio` and `applyConfig` record the TLS verification
+setting of the configured client. `_RedirectChain.send` checks the current URL
+on every hop against `NetworkCancelHandle.secretDestinations` before issuing
+a guarded request. Only exact HTTPS origins with the effective port qualify.
+The web adapter, clients with unknown or disabled verification, userinfo and
+explicit Host overrides fail closed. These rules do not affect ordinary
+requests. Certificate selection remains independent. See
+[variable dispatch](environments-and-chaining.md#explicit-transformations-and-destination-restrictions).
 
 ## Manual redirect loop
 
@@ -87,7 +110,19 @@ tears down its live WebSocket/SSE/MCP session via
 `McpTabsClosed` — without it a closed tab's socket stayed open (and
 streaming into bloc state) until app exit.
 
-mTLS is the client-certificate trio `clientCertPath` / `clientKeyPath` / `clientCertPassphrase` on `SettingsEntity`/`NetworkConfig`. Cert config is **plain-string data** — never a `dart:io` `SecurityContext`, which is built only inside `dio_adapter_config_io.dart` (guarded with a try/catch fallback; the web stub ignores it). A cert that fails to load (moved file, wrong passphrase) falls back to a cert-less client but is **never silent**: the load is eager (at configure time, not first request), it records the top-level `lastCertificateError` (re-exported through `dio_adapter_config.dart`; always null on web), and `configureHttpAdapter`/`buildConfiguredHttpClient` accept an optional `onCertificateError` callback — UI wiring for the signal is still open. Proxy config lives on `NetworkConfig` and is applied the same way.
+The PEM certificate, key and optional passphrase fields are a local draft.
+**Assign host** moves the draft into `clientCertificates`. Existing installations
+keep their file choices and must assign a host before using mTLS. The identity
+matches only HTTPS and WSS at that exact host and port (443 if omitted).
+Changing the bindings replaces the adapter and closes old connection pools.
+
+`_DestinationAdapter` in `dio_adapter_config_io.dart` selects a separate pool
+per identity or the certificate-free pool. Each HTTP hop selects again.
+For a matching destination the first connection must load the PEM files
+successfully before dialing. Automatic redirects are disabled when bindings
+exist to prevent a shared TLS context from following to an unrelated origin.
+Only NetworkService follows redirects manually. SSE, MCP and WebSocket upgrade
+calls must use their final URL. The web build leaves TLS to the browser.
 
 All network settings reach the live Dio via `NetworkSettingsListener.listenWhen` (`lib/features/settings/presentation/widgets/network_settings_listener.dart`), which calls `NetworkService.applyConfig` **and** `RealtimeService.applyConfig` on settings changes.
 

@@ -8,14 +8,18 @@ import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/backup_codec.dart';
+import 'package:getman/core/storage/box_size_stub.dart'
+    if (dart.library.io) 'package:getman/core/storage/box_size_io.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/collections/data/datasources/collections_local_data_source.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/data/repositories/collections_repository_impl.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/cookies/data/hive_cookie_persistence.dart';
 import 'package:getman/features/cookies/data/models/stored_cookie_model.dart';
 import 'package:getman/features/environments/data/datasources/environments_local_data_source.dart';
@@ -28,20 +32,33 @@ import 'package:getman/features/history/data/repositories/history_repository_imp
 import 'package:getman/features/scripting/data/repositories/script_trust_repository_impl.dart';
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/tabs/data/datasources/tabs_local_data_source.dart';
 import 'package:getman/features/tabs/data/models/panel_model.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:getman/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart';
+import 'package:getman/features/tabs/data/repositories/editor_library_impl.dart';
 import 'package:getman/features/tabs/data/repositories/hive_tabs_persistence.dart';
 import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:hive_ce/hive.dart';
 
 class StorageBackend {
+  new({this.vaultKey});
+  final List<int>? vaultKey;
   final List<Box<dynamic>> _boxes = [];
+  Future<void>? _session;
+
+  Future<void> _openSession() async {
+    await Future.wait<Box<dynamic>>([
+      _open<HttpRequestTabModel>(HiveBoxes.tabs),
+      _open<PanelModel>(HiveBoxes.panels),
+    ]);
+  }
 
   Future<Box<T>> _open<T>(String name) async {
-    final box = await Hive.openBox<T>(name);
+    final box = await openLocalBox<T>(name, vaultKey);
     _boxes.add(box);
     return box;
   }
@@ -76,21 +93,55 @@ class StorageBackend {
     HiveBoxes.scriptTrust,
   ];
 
+  Future<List<StorageEntry>> _inspect() async {
+    await _session;
+    // Existing lazy stores have to be opened to count their records. Avoid
+    // creating a journal or trust store just to display zero.
+    if (!Hive.isBoxOpen(HiveBoxes.requestJournal) &&
+        await Hive.boxExists(HiveBoxes.requestJournal)) {
+      await _open<dynamic>(HiveBoxes.requestJournal);
+    }
+    if (!Hive.isBoxOpen(HiveBoxes.scriptTrust) &&
+        await Hive.boxExists(HiveBoxes.scriptTrust)) {
+      await _open<String>(HiveBoxes.scriptTrust);
+    }
+    const categories = {
+      HiveBoxes.environments: StorageCategory.environments,
+      HiveBoxes.collections: StorageCategory.collections,
+      HiveBoxes.tabsMeta: StorageCategory.tabsMeta,
+      HiveBoxes.tabs: StorageCategory.tabs,
+      HiveBoxes.panels: StorageCategory.panels,
+      HiveBoxes.requestJournal: StorageCategory.requestJournal,
+      HiveBoxes.history: StorageCategory.history,
+      HiveBoxes.cookies: StorageCategory.cookies,
+      HiveBoxes.bodyFieldDictionary: StorageCategory.bodyFieldDictionary,
+      HiveBoxes.scriptTrust: StorageCategory.scriptTrust,
+    };
+    final boxes = {for (final box in _boxes) logicalName(box.name): box};
+    return [
+      for (final entry in categories.entries)
+        (
+          category: entry.value,
+          records: boxes[entry.key]?.length ?? 0,
+          protected: boxes[entry.key]?.name.startsWith('vault_') ?? false,
+          bytes: await boxSize(boxes[entry.key]?.path),
+        ),
+    ];
+  }
+
   Future<void> open() async {
     registerHiveAdapters();
     try {
-      await Future.wait<Box<dynamic>>([
+      final boot = Future.wait<Box<dynamic>>([
         _open<EnvironmentModel>(HiveBoxes.environments),
         _open<HttpRequestConfig>(HiveBoxes.history),
-        _open<HttpRequestTabModel>(HiveBoxes.tabs),
         _open(HiveBoxes.tabsMeta),
-        _open(HiveBoxes.requestJournal),
         _open<CollectionNode>(HiveBoxes.collections),
         _open<StoredCookieModel>(HiveBoxes.cookies),
-        _open<PanelModel>(HiveBoxes.panels),
         _open<int>(HiveBoxes.bodyFieldDictionary),
-        _open<String>(HiveBoxes.scriptTrust),
       ]);
+      _session = _openSession()..ignore();
+      await boot;
       await EnvironmentsLocalDataSourceImpl.migrateLegacyKeysIfNeeded();
       await CollectionsLocalDataSourceImpl.migrateLegacyKeysIfNeeded();
       await HiveCookiePersistence.migrateLegacyKeysIfNeeded();
@@ -100,7 +151,56 @@ class StorageBackend {
     }
   }
 
+  // Commands are serialized by both connection implementations. Open these
+  // stores only when needed and retry a failed open on the next call.
+  Future<void> _prepare(StorageOperation operation) async {
+    if (const {
+      StorageOperation.tabsGet,
+      StorageOperation.tabsSave,
+      StorageOperation.tabPut,
+      StorageOperation.tabsDelete,
+      StorageOperation.panelsGet,
+      StorageOperation.panelPut,
+      StorageOperation.panelsDelete,
+      StorageOperation.backupExport,
+      StorageOperation.backupApply,
+      StorageOperation.flush,
+    }.contains(operation)) {
+      await _session;
+    }
+    if (const {
+          StorageOperation.revisions,
+          StorageOperation.checkpoint,
+          StorageOperation.clearRevisions,
+          StorageOperation.baseline,
+          StorageOperation.setBaseline,
+          StorageOperation.backupExport,
+          StorageOperation.backupApply,
+        }.contains(operation) &&
+        !Hive.isBoxOpen(HiveBoxes.requestJournal)) {
+      await _open<dynamic>(HiveBoxes.requestJournal);
+    }
+    if ((operation == StorageOperation.trustCheck ||
+            operation == StorageOperation.trustSave ||
+            operation == StorageOperation.backupApply) &&
+        !Hive.isBoxOpen(HiveBoxes.scriptTrust)) {
+      await _open<String>(HiveBoxes.scriptTrust);
+    }
+  }
+
+  Future<void> _flush() async {
+    for (final box in _boxes) {
+      await box.flush();
+    }
+  }
+
   Future<void> close() async {
+    // Await partial opens too so close cannot leak a lock on a failed launch.
+    try {
+      await _session;
+    } on Object {
+      // Session reads already report this error. Close all successful opens.
+    }
     for (final box in _boxes) {
       if (box.isOpen) await box.close();
     }
@@ -114,7 +214,10 @@ class StorageBackend {
   };
 
   Future<Object?> invoke(StorageOperation operation, Object? args) async {
+    await _prepare(operation);
     switch (operation) {
+      case StorageOperation.inspect:
+        return await _inspect();
       case StorageOperation.backupExport:
         return BackupCodec.snapshot(_boxes, args! as SettingsEntity);
       case StorageOperation.backupValidate:
@@ -122,20 +225,25 @@ class StorageBackend {
         return null;
       case StorageOperation.collectionLibraryGet:
         return BackupCodec.decodeLibrary(
-          Hive.box<dynamic>(HiveBoxes.tabsMeta).get(BackupCodec.collectionKey)
+          localBox<dynamic>(HiveBoxes.tabsMeta).get(BackupCodec.collectionKey)
               as String?,
         );
       case StorageOperation.collectionLibraryPut:
-        await Hive.box<dynamic>(HiveBoxes.tabsMeta).put(
+        await localBox<dynamic>(HiveBoxes.tabsMeta).put(
           BackupCodec.collectionKey,
           BackupCodec.encodeLibrary(args! as CollectionLibrary),
         );
         return null;
       case StorageOperation.libraryGet:
-        return Hive.box<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1');
+        return EditorLibraryCodec.decode(
+          localBox<dynamic>(HiveBoxes.tabsMeta).get('editor_library_v1')
+              as String?,
+        );
       case StorageOperation.libraryPut:
-        await Hive.box<dynamic>(HiveBoxes.tabsMeta)
-            .put('editor_library_v1', args! as String);
+        await localBox<dynamic>(HiveBoxes.tabsMeta).put(
+          'editor_library_v1',
+          EditorLibraryCodec.encode(args! as EditorLibrary),
+        );
         return null;
       case StorageOperation.backupApply:
         return await BackupCodec.read(args! as Uint8List, apply: true);
@@ -194,7 +302,7 @@ class StorageBackend {
         );
         return null;
       case StorageOperation.collectionsGet:
-        return await collections.getCollections();
+        return CollectionsTreeHelper.sort(await collections.getCollections());
       case StorageOperation.collectionsSave:
         await collections.saveCollections(args! as List<CollectionNodeEntity>);
         return null;
@@ -268,10 +376,11 @@ class StorageBackend {
           (args as (String, RequestScripts)).$2,
         );
         return null;
+      case StorageOperation.sessionReady:
+        await _session;
+        return null;
       case StorageOperation.flush:
-        for (final box in _boxes) {
-          await box.flush();
-        }
+        await _flush();
         return null;
       case StorageOperation.close:
         await close();

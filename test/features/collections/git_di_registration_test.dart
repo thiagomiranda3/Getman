@@ -10,10 +10,15 @@ void main() {
   test('git service, review service, and ReviewBloc are registered', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final tmp = await Directory.systemTemp.createTemp('getman_di');
+    addTearDown(() async {
+      await di.reset();
+      await tmp.delete(recursive: true);
+    });
     await di.init(storageDirectoryOverride: tmp.path);
     expect(di.sl.isRegistered<GitService>(), isTrue);
     expect(di.sl.isRegistered<ReviewService>(), isTrue);
-    expect(di.sl<ReviewBloc>(), isA<ReviewBloc>());
-    await tmp.delete(recursive: true);
+    final review = di.sl<ReviewBloc>();
+    addTearDown(review.close);
+    expect(review, isA<ReviewBloc>());
   });
 }

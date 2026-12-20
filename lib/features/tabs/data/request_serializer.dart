@@ -29,11 +29,8 @@ class RequestSerializer {
   /// a hand-written header always wins over the AUTH tab; a query-located
   /// api-key likewise skips when [query] already carries a same-name param.
   ///
-  /// [AuthType.inherit] is a no-op TODAY — folders have no auth of their own
-  /// yet (`CollectionNodeEntity` has no auth field), so there is nothing to
-  /// inherit and the request goes out unauthenticated. The AUTH tab hint says
-  /// exactly that. When folder-level auth lands (see docs/BACKLOG.md), the
-  /// ancestor walk belongs upstream at dispatch time, not here.
+  /// FolderChain.apply resolves inherited auth upstream at dispatch time.
+  /// A remaining [AuthType.inherit] means no parent supplied credentials.
   static void injectAuth({
     required AuthConfig auth,
     required Map<String, String> headers,

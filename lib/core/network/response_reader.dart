@@ -150,6 +150,17 @@ class _ResponseReader {
     if (kind == ResponseMediaKind.textual) {
       // Decoding up to 50 MiB is CPU work even though the preceding I/O was
       // async. Pass only bytes/headers, never this service or its Dio sockets.
+      if (kIsWeb && bytes.length > 64 * 1024) {
+        final result = await processDocument<String>(
+          DocumentTask.decodeBytes,
+          _latin1(headersMap) ? 'latin1' : 'utf8',
+          '',
+          null,
+          bytes,
+        );
+        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+        if (result != null) return _result(result);
+      }
       final body = bytes.length <= 64 * 1024
           ? _decodeTextual((bytes, headersMap))
           : await compute(_decodeTextual, (
@@ -201,16 +212,19 @@ class _ResponseReader {
   /// 0x80–0xFF byte into U+FFFD.
   static String _decodeTextual((Uint8List, Map<String, String>) input) {
     final (bytes, headers) = input;
+    return _latin1(headers)
+        ? latin1.decode(bytes, allowInvalid: true)
+        : utf8.decode(bytes, allowMalformed: true);
+  }
+
+  static bool _latin1(Map<String, String> headers) {
     final charset = _charsetOf(headers);
-    if (charset != null &&
+    return charset != null &&
         (charset == 'windows-1252' ||
             charset == 'cp1252' ||
             charset == 'latin1' ||
             charset == 'us-ascii' ||
-            charset.startsWith('iso-8859-'))) {
-      return latin1.decode(bytes, allowInvalid: true);
-    }
-    return utf8.decode(bytes, allowMalformed: true);
+            charset.startsWith('iso-8859-'));
   }
 
   static final RegExp _charsetPattern = RegExp(

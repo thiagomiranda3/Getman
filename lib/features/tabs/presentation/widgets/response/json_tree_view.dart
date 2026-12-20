@@ -12,7 +12,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
@@ -31,6 +34,7 @@ class JsonTreeView extends StatefulWidget {
   const new({
     required this.data,
     this.onExtract,
+    this.source,
     this.filterFocusNode,
     @visibleForTesting this.maxDepth = kTreeMaxDepth,
     super.key,
@@ -38,6 +42,7 @@ class JsonTreeView extends StatefulWidget {
 
   /// Already-decoded JSON (object / array / scalar).
   final Object? data;
+  final String? source;
 
   /// Called with a node's JSONPath when the user picks "Extract to {{var}}".
   final void Function(String jsonPath)? onExtract;
@@ -251,9 +256,8 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   // filter changes — not on theme/hover-driven rebuilds.
   List<JsonTreeNode>? _flat;
 
-  // C2 filter state. The filter walk is recomputed synchronously on each
-  // keystroke — TREE only exists under kLargeResponseViewerChars, so the walk
-  // is bounded. While a filter is active, its ancestorPaths are unioned into
+  int _generation = 0;
+  // Large filters run in workers. Their ancestorPaths are unioned into
   // the effective expansion (a transient lens; the user's own expansion set
   // is restored untouched when the filter clears).
   //
@@ -299,14 +303,56 @@ class _JsonTreeViewState extends State<JsonTreeView> {
       _flat = null;
       _seedExpansion();
       // Re-run the live filter against the new data instance.
-      _filter = _filterQuery.text.trim().isEmpty
-          ? null
-          : filterJsonTree(
-              data: widget.data,
-              query: _filterQuery.text,
-              maxDepth: widget.maxDepth,
-            );
+      _filter = null;
+      _filter = _requestFilter(_lastFilterText);
     }
+  }
+
+  JsonTreeFilterResult? _requestFilter(String query) {
+    final generation = ++_generation;
+    if (query.isEmpty) return null;
+    final source = widget.source;
+    if (source != null && source.length > kTreeInlineDecodeLimit) {
+      unawaited(_loadMatches(source, query, generation));
+      return _filter;
+    }
+    return filterJsonTree(
+      data: widget.data,
+      query: query,
+      maxDepth: widget.maxDepth,
+    );
+  }
+
+  Future<void> _loadMatches(String source, String query, int generation) async {
+    final depth = widget.maxDepth;
+    JsonTreeFilterResult? result;
+    if (kIsWeb) {
+      final raw = await processDocument<String>(
+        DocumentTask.treeFilter,
+        source,
+        jsonEncode([query, depth, kTreeFilterMaxRevealedNodes]),
+      );
+      if (raw != null) {
+        final row = jsonDecode(raw) as List;
+        result = JsonTreeFilterResult(
+          matchedPaths: Set<String>.from(row[0] as List),
+          ancestorPaths: Set<String>.from(row[1] as List),
+          matchCount: row[2] as int,
+          truncated: row[3] as bool,
+        );
+      }
+    }
+    result ??= await compute(_scanTree, (
+      source,
+      query,
+      depth,
+    ), debugLabel: 'tree.filter');
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _filterCollapsedOverrides.clear();
+      _filter = result;
+      _flat = null;
+    });
   }
 
   /// Last filter text acted on — a TextEditingController also notifies on
@@ -320,13 +366,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     if (query == _lastFilterText) return;
     _lastFilterText = query;
     setState(() {
-      final next = _filterQuery.text.trim().isEmpty
-          ? null
-          : filterJsonTree(
-              data: widget.data,
-              query: _filterQuery.text,
-              maxDepth: widget.maxDepth,
-            );
+      final next = _requestFilter(query);
       // The override layer is scoped to "the currently active filter" — ANY
       // query change (including to a different non-empty query, not just to
       // empty) starts a new filter session, so overrides from the previous
@@ -667,3 +707,9 @@ class _TreeRowState extends State<_TreeRow> {
     );
   }
 }
+
+JsonTreeFilterResult _scanTree((String, String, int) input) => filterJsonTree(
+  data: jsonDecode(input.$1),
+  query: input.$2,
+  maxDepth: input.$3,
+);

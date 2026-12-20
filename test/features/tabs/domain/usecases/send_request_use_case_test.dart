@@ -69,6 +69,76 @@ void main() {
     ).thenAnswer((_) async => response);
   }
 
+  test(
+    'prompt names resolve once per dispatch and skip disabled rows',
+    () async {
+      final prompts = <String>[];
+      final request = config.copyWith(
+        body: r'{"one":"{{$prompt:OTP}}","two":"{{nested}}"}',
+        headers: const {'ignored': r'{{$prompt:disabled}}'},
+        disabledHeaderKeys: const {'ignored'},
+      );
+      useCase = SendRequestUseCase(
+        tabsRepository: repository,
+        addToHistoryUseCase: addToHistory,
+        getSettingsUseCase: getSettings,
+        prompt: (name, host) async {
+          prompts.add('$name@$host');
+          return '54321';
+        },
+      );
+      when(() => getSettings.call()).thenAnswer(
+        (_) async => const SettingsEntity(saveResponseInHistory: true),
+      );
+      when(
+        () => repository.sendRequest(
+          request,
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).thenAnswer((call) async {
+        final vars = call.namedArguments[#envVars]! as Map<String, String>;
+        expect(vars[r'$prompt:OTP'], '54321');
+        return response.copyWithBody('echo 54321');
+      });
+      for (var i = 0; i < 2; i++) {
+        final result = await useCase(
+          config: request,
+          envVars: {...envVars, 'nested': r'{{$prompt:OTP}}'},
+        );
+        expect(result.body, 'echo ***');
+      }
+      expect(prompts, ['OTP@api.dev', 'OTP@api.dev']);
+      final records = verify(() => addToHistory.call(captureAny(), any()))
+          .captured;
+      for (final item in records.cast<HttpRequestConfigEntity>()) {
+        expect(item.body, request.body);
+        expect(item.responseBody, 'echo ***');
+      }
+    },
+  );
+
+  test('dismissing a prompt cancels before network and history', () async {
+    useCase = SendRequestUseCase(
+      tabsRepository: repository,
+      addToHistoryUseCase: addToHistory,
+      getSettingsUseCase: getSettings,
+      prompt: (_, _) async => null,
+    );
+    await expectLater(
+      useCase(config: config.copyWith(body: r'{{$prompt:code}}')),
+      throwsA(
+        isA<NetworkFailure>().having(
+          (e) => e.type,
+          'reason',
+          NetworkFailureType.cancelled,
+        ),
+      ),
+    );
+    verifyZeroInteractions(repository);
+    verifyZeroInteractions(addToHistory);
+  });
+
   test('returns the repository response and records history', () async {
     stubSendSuccess();
 

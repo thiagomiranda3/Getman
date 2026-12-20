@@ -5,10 +5,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/features/tabs/domain/logic/json_body_validation.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -45,7 +47,7 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
 
   void _attach() {
     _lastLines = widget.controller.codeLines;
-    _lastText = widget.controller.text;
+    _lastText = currentDocumentText(widget.controller);
     widget.controller.addListener(_onChanged);
     _initializeValidation();
   }
@@ -77,7 +79,7 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
     final lines = widget.controller.codeLines;
     if (identical(lines, _lastLines)) return;
     _lastLines = lines;
-    final text = widget.controller.text;
+    final text = currentDocumentText(widget.controller);
     if (text == _lastText) return;
     _lastText = text;
     _revision++;
@@ -89,9 +91,17 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
   }
 
   Future<void> _validate(String text, int revision) async {
-    final error = text.length < _backgroundThreshold
-        ? validateJsonBody(text)
-        : await compute(validateJsonBody, text);
+    JsonBodyValidationError? error;
+    if (text.length < _backgroundThreshold) {
+      error = validateJsonBody(text);
+    } else {
+      final valid = await processDocument<List<int>>(
+        DocumentTask.validate,
+        text,
+      );
+      if (!mounted || revision != _revision || !widget.enabled) return;
+      if (valid == null) error = await compute(validateJsonBody, text);
+    }
     if (!mounted || revision != _revision || !widget.enabled) return;
     if (error != _error) setState(() => _error = error);
   }

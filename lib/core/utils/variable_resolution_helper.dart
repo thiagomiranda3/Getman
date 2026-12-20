@@ -45,6 +45,10 @@ class VariableResolutionHelper {
     required Set<String> secretKeys,
     required String? environmentName,
   }) {
+    final key = EnvironmentResolver.sourceKey(name, variables);
+    if (key != name) {
+      return _transform(name, variables, secretKeys, environmentName);
+    }
     // An env var always wins over a dynamic name of the same spelling, matching
     // EnvironmentResolver.resolve.
     if (variables.containsKey(name)) {
@@ -72,6 +76,29 @@ class VariableResolutionHelper {
     );
   }
 
+  static ResolvedVariable _transform(
+    String name,
+    Map<String, String> variables,
+    Set<String> secretKeys,
+    String? environmentName,
+  ) {
+    final token = '{{$name}}';
+    final masked = EnvironmentResolver.dependencies([
+      token,
+    ], variables).any(secretKeys.contains);
+    final value = masked ? null : EnvironmentResolver.resolve(token, variables);
+    return ResolvedVariable(
+      name: name,
+      environmentName: environmentName,
+      kind: masked
+          ? VariableValueKind.secret
+          : value == token
+          ? VariableValueKind.unresolved
+          : VariableValueKind.resolved,
+      value: value == token ? null : value,
+    );
+  }
+
   /// Like [classify] but aware of both layers: the active environment overrides
   /// the collection layer (env wins). A collection-sourced value reports its
   /// source as `'Collection'` via [ResolvedVariable.environmentName] so the
@@ -84,6 +111,22 @@ class VariableResolutionHelper {
     required Set<String> environmentSecrets,
     required String? environmentName,
   }) {
+    if (name.startsWith(r'$') &&
+        !environmentVariables.containsKey(name) &&
+        !collectionVariables.containsKey(name)) {
+      final variables = {...collectionVariables, ...environmentVariables};
+      final key = EnvironmentResolver.sourceKey(name, variables);
+      if (key != name) {
+        return _transform(
+          name,
+          variables,
+          {...collectionSecrets, ...environmentSecrets},
+          environmentVariables.containsKey(key)
+              ? environmentName
+              : 'Collection',
+        );
+      }
+    }
     if (environmentVariables.containsKey(name)) {
       return ResolvedVariable(
         name: name,

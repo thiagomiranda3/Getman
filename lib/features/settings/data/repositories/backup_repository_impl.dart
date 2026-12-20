@@ -8,13 +8,15 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
+import 'package:getman/core/storage/vault_boxes.dart';
 import 'package:getman/features/settings/data/models/settings_model.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:hive_ce/hive.dart';
 
 class BackupRepositoryImpl implements BackupRepository {
-  new(this._storage);
+  new(this._storage, {this.vaultKey});
+  final List<int>? vaultKey;
   final StorageConnection _storage;
   static const _payload = 'snapshot';
   @override
@@ -26,14 +28,17 @@ class BackupRepositoryImpl implements BackupRepository {
       StorageOperation.backupExport,
       settings,
     );
-    return await compute(_encrypt, (data, password));
+    return await compute(protectBytes, (data, password));
   }
 
   @override
   Future<void> scheduleRestore(Uint8List file, String password) async {
-    final bytes = await compute(_decrypt, (file, password));
+    final bytes = await compute(unlockBytes, (file, password));
     await _storage.invoke<void>(StorageOperation.backupValidate, bytes);
-    final box = await Hive.openBox<Uint8List>(HiveBoxes.pendingRestore);
+    final box = await openLocalBox<Uint8List>(
+      HiveBoxes.pendingRestore,
+      vaultKey,
+    );
     try {
       await box.put(_payload, bytes);
       await box.flush();
@@ -45,17 +50,33 @@ class BackupRepositoryImpl implements BackupRepository {
 
   @override
   Future<void> cancelRestore() async {
-    await Hive.deleteBoxFromDisk(HiveBoxes.pendingRestore);
+    await Hive.deleteBoxFromDisk(
+      vaultKey == null
+          ? HiveBoxes.pendingRestore
+          : 'vault_${HiveBoxes.pendingRestore}',
+    );
     restorePending = false;
   }
 
-  static Future<void> applyPending(Box<SettingsModel> settings) async {
-    if (!await Hive.boxExists(HiveBoxes.pendingRestore)) return;
-    final pending = await Hive.openBox<Uint8List>(HiveBoxes.pendingRestore);
+  static Future<void> applyPending(
+    Box<SettingsModel> settings, {
+    List<int>? vaultKey,
+  }) async {
+    if (!await Hive.boxExists(HiveBoxes.pendingRestore) &&
+        !await Hive.boxExists('vault_${HiveBoxes.pendingRestore}')) {
+      return;
+    }
+    final pending = await openLocalBox<Uint8List>(
+      HiveBoxes.pendingRestore,
+      vaultKey,
+    );
     try {
       final bytes = pending.get(_payload);
       if (bytes != null) {
-        final storage = await openStorageConnection(settings.path);
+        final storage = await openStorageConnection(
+          settings.path,
+          vaultKey: vaultKey,
+        );
         try {
           final restored = await storage.invoke<SettingsEntity>(
             StorageOperation.backupApply,
@@ -70,7 +91,11 @@ class BackupRepositoryImpl implements BackupRepository {
     } finally {
       await pending.close();
     }
-    await Hive.deleteBoxFromDisk(HiveBoxes.pendingRestore);
+    await Hive.deleteBoxFromDisk(
+      vaultKey == null
+          ? HiveBoxes.pendingRestore
+          : 'vault_${HiveBoxes.pendingRestore}',
+    );
   }
 }
 
@@ -83,7 +108,7 @@ Future<SecretKey> _key(String password, List<int> salt) => Pbkdf2(
   bits: 256,
 ).deriveKeyFromPassword(password: password, nonce: salt);
 
-Future<Uint8List> _encrypt((Uint8List, String) input) async {
+Future<Uint8List> protectBytes((Uint8List, String) input) async {
   final (data, password) = input;
   if (password.length < 8) throw const FormatException();
   final cipher = AesGcm.with256bits();
@@ -100,7 +125,7 @@ Future<Uint8List> _encrypt((Uint8List, String) input) async {
       .takeBytes();
 }
 
-Future<Uint8List> _decrypt((Uint8List, String) input) async {
+Future<Uint8List> unlockBytes((Uint8List, String) input) async {
   final (file, password) = input;
   final start = _magic.length + _saltLength;
   if (file.length <= start ||

@@ -12,6 +12,7 @@
 import 'dart:developer';
 
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
@@ -19,6 +20,8 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/utils/perf_trace.dart';
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
+import 'package:getman/features/tabs/domain/logic/private_inputs.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 
 class SendRequestUseCase {
@@ -26,7 +29,9 @@ class SendRequestUseCase {
     required this.tabsRepository,
     required this.addToHistoryUseCase,
     required this.getSettingsUseCase,
+    this.prompt,
   });
+  final PromptInput? prompt;
   final TabsRepository tabsRepository;
   final AddToHistoryUseCase addToHistoryUseCase;
   final GetSettingsUseCase getSettingsUseCase;
@@ -34,6 +39,8 @@ class SendRequestUseCase {
   Future<HttpResponseEntity> call({
     required HttpRequestConfigEntity config,
     Map<String, String> envVars = const {},
+    Map<String, RestrictedSecret> restricted = const {},
+    Set<String> secretKeys = const {},
     NetworkCancelHandle? cancelHandle,
     HttpRequestConfigEntity? historyConfig,
     bool Function()? canRecordHistory,
@@ -41,15 +48,43 @@ class SendRequestUseCase {
     bool admitted() =>
         !(cancelHandle?.isCancelled ?? false) &&
         (canRecordHistory?.call() ?? true);
+    final inputs = await collectInputs(config, envVars, prompt, cancelHandle);
+    final values = privateInputs(
+      config,
+      envVars,
+      restricted,
+      secretKeys,
+      inputs,
+    );
+    final masks = values.masks;
+    final handle = masks.isEmpty
+        ? cancelHandle
+        : (cancelHandle ?? NetworkCancelHandle());
+    if (masks.isNotEmpty) {
+      handle!
+        ..transientInput = true
+        ..inspection = null
+        ..secretDestinations = values.destinations;
+    }
+    final failureMessage = values.destinations != null
+        ? 'Restricted request failed. Check the HTTPS destination, '
+              'redirects and TLS verification. Restricted secrets require '
+              'the native app.'
+        : inputs.isEmpty
+        ? 'Private request failed'
+        : 'One-time input request failed';
     try {
-      final response = await traceAsync(
+      final received = await traceAsync(
         'send.request',
         () => tabsRepository.sendRequest(
           config,
-          envVars: envVars,
-          cancelHandle: cancelHandle,
+          envVars: values.variables,
+          cancelHandle: handle,
         ),
       );
+      final response = masks.isEmpty
+          ? received
+          : redactInputEchoes(received, masks);
       await traceAsync(
         'send.recordHistory',
         () => _record(
@@ -60,10 +95,27 @@ class SendRequestUseCase {
       );
       return response;
     } on NetworkFailure catch (f) {
+      if (masks.isNotEmpty) {
+        throw NetworkFailure(
+          failureMessage,
+          type: f.type,
+          statusCode: f.statusCode,
+        );
+      }
       if (f.type != NetworkFailureType.cancelled) {
         await _record(historyConfig ?? config, failure: f, admitted: admitted);
       }
       rethrow;
+    } on Object {
+      if (masks.isEmpty) rethrow;
+      throw NetworkFailure(failureMessage, type: NetworkFailureType.unknown);
+    } finally {
+      if (masks.isNotEmpty) {
+        handle!
+          ..inspection = null
+          ..secretDestinations = null
+          ..transientInput = false;
+      }
     }
   }
 

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/large_response_text.dart';
@@ -79,7 +80,10 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
 
   Future<void> _index() async {
     final generation = ++_generation;
-    final ends = await compute(responseTextChunkEnds, widget.text);
+    final text = widget.text;
+    final ends =
+        await browserIndex(DocumentTask.chunks, text) ??
+        await compute<String, List<int>>(responseTextChunkEnds, text);
     if (!mounted || generation != _generation) return;
     setState(() => _ends = ends);
   }

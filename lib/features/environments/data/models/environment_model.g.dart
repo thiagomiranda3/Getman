@@ -13,7 +13,7 @@ class EnvironmentModelAdapter extends TypeAdapter<EnvironmentModel> {
   @override
   EnvironmentModel read(BinaryReader reader) {
     final numOfFields = reader.readByte();
-    dynamic field0, field1, field2, field3;
+    dynamic field0, field1, field2, field3, field4;
     for (var i = 0; i < numOfFields; i++) {
       switch (reader.readByte()) {
         case 0:
@@ -24,6 +24,8 @@ class EnvironmentModelAdapter extends TypeAdapter<EnvironmentModel> {
           field2 = reader.read();
         case 3:
           field3 = reader.read();
+        case 4:
+          field4 = reader.read();
         default:
           reader.read();
       }
@@ -33,13 +35,14 @@ class EnvironmentModelAdapter extends TypeAdapter<EnvironmentModel> {
       id: field0 as String?,
       variables: (field2 as Map?)?.cast<String, String>(),
       secretKeys: field3 == null ? [] : (field3 as List?)?.cast<String>(),
+      restrictedJson: field4 as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, EnvironmentModel obj) {
     writer
-      ..writeByte(4)
+      ..writeByte(5)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -47,7 +50,9 @@ class EnvironmentModelAdapter extends TypeAdapter<EnvironmentModel> {
       ..writeByte(2)
       ..write(obj.variables)
       ..writeByte(3)
-      ..write(obj.secretKeys);
+      ..write(obj.secretKeys)
+      ..writeByte(4)
+      ..write(obj.restrictedJson);
   }
 
   @override

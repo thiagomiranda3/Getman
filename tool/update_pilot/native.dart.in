@@ -1,0 +1,140 @@
+// Native-only disposable runner. Both builds identify themselves to the
+// loopback test server. Only the older build may request an update.
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitType;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_update_kit/macos.dart';
+import 'package:flutter_update_kit/supervisor.dart';
+import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/navigation/app_messenger.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/main.dart' as app;
+import 'package:google_fonts/google_fonts.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+  final info = await PackageInfo.fromPlatform();
+  const onQuit = bool.fromEnvironment('PILOT_QUIT');
+  const revision = int.fromEnvironment('PILOT_AOT_REVISION');
+  final trial = Platform.environment['GETMAN_TRIAL'];
+  final port = int.parse(const String.fromEnvironment('PILOT_PORT'));
+  final client = HttpClient();
+  Future<void> report(String name) async {
+    final request = await client.getUrl(Uri.http('127.0.0.1:$port', '/$name'));
+    final response = await request.close();
+    await response.drain<void>();
+    if (response.statusCode != 200) throw StateError('Probe unavailable');
+  }
+
+  try {
+    if (!info.packageName.startsWith('br.com.tommiranda.getman.pilot.n')) {
+      throw StateError('Wrong host bundle');
+    }
+    if (info.buildNumber != revision.toString()) {
+      throw StateError('Native metadata and compiled Dart disagree');
+    }
+    if (revision == 204 && trial == 'crash') exit(17);
+    if (revision == 204 && trial == 'hang') {
+      await Completer<void>().future;
+    }
+    final support = await getApplicationSupportDirectory();
+    final profile = Directory('${support.path}/pilot-$port-${trial ?? 'sparkle'}');
+    if (info.buildNumber == '203' && profile.existsSync()) {
+      throw StateError('Refusing to reuse an existing profile');
+    }
+    await profile.create(recursive: true);
+    final stored = await di.initSettings(
+      storageDirectoryOverride: profile.path,
+    );
+    final startup = revision == 203 && trial == null;
+    final ready = Completer<String>();
+    MacUpdates.events.listen((event) {
+      stdout.writeln('Sparkle $event');
+      if (ready.isCompleted) return;
+      switch (event['phase']) {
+        case 'readyOnQuit':
+          ready.complete(event['build']);
+        case 'current':
+        case 'aborted':
+        case 'cancelled':
+          ready.completeError(StateError('Update did not finish: $event'));
+      }
+    });
+    if (startup) {
+      await MacUpdates.start(channel: 'beta', manageRelaunch: !onQuit);
+    }
+    final settings = stored.copyWith(checkForUpdatesOnStartup: startup);
+    await di.initServices(settings);
+    runApp(app.MyApp(initialSettings: settings));
+    await WidgetsBinding.instance.endOfFrame;
+    final context = appMessengerKey.currentContext!;
+    if (!context.mounted) throw StateError('Getman did not mount');
+    final tabs = context.read<TabsBloc>();
+    final storage = context.findAncestorWidgetOfExactType<ExitFlushGuard>();
+    if (tabs.state.isLoading || tabs.state.activeTab == null) {
+      await tabs.stream.firstWhere((s) => !s.isLoading && s.activeTab != null);
+    }
+    if (trial != null) {
+      await tabs.flushPendingSaves();
+      await storage!.flushStorage!();
+      await reportHealthy();
+      runApp(const SizedBox.shrink());
+      await WidgetsBinding.instance.endOfFrame;
+      await di.reset();
+      await profile.delete(recursive: true);
+      if (revision == 204 && trial == 'late') exit(18);
+      exit(0);
+    }
+    final url = 'https://updates.invalid/preserved-$port';
+    final tab = tabs.state.activeTab!;
+    if (info.buildNumber == '204' && tab.config.url != url) {
+      throw StateError('Edited tab missing after relaunch');
+    }
+    await report('started-${info.buildNumber}');
+    if (info.buildNumber == '204') {
+      runApp(const SizedBox.shrink());
+      await WidgetsBinding.instance.endOfFrame;
+      await di.reset();
+      await profile.delete(recursive: true);
+      await report('restored-204');
+      client.close();
+      exit(0);
+    }
+    if (info.buildNumber != '203') throw StateError('Unexpected test build');
+    final status = await MacUpdates.status();
+    if (status.channel != 'beta' || !status.automaticDownloads) {
+      throw StateError('Unexpected Sparkle settings');
+    }
+    final build = await ready.future.timeout(const Duration(seconds: 60));
+    if (build != '204') throw StateError('Wrong build');
+    tabs.add(UpdateTab(tab.copyWith(config: tab.config.copyWith(url: url))));
+    await tabs.stream.firstWhere((s) => s.activeTab?.config.url == url);
+    if (onQuit) {
+      await report('quitting-203');
+      await WidgetsBinding.instance.exitApplication(AppExitType.cancelable);
+      await Future<void>.delayed(const Duration(seconds: 30));
+      throw StateError('Expected a normal termination');
+    }
+    await MacUpdates.quitAndInstall(
+      build: build,
+      flush: () async {
+        await tabs.flushPendingSaves();
+        await storage!.flushStorage!();
+        await report('flushed-203');
+      },
+    );
+    await Future<void>.delayed(const Duration(seconds: 45));
+    throw StateError('Sparkle did not terminate the test host');
+  } on Object catch (error) {
+    stderr.writeln(error);
+    exit(1);
+  }
+}

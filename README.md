@@ -5,8 +5,7 @@
 # Getman
 
 A fast, native HTTP client for desktop and the web — built with Flutter,
-wrapped in six visual themes that **react to your requests** with motion and
-optional sound.
+with 18 visual themes and light, dark and compact modes.
 
 **Live demo:** https://thiagomiranda3.github.io/Getman/
 **Download:** [latest release for macOS, Windows, Linux](https://github.com/thiagomiranda3/Getman/releases/latest)
@@ -24,15 +23,10 @@ telemetry, and everything you do is persisted locally in a Hive database on
 your machine. Open it, send a request, close it — same as `curl`, but with
 tabs, history, and a proper JSON viewer.
 
-It also doesn't look like every other dev tool. Ships six full themes: the
-calm, native-style **Classic** (the default); **Brutalist** (thick borders,
-hard shadows, uppercase type); **Editorial** (a quieter, long-form reading
-aesthetic); **Arcane Quest** (a tongue-in-cheek fantasy RPG skin); **Dracula**
-(the popular dark palette); and **Liquid Glass** (Apple-inspired frosted-glass
-panels with real backdrop blur). Pick one from the settings dialog — they all
-share the same engine. And they're not static: each theme **reacts to what you
-do** — a flourish on a `200`, a different effect on a `500`, a themed send
-ritual, animated backgrounds, and optional sound cues.
+Start with **Classic**, the default desktop look, or switch themes in
+**Settings → Appearance → Theme**. Try **Outrun** for a neon sunset,
+**Sakura** for drifting petals, or **Lofi** for a rainy room that follows
+your local time. Your requests stay open when you switch.
 
 ## Features
 
@@ -56,9 +50,25 @@ ritual, animated backgrounds, and optional sound cues.
   **dynamic variables** (`{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, …)
   resolve at send time, and **collection-scoped variables** let a folder define
   vars its requests inherit (the active environment wins on conflict).
-- **Postman import / export.** Bring your existing `.json` collections in,
-  or export Getman collections to share with teammates who still use
-  Postman.
+- **Collection migration.** Import or export Postman v2.1 collections,
+  preview unsupported hooks and import Insomnia v5 YAML. On desktop, review
+  Postman v3 HTTP directories and Bruno OpenCollection imports. Inspect
+  credentials in auth, headers, query parameters and text form fields
+  before Git mirroring or Postman export.
+- **OpenAPI workflows.** Attach a spec to existing requests or start from
+  an import. Review diagnostics, accept selected changes and check JSON
+  responses against supported constraints including composed schemas.
+- **Folder defaults.** Share HTTP auth, headers, selected tags and reviewed
+  scripts before and after a request.
+  Use `{{$prompt:OTP}}` for a one-time input at send time.
+- **Variable tools.** Import selected keys from a local .env file, encode
+  values using URL or Base64 transformations and bind individual environment
+  secrets to approved HTTPS origins on native HTTP sends.
+- **Editor assistance.** Complete JSONPath keys in responses and GraphQL
+  arguments and variables after an explicit schema load.
+- **Optional local vault.** Encrypt collections, environments and editor
+  metadata with a passphrase. Back up your workspace before enabling it.
+  Inspect record counts and vault coverage in Settings.
 - **cURL paste.** Paste a `curl https://…` command into the URL bar and
   Getman parses it into method, URL, headers, and body in one step.
 - **Authentication.** Bearer, Basic, and API-key (header or query) auth,
@@ -73,7 +83,7 @@ ritual, animated backgrounds, and optional sound cues.
   named assertions. Isolated execution has time/memory limits and a console.
   Imported scripts require local content approval before running.
 - **Rich response viewer.** Pretty / raw / **collapsible JSON tree** (copy a
-  value or copy its JSONPath), plus
+  value or copy its JSONPath), JSONPath projections, plus
   headers, cookies, test results and console. **Per-tab response time-travel** keeps
   recent responses so you can step back through them, and a **compare/diff**
   view shows exactly what changed between two responses. Copy the body or save
@@ -88,19 +98,19 @@ ritual, animated backgrounds, and optional sound cues.
   environment directly.
 - **Realtime.** WebSocket and Server-Sent Events with a live message log.
 - **Configurable networking.** Timeouts, follow-redirects (with a
-  max-redirects cap), SSL verification, HTTP proxy, and **client-certificate
-  (mTLS)** — all in Settings.
+  max-redirects cap), SSL verification, HTTP proxy, and **client certificates
+  (mTLS)** assigned to exact hosts and ports in Settings.
 - **JSON editor, not a textarea.** Request and response bodies use
   `re_editor` with syntax highlighting, a built-in find panel, and a
-  one-keystroke beautifier (Ctrl/Cmd+B).
+  one-keystroke beautifier (Ctrl/Cmd+B). Load a GraphQL schema to enable
+  field suggestions and diagnostics in the query editor.
 - **Cancel in-flight requests.** Long-running call? Hit cancel — the Dio
   client is torn down cleanly and no stale response arrives five minutes
   later.
-- **Six reactive themes.** Classic (the calm default), Brutalist, Editorial,
-  Arcane Quest, Dracula, and Liquid Glass — swap live without a restart. The
-  themes **react to your requests**: a success flourish, a distinct error
-  effect, a themed send ritual, animated backgrounds, and optional sound cues.
-  Compact mode tightens spacing; **Reduce Visual Effects** turns the motion off.
+- **18 visual themes.** Switch live between Classic, Brutalist, Editorial,
+  Arcane Quest, Dracula, Liquid Glass, Auris, Matrix, Outrun, Sakura,
+  Pixel Quest, Interstellar, Pip-Boy, Windows 95, VHS, Ocean, Lofi and
+  Circuit Board. Each supports light, dark and compact modes.
 - **Auto-update (desktop).** Checks GitHub for a newer release on startup and
   offers to update; toggle it off in Settings.
 - **Keyboard-driven.** Send, save, beautify, open/close/switch tabs, manage
@@ -113,12 +123,19 @@ ritual, animated backgrounds, and optional sound cues.
 
 | Platform    | Download                                                                                           |
 |-------------|----------------------------------------------------------------------------------------------------|
-| macOS 12+   | `getman-vX.Y.Z-macos-arm64.dmg` — open it, drag `getman.app` into `/Applications`                  |
+| macOS 12+ (Apple Silicon) | `getman-vX.Y.Z-macos-arm64.dmg` |
+| macOS 12+ (Intel) | `getman-vX.Y.Z-macos-x86_64.dmg` |
 | Windows     | `getman-vX.Y.Z-windows-x64-setup.exe` — run the Inno Setup installer                               |
 | Linux (x64) | `getman-vX.Y.Z-linux-x86_64.AppImage` — `chmod +x getman-*.AppImage && ./getman-*.AppImage`        |
 | Web         | [Open the live demo](https://thiagomiranda3.github.io/Getman/) (CORS applies — see note below)     |
 
 Grab them from the [Releases page](https://github.com/thiagomiranda3/Getman/releases/latest).
+
+On macOS, check **Apple menu → About This Mac**. Choose `arm64` for an Apple
+chip or `x86_64` for an Intel processor. Open the DMG and drag `getman.app`
+into `/Applications`. If your Intel Mac runs an older universal build,
+download the Intel DMG manually once. Older updaters always request the
+`arm64` filename.
 
 The first time you open the macOS or Windows build you'll see an
 "unidentified developer" / SmartScreen warning — the releases aren't
@@ -144,6 +161,10 @@ Windows: click "More info" → "Run anyway".
 | Jump to panel 1–9  | `Cmd + Shift + 1…9`  | `Ctrl + Shift + 1…9`  |
 
 ## Running from source
+
+For desktop builds and local tests install stable Rust with Cargo. On macOS,
+install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+The browser uses the bundled WebAssembly module. See [native builds](docs/BUILD.md#rust).
 
 Getman targets Flutter `3.50.3` (pinned via `.fvmrc`). Use
 [FVM](https://fvm.app) so your local build matches CI:
@@ -186,8 +207,8 @@ change.
 ## Releasing
 
 Releases are built and published by `.github/workflows/release.yml` on
-every pushed tag that matches `v*.*.*`. The workflow produces one artifact
-per platform and attaches them all to a GitHub Release that is **published
+every pushed tag that matches `v*.*.*`. The workflow packages two macOS DMGs and one build
+each for Windows, Linux and web. It attaches them all to a GitHub Release that is **published
 automatically**, using the matching section of `CHANGELOG.md` as the release
 notes (with GitHub's auto-generated commit/PR notes appended).
 
@@ -205,7 +226,7 @@ notes (with GitHub's auto-generated commit/PR notes appended).
    ```
 5. Watch the run in the repo's **Actions** tab. When all four build jobs
    finish, the release is **published automatically** under **Releases**
-   with all four artifacts attached.
+   with both macOS installers and the Windows, Linux and web builds attached.
 
 ### Test the workflow without cutting a release
 
@@ -257,9 +278,6 @@ must exactly match the repo name's casing.
   shows SmartScreen warnings. Users can bypass, but signing +
   notarization is the next upgrade (Apple Developer cert for macOS, EV
   cert or Azure Trusted Signing for Windows).
-- **Apple Silicon only** on macOS. `macos-latest` runners are arm64. To
-  also ship Intel, add a second job on `macos-13` or build a universal
-  binary.
 - **x86\_64 only** on Linux. Add an arm64 runner if you need Linux-arm.
 - **Auto-update is browser-assisted on macOS.** The app detects new releases
   on startup and prompts, but because builds are unsigned, "Update now" on

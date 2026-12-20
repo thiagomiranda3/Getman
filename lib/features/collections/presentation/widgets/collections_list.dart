@@ -17,6 +17,7 @@
 // String — so a dragged tab-strip tab can't be mistakenly accepted here.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
@@ -27,6 +28,7 @@ import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -37,7 +39,9 @@ import 'package:getman/features/collections/presentation/widgets/branch_chip.dar
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/collections/presentation/widgets/example_row.dart';
+import 'package:getman/features/collections/presentation/widgets/migration_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
+import 'package:getman/features/collections/presentation/widgets/openapi_sync_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/review_changes_button.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -188,7 +192,9 @@ class _CollectionsListState extends State<CollectionsList> {
   /// Recompute the tree from the current collections state + search query, and
   /// force-expand matching folders while searching. Called outside of `build`
   /// to avoid mutating state during paint.
+  Map<String, int> _sourceOrder = const {};
   void _rebuildTree({bool reuse = false}) {
+    _sourceOrder = context.read<CollectionsBloc>().state.library.sourceOrder;
     final collections = context.read<CollectionsBloc>().state.collections;
     final query = _searchController.text;
     final filtered = query.isEmpty
@@ -228,7 +234,10 @@ class _CollectionsListState extends State<CollectionsList> {
       for (final item in previous)
         if (item.content case _NodeItem(:final node)) node.id: item,
     };
-    return [for (final node in nodes) _item(node, old[node.id])];
+    return [
+      for (final node in inSourceOrder(nodes, _sourceOrder))
+        _item(node, old[node.id]),
+    ];
   }
 
   TreeViewNode<_TreeItem> _item(

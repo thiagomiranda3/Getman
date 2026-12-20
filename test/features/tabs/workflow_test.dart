@@ -12,6 +12,13 @@ import 'package:getman/features/tabs/domain/logic/response_analysis.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 
 void main() {
+  test('bulk token rename preserves unmatched spans and Unicode', () {
+    const text = '🚀{{other}}/{{ host }}{{host}}/á{{HOST}}';
+    const expected = '🚀{{other}}/{{domain}}{{domain}}/á{{HOST}}';
+    expect(renameToken(text * 4096, 'host', 'domain'), expected * 4096);
+    expect(renameToken(text, 'missing', 'new'), same(text));
+  });
+
   const c = HttpRequestConfigEntity(
     id: 'a',
     url: 'https://host.test/a?q=0#f',
@@ -59,6 +66,55 @@ void main() {
     expect(next.auth['token'], '{{base}}');
     expect(references(requestStrings(next)), {'base', 'hostname'});
   });
+  test('transforms track their source, preserving Unicode and colons', () {
+    final source = c.copyWith(
+      url: r'https://example.test/{{$url:team:a}}?q={{$base64:team:a}}',
+      headers: const {'X': r'{{ $url: team:a }}', 'Y': '{{team:a}}'},
+    );
+    expect(references(requestStrings(source)), {'team:a'});
+    final next = renameReferences(source, 'team:a', 'órg:label');
+    expect(
+      next.url,
+      r'https://example.test/{{$url:órg:label}}?q={{$base64:órg:label}}',
+    );
+    expect(next.headers, {'X': r'{{$url:órg:label}}', 'Y': '{{órg:label}}'});
+    expect(references(requestStrings(next)), {'órg:label'});
+  });
+
+  for (final prefix in [r'$url:', r'$base64:']) {
+    test(
+      'exact $prefix names take precedence and collisions reject the edit',
+      () {
+        final exact = '${prefix}team:a';
+        final token = '{{$exact}}';
+        final vars = {exact: 'literal', 'team:a': 'original'};
+        expect(references([token], variables: vars), {exact});
+        expect(renameToken(token, 'team:a', 'other', variables: vars), token);
+        expect(
+          renameToken(token, exact, 'other', variables: vars),
+          '{{other}}',
+        );
+        expect(
+          () => renameToken(
+            token,
+            'team:a',
+            'other',
+            variables: {'${prefix}other': 'literal'},
+          ),
+          throwsFormatException,
+        );
+        expect(
+          () => renameToken(token, 'x', exact, variables: {'x': 'v'}),
+          throwsFormatException,
+        );
+        expect(
+          () => renameToken('{{x}}', 'x', 'team:a', variables: vars),
+          throwsFormatException,
+        );
+      },
+    );
+  }
+
   test('preflight catches malformed JSON and duplicate active headers', () {
     final source = c.copyWith(
       headers: {

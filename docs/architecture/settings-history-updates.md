@@ -82,7 +82,13 @@ UPDATES" button are in `UpdateSettingsSection`. Per-platform installers: `.dmg`
 UPDATE NOW is platform-split via `UpdateController.installsInApp` (set once by
 the io gate at startup):
 
-- **macOS** (`installsInApp == false`): opens the asset URL in the browser —
+- **macOS** (`installsInApp == false`) chooses the DMG using `Abi.current()`
+  in `update_gate_io.dart`. Apple Silicon uses `-macos-arm64.dmg`. Intel
+  and Intel processes under Rosetta use `-macos-x86_64.dmg`. If the matching
+  file is absent, the release page opens and the app stays running. Older
+  universal clients always request the arm64 filename, so Intel users must
+  download the Intel installer manually for the first upgrade.
+  Getman opens the asset URL in the browser —
   an in-app download by the sandboxed, unsigned app carries a strict
   `com.apple.quarantine` flag that Gatekeeper reports as "damaged", and the
   sandbox can't clear it (the v1.4.1 fix; do not re-enable without
@@ -124,3 +130,160 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 ### Auto-update fields on SettingsModel
 
 `checkForUpdatesOnStartup` at `HiveField(25)` (default `true`) and `skippedUpdateVersion` at `HiveField(26)` (nullable; set when the user picks "Skip this version" — never cleared, so a still-newer release re-prompts because `shouldPromptForUpdate` suppresses only the exact skipped version). See docs/architecture/persistence-hive.md for the full field ledger.
+
+### Signed desktop installer metadata
+
+On protected stable release tags, `.github/workflows/release.yml` can run
+`tool/update_pilot/sign_desktop.dart` after gathering the existing Windows
+and Linux artifacts. This is disabled unless the repository variable
+`GETMAN_SIGN_DESKTOP_UPDATES` is exactly `true`. Set the corresponding
+`GETMAN_UPDATE_PUBLIC_KEY` variable and private `GETMAN_UPDATE_SIGNING_SEED`
+secret only in a trusted release environment. Keep the appcast key separate.
+The publisher checks the public key and both signatures before adding
+`stable-windows-x64.json` and `stable-linux-x64.json` to the release.
+Each signed manifest includes SHA-256 digests of the installer and each
+2 MiB block. The ordinary Windows and Linux UI still uses updat.
+
+### Opt-in Sparkle distribution (macOS)
+
+Getman pins flutter_update_kit 0.3.0-dev.3 from pub.dev in pubspec.yaml.
+The lockfile records the archive digest. The package includes the SwiftPM plugin. The regular release still uses the browser.
+To prepare a **separate** build from the committed source on a distribution
+Mac, run the following with the public key of the appcast signer.
+
+```sh
+python3 tool/update_pilot/distribution.py /path/to/fresh-directory \
+  https://updates.example.org/getman/appcast.xml "$SPARKLE_PUBLIC_KEY" --build 205
+```
+
+Use the next increasing build number. The script configures the sandbox
+services, feed and signature checks in the exported tree. It builds with
+`--dart-define=GETMAN_SPARKLE=true`. Do not set this flag on an unconfigured
+runner. Never include a signing seed in a build. The startup toggle controls
+background checks. Manual checks use Sparkle's UI. The native updater handles
+installation on quit and Getman's existing ExitFlushGuard handles shutdown
+persistence. No second check goes to the ordinary GitHub feed.
+
+This produces a build for signing. Sign with Developer ID and notarize before
+distribution. The kit's tool/pack_macos.py takes two approved application
+bundles and generates a signed feed, archives and a verified differential.
+The two-slot supervisor described below needs its own launcher and versioned
+install directories. An in-place Sparkle installation does not use that launcher.
+
+### Isolated Flutter Update Kit pilot (macOS)
+
+`python3 tool/update_pilot/run.py` exports the current Getman commit into a
+temporary directory, resolves the locked version of
+[flutter_update_kit](https://pub.dev/packages/flutter_update_kit)
+and builds the native runner with a distinct bundle ID, sandbox and disposable
+profile. Run from the dev checkout with FVM, Python 3.10+, Git and Xcode.
+Swift Package Manager resolves Sparkle. The test opens a native window.
+The pilot templates have a `.dart.in` suffix because their dependencies and
+runner settings exist only in the disposable project. The pilot copies the
+locked publisher tools to a temporary directory to keep the cache read-only. Use
+`--local-kit ../flutter_update_kit` to test a trusted local commit without
+changing the production dependency. The runner prints the hosted version or
+the local commit it tests.
+Only committed changes enter the disposable checkouts. The post-readiness
+crash probe exits after mounting Getman and reporting a healthy frame.
+
+For the independent AOT experiment run
+`python3 tool/update_pilot/run.py --aot`.
+This mode uses the experimental Swift runner API in the pinned package.
+It skips the module and Sparkle flows. The temporary runner embeds a fresh
+AOT public key and calls `MacAOT.start()` before creating its first engine.
+All three release builds keep native build 301. Only the disposable
+`isNewerVersion` parser changes. The harness identifies the executing
+revision by which version prefixes it accepts (none, lowercase v, or
+both cases). The kit compares the release bundles and signs code-only
+patches relative to the first build. A loopback server serves the patches.
+Only the original executable runs. The pilot verifies the installed runner,
+FlutterMacOS and App hashes on every launch and checks the host signature
+at the end.
+
+The first launch edits and flushes a tab. The probe rejects a bad signature
+and a damaged payload before accepting a trial. Revision 302 exits before
+confirming. The next process must open 301, reject the consumed sequence
+and stage the retry. After 302 confirms, a failed 303 trial must return to
+302 offline. Finally the probe damages the confirmed slot and checks
+recovery to the bundled 301. Every healthy restart must recover the edited
+URL. Only the isolated pilot registers this loader. Keep the production
+runner and its installed data separate until distribution signing, library
+validation and recovery with real migrations have been tested.
+
+The default flow initializes Sparkle with automatic checks off. An in-memory
+HTTP client serves manifests and modules signed with a fresh key. The
+publisher compiles Getman's version comparison into an interpreted widget.
+A compiled SubtlePress remains clickable through two replacements. The test
+checks that the URL field keeps its element identity, a bad digest fails,
+an incompatible module selects Sparkle, and an unconfirmed trial rolls back
+when the updater is reopened offline. A separate worker prepares a signed
+screen description. Its host button dismisses the screen. The URL element,
+TabsBloc identity and active tab ID must all survive.
+
+The following flags exercise different parts of the update cycle. Choose
+one native mode per invocation. All three modes replace only the app in
+the temporary test host directory.
+
+- `--native` builds two Getman release bundles, 203 and 204, with a unique
+  pilot ID and a private profile. Each build compiles a different Dart
+  revision. App.framework must change while FlutterMacOS stays byte-identical.
+  The real UpdateGate initiates the background check. A loopback server provides a signed beta
+  appcast, ZIP and differential update. The old process waits for Sparkle's
+  `readyOnQuit`, edits the active tab through TabsBloc and calls
+  `MacUpdates.quitAndInstall`. Its callback flushes the pending tab write
+  and storage isolate while the ten-second debounce is still pending.
+  Sparkle installs the delta and restarts the bundle. Build 204 must read
+  the edited URL from the same profile. The server checks the lifecycle
+  sequence and verifies that the ZIP was never requested. All native modes
+  also reconstruct the target offline and compare all files and symlinks.
+  The independent launcher then seals two extracted app directories with
+  a disposable key. It exercises early exit, timeout, successful activation,
+  repeat launch after rejection and an invalid candidate signature. Each
+  child reports health after mounting Getman and opening the tab store.
+  Recovery switches the entire app directory. It cannot undo data migrations.
+- `--native-quit` opens the disposable bundle through Launch Services,
+  waits until the update is ready, edits the active tab, and requests
+  a normal cancellable exit through ExitFlushGuard. After installation
+  without automatic relaunch, it opens the same path through Launch Services
+  again and requires build 204 to report the restored edit.
+  Before each open it verifies the bundle signature, reports whether the
+  bundle has a quarantine attribute and runs `spctl` and, when available,
+  `syspolicy_check distribution`. A signature integrity failure stops the
+  test. The two policy results are separate diagnostics because local ad hoc
+  builds can launch even when distribution checks fail. This test leaves
+  quarantine and system security settings untouched.
+- `--native-fallback` runs the same test but serves a 404 for the delta.
+  The full ZIP must be requested, and the new app must still restore the tab.
+- `--release` compiles two widget versions and one pure Dart decision module
+  in a separate publisher. The first AOT process confirms 1.14 after rendering
+  and exits with 1.15 still on trial. The second must recover 1.14 and run
+  the previously signed version comparison in a worker isolate without a
+  single request. In the universal macOS pilot, the logic payload measured
+  37,126 bytes and each widget payload measured 767,480 bytes. The interpreter
+  requires `--no-tree-shake-icons` for dynamic IconData. The release with
+  fixtures measured 138.4 MB compared with 115.9 MB for the native pilot.
+- `--delta` builds two complete app bundles with different startup code and
+  increasing build numbers. It verifies both archives and the delta, applies
+  the patch in temporary storage and compares files and links to the full ZIP.
+
+All native modes verify the signed feed, pinned public key, archive signatures
+and reconstructed bundle before installation. A successful local launch alone
+cannot establish that a browser download will open without a security prompt.
+For that check, use a clean test Mac or VM, install the first DMG through the
+normal browser and Finder flow, then update via the signed HTTPS feed. Record
+any prompts separately for first launch and the next launch after the update.
+
+No releases are uploaded. The module tests use the reserved `updates.invalid`
+hostname and local fixtures. The native test enables the loopback exception
+only in the disposable app, with mandatory signed feeds, bundle ID checks,
+verification before extraction and no expiration fallback. Keep this flag
+out of distribution builds. Use HTTPS and separate public keys for Sparkle
+and modules in production. Local ad hoc signatures can trigger Sparkle's
+identity warning. Production validation still needs a signed, notarized app
+and testing of installation permissions in the actual distribution location.
+
+Only expose a reviewed, versioned module API. A Dart logic worker accepts
+JSON data and has an execution deadline. Interpreted widgets still execute
+on the UI isolate. Keep an embedded fallback. Changes to compiled code beyond
+the module API or to native plugins require the full update path.

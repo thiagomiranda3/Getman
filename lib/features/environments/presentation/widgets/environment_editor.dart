@@ -19,13 +19,17 @@
 // always-fresh lists; no gating bug there, unlike the headers case.)
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
+import 'package:getman/features/environments/presentation/widgets/env_file_import.dart';
+import 'package:getman/features/environments/presentation/widgets/secret_destinations.dart';
 import 'package:getman/l10n/l10n.dart';
 
 const ListEquality<String> _stringListEquality = ListEquality<String>();
@@ -103,6 +107,13 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
           }
         : variables;
     _draft = incoming.copyWith(
+      restricted:
+          const MapEquality<String, RestrictedSecret>().equals(
+            before.restricted,
+            _draft.restricted,
+          )
+          ? incoming.restricted
+          : _draft.restricted,
       variables: ordered,
       secretKeys: secrets.intersection(variables.keys.toSet()),
     );
@@ -133,8 +144,19 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
     }
   }
 
-  void _emit({Map<String, String>? variables, Set<String>? secretKeys}) {
+  void _emit({
+    Map<String, String>? variables,
+    Set<String>? secretKeys,
+    Map<String, RestrictedSecret>? restricted,
+  }) {
+    if ((variables ?? _draft.variables).keys.any(
+      (restricted ?? _draft.restricted).containsKey,
+    )) {
+      showAppSnackBar(context, context.l10n.destinationConflict);
+      return;
+    }
     final updated = _draft.copyWith(
+      restricted: restricted,
       name: _nameController.text.trim().isEmpty
           ? _draft.name
           : _nameController.text,
@@ -200,13 +222,50 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
           onChanged: _onNameChanged,
         ),
         SizedBox(height: layout.sectionSpacing),
-        Text(
-          context.l10n.variables,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.titleWeight,
-            color: theme.colorScheme.onSurface,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.l10n.variables,
+                style: TextStyle(
+                  fontSize: layout.fontSizeNormal,
+                  fontWeight: context.appTypography.titleWeight,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
+            if (_draft.secretKeys.isNotEmpty || _draft.restricted.isNotEmpty)
+              IconButton(
+                tooltip: context.l10n.secretDestinations,
+                key: const ValueKey('secret_destinations'),
+                icon: Icon(
+                  _draft.restricted.isEmpty
+                      ? Icons.shield_outlined
+                      : Icons.shield,
+                ),
+                onPressed: () async {
+                  final before = _draft;
+                  final result = await editDestinations(context, before);
+                  if (!context.mounted || result == null) return;
+                  if (before != _draft) {
+                    showAppSnackBar(context, context.l10n.destinationConflict);
+                    return;
+                  }
+                  _emit(
+                    variables: result.variables,
+                    secretKeys: result.secretKeys,
+                    restricted: result.restricted,
+                  );
+                },
+              ),
+            EnvFileImportButton(
+              environment: _draft,
+              onImport: (updates) => _emit(
+                variables: {..._draft.variables, ...updates},
+                secretKeys: {..._draft.secretKeys, ...updates.keys},
+              ),
+            ),
+          ],
         ),
         SizedBox(height: layout.tabSpacing),
         Expanded(

@@ -42,6 +42,9 @@ ChangeKind _kind(Object? before, Object? after) => before == null
     ? ChangeKind.removed
     : ChangeKind.changed;
 
+String? _tags(CollectionNodeEntity? node) =>
+    node == null ? null : (node.sharedTags.toList()..sort()).join(', ');
+
 void _scalar(
   List<FieldChange> out,
   String field,
@@ -185,6 +188,7 @@ class RequestNodeDiff {
     // Node-level fields first, mirroring the serialized field order
     // (description precedes the `request` map in the .req.json file).
     _scalar(out, 'description', before?.description, after?.description);
+    _scalar(out, 'sharedTags', _tags(before), _tags(after));
     out.addAll(RequestConfigDiff.diff(before?.config, after?.config).changes);
     return SemanticDiff(out);
   }
@@ -208,12 +212,21 @@ class FolderNodeDiff {
       after == null ? null : '${after.isFavorite}',
     );
     _scalar(out, 'description', before?.description, after?.description);
+    _scalar(out, 'sharedTags', _tags(before), _tags(after));
     _mapPerKey(
       out,
       'variable',
       before?.variables ?? const {},
       after?.variables ?? const {},
     );
+
+    if (before?.folderDefaults != after?.folderDefaults &&
+        (before?.folderDefaults.isEmpty == false ||
+            after?.folderDefaults.isEmpty == false)) {
+      out.add(
+        const FieldChange(field: 'folder defaults', kind: ChangeKind.changed),
+      );
+    }
 
     final beforeOrder =
         before?.children.map((c) => c.name).toList() ?? const [];

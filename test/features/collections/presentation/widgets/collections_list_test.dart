@@ -17,6 +17,8 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/utils/openapi/operation_sync.dart';
+import 'package:getman/core/utils/postman/migration_preview.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -28,7 +30,9 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/bloc/review_bloc.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
+import 'package:getman/features/collections/presentation/widgets/migration_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
+import 'package:getman/features/collections/presentation/widgets/openapi_sync_dialog.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
@@ -760,6 +764,89 @@ void main() {
       expect(find.textContaining('Imported 1 collection'), findsOneWidget);
     },
   );
+
+  testWidgets('Postman v3 preview is read only until confirmation', (
+    tester,
+  ) async {
+    final bloc = build();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    await tester.pumpWidget(host(bloc, tabs));
+    await tester.pumpAndSettle();
+    final preview = previewPostmanV3({
+      'hello.request.yaml': 'method: GET\nurl: https://example.org/hello',
+      'hello.resources/scripts/test.js': '',
+    });
+    final context = tester.element(find.byType(CollectionsList));
+    unawaited(showMigrationPreview(context, preview, directory: true));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('hello.resources/scripts/test.js'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'CANCEL'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, isEmpty);
+    expect(bloc.state.library.sourceOrder, isEmpty);
+  });
+
+  testWidgets('ambiguous links are opt-in, cancel writes nothing', (
+    tester,
+  ) async {
+    final bloc = build();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    const root = CollectionNodeEntity(
+      id: 'root',
+      name: 'Store',
+      children: [
+        CollectionNodeEntity(
+          id: 'a',
+          name: 'A',
+          isFolder: false,
+          config: HttpRequestConfigEntity(id: 'a', url: '{{baseUrl}}/pets/42'),
+        ),
+      ],
+    );
+    bloc.add(const ReplaceCollections([root]));
+    await bloc.stream.first;
+    await tester.pumpWidget(host(bloc, tabs));
+    await tester.pumpAndSettle();
+    final input = (
+      root: bloc.state.collections.single,
+      baselines: bloc.state.library.operations,
+      spec: '''
+openapi: 3.1.0
+paths:
+  /pets/42:
+    get: {operationId: pet}
+  /pets/{id}:
+    get: {operationId: pet}
+''',
+    );
+    final plan = planAttachments((input: input, baseUrl: '{{baseUrl}}'));
+    final context = tester.element(find.byType(CollectionsList));
+    for (final accept in [false, true]) {
+      unawaited(showAttachmentPreview(context, input, plan, bloc));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Duplicate operationId'), findsOneWidget);
+      expect(find.text('Attach OpenAPI (0)'), findsOneWidget);
+      await tester.tap(find.text('GET /pets/42'));
+      await tester.pumpAndSettle();
+      expect(find.text('Attach OpenAPI (1)'), findsOneWidget);
+      await tester.tap(find.text('Attach OpenAPI (1)'));
+      await tester.pumpAndSettle();
+      expect(bloc.state.library.operations, isEmpty);
+      await tester.tap(
+        find.widgetWithText(TextButton, accept ? 'Attach OpenAPI' : 'CANCEL'),
+      );
+      await tester.pumpAndSettle();
+      expect(bloc.state.library.operations.length, accept ? 1 : 0);
+      expect(bloc.state.collections.single, same(input.root));
+    }
+  });
 
   testWidgets('FROM OPENAPI / SWAGGER opens the spec import dialog', (
     tester,

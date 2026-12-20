@@ -4,8 +4,11 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -60,6 +63,54 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
     );
   }
 
+  Future<void> _bind() => NamePromptDialog.show(
+    context,
+    title: context.l10n.editorAssignHost,
+    hintText: 'api.example.com:443',
+    onConfirm: (text) {
+      if (!mounted) return;
+      final bloc = context.read<SettingsBloc>();
+      final s = bloc.state.settings;
+      final authority = ClientCertificate.normalize(text);
+      final cert = s.clientCertPath;
+      final key = s.clientKeyPath;
+      if (authority == null ||
+          cert == null ||
+          key == null ||
+          s.clientCertificates.any((c) => c.authority == authority)) {
+        showAppSnackBar(context, context.l10n.editorHostError);
+        return;
+      }
+      bloc.add(
+        BindClientCertificate(
+          ClientCertificate(
+            authority: authority,
+            certificate: cert,
+            privateKey: key,
+            passphrase: s.clientCertPassphrase,
+          ),
+        ),
+      );
+      _passphraseController.clear();
+    },
+  );
+
+  void _remove(ClientCertificate identity) {
+    final bloc = context.read<SettingsBloc>()
+      ..add(UnbindClientCertificate(identity.authority));
+    showAppSnackBar(
+      context,
+      context.l10n.deletedNamed(identity.authority),
+      duration: const Duration(seconds: 5),
+      actionLabel: context.l10n.undo,
+      onAction: () {
+        if (!bloc.isClosed) {
+          bloc.add(BindClientCertificate(identity, undo: true));
+        }
+      },
+    );
+  }
+
   void _clear(BuildContext context) {
     _passphraseController.clear();
     context.read<SettingsBloc>().add(const UpdateClientCertificate());
@@ -72,6 +123,7 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
 
     return BlocBuilder<SettingsBloc, SettingsState>(
       buildWhen: (p, n) =>
+          p.settings.clientCertificates != n.settings.clientCertificates ||
           p.settings.clientCertPath != n.settings.clientCertPath ||
           p.settings.clientKeyPath != n.settings.clientKeyPath,
       builder: (context, state) {
@@ -110,6 +162,17 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                   ),
                 )
               else ...[
+                for (final identity in state.settings.clientCertificates)
+                  ListTile(
+                    title: Text(identity.authority),
+                    subtitle: Text(_fileName(identity.certificate)),
+                    trailing: IconButton(
+                      tooltip: context.l10n.delete,
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => _remove(identity),
+                    ),
+                  ),
+                Text(context.l10n.editorCertScope),
                 Text(
                   certPath == null
                       ? context.l10n.noCert
@@ -159,7 +222,7 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                 ),
                 SizedBox(height: layout.tabSpacing),
                 Wrap(
-                  spacing: 8,
+                  spacing: layout.tabSpacing,
                   children: [
                     TextButton(
                       onPressed: () => _pick(context, isCert: true),
@@ -169,6 +232,11 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                       onPressed: () => _pick(context, isCert: false),
                       child: Text(context.l10n.chooseKey),
                     ),
+                    if (certPath != null && keyPath != null)
+                      FilledButton(
+                        onPressed: _bind,
+                        child: Text(context.l10n.editorAssignHost),
+                      ),
                     if (hasAny)
                       TextButton(
                         onPressed: () => _clear(context),

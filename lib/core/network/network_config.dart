@@ -5,6 +5,8 @@
 // sameAdapterConfig narrows down to just the fields that require rebuilding
 // the HTTP adapter, so a timeout-only change can skip that rebuild.
 
+import 'package:collection/collection.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 import 'package:getman/core/network/network_service.dart' show NetworkService;
 import 'package:getman/features/settings/domain/entities/settings_entity.dart'
     show SettingsEntity;
@@ -21,6 +23,7 @@ class NetworkConfig {
     this.maxRedirects = 5,
     this.verifySsl = true,
     this.proxyUrl,
+    this.clientCertificates = const [],
     this.clientCertPath,
     this.clientKeyPath,
     this.clientCertPassphrase,
@@ -39,6 +42,7 @@ class NetworkConfig {
   // SecurityContext, which would pull dart:io into core/web. The native adapter
   // (dio_adapter_config_io) materializes a SecurityContext from these; web is a
   // no-op (browsers own TLS). PEM cert + PEM key paths + optional passphrase.
+  final List<ClientCertificate> clientCertificates;
   final String? clientCertPath;
   final String? clientKeyPath;
   final String? clientCertPassphrase;
@@ -51,6 +55,10 @@ class NetworkConfig {
   bool sameAdapterConfig(NetworkConfig other) =>
       verifySsl == other.verifySsl &&
       proxyUrl == other.proxyUrl &&
+      const ListEquality<ClientCertificate>().equals(
+        clientCertificates,
+        other.clientCertificates,
+      ) &&
       clientCertPath == other.clientCertPath &&
       clientKeyPath == other.clientKeyPath &&
       clientCertPassphrase == other.clientCertPassphrase;

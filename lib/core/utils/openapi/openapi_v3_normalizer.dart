@@ -12,6 +12,7 @@ import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
 import 'package:getman/core/utils/openapi/ref_resolver.dart';
+import 'package:getman/core/utils/openapi/response_contract.dart';
 import 'package:getman/core/utils/openapi/schema_sampler.dart';
 import 'package:getman/core/utils/openapi/spec_helpers.dart';
 
@@ -171,6 +172,11 @@ NormalizedOperation _operation({
   }
 
   return NormalizedOperation(
+    operationId: op['operationId']?.toString(),
+    responses: responseSchemas(op['responses'], refs),
+    parameterSignature: parameterSignature(
+      mergedParameters(sharedParameters, op['parameters'], refs),
+    ),
     method: method,
     path: path,
     name: name,

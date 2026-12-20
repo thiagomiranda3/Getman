@@ -1,23 +1,18 @@
 // Overflow guard: render the real ResponseSection (with a 200-responded tab,
 // exercising the metadata row, body view, and all new motion wrappers) under
-// each LOUD theme at a realistic desktop size.  Each test asserts:
+// each registered theme at a realistic desktop size.  Each test asserts:
 //   • no RenderFlex overflow exception,
 //   • no other build/paint exception,
 //   • the status-code text is visible.
 //
 // The full bloc harness (TabsBloc + SettingsBloc + CollectionsBloc +
 // HistoryBloc) is borrowed from the per-theme component tests; if those tests
-// pass, this harness works.  The four themes exercised are the LOUD ones:
-// kGlassThemeId, kRpgThemeId, kBrutalistThemeId, kAurisThemeId — the calm
-// themes (Classic/Editorial/Dracula) use the same minimal AppMotion and are
-// already covered by the per-theme component overflow guards in
-// test/core/theme/themes/*.
+// pass, this harness works.
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
-import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -129,12 +124,7 @@ void main() {
     );
   });
 
-  for (final themeId in [
-    kGlassThemeId,
-    kRpgThemeId,
-    kBrutalistThemeId,
-    kAurisThemeId,
-  ]) {
+  for (final themeId in appThemes.keys) {
     testWidgets('ResponseSection renders without overflow under $themeId '
         '(motion wrappers active, 1400×900 desktop)', (tester) async {
       // Realistic desktop size so Expanded / Row layout constraints match

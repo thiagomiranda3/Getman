@@ -22,7 +22,7 @@ class FuzzyMatcher {
     for (var qi = 0; qi < q.length; qi++) {
       var found = false;
       while (ci < c.length) {
-        if (c[ci] == q[qi]) {
+        if (c.codeUnitAt(ci) == q.codeUnitAt(qi)) {
           total += 1 + streak;
           if (ci == 0 || _isBoundary(c[ci - 1])) total += 2;
           streak++;
@@ -54,21 +54,15 @@ class FuzzyMatcher {
   ) {
     if (query.trim().isEmpty) return items.toList();
     final needle = query.toLowerCase();
-    final matches = <T>[];
-    final scores = <int>[];
+    // Equal scores keep insertion order. Sorting the distinct scores avoids
+    // comparing thousands of tied pairs on short, common queries.
+    final buckets = <int, List<T>>{};
     for (final item in items) {
-      final value = normalized(item);
-      final score = _score(needle, value);
-      if (score == null) continue;
-      matches.add(item);
-      scores.add(score);
+      final score = _score(needle, normalized(item));
+      if (score != null) (buckets[score] ??= []).add(item);
     }
-    final order = List<int>.generate(matches.length, (i) => i)
-      ..sort((a, b) {
-        final cmp = scores[b].compareTo(scores[a]);
-        return cmp == 0 ? a.compareTo(b) : cmp;
-      });
-    return [for (final i in order) matches[i]];
+    final scores = buckets.keys.toList()..sort();
+    return [for (final score in scores.reversed) ...buckets[score]!];
   }
 
   static bool _isBoundary(String ch) =>

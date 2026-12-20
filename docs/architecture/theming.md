@@ -4,7 +4,7 @@
 
 ## Resolution
 
-The active `ThemeData` is produced by `resolveTheme(settings.themeId)(brightness, isCompact)` from `lib/core/theme/theme_registry.dart`. Seven themes are registered (`classic`, `brutalist`, `editorial`, `rpg`, `dracula`, `glass`, `auris`), each as a `ThemeDescriptor` (id + display name + builder). `classic` is the default for fresh installs.
+The active `ThemeData` is produced by `resolveTheme(settings.themeId)(brightness, isCompact)` from `lib/core/theme/theme_registry.dart`. The registry contains 18 themes, each as a `ThemeDescriptor` (id + display name + builder). `classic` is the default for fresh installs.
 
 ## The theme extensions
 
@@ -14,7 +14,7 @@ Every theme builder attaches these base `ThemeExtension`s:
 - **`AppPalette`** — method/status colors + `codeBackground` + variable token colors (`variableResolved` / `variableUnresolved`).
 - **`AppShape`** — panel/button/input/dialog/**sheet** radii (`sheetRadius` is the modal bottom-sheet top-corner radius).
 - **`AppTypography`** — `TextTheme`, `codeFontFamily`, and three weights.
-- **`AppDecoration`** — closures for `panelBox`, `tabShape`, `wrapInteractive`, `scaffoldBackground`.
+- **`AppDecoration`** — closures for `panelBox`, `tabShape`, `wrapInteractive`, `scaffoldBackground`, optional `navigationSurface`, `dialogSurface` and `frost`.
 - **`AppCopy`** (6th) — selects theme-specific messages via callbacks such as `context.appCopy.emptyResponse(context.l10n)`. The cached theme stays independent of the current language.
 - **`AppMotion`** (7th) — collections-tree drag/drop motion hooks (`treeDragFeedback` / `treeDropHighlight` / `treeExpandFlourish`), plus optional animated `scaffoldBackground` ambient and a theme-switch transition.
 - **`AppComponents`** (8th, `lib/core/theme/extensions/app_components.dart`, read via `context.appComponents`) — per-theme widget builders for slottable UI atoms: `surface / methodBadge / statusBadge / metric / toggle / logView / dataRow / select / pendingIndicator / statusBanner`.
@@ -32,14 +32,64 @@ A shared `defaultAppComponents()` (`app_components_defaults.dart`) reproduces th
 - **AURIS** composes the external `auris` sci-fi-HUD kit (`auris_components.dart`).
 - **Brutalist** ink-press slabs/stamps/fanfold-log (`brutalist_components.dart`).
 - **Arcane Quest** runic panels/gem badge/grimoire-log (`rpg_components.dart`).
-- **Liquid Glass** frosted tiles/lozenges/liquid-switch (`glass_components.dart`).
+- **Liquid Glass** opaque documents, tonal badges, Cupertino switches and activity indicators (`glass_components.dart`).
 - **Editorial** static magazine article-panels/typographic-tags/dispatch-log (`editorial_components.dart`).
 - **Dracula** neon dev-console panels/capsules/REPL-log (`dracula_components.dart`).
+- **Matrix** uses beveled actions, terminal tags and a segmented activity cursor. Its rain painter shares vector glyphs across streams. The scaffold and panels tint the rain while editor backgrounds stay opaque. Reduced effects and the system motion preference freeze the rain and cursor.
 - **Classic** clips editor contents to the panel radius and uses tonal HTTP method tags. Its section tabs use the indicator and label colors from `TabBarThemeData` via `AppDecoration.useTabBarTheme`.
 
-Three rules apply to every bespoke set (learned from AURIS): `surface` must fill (it lives in an `Expanded`); `logView` sizes to a bounded height; `metric` is a compact inline chip (it sits in the metadata `Wrap`). Animated slots (rpg summoning-ring, glass ripple, dracula blinking-cursor) build the painter once + drive it via `CustomPainter(repaint:)` (no per-frame alloc) and degrade to static under `reduceEffects`. Each theme has a `<name>_components_test.dart` (per-slot smoke + ResponseSection/RealtimePanel overflow guards). Widgets consume slots uniformly — adding a theme needs no widget edits.
+Three rules apply to every bespoke set (learned from AURIS): `surface` must fill (it lives in an `Expanded`); `logView` sizes to a bounded height; `metric` is a compact inline chip (it sits in the metadata `Wrap`). Animated slots (rpg summoning-ring, dracula blinking-cursor) build the painter once + drive it via `CustomPainter(repaint:)` (no per-frame alloc) and degrade to static under `reduceEffects`. Each theme has a `<name>_components_test.dart` (per-slot smoke + ResponseSection/RealtimePanel overflow guards). Widgets consume slots uniformly — adding a theme needs no widget edits.
 
 `AppDropdown<T>` (`core/ui/widgets/`) wraps the non-generic `select` slot; currently built but unwired (see BACKLOG VM-F2).
+
+## Liquid Glass
+
+The [original Getman design](../superpowers/specs/2026-06-16-liquid-glass-theme-design.md)
+applied a uniform blur to editors, panels and controls. With the same treatment
+everywhere, the workspace lost visual hierarchy. The blue active tabs also
+competed with **SEND**. The current design follows three Apple guidelines.
+
+| Reference | How Getman applies it |
+| --- | --- |
+| [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) | Use the Regular treatment for text-heavy navigation in light and dark appearances. Clear is intended for rich media. Keep data on solid surfaces and reserve glass for floating controls and overlays. |
+| [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) | Bend the background toward the edge, adapt tint to local brightness and move highlights with the pointer. A press brightens the contact area briefly. |
+| [Get to know the new design system](https://developer.apple.com/videos/play/wwdc2025/356/) | Group related controls, inset selections inside rounded containers and give the primary action a contrasting blue capsule. |
+
+`AppDecoration.navigationSurface` lets the sidebar, open requests and URL
+toolbar float above the workspace. Nested `BrandedTabBar` segments use
+`TabBarThemeData` and a flat track to avoid stacking glass. Request, response
+and realtime panels call only `AppComponents.surface`. Each `GlassDocument`
+clips its contents to an opaque card.
+
+`glass_material.dart` implements a Flutter approximation. The stationary
+wallpaper and navigation share window coordinates and a fragment program
+(`assets/liquid_glass.frag`). Each lens has its own shader instance. It
+resamples the procedural background along the rounded edge normal. This
+avoids capturing requests or reading screen pixels back from the GPU.
+Overlays use a clipped `BackdropFilter` on the underlying app with the
+shader supplying edge light. The app draws a tinted fallback while loading
+or if a shader is unavailable. The system high-contrast preference makes
+the navigation material solid. Reduced motion disables interactive light
+and the activity animation. The internal `reduceEffects` option also
+removes blur.
+
+## Illustrated themes
+
+OUTRUN, SAKURA, PIXEL QUEST, INTERSTELLAR, PIP-BOY, WINDOWS 95, VHS,
+OCEAN, LOFI and CIRCUIT BOARD use `themes/shared/scene_theme.dart`. The
+builder in each theme directory owns its two palettes, action shape, lettering
+and `SceneArt`. The shared components reuse that shape on badges and collection
+drag feedback. Code editors and dialogs keep an opaque fill.
+
+Draw the landscape in a 600-unit-high viewport and the pending artwork in
+a 100 × 36 box. The landscape clock loops every minute at 20 painted frames
+per second. The pending indicator maps the same phase helpers onto two seconds.
+A static scene subscribes to neither the clock nor the workspace pulse.
+WINDOWS 95 keeps the desktop still even with full motion. LOFI uses local
+time for lighting. INTERSTELLAR loads `assets/interstellar.frag` for the
+star field and draws a canvas fallback during loading or on unsupported
+renderers. PIXEL QUEST bundles the original QuestGrid uppercase and numeric
+glyphs for action labels. Keep both assets declared in `pubspec.yaml`.
 
 ## Reading the theme from widgets
 

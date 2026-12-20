@@ -1,6 +1,6 @@
 // GetIt (`sl`) bootstrap: registers every feature's blocs/usecases/repos and
 // data sources. initSettings opens only settings; initServices starts the
-// feature-storage owner isolate after the first frame. init composes both for
+// storage isolate alongside the first frame. init composes both for
 // test harnesses and returns the SettingsEntity for main(). Hive adapters are
 // registered idempotently by hive_adapters.dart in each owning isolate.
 //
@@ -27,6 +27,7 @@ import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/data/datasources/workspace_data_source_factory.dart';
 import 'package:getman/features/collections/data/repositories/collection_library_impl.dart';
 import 'package:getman/features/collections/data/services/gh_pull_request_service.dart';
@@ -67,10 +68,14 @@ import 'package:getman/features/scripting/domain/repositories/script_trust_repos
 import 'package:getman/features/settings/data/datasources/settings_local_data_source.dart';
 import 'package:getman/features/settings/data/models/settings_model.dart';
 import 'package:getman/features/settings/data/repositories/backup_repository_impl.dart';
+import 'package:getman/features/settings/data/repositories/local_vault.dart';
 import 'package:getman/features/settings/data/repositories/settings_repository_impl.dart';
+import 'package:getman/features/settings/data/repositories/storage_inspector_impl.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/repositories/settings_repository.dart';
+import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
+import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/data/repositories/editor_library_impl.dart';
@@ -94,6 +99,7 @@ import 'package:getman/features/updates/data/datasources/github_release_data_sou
 import 'package:getman/features/updates/data/repositories/update_repository_impl.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
 final GetIt sl = GetIt.instance;
@@ -125,31 +131,62 @@ Future<SettingsEntity> initSettings({String? storageDirectoryOverride}) async {
   registerHiveAdapters();
 
   final box = await Hive.openBox<SettingsModel>(HiveBoxes.settings);
-  await BackupRepositoryImpl.applyPending(box);
+  final vault = LocalVault();
+  await vault.load();
+  sl
+    ..registerSingleton<LocalVault>(vault)
+    ..registerSingleton<VaultRepository>(vault);
+  if (!vault.locked) await BackupRepositoryImpl.applyPending(box);
   return box.get('current')?.toEntity() ?? const SettingsEntity();
 }
 
-/// Completes startup after the themed first frame. Call once after
+Future<SettingsEntity> unlockedSettings() async {
+  final box = Hive.box<SettingsModel>(HiveBoxes.settings);
+  await BackupRepositoryImpl.applyPending(
+    box,
+    vaultKey: sl<LocalVault>().storageKey,
+  );
+  return box.get('current')?.toEntity() ?? const SettingsEntity();
+}
+
+/// Completes startup alongside the themed first frame. Call once after
 /// [initSettings]; consumers must wait for completion before accessing DI.
 Future<void> initServices(SettingsEntity initialSettings) async {
   final storage = await openStorageConnection(
     Hive.box<SettingsModel>(HiveBoxes.settings).path,
+    vaultKey: sl<LocalVault>().storageKey,
   );
   sl
     ..registerSingleton<StorageConnection>(
       storage,
       dispose: (connection) => connection.close(),
     )
-    ..registerSingleton<BackupRepository>(BackupRepositoryImpl(storage));
-  await _registerEditorLibrary(storage);
+    ..registerSingleton<BackupRepository>(
+      BackupRepositoryImpl(storage, vaultKey: sl<LocalVault>().storageKey),
+    )
+    ..registerSingleton<StorageInspector>(
+      StorageInspectorImpl(
+        storage,
+        sl<BackupRepository>(),
+        vaultActive: sl<LocalVault>().storageKey != null,
+      ),
+    );
   _registerSettings(initialSettings);
   _registerHistory(storage);
   _registerCollections(storage);
-  await _registerEnvironments(storage);
   _registerScripting(storage);
-  await _registerTabs(storage);
   _registerShell();
-  await _registerNetwork(storage, initialSettings);
+  // Queue independent reads together. The storage owner preserves FIFO,
+  // and no lazy service is consumed until all snapshots are installed.
+  await Future.wait([
+    _registerEditorLibrary(storage),
+    _registerEnvironments(storage),
+    _registerTabs(storage),
+    _registerNetwork(storage, initialSettings),
+    // Report failed session opens at the startup gate. A writable-looking
+    // empty workspace could otherwise hide an unavailable tabs database.
+    storage.invoke<void>(StorageOperation.sessionReady),
+  ]);
 }
 
 Future<void> _registerEditorLibrary(StorageConnection storage) async {
@@ -310,6 +347,20 @@ Future<void> _registerTabs(StorageConnection storage) async {
     )
     ..registerLazySingleton(
       () => SendRequestUseCase(
+        prompt: (name, host) async {
+          final context =
+              sl<AppRouter>().router.routerDelegate.navigatorKey.currentContext;
+          if (context == null) return null;
+          String? result;
+          await NamePromptDialog.show(
+            context,
+            title: '${context.l10n.transientInput} · $host',
+            obscureText: true,
+            hintText: name,
+            onConfirm: (value) => result = value,
+          );
+          return result;
+        },
         tabsRepository: sl(),
         addToHistoryUseCase: sl(),
         getSettingsUseCase: sl(),

@@ -2,6 +2,7 @@
 // saved examples, free-text description, and folder-scoped
 // variables/secretKeys inherited by descendant requests.
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 
@@ -17,7 +18,10 @@ class CollectionNodeEntity extends Equatable {
     this.examples = const [],
     this.variables = const {},
     this.secretKeys = const {},
+    this.sharedTags = const {},
+    this.folderDefaults = const FolderDefaults(),
   });
+  final FolderDefaults folderDefaults;
   final String id;
   final String name;
   final bool isFolder;
@@ -41,6 +45,9 @@ class CollectionNodeEntity extends Equatable {
   /// export).
   final Set<String> secretKeys;
 
+  /// Direct Git-visible tags only. Private labels stay in CollectionLibrary.
+  final Set<String> sharedTags;
+
   CollectionNodeEntity copyWith({
     String? name,
     bool? isFolder,
@@ -51,6 +58,8 @@ class CollectionNodeEntity extends Equatable {
     List<SavedExampleEntity>? examples,
     Map<String, String>? variables,
     Set<String>? secretKeys,
+    Set<String>? sharedTags,
+    FolderDefaults? folderDefaults,
   }) {
     return CollectionNodeEntity(
       id: id,
@@ -63,6 +72,8 @@ class CollectionNodeEntity extends Equatable {
       examples: examples ?? this.examples,
       variables: variables ?? this.variables,
       secretKeys: secretKeys ?? this.secretKeys,
+      sharedTags: sharedTags ?? this.sharedTags,
+      folderDefaults: folderDefaults ?? this.folderDefaults,
     );
   }
 
@@ -78,5 +89,7 @@ class CollectionNodeEntity extends Equatable {
     examples,
     variables,
     secretKeys,
+    sharedTags,
+    folderDefaults,
   ];
 }
