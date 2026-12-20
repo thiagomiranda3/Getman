@@ -283,7 +283,11 @@ Future<void> setTheme(PatrolTester $, String displayName) async {
   await $(const ValueKey('theme_dropdown'))
       .tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);
-  await $(displayName).tap(settlePolicy: SettlePolicy.noSettle);
+  // The theme list is taller than the desktop dropdown.
+  final item = find.text(displayName).last;
+  await $.tester.ensureVisible(item);
+  await $.tester.pump();
+  await $(item.hitTestable()).tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);
   await $('CLOSE').tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);

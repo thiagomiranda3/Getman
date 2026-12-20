@@ -1,7 +1,7 @@
 # Liquid Glass theme + global visual-effects toggle — design
 
 **Date:** 2026-06-16
-**Status:** Approved design, pre-implementation
+**Status:** Historical. See the [current Liquid Glass design](../../architecture/theming.md#liquid-glass) for material placement, motion and accessibility.
 **Branch target:** `dev`
 
 ## 1. Goal

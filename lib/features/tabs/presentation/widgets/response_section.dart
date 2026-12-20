@@ -138,16 +138,10 @@ class ResponseSection extends StatelessWidget {
                       isScrollable: true,
                     ),
                     Expanded(
-                      child: context.appDecoration.frost(
-                        context,
-                        borderRadius: BorderRadius.circular(
-                          context.appShape.panelRadius,
-                        ),
-                        child: _ResponseContent(
-                          tab: tab,
-                          showMetadata: showMetadata,
-                          responseController: responseController,
-                        ),
+                      child: _ResponseContent(
+                        tab: tab,
+                        showMetadata: showMetadata,
+                        responseController: responseController,
                       ),
                     ),
                   ],

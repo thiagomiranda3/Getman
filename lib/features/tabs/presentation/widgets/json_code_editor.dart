@@ -13,7 +13,7 @@
 // `newLine` (so SendRequestIntent fires), and Cmd/Ctrl+/ from
 // `singleLineComment` (so ShowShortcutsIntent fires) while this editor has
 // focus. The editor is keyed by GlobalObjectKey(controller) so a theme
-// switch toggling the glass frost wrapper reparents the element instead of
+// switch changing the panel wrapper reparents the element instead of
 // disposing/remounting it (remounting while the old element is still
 // subscribed crashes re_editor).
 import 'package:flutter/services.dart';
@@ -243,7 +243,7 @@ class JsonCodeEditor extends StatelessWidget {
         lineLimit: maxRenderedLineChars,
         editorBuilder: (finder) => CodeEditor(
           // A stable global key tied to the (retained) controller. When a theme
-          // switch toggles the glass `frost` wrapper around this editor, the
+          // switch changes the surrounding document surface, the
           // element type at the panel slot changes, which would otherwise tear
           // down and remount this CodeEditor. The controller outlives the
           // rebuild, the remounted editor's initState notifies it while the

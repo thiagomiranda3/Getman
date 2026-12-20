@@ -92,42 +92,38 @@ class _RealtimePanelState extends State<RealtimePanel> {
         SizedBox(height: layout.tabSpacing),
         Expanded(
           child: RepaintBoundary(
-            child: context.appDecoration.frost(
+            child: context.appComponents.surface(
               context,
-              borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-              child: context.appComponents.surface(
-                context,
-                child: BlocBuilder<RealtimeBloc, RealtimeState>(
-                  buildWhen: _framesChanged,
-                  builder: (context, state) {
-                    final frames = state.sessionFor(widget.tabId).frames;
-                    if (frames.isEmpty) {
-                      return Center(
-                        child: Text(
-                          kind == RequestKind.sse
-                              ? context.l10n.connectForEvents
-                              : context.l10n.connectForMessages,
-                          style: TextStyle(
-                            fontSize: layout.fontSizeNormal,
-                            fontWeight: context.appTypography.titleWeight,
-                            color: Theme.of(context).colorScheme.onSurface
-                                .withValues(alpha: 0.5),
-                          ),
+              child: BlocBuilder<RealtimeBloc, RealtimeState>(
+                buildWhen: _framesChanged,
+                builder: (context, state) {
+                  final frames = state.sessionFor(widget.tabId).frames;
+                  if (frames.isEmpty) {
+                    return Center(
+                      child: Text(
+                        kind == RequestKind.sse
+                            ? context.l10n.connectForEvents
+                            : context.l10n.connectForMessages,
+                        style: TextStyle(
+                          fontSize: layout.fontSizeNormal,
+                          fontWeight: context.appTypography.titleWeight,
+                          color: Theme.of(context).colorScheme.onSurface
+                              .withValues(alpha: 0.5),
                         ),
-                      );
-                    }
-                    return context.appComponents.logView(
-                      context,
-                      lines: [
-                        for (final f in frames)
-                          AppLogLine(
-                            text: f.text,
-                            kind: _logKindFor(f.direction),
-                          ),
-                      ],
+                      ),
                     );
-                  },
-                ),
+                  }
+                  return context.appComponents.logView(
+                    context,
+                    lines: [
+                      for (final f in frames)
+                        AppLogLine(
+                          text: f.text,
+                          kind: _logKindFor(f.direction),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),

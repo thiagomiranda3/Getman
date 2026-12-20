@@ -16,9 +16,13 @@ AppMotion glassMotion({required bool reduceEffects}) {
     treeDragFeedback: (context, {required child}) =>
         _GlassTreeDragFeedback(child: child),
     treeDropHighlight: (context, {required child, required active}) =>
-        _GlassTreeDropHighlight(active: active, child: child),
+        MediaQuery.disableAnimationsOf(context)
+        ? child
+        : _GlassTreeDropHighlight(active: active, child: child),
     treeExpandFlourish: (context, {required child, required expanded}) =>
-        _GlassTreeExpandFlourish(expanded: expanded, child: child),
+        MediaQuery.disableAnimationsOf(context)
+        ? child
+        : _GlassTreeExpandFlourish(expanded: expanded, child: child),
   );
 }
 

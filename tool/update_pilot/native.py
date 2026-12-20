@@ -12,6 +12,26 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+def report_policy(bundle, stage):
+    """Report distribution readiness separately from a local LaunchServices open."""
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", bundle],
+                   check=True, timeout=60)
+    attributes = subprocess.check_output(["/usr/bin/xattr", bundle], text=True, timeout=10)
+    quarantined = "com.apple.quarantine" in attributes.splitlines()
+    print(f"{stage}: code signature intact, quarantine attribute present={quarantined}",
+          flush=True)
+    verdict = subprocess.run(["/usr/sbin/spctl", "--assess", "--type", "execute",
+                              "--verbose", bundle], timeout=60)
+    print(f"{stage}: spctl assessment exit={verdict.returncode}", flush=True)
+    checker = Path("/usr/bin/syspolicy_check")
+    if checker.exists():
+        result = subprocess.run([checker, "distribution", bundle], timeout=90)
+        print(f"{stage}: distribution assessment exit={result.returncode} "
+              "(independent of the local launch test)", flush=True)
+    else:
+        print(f"{stage}: distribution assessment unavailable", flush=True)
+
+
 def run(app, seed, fallback=False, on_quit=False):
     archives = app.parent / "native-archives"
     archives.mkdir()
@@ -86,10 +106,15 @@ def run(app, seed, fallback=False, on_quit=False):
         command(sdk / "generate_appcast", "--ed-key-file", seed,
                 "--download-url-prefix", prefix, "--channel", "beta", archives)
         command(sdk / "sign_update", "--verify", "--ed-key-file", seed, archives / "appcast.xml")
-        command("python3", app.parent / "flutter_update_kit/tool/verify_sparkle.py", sdk, seed, archives)
+        command("python3", app.parent / "flutter_update_kit/tool/verify_sparkle.py", sdk, seed, archives,
+                "--require-signed-feed", "--expected-public-key", settings["SUPublicEDKey"])
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            command(host / "Contents/MacOS/getman", timeout=120)
+            if on_quit:
+                report_policy(host, "Before update (203)")
+                command("/usr/bin/open", "-n", "-W", host, timeout=120)
+            else:
+                command(host / "Contents/MacOS/getman", timeout=120)
             if on_quit:
                 # Only a regular OS exit was requested. Wait for the external
                 # installer, then simulate the user opening Getman tomorrow.
@@ -105,7 +130,8 @@ def run(app, seed, fallback=False, on_quit=False):
                     raise RuntimeError(f"Install on quit did not finish: {events}")
                 if relaunched.wait(timeout=2):
                     raise RuntimeError("Unexpected automatic relaunch after quit")
-                command(host / "Contents/MacOS/getman", timeout=60)
+                report_policy(host, "After update (204)")
+                command("/usr/bin/open", "-n", "-W", host, timeout=60)
             if not relaunched.wait(timeout=45):
                 raise RuntimeError(f"Relaunch missing, observed {events}")
             version = plistlib.loads((host / "Contents/Info.plist").read_bytes())["CFBundleVersion"]

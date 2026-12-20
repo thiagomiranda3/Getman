@@ -14,12 +14,22 @@ import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/theme/themes/circuit_board/circuit_board_theme.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_theme.dart';
 import 'package:getman/core/theme/themes/editorial/editorial_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
+import 'package:getman/core/theme/themes/interstellar/interstellar_theme.dart';
+import 'package:getman/core/theme/themes/lofi/lofi_theme.dart';
 import 'package:getman/core/theme/themes/matrix/matrix_theme.dart';
+import 'package:getman/core/theme/themes/ocean/ocean_theme.dart';
+import 'package:getman/core/theme/themes/outrun/outrun_theme.dart';
+import 'package:getman/core/theme/themes/pip_boy/pip_boy_theme.dart';
+import 'package:getman/core/theme/themes/pixel_quest/pixel_quest_theme.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_theme.dart';
+import 'package:getman/core/theme/themes/sakura/sakura_theme.dart';
+import 'package:getman/core/theme/themes/vhs/vhs_theme.dart';
+import 'package:getman/core/theme/themes/windows_95/windows_95_theme.dart';
 import 'package:getman/core/ui/material.dart';
 
 typedef AppThemeBuilder = ThemeData Function(
@@ -84,6 +94,56 @@ const Map<String, ThemeDescriptor> appThemes = {
     displayName: 'MATRIX',
     builder: matrixTheme,
   ),
+  kOutrunThemeId: ThemeDescriptor(
+    id: kOutrunThemeId,
+    displayName: 'OUTRUN',
+    builder: outrunTheme,
+  ),
+  kSakuraThemeId: ThemeDescriptor(
+    id: kSakuraThemeId,
+    displayName: 'SAKURA',
+    builder: sakuraTheme,
+  ),
+  kPixelQuestThemeId: ThemeDescriptor(
+    id: kPixelQuestThemeId,
+    displayName: 'PIXEL QUEST',
+    builder: pixelQuestTheme,
+  ),
+  kInterstellarThemeId: ThemeDescriptor(
+    id: kInterstellarThemeId,
+    displayName: 'INTERSTELLAR',
+    builder: interstellarTheme,
+  ),
+  kPipBoyThemeId: ThemeDescriptor(
+    id: kPipBoyThemeId,
+    displayName: 'PIP-BOY',
+    builder: pipBoyTheme,
+  ),
+  kWindows95ThemeId: ThemeDescriptor(
+    id: kWindows95ThemeId,
+    displayName: 'WINDOWS 95',
+    builder: windows95Theme,
+  ),
+  kVhsThemeId: ThemeDescriptor(
+    id: kVhsThemeId,
+    displayName: 'VHS',
+    builder: vhsTheme,
+  ),
+  kOceanThemeId: ThemeDescriptor(
+    id: kOceanThemeId,
+    displayName: 'OCEAN',
+    builder: oceanTheme,
+  ),
+  kLofiThemeId: ThemeDescriptor(
+    id: kLofiThemeId,
+    displayName: 'LOFI',
+    builder: lofiTheme,
+  ),
+  kCircuitBoardThemeId: ThemeDescriptor(
+    id: kCircuitBoardThemeId,
+    displayName: 'CIRCUIT BOARD',
+    builder: circuitBoardTheme,
+  ),
 };
 
 ThemeDescriptor resolveThemeDescriptor(String? themeId) =>
@@ -95,7 +155,7 @@ AppThemeBuilder resolveTheme(String? themeId) =>
 // Cache keyed by (resolved theme id, brightness, isCompact, reduceEffects).
 // ThemeData is immutable and theme builders are pure functions of these inputs,
 // so entries are safe to share indefinitely.
-// Bounded: themes × brightness × compact × reduceEffects 64 entries total.
+// Bounded: themes × brightness × compact × reduceEffects (8 entries per theme).
 final Map<(String, Brightness, bool, bool), ThemeData> _themeDataCache = {};
 
 /// Resolve and build the [ThemeData] for [themeId], caching by

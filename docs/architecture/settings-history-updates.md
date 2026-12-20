@@ -237,10 +237,17 @@ the temporary test host directory.
   repeat launch after rejection and an invalid candidate signature. Each
   child reports health after mounting Getman and opening the tab store.
   Recovery switches the entire app directory. It cannot undo data migrations.
-- `--native-quit` waits until the update is ready, edits the active tab,
-  and issues a normal cancellable OS exit. The app uses ExitFlushGuard.
-  The test checks for installation without an automatic relaunch and then
-  explicitly opens the new app to verify the restored edit.
+- `--native-quit` opens the disposable bundle through Launch Services,
+  waits until the update is ready, edits the active tab, and requests
+  a normal cancellable exit through ExitFlushGuard. After installation
+  without automatic relaunch, it opens the same path through Launch Services
+  again and requires build 204 to report the restored edit.
+  Before each open it verifies the bundle signature, reports whether the
+  bundle has a quarantine attribute and runs `spctl` and, when available,
+  `syspolicy_check distribution`. A signature integrity failure stops the
+  test. The two policy results are separate diagnostics because local ad hoc
+  builds can launch even when distribution checks fail. This test leaves
+  quarantine and system security settings untouched.
 - `--native-fallback` runs the same test but serves a 404 for the delta.
   The full ZIP must be requested, and the new app must still restore the tab.
 - `--release` compiles two widget versions and one pure Dart decision module
@@ -254,6 +261,13 @@ the temporary test host directory.
 - `--delta` builds two complete app bundles with different startup code and
   increasing build numbers. It verifies both archives and the delta, applies
   the patch in temporary storage and compares files and links to the full ZIP.
+
+All native modes verify the signed feed, pinned public key, archive signatures
+and reconstructed bundle before installation. A successful local launch alone
+cannot establish that a browser download will open without a security prompt.
+For that check, use a clean test Mac or VM, install the first DMG through the
+normal browser and Finder flow, then update via the signed HTTPS feed. Record
+any prompts separately for first launch and the next launch after the update.
 
 No releases are uploaded. The module tests use the reserved `updates.invalid`
 hostname and local fixtures. The native test enables the loopback exception

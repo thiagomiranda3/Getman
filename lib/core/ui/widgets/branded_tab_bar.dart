@@ -56,8 +56,8 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
-    // Underlined tabs use theme ink. Filled indicators use onPrimary,
-    // including custom fills supplied by Glass and AURIS.
+    // Neutral segments and underlines use theme ink. Accent fills use
+    // onPrimary unless the theme supplies its own ink and indicator.
     final defaults = context.appDecoration.useTabBarTheme
         ? theme.tabBarTheme
         : null;
@@ -87,7 +87,7 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
           ),
         );
 
-    return TabBar(
+    final bar = TabBar(
       controller: controller,
       dividerColor: Colors.transparent,
       isScrollable: isScrollable,
@@ -119,5 +119,11 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
           ),
       ],
     );
+    return context.appDecoration.navigationSurface?.call(
+          context,
+          NavigationSurface.segments,
+          bar,
+        ) ??
+        bar;
   }
 }

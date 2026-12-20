@@ -5,8 +5,7 @@
 # Getman
 
 A fast, native HTTP client for desktop and the web — built with Flutter,
-wrapped in six visual themes that **react to your requests** with motion and
-optional sound.
+with 18 visual themes and light, dark and compact modes.
 
 **Live demo:** https://thiagomiranda3.github.io/Getman/
 **Download:** [latest release for macOS, Windows, Linux](https://github.com/thiagomiranda3/Getman/releases/latest)
@@ -24,15 +23,10 @@ telemetry, and everything you do is persisted locally in a Hive database on
 your machine. Open it, send a request, close it — same as `curl`, but with
 tabs, history, and a proper JSON viewer.
 
-It also doesn't look like every other dev tool. Ships six full themes: the
-calm, native-style **Classic** (the default); **Brutalist** (thick borders,
-hard shadows, uppercase type); **Editorial** (a quieter, long-form reading
-aesthetic); **Arcane Quest** (a tongue-in-cheek fantasy RPG skin); **Dracula**
-(the popular dark palette); and **Liquid Glass** (Apple-inspired frosted-glass
-panels with real backdrop blur). Pick one from the settings dialog — they all
-share the same engine. And they're not static: each theme **reacts to what you
-do** — a flourish on a `200`, a different effect on a `500`, a themed send
-ritual, animated backgrounds, and optional sound cues.
+Start with **Classic**, the default desktop look, or switch themes in
+**Settings → Appearance → Theme**. Try **Outrun** for a neon sunset,
+**Sakura** for drifting petals, or **Lofi** for a rainy room that follows
+your local time. Your requests stay open when you switch.
 
 ## Features
 
@@ -113,11 +107,10 @@ ritual, animated backgrounds, and optional sound cues.
 - **Cancel in-flight requests.** Long-running call? Hit cancel — the Dio
   client is torn down cleanly and no stale response arrives five minutes
   later.
-- **Six reactive themes.** Classic (the calm default), Brutalist, Editorial,
-  Arcane Quest, Dracula, and Liquid Glass — swap live without a restart. The
-  themes **react to your requests**: a success flourish, a distinct error
-  effect, a themed send ritual, animated backgrounds, and optional sound cues.
-  Compact mode tightens spacing; **Reduce Visual Effects** turns the motion off.
+- **18 visual themes.** Switch live between Classic, Brutalist, Editorial,
+  Arcane Quest, Dracula, Liquid Glass, Auris, Matrix, Outrun, Sakura,
+  Pixel Quest, Interstellar, Pip-Boy, Windows 95, VHS, Ocean, Lofi and
+  Circuit Board. Each supports light, dark and compact modes.
 - **Auto-update (desktop).** Checks GitHub for a newer release on startup and
   offers to update; toggle it off in Settings.
 - **Keyboard-driven.** Send, save, beautify, open/close/switch tabs, manage

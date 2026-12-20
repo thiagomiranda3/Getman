@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
+import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
@@ -50,10 +51,10 @@ void main() {
     );
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {ThemeData? theme}) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: brutalistTheme(Brightness.light),
+        theme: theme ?? brutalistTheme(Brightness.light),
         home: Scaffold(
           body: RepositoryProvider<TabsBloc>.value(
             value: tabsBloc,
@@ -65,7 +66,38 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (theme == null) await tester.pumpAndSettle();
+  }
+
+  for (final id in appThemes.keys) {
+    testWidgets('compact $id keeps the WebSocket composer reachable', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 260);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      stubRealtime(
+        RealtimeState(
+          sessions: {
+            't1': RealtimeSession(
+              connected: true,
+              frames: [RealtimeFrame.incoming('hello')],
+            ),
+          },
+        ),
+      );
+      await pump(
+        tester,
+        theme: resolveThemeData(id, Brightness.light, isCompact: true),
+      );
+      expect(find.text('hello'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('realtime_send_button')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('shows connected status, frames, and a composer for WebSocket', (

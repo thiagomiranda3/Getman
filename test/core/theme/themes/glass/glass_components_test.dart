@@ -183,40 +183,41 @@ void main() {
       (c) => c.appComponents.surface(c, child: const Text('BODY')),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(FrostedTile), findsOneWidget);
+    expect(find.byType(GlassDocument), findsOneWidget);
     expect(find.text('BODY'), findsOneWidget);
   });
 
-  testWidgets('surface (title) → FrostedTile shows header chip', (
-    tester,
-  ) async {
+  testWidgets('surface (title) → GlassDocument shows header', (tester) async {
     await _pump(
       tester,
       dark,
       (c) => c.appComponents.surface(c, title: 'PANEL', child: const Text('B')),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(FrostedTile), findsOneWidget);
+    expect(find.byType(GlassDocument), findsOneWidget);
     expect(find.text('PANEL'), findsOneWidget);
   });
 
-  testWidgets('FrostedTile does not frost again — the consumer owns the blur', (
+  testWidgets('editor surface is opaque and never blurs content', (
     tester,
   ) async {
-    // Full-effects glass wires a real BackdropFilter into appDecoration.frost,
-    // and the panel consumers (request_config_section, response_section,
-    // unified_request_panel, realtime_panel) apply it AROUND the surface slot.
-    // The tile itself must not add a second one — that stacked two σ18
-    // backdrop blurs on every glass panel, per frame (the double-frost
-    // regression; see the frost-ownership rule in glass_components.dart).
     await _pump(
       tester,
       dark,
       (c) => c.appComponents.surface(c, title: 'PANEL', child: const Text('B')),
     );
+    final panel = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byType(GlassDocument),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect((panel.decoration as BoxDecoration).color?.a, 1);
     expect(
       find.descendant(
-        of: find.byType(FrostedTile),
+        of: find.byType(GlassDocument),
         matching: find.byType(BackdropFilter),
       ),
       findsNothing,
@@ -238,7 +239,7 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(FrostedLozengeMetric), findsNWidgets(2));
+    expect(find.byType(GlassMetric), findsNWidgets(2));
   });
 
   testWidgets('toggle → LiquidSwitch (tap flips)', (tester) async {
@@ -275,7 +276,7 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(BlurredTerminalLog), findsOneWidget);
+    expect(find.byType(GlassLog), findsOneWidget);
   });
 
   testWidgets('dataRow → GlassDataRow', (tester) async {
@@ -288,7 +289,7 @@ void main() {
     expect(find.byType(GlassDataRow), findsOneWidget);
   });
 
-  testWidgets('statusBanner → FrostedCapsuleBanner', (tester) async {
+  testWidgets('statusBanner → GlassStatusBanner', (tester) async {
     await _pump(
       tester,
       dark,
@@ -299,14 +300,14 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(FrostedCapsuleBanner), findsOneWidget);
+    expect(find.byType(GlassStatusBanner), findsOneWidget);
   });
 
   testWidgets(
-    'pendingIndicator → FrostedRipple animates then disposes cleanly',
+    'pendingIndicator → GlassActivity animates then disposes cleanly',
     (tester) async {
       await _pump(tester, dark, (c) => c.appComponents.pendingIndicator(c));
-      expect(find.byType(FrostedRipple), findsOneWidget);
+      expect(find.byType(GlassActivity), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.takeException(), isNull);
@@ -319,13 +320,13 @@ void main() {
     Future<void> draw({required bool animate}) => _pump(
       tester,
       dark,
-      (_) => FrostedRipple(label: 'Sending', animate: animate),
+      (_) => GlassActivity(label: 'Sending', animate: animate),
     );
     await draw(animate: true);
-    final original = tester.element(find.byType(FrostedRipple));
+    final original = tester.element(find.byType(GlassActivity));
     expect(tester.binding.transientCallbackCount, greaterThan(0));
     await draw(animate: false);
-    expect(tester.element(find.byType(FrostedRipple)), same(original));
+    expect(tester.element(find.byType(GlassActivity)), same(original));
     expect(tester.binding.transientCallbackCount, 0);
     await draw(animate: true);
     expect(tester.binding.transientCallbackCount, greaterThan(0));
@@ -351,7 +352,7 @@ void main() {
     // Static pending indicator schedules no frames: pumpAndSettle returns at
     // once (no controller exists in reduced mode).
     await tester.pumpAndSettle();
-    expect(find.byType(FrostedRipple), findsOneWidget);
+    expect(find.byType(GlassActivity), findsOneWidget);
   });
 
   // -------------------------------------------------------------------------
@@ -404,14 +405,13 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('200'), findsWidgets);
 
-    // Exactly ONE backdrop blur for the panel: the section-owned frost.
-    // A second one inside FrostedTile was the double-frost regression.
+    // The real section must also keep blur out of the editor and metadata.
     expect(
       find.descendant(
         of: find.byType(ResponseSection),
         matching: find.byType(BackdropFilter),
       ),
-      findsOneWidget,
+      findsNothing,
     );
   });
 
@@ -470,7 +470,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     // Glass-specific slots must be used (not the Brutalist/default fallbacks).
-    expect(find.byType(BlurredTerminalLog), findsOneWidget);
-    expect(find.byType(FrostedCapsuleBanner), findsOneWidget);
+    expect(find.byType(GlassLog), findsOneWidget);
+    expect(find.byType(GlassStatusBanner), findsOneWidget);
   });
 }

@@ -24,6 +24,16 @@ const _loudThemes = [
   'LIQUID GLASS',
   'AURIS',
   'MATRIX',
+  'OUTRUN',
+  'SAKURA',
+  'PIXEL QUEST',
+  'INTERSTELLAR',
+  'PIP-BOY',
+  'WINDOWS 95',
+  'VHS',
+  'OCEAN',
+  'LOFI',
+  'CIRCUIT BOARD',
   'DRACULA',
 ];
 

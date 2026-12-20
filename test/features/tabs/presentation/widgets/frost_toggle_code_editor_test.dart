@@ -6,14 +6,10 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:re_editor/re_editor.dart';
 
-/// Mirrors the real request/response panel: a retained
-/// [CodeLineEditingController] owned ABOVE a `frost`-wrapped editor, with the
-/// theme toggled while the owning State (and thus the controller) survives.
-///
-/// Glass's frost wraps its child in `RepaintBoundary > ClipRRect >
-/// BackdropFilter`; every other theme's frost is the identity. Toggling between
-/// them changes the element type at the frost slot, which — without a stable
-/// key on the child — tears down and remounts the editor subtree. Because the
+/// Retain the original regression case even though Glass now keeps its
+/// editors on solid documents. A theme switch still changes the wrapper
+/// around the editor. Changing the element type at this slot without a stable
+/// key on the child tears down and remounts the editor subtree. Because the
 /// controller is retained, the remounted editor's `initState` notifies it while
 /// the just-deactivated old editor is still subscribed, and re_editor then does
 /// an unsafe ancestor lookup on a deactivated element.

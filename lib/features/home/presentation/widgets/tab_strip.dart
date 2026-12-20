@@ -102,7 +102,6 @@ class _TabStripState extends State<TabStrip> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final layout = context.appLayout;
     final state = widget.state;
     final tabs = state.tabs;
@@ -121,18 +120,9 @@ class _TabStripState extends State<TabStrip> {
             alignment: AlignmentDirectional.centerStart,
             child: GroupRow(data, tabs),
           ),
-        Container(
-          height: layout.tabBarHeight,
-          decoration: BoxDecoration(
-            color: theme.scaffoldBackgroundColor,
-            border: Border(
-              bottom: BorderSide(
-                color: theme.dividerColor,
-                width: layout.borderThick,
-              ),
-            ),
-          ),
-          child: Row(
+        _frame(
+          context,
+          Row(
             children: [
               if (widget.includeMenuButton)
                 Builder(
@@ -184,6 +174,26 @@ class _TabStripState extends State<TabStrip> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _frame(BuildContext context, Widget child) {
+    final frame = context.appDecoration.navigationSurface;
+    if (frame != null) return frame(context, NavigationSurface.requests, child);
+    final theme = Theme.of(context);
+    final layout = context.appLayout;
+    return Container(
+      height: layout.tabBarHeight,
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        border: Border(
+          bottom: BorderSide(
+            color: theme.dividerColor,
+            width: layout.borderThick,
+          ),
+        ),
+      ),
+      child: child,
     );
   }
 

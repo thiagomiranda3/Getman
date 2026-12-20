@@ -50,13 +50,23 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/theme/motion` | Ambient/pulse/theme-switch motion helpers. | `ambient_signals.dart`, `workspace_pulse_controller.dart`, `theme_switch_transition.dart` |
 | `lib/core/theme/themes/auris` | AURIS "sci-fi HUD" theme (composes `auris` pub kit). | `auris_theme.dart`, `auris_components.dart`, `auris_ambient.dart` |
 | `lib/core/theme/themes/brutalist` | Brutalist ink-press theme. | `brutalist_theme.dart`, `brutalist_components.dart`, `brutalist_palette.dart` |
+| `lib/core/theme/themes/circuit_board` | CIRCUIT BOARD. Copper PCB traces with traveling pulses, solder pads and chips. | `circuit_board_theme.dart` |
 | `lib/core/theme/themes/classic` | Classic calm/native default theme. | `classic_theme.dart`, `classic_palette.dart`, `classic_decorations.dart` |
 | `lib/core/theme/themes/dracula` | Dracula neon dev-console theme. | `dracula_theme.dart`, `dracula_components.dart`, `dracula_palette.dart` |
 | `lib/core/theme/themes/editorial` | Editorial print-magazine theme. | `editorial_theme.dart`, `editorial_components.dart`, `editorial_palette.dart` |
-| `lib/core/theme/themes/glass` | Liquid Glass frosted theme. | `glass_theme.dart`, `glass_components.dart`, `glass_decorations.dart` |
+| `lib/core/theme/themes/glass` | [Liquid Glass](architecture/theming.md#liquid-glass). Floating navigation, optical shader and solid editors. | `glass_theme.dart`, `glass_components.dart`, `glass_material.dart`, `glass_decorations.dart`, `assets/liquid_glass.frag` |
+| `lib/core/theme/themes/interstellar` | INTERSTELLAR. Lensed star field and rotating accretion disk. | `interstellar_theme.dart` |
+| `lib/core/theme/themes/lofi` | LOFI. Rainy window, desk, coffee and a cat in a room lit by local time. | `lofi_theme.dart` |
 | `lib/core/theme/themes/matrix` | Matrix terminal, falling glyphs and mint light mode. | `matrix_theme.dart`, `matrix_ambient.dart`, `matrix_components.dart` |
+| `lib/core/theme/themes/ocean` | OCEAN. Sunlight shafts, ripples and drifting bubbles above the ocean floor. | `ocean_theme.dart` |
+| `lib/core/theme/themes/outrun` | OUTRUN. Striped sunset, wireframe mountain ridges and scrolling perspective grid. | `outrun_theme.dart` |
+| `lib/core/theme/themes/pip_boy` | PIP-BOY. Phosphor scope with CRT sweep, scanlines and a battery readout. | `pip_boy_theme.dart` |
+| `lib/core/theme/themes/pixel_quest` | PIXEL QUEST. Pixel landscape, wandering sprites and a day and night cycle. | `pixel_quest_theme.dart` |
 | `lib/core/theme/themes/rpg` | Arcane Quest RPG grimoire theme. | `rpg_theme.dart`, `rpg_components.dart`, `rpg_decorations.dart` |
-| `lib/core/theme/themes/shared` | Motion/press helpers shared across themes. | `calm_motion.dart`, `subtle_press.dart` |
+| `lib/core/theme/themes/sakura` | SAKURA. Ink branches on rice paper and petals carried by the pointer. | `sakura_theme.dart` |
+| `lib/core/theme/themes/shared` | Shared motion, illustrated backgrounds and activity indicators. | `scene_theme.dart`, `scene_art.dart`, `scene_components.dart`, `scene_background.dart`, `calm_motion.dart`, `subtle_press.dart` |
+| `lib/core/theme/themes/vhs` | VHS. Tape transport, timecode, analog noise and tracking bands. | `vhs_theme.dart` |
+| `lib/core/theme/themes/windows_95` | WINDOWS 95. Desktop teal, raised controls, blue title bars and a pixel hourglass. | `windows_95_theme.dart` |
 | `lib/core/ui/widgets` | Cross-feature reusable atoms. | `key_value_list_editor.dart`, `key_value_editor_row.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `splitter.dart` |
 | `lib/core/utils` | Conversion, search, JSON, cURL, environment, diff and media helpers. | `json_utils.dart`, `curl_utils.dart`, `curl_flags.dart`, `curl_tokenizer.dart`, `environment_resolver.dart`, `fuzzy_matcher.dart`, `request_conversion.dart`, `code_gen_service.dart` and its `code_gen_*.dart` generators |
 | `lib/core/utils/apidoc` | Collection → OpenAPI/Markdown API-docs export. | `collection_to_api_doc.dart`, `openapi_serializer.dart`, `markdown_doc_serializer.dart` |

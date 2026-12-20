@@ -17,6 +17,16 @@ const _themeOrder = [
   'ARCANE QUEST',
   'AURIS',
   'MATRIX',
+  'OUTRUN',
+  'SAKURA',
+  'PIXEL QUEST',
+  'INTERSTELLAR',
+  'PIP-BOY',
+  'WINDOWS 95',
+  'VHS',
+  'OCEAN',
+  'LOFI',
+  'CIRCUIT BOARD',
   'DRACULA',
   'CLASSIC',
   'LIQUID GLASS',
@@ -32,9 +42,9 @@ void _expectAppAlive(PatrolTester $) {
 }
 
 /// Stress the theming + visual-mode toggles: every theme in light + dark,
-/// rapid back-and-forth switching, and compact mode. RPG/glass animate forever,
-/// so this never uses pumpAndSettle (the helpers use bounded pumps). Any
-/// unhandled exception fails the test.
+/// rapid back-and-forth switching, and compact mode. The helpers use bounded
+/// pumps because some themes animate continuously. Any unhandled exception
+/// fails the test.
 ///
 /// (The old "REDUCE VISUAL EFFECTS toggled repeatedly" guard was dropped when
 /// that setting was removed from the app — `reduceEffects` is now a fixed

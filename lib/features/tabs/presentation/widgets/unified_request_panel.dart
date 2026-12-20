@@ -155,33 +155,29 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
             isScrollable: true,
           ),
           Expanded(
-            child: context.appDecoration.frost(
+            child: context.appComponents.surface(
               context,
-              borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-              child: context.appComponents.surface(
-                context,
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    ParamsTabView(tabId: widget.tabId),
-                    AuthTabView(tabId: widget.tabId),
-                    HeadersTabView(tabId: widget.tabId),
-                    BodyTabView(
-                      tabId: widget.tabId,
-                      controller: widget.bodyController,
-                      variablesController: widget.variablesController,
-                    ),
-                    ScriptsTabView(
-                      key: ValueKey('scripts_${widget.tabId}'),
-                      tabId: widget.tabId,
-                    ),
-                    ResponseArea(
-                      tabId: widget.tabId,
-                      responseController: widget.responseController,
-                      showMetadata: false,
-                    ),
-                  ],
-                ),
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  ParamsTabView(tabId: widget.tabId),
+                  AuthTabView(tabId: widget.tabId),
+                  HeadersTabView(tabId: widget.tabId),
+                  BodyTabView(
+                    tabId: widget.tabId,
+                    controller: widget.bodyController,
+                    variablesController: widget.variablesController,
+                  ),
+                  ScriptsTabView(
+                    key: ValueKey('scripts_${widget.tabId}'),
+                    tabId: widget.tabId,
+                  ),
+                  ResponseArea(
+                    tabId: widget.tabId,
+                    responseController: widget.responseController,
+                    showMetadata: false,
+                  ),
+                ],
               ),
             ),
           ),

@@ -55,7 +55,15 @@ class _WorkspaceState extends State<_Workspace> {
                     context.appLayout.splitterGrabSize <=
                 kPhoneMax);
     return Scaffold(
-      drawer: useDrawer && !zen ? const Drawer(child: SideMenu()) : null,
+      drawer: useDrawer && !zen
+          ? Drawer(
+              child: context.appDecoration.frost(
+                context,
+                borderRadius: BorderRadius.zero,
+                child: const SideMenu(),
+              ),
+            )
+          : null,
       body: Column(
         children: [
           AgentBanner(key: agentShellKey),
@@ -78,19 +86,28 @@ class _WorkspaceState extends State<_Workspace> {
   Widget _withSidebar(double currentSideMenuWidth) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
+    final frame = context.appDecoration.navigationSurface;
     return Row(
       children: [
         Container(
           width: currentSideMenuWidth,
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(
-                color: theme.dividerColor,
-                width: layout.borderThick,
-              ),
-            ),
-          ),
-          child: const SideMenu(),
+          decoration: frame != null
+              ? null
+              : BoxDecoration(
+                  border: Border(
+                    right: BorderSide(
+                      color: theme.dividerColor,
+                      width: layout.borderThick,
+                    ),
+                  ),
+                ),
+          child:
+              frame?.call(
+                context,
+                NavigationSurface.sidebar,
+                const SideMenu(),
+              ) ??
+              const SideMenu(),
         ),
         Splitter(
           isVertical: false,

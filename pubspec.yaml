@@ -92,6 +92,13 @@ dev_dependencies:
 flutter:
   generate: true
   uses-material-design: true
+  fonts:
+    - family: QuestGrid
+      fonts:
+        - asset: assets/QuestGrid.ttf
+  shaders:
+    - assets/interstellar.frag
+    - assets/liquid_glass.frag
   assets:
     # Desktop uses native QuickJS. Only the bootstrap is shared with web.
     - assets/scripting/gm_bootstrap.js
