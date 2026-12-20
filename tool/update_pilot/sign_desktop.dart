@@ -7,13 +7,34 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
 Future<void> main(List<String> args) async {
-  final [directory, tag, publicKey] = args;
+  final [directory, tag, publicKey, revision, notesPath] = args;
+  final secret = await stdin.transform(utf8.decoder).join();
+  final key = await Ed25519().newKeyPairFromSeed(base64Decode(secret.trim()));
+  await signDesktop(
+    directory: directory,
+    tag: tag,
+    publicKey: publicKey,
+    sequence: int.parse(revision),
+    notes: await File(notesPath).readAsString(),
+    key: key,
+  );
+}
+
+Future<void> signDesktop({
+  required String directory,
+  required String tag,
+  required String publicKey,
+  required int sequence,
+  required String notes,
+  required SimpleKeyPair key,
+}) async {
+  if (sequence < 1) {
+    throw const FormatException('Expected a positive release sequence');
+  }
   if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tag)) {
     throw const FormatException('Expected a stable Getman release tag');
   }
   final version = tag.substring(1);
-  final secret = await stdin.transform(utf8.decoder).join();
-  final key = await Ed25519().newKeyPairFromSeed(base64Decode(secret.trim()));
   final public = await key.extractPublicKey();
   if (base64Encode(public.bytes) != publicKey) {
     throw const FormatException('Unexpected release signer');
@@ -33,8 +54,10 @@ Future<void> main(List<String> args) async {
       channel: 'stable',
       target: entry.key,
       version: version,
-      installer: await Artifact.fromFile(file, differential: true),
-    );
+      sequence: sequence,
+      notes: notes.trim(),
+      installer: await Artifact.fromFile(file, fastCdc: true),
+    ).fitForPublication();
     final signed = await release.sign(key);
     await Release.verify(signed, public);
     manifests['$directory/stable-${entry.key}.json'] = signed;

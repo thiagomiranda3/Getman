@@ -30,10 +30,6 @@ def replace(path, before, after):
 
 def configure(app, key):
     pubspec = app / "pubspec.yaml"
-    replace(pubspec, "\ndependencies:\n", """
-dependencies:
-  http: ^1.6.0
-""")
     replace(pubspec, "\n  assets:\n",
             "\n  assets:\n    - lib/features/updates/presentation/update_decision.dart\n")
     runner = app / "macos/Runner"

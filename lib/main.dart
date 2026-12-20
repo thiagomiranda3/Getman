@@ -74,6 +74,8 @@ import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
+import 'package:getman/features/updates/data/datasources/portable_profile_stub.dart'
+    if (dart.library.io) 'package:getman/features/updates/data/datasources/portable_profile_io.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -85,7 +87,12 @@ void main() async {
   // Disallow runtime fetching so a missing variant fails loudly in debug
   // instead of silently downloading over HTTP (jank + offline breakage).
   GoogleFonts.config.allowRuntimeFetching = false;
-  runApp(await prepareStartup());
+  const portable = bool.fromEnvironment('GETMAN_PORTABLE');
+  runApp(
+    await prepareStartup(
+      storageDirectoryOverride: portable ? portableProfile() : null,
+    ),
+  );
 }
 
 /// Even if the vault metadata or saved settings cannot be opened, the

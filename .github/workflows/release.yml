@@ -77,7 +77,13 @@ jobs:
           cache: true
 
       - run: flutter config --enable-windows-desktop
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+      - name: Pin signed updates to the release key and sequence
+        env:
+          GETMAN_SIGN_DESKTOP_UPDATES: ${{ !contains(env.VERSION, '-') && vars.GETMAN_SIGN_DESKTOP_UPDATES || 'false' }}
+          GETMAN_UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+          GETMAN_UPDATE_WINDOWS_CERTIFICATE: ${{ vars.GETMAN_UPDATE_WINDOWS_CERTIFICATE }}
+        run: dart run tool/update_pilot/desktop_config.dart windows
 
       # Stamp the app version from the git tag (strip leading `v`) so the in-app
       # updater compares against the tag, not whatever is in pubspec.yaml.
@@ -91,7 +97,7 @@ jobs:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: |
           $ver = $env:VERSION -replace '^v',''
-          flutter build windows --release --build-name="$ver" --build-number="${{ github.run_number }}"
+          flutter build windows --release --no-pub --dart-define-from-file=desktop-defines.json --build-name="$ver" --build-number="${{ github.run_number }}"
 
       - name: Build installer (Inno Setup)
         shell: pwsh
@@ -99,6 +105,19 @@ jobs:
           choco install innosetup -y --no-progress
           $ver = $env:VERSION -replace '^v',''
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion="$ver" windows\installer.iss
+
+      - name: Verify the configured installer certificate before upload
+        shell: pwsh
+        run: |
+          $config = Get-Content -Raw desktop-defines.json | ConvertFrom-Json
+          $pin = $config.GETMAN_UPDATE_WINDOWS_CERTIFICATE
+          if ($pin) {
+            $ver = $env:VERSION -replace '^v',''
+            $sig = Get-AuthenticodeSignature -LiteralPath "build/installer/getman-$ver-windows-x64-setup.exe"
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $pin) {
+              throw 'The installer must be signed with the configured certificate.'
+            }
+          }
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -132,10 +151,16 @@ jobs:
           cache: true
 
       - run: flutter config --enable-linux-desktop
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+      - name: Pin signed updates to the release key and sequence
+        env:
+          GETMAN_SIGN_DESKTOP_UPDATES: ${{ !contains(env.VERSION, '-') && vars.GETMAN_SIGN_DESKTOP_UPDATES || 'false' }}
+          GETMAN_UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+          GETMAN_UPDATE_WINDOWS_CERTIFICATE: ${{ vars.GETMAN_UPDATE_WINDOWS_CERTIFICATE }}
+        run: dart run tool/update_pilot/desktop_config.dart linux
       # Stamp the app version from the git tag (strip leading `v`) so the in-app
       # updater compares against the tag, not whatever is in pubspec.yaml.
-      - run: flutter build linux --release --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
+      - run: flutter build linux --release --no-pub --dart-define-from-file=desktop-defines.json --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
 
       - name: Package AppImage
         run: |
@@ -198,6 +223,18 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Extract changelog notes for this tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" {flag=1; next}
+            /^## \[/ && flag {exit}
+            flag {print}
+          ' CHANGELOG.md > release_notes.md || true
+          if [ ! -s release_notes.md ]; then
+            echo "Release ${GITHUB_REF_NAME}." > release_notes.md
+          fi
+
       # Enable only for protected stable tags after provisioning the signer.
       - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
         if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
@@ -219,22 +256,10 @@ jobs:
         run: |
           set -eo pipefail
           test -n "$UPDATE_SIGNING_SEED"
-          printf '%s' "$UPDATE_SIGNING_SEED" | env -u UPDATE_SIGNING_SEED dart pub global run fvm:main dart run tool/update_pilot/sign_desktop.dart artifacts "$GITHUB_REF_NAME" "$UPDATE_PUBLIC_KEY"
+          printf '%s' "$UPDATE_SIGNING_SEED" | env -u UPDATE_SIGNING_SEED dart pub global run fvm:main dart run tool/update_pilot/sign_desktop.dart artifacts "$GITHUB_REF_NAME" "$UPDATE_PUBLIC_KEY" "$GITHUB_RUN_ID" release_notes.md
 
       - name: List artifacts
         run: ls -lh artifacts
-
-      - name: Extract changelog notes for this tag
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk -v ver="$VERSION" '
-            $0 ~ "^## \\[" ver "\\]" {flag=1; next}
-            /^## \[/ && flag {exit}
-            flag {print}
-          ' CHANGELOG.md > release_notes.md || true
-          if [ ! -s release_notes.md ]; then
-            echo "Release ${GITHUB_REF_NAME}." > release_notes.md
-          fi
 
       - uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3
         with:
