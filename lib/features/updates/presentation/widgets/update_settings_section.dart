@@ -18,7 +18,9 @@ class UpdateSettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return const SizedBox.shrink();
+    if (kIsWeb || const bool.fromEnvironment('GETMAN_PORTABLE')) {
+      return const SizedBox.shrink();
+    }
     final layout = context.appLayout;
     final controller = context.read<UpdateController>();
     final bloc = context.read<SettingsBloc>();

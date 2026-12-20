@@ -14,12 +14,14 @@ class ReleaseInfo extends Equatable {
     required this.version,
     required this.changelog,
     required this.assetUrl,
+    this.mandatory = false,
   });
 
   final String version;
   final String? changelog;
   final String? assetUrl;
+  final bool mandatory;
 
   @override
-  List<Object?> get props => [version, changelog, assetUrl];
+  List<Object?> get props => [version, changelog, assetUrl, mandatory];
 }

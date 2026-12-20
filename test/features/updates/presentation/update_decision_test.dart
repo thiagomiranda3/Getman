@@ -12,6 +12,13 @@ void main() {
       expect(isNewerVersion('1.0.0', '1.0.0'), isFalse);
       expect(isNewerVersion('1.0.0', '1.0.1'), isFalse);
     });
+    test('numbered betas compare numerically within the beta channel', () {
+      expect(isNewerVersion('1.15.0-beta.10', '1.15.0-beta.9'), isTrue);
+      expect(isNewerVersion('1.15.0-beta.1', '1.14.0-beta.9'), isTrue);
+      expect(isNewerVersion('1.15.0-beta.1', '1.15.0-beta.2'), isFalse);
+      expect(isNewerVersion('1.15.0-beta.1', '1.14.0'), isFalse);
+      expect(isNewerVersion('1.15.0', '1.14.0-beta.1'), isFalse);
+    });
     test('malformed versions are not newer', () {
       expect(isNewerVersion('abc', '1.0.0'), isFalse);
     });

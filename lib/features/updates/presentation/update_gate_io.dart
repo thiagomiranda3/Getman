@@ -8,7 +8,8 @@
 // after the OS accepts the asset URL (a file downloaded by
 // this sandboxed, unsigned app carries a strict com.apple.quarantine flag
 // that Gatekeeper reports as "damaged", and the sandbox forbids clearing it);
-// Windows/Linux download in-app via updat to the Downloads folder, then
+// Signed Windows/Linux builds exclusively use SignedUpdateGate.
+// Compatibility builds use updat to download to the Downloads folder, then
 // launch the installer and quit (finishInAppUpdate). See class doc below.
 
 import 'dart:async';
@@ -17,11 +18,15 @@ import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_update_kit/macos.dart';
+import 'package:flutter_update_kit/supervisor.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/updates/data/datasources/desktop_update_io.dart';
 import 'package:getman/features/updates/domain/entities/release_info.dart';
+import 'package:getman/features/updates/presentation/signed_update_gate_io.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:getman/features/updates/presentation/update_decision.dart';
 import 'package:getman/features/updates/presentation/update_phase.dart';
@@ -156,6 +161,10 @@ class _UpdateGateState extends State<UpdateGate> {
   @override
   void initState() {
     super.initState();
+    if (const bool.fromEnvironment('GETMAN_PORTABLE')) {
+      unawaited(_confirmPortableStartup());
+      return;
+    }
     if (_supported) {
       final controller = context.read<UpdateController>()
         ..installsInApp = _installsInApp;
@@ -174,6 +183,25 @@ class _UpdateGateState extends State<UpdateGate> {
     }
   }
 
+  Future<void> _confirmPortableStartup() async {
+    final tabs = context.read<TabsBloc>();
+    final tree = context.read<CollectionsBloc>();
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    if (tree.state.isLoading) {
+      await tree.stream.firstWhere((state) => !state.isLoading);
+    }
+    if (!mounted) return;
+    if (tabs.state.isLoading || tabs.state.activeTab == null) {
+      await tabs.stream.firstWhere(
+        (state) => !state.isLoading && state.activeTab != null,
+      );
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    if (mounted) await reportHealthy();
+  }
+
   @override
   void dispose() {
     if (_nativeController?.triggerCheck == _manualSparkleCheck) {
@@ -187,14 +215,24 @@ class _UpdateGateState extends State<UpdateGate> {
   Future<void> _loadVersion() async {
     final info = await PackageInfo.fromPlatform();
     if (!mounted) return;
-    setState(() => _currentVersion = info.version);
-    context.read<UpdateController>().setCurrentVersion(info.version);
+    // Native version APIs can drop the prerelease suffix.
+    final version = DesktopUpdate.enabled && DesktopUpdate.beta.isNotEmpty
+        ? DesktopUpdate.beta
+        : info.version;
+    setState(() => _currentVersion = version);
+    context.read<UpdateController>().setCurrentVersion(version);
   }
 
   @override
   Widget build(BuildContext context) {
     if (!_supported || _currentVersion == null || _useSparkle) {
       return const SizedBox.shrink();
+    }
+    if (DesktopUpdate.enabled) {
+      return SignedUpdateGate(
+        current: _currentVersion!,
+        open: DesktopUpdate.open,
+      );
     }
     final controller = context.read<UpdateController>();
 

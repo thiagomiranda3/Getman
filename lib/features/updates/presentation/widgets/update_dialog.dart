@@ -33,12 +33,16 @@ class UpdateDialog extends StatelessWidget {
     required this.latestVersion,
     required this.currentVersion,
     required this.changelog,
+    this.signed = false,
+    this.mandatory = false,
     super.key,
   });
 
   final String latestVersion;
   final String currentVersion;
   final String? changelog;
+  final bool signed;
+  final bool mandatory;
 
   /// Opens the dialog, injecting [controller] + [settingsBloc] into the tree.
   static Future<void> show(
@@ -48,6 +52,8 @@ class UpdateDialog extends StatelessWidget {
     required String? changelog,
     required UpdateController controller,
     required SettingsBloc settingsBloc,
+    bool signed = false,
+    bool mandatory = false,
   }) {
     return showDialog<void>(
       context: context,
@@ -59,6 +65,8 @@ class UpdateDialog extends StatelessWidget {
             latestVersion: latestVersion,
             currentVersion: currentVersion,
             changelog: changelog,
+            signed: signed,
+            mandatory: mandatory,
           ),
         ),
       ),
@@ -92,20 +100,22 @@ class UpdateDialog extends StatelessWidget {
             changelog: changelog,
             layout: layout,
             installsInApp: installsInApp,
+            signed: signed,
           ),
         ),
       ),
       actions: [
-        TextButton(
-          key: const ValueKey('update_skip_button'),
-          onPressed: () {
-            context.read<SettingsBloc>().add(
-              SetSkippedUpdateVersion(latestVersion),
-            );
-            Navigator.pop(context);
-          },
-          child: Text(context.l10n.skipVersion),
-        ),
+        if (!mandatory)
+          TextButton(
+            key: const ValueKey('update_skip_button'),
+            onPressed: () {
+              context.read<SettingsBloc>().add(
+                SetSkippedUpdateVersion(latestVersion),
+              );
+              Navigator.pop(context);
+            },
+            child: Text(context.l10n.skipVersion),
+          ),
         TextButton(
           key: const ValueKey('update_later_button'),
           onPressed: () {
@@ -122,7 +132,9 @@ class UpdateDialog extends StatelessWidget {
                 ConfirmDialog.show(
                   context,
                   title: context.l10n.closeUpdate,
-                  message: context.l10n.updateConfirm,
+                  message: signed
+                      ? context.l10n.signedUpdateConfirm
+                      : context.l10n.updateConfirm,
                   confirmLabel: context.l10n.downloadClose,
                   destructive: false,
                   // ConfirmDialog pops itself before onConfirm, so `context`
@@ -156,6 +168,7 @@ class _DialogBody extends StatelessWidget {
     required this.changelog,
     required this.layout,
     required this.installsInApp,
+    required this.signed,
   });
 
   final String latestVersion;
@@ -163,6 +176,7 @@ class _DialogBody extends StatelessWidget {
   final String? changelog;
   final AppLayout layout;
   final bool installsInApp;
+  final bool signed;
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +194,9 @@ class _DialogBody extends StatelessWidget {
         ],
         SizedBox(height: layout.controlSpacing),
         Text(
-          installsInApp
+          signed
+              ? context.l10n.signedUpdateNotice
+              : installsInApp
               ? context.l10n.updateNative
               : context.l10n.updateBrowser,
           style: TextStyle(fontSize: layout.fontSizeSmall),

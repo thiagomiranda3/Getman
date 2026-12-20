@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, codex/getman-update-kit]
   pull_request:
 
 # Read-only: this workflow runs PR code (including from forks), so it must not

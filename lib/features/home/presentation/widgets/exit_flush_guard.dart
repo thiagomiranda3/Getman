@@ -21,6 +21,14 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 /// both blocs via `context.read`, keeping the blocs free of lifecycle wiring.
 class ExitFlushGuard extends StatefulWidget {
   const new({required this.child, this.flushStorage, super.key});
+
+  /// Drain the same queues before an installer handoff without closing blocs.
+  static Future<void> beforeUpdate(BuildContext context) async {
+    final owner = context.findAncestorStateOfType<_ExitFlushGuardState>();
+    if (owner == null) throw StateError('Missing exit persistence guard');
+    await owner._flushAll();
+  }
+
   final Widget child;
   final Future<void> Function()? flushStorage;
 
