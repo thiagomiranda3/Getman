@@ -133,15 +133,43 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 
 ### Signed Windows and Linux updates
 
-Stable x64 builds opt in through `.github/workflows/release.yml`. Keep
-`GETMAN_SIGN_DESKTOP_UPDATES` disabled until trusted release infrastructure
-is ready. Configure the repository variable `GETMAN_UPDATE_PUBLIC_KEY`
-(canonical base64 Ed25519 public key) and the release-only secret
-`GETMAN_UPDATE_SIGNING_SEED` (base64 seed). Keep Sparkle, portable and
-installer keys separate. Set `GETMAN_SIGN_DESKTOP_UPDATES=true` for the
-first signed stable tag and subsequent stable tags. Existing clients must
-first install a trusted build containing that key. A key change requires a
-trusted transition build. Never distribute the seed with the application.
+The stable Getman x64 release workflow requires Ed25519 signatures for
+both Windows and Linux. The first trusted installation must include the
+public key. Earlier versions cannot authenticate the initial transition.
+The default macOS browser flow and optional Sparkle distribution remain
+separate. Never reuse installer keys for portable bundles or Sparkle.
+
+1. `tool/update_pilot/release_policy.py` classifies version labels before
+   building. Stable releases require a tag such as `v1.15.0` on a commit
+   reachable from `origin/master`. The repository variable
+   `GETMAN_UPDATE_PUBLIC_KEY` must match the reviewed public key in source.
+   The workflow derives `GETMAN_SIGN_DESKTOP_UPDATES` directly. It never
+   defaults a stable build to the compatibility updater. Prerelease tags
+   are explicitly published as prereleases.
+2. Run `release.yml` manually with a stable label to rehearse. The binaries
+   contain only public inputs. The `desktop-rehearsal` job generates an
+   ephemeral signing key in memory, verifies both manifests and checks the
+   exact installer bytes. It never publishes or uploads rehearsal signatures.
+3. For a real stable tag, review the tagged commit, workflow, dependencies
+   and artifact origins before approving `desktop-signing` in Actions.
+   The environment permits only tags matching `v*.*.*` and requires the
+   repository owner's approval. The owner may approve their own tag.
+   Admin bypass is disabled. Never approve an unexpected deployment.
+4. Only the signing step receives the environment secret
+   `GETMAN_UPDATE_SIGNING_SEED` (canonical base64 of a 32-byte seed).
+   The read-only job compiles the locked signer before supplying the seed
+   on stdin. The separate publication job verifies SHA-256 checksums, the
+   tag target and exact asset names. Only that job has `contents: write`.
+   Missing signatures or a rejected deployment block the stable release.
+
+For recovery, retain a protected copy of the original seed outside the
+repository. Restore it only into the protected environment after checking
+its rules and the matching public key. Never paste it into tickets, logs,
+workflow inputs, command arguments, repository variables or build defines.
+For a planned key change ship a trusted transition build first. If compromise
+is suspected, freeze signing, revoke access, and deliver new trust through
+an independently verified installation. Simply changing the repository
+variable cannot rotate trust in installed clients.
 
 `tool/update_pilot/desktop_config.dart` emits only public Flutter defines.
 The optional `GETMAN_UPDATE_WINDOWS_CERTIFICATE` pins a 40-digit hex
@@ -156,7 +184,7 @@ Always use a fresh, higher run ID for a new release. Never change published
 bytes under an existing sequence. `sign_desktop.dart` checks the public key,
 signs the changelog and the two final installers with FastCDC block maps
 bounded to the manifest limit, then verifies both before publication.
-Manual workflow runs do not publish. Stable assets for version X.Y.Z are
+The stable artifacts for version X.Y.Z follow these names.
 
 | Signed manifest | Installer |
 | --- | --- |

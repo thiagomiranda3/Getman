@@ -23,6 +23,16 @@ void main() {
     'release build never embeds the signing seed or accepts an empty key',
     () {
       expect(desktopDefines({}, 'linux'), isEmpty);
+      expect(desktopDefines({'VERSION': 'v1.0.0-dev'}, 'linux'), isEmpty);
+      for (final value in ['', 'false']) {
+        expect(
+          () => desktopDefines({
+            'VERSION': 'v1.0.0',
+            'GETMAN_SIGN_DESKTOP_UPDATES': value,
+          }, 'linux'),
+          throwsFormatException,
+        );
+      }
       final env = {
         'GETMAN_SIGN_DESKTOP_UPDATES': 'true',
         'GITHUB_RUN_ID': '9',
@@ -45,6 +55,36 @@ void main() {
       expect(() => desktopDefines(env, 'windows'), throwsFormatException);
     },
   );
+
+  test('signing rejects mismatches, empty files and existing output', () async {
+    final root = await Directory.systemTemp.createTemp('getman-publisher-');
+    addTearDown(() => root.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    final public = base64Encode((await key.extractPublicKey()).bytes);
+    Future<void> sign(String expected) => signDesktop(
+      directory: root.path,
+      tag: 'v2.0.0',
+      publicKey: expected,
+      sequence: 1,
+      notes: 'test',
+      key: key,
+    );
+    for (final name in installers.values) {
+      await File('${root.path}/$name').writeAsString('inert');
+    }
+    final linux = File('${root.path}/${installers['linux-x64']}');
+    final windowsManifest = File('${root.path}/stable-windows-x64.json');
+    final linuxManifest = File('${root.path}/stable-linux-x64.json');
+    await expectLater(sign('wrong key'), throwsFormatException);
+    await linux.writeAsString('');
+    await expectLater(sign(public), throwsFormatException);
+    expect(windowsManifest.existsSync(), isFalse);
+    await linux.writeAsString('inert');
+    await linuxManifest.writeAsString('keep');
+    await expectLater(sign(public), throwsA(isA<FileSystemException>()));
+    expect(windowsManifest.existsSync(), isFalse);
+    expect(await linuxManifest.readAsString(), 'keep');
+  });
 
   for (final target in installers.keys) {
     test('$target restores staging and blocks withdrawal', () async {

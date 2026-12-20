@@ -12,19 +12,55 @@ on:
         default: 'v0.0.0-dev'
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   FLUTTER_VERSION: '3.50.3'
+  VERSION: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  build-macos:
-    name: Build macOS
-    runs-on: macos-latest
-    env:
-      VERSION: ${{ github.event.inputs.tag || github.ref_name }}
+  policy:
+    name: Validate release inputs
+    runs-on: ubuntu-latest
+    outputs:
+      stable: ${{ steps.policy.outputs.stable }}
+      public_key: ${{ steps.policy.outputs.public_key }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the release policy
+        run: python3 -B -m unittest discover -s tool/update_pilot -p test_release_policy.py
+      - name: Check tag, source commit and publisher key
+        id: policy
+        env:
+          GETMAN_UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+        run: python3 tool/update_pilot/release_policy.py
+      - name: Extract release notes once for both signatures and GitHub
+        run: |
+          awk -v ver="${VERSION#v}" '
+            index($0, "## [" ver "]") == 1 {flag=1; next}
+            /^## / && flag {exit}
+            flag {print}
+          ' CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Release $VERSION." > release_notes.md
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: notes
+          path: release_notes.md
+          if-no-files-found: error
+
+  build-macos:
+    needs: policy
+    name: Build macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -34,10 +70,10 @@ jobs:
 
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: flutter config --enable-macos-desktop
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       # Stamp the app version from the git tag (strip leading `v`) so the in-app
       # updater compares against the tag, not whatever is in pubspec.yaml.
-      - run: flutter build macos --release --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
+      - run: flutter build macos --release --no-pub --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
 
       - name: Package Apple Silicon and Intel disk images
         run: bash tool/package_macos.sh "$VERSION"
@@ -51,10 +87,10 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    needs: policy
     name: Build Windows
     runs-on: windows-latest
     env:
-      VERSION: ${{ github.event.inputs.tag || github.ref_name }}
       # pdfx downloads pdfium and configures it with a nested CMake whose
       # cmake_minimum_required predates 3.5; CMake 4.x on the runner refuses
       # that unless we raise the policy floor. This env var is CMake's own
@@ -62,6 +98,8 @@ jobs:
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
 
       - name: Ensure unzip is available for Flutter SDK extraction
         shell: pwsh
@@ -80,8 +118,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Pin signed updates to the release key and sequence
         env:
-          GETMAN_SIGN_DESKTOP_UPDATES: ${{ !contains(env.VERSION, '-') && vars.GETMAN_SIGN_DESKTOP_UPDATES || 'false' }}
-          GETMAN_UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+          GETMAN_SIGN_DESKTOP_UPDATES: ${{ needs.policy.outputs.stable }}
+          GETMAN_UPDATE_PUBLIC_KEY: ${{ needs.policy.outputs.public_key }}
           GETMAN_UPDATE_WINDOWS_CERTIFICATE: ${{ vars.GETMAN_UPDATE_WINDOWS_CERTIFICATE }}
         run: dart run tool/update_pilot/desktop_config.dart windows
 
@@ -126,14 +164,16 @@ jobs:
           if-no-files-found: error
 
   build-linux:
+    needs: policy
     name: Build Linux
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ github.event.inputs.tag || github.ref_name }}
       # Same nested-pdfium / CMake-4 policy-floor issue as Windows (see above).
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
 
       - name: Install Linux build dependencies
         run: |
@@ -154,8 +194,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Pin signed updates to the release key and sequence
         env:
-          GETMAN_SIGN_DESKTOP_UPDATES: ${{ !contains(env.VERSION, '-') && vars.GETMAN_SIGN_DESKTOP_UPDATES || 'false' }}
-          GETMAN_UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+          GETMAN_SIGN_DESKTOP_UPDATES: ${{ needs.policy.outputs.stable }}
+          GETMAN_UPDATE_PUBLIC_KEY: ${{ needs.policy.outputs.public_key }}
           GETMAN_UPDATE_WINDOWS_CERTIFICATE: ${{ vars.GETMAN_UPDATE_WINDOWS_CERTIFICATE }}
         run: dart run tool/update_pilot/desktop_config.dart linux
       # Stamp the app version from the git tag (strip leading `v`) so the in-app
@@ -172,7 +212,8 @@ jobs:
           cp linux/icon.png "$APPDIR/getman.png"
           cp linux/packaging/AppRun "$APPDIR/AppRun"
           chmod +x "$APPDIR/AppRun"
-          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          wget -q https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool-x86_64.AppImage' | sha256sum --check --strict
           chmod +x appimagetool-x86_64.AppImage
           ./appimagetool-x86_64.AppImage --appimage-extract-and-run \
             "$APPDIR" "getman-${VERSION}-linux-x86_64.AppImage"
@@ -184,12 +225,13 @@ jobs:
           if-no-files-found: error
 
   build-web:
+    needs: policy
     name: Build Web
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -197,8 +239,8 @@ jobs:
           channel: stable
           cache: true
 
-      - run: flutter pub get
-      - run: flutter build web --release
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web --release --no-pub
 
       - name: Package Web build
         run: |
@@ -210,60 +252,99 @@ jobs:
           path: getman-*-web.zip
           if-no-files-found: error
 
-  release:
-    name: Publish GitHub Release
-    needs: [build-macos, build-windows, build-linux, build-web]
-    if: github.event_name == 'push'
+  sign:
+    name: Sign and verify stable desktop installers
+    needs: [policy, build-macos, build-windows, build-linux, build-web]
+    if: needs.policy.outputs.stable == 'true'
     runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && 'desktop-signing' || 'desktop-rehearsal' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: false
+      - name: Compile the locked signer before exposing any secret
+        run: |
+          flutter pub get --enforce-lockfile
+          dart compile exe --packages=.dart_tool/package_config.json tool/update_pilot/sign_desktop.dart -o "$RUNNER_TEMP/signer"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           path: artifacts
-          merge-multiple: true
-
-      - name: Extract changelog notes for this tag
+      - name: Select only the expected native installers
+        working-directory: artifacts
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk -v ver="$VERSION" '
-            $0 ~ "^## \\[" ver "\\]" {flag=1; next}
-            /^## \[/ && flag {exit}
-            flag {print}
-          ' CHANGELOG.md > release_notes.md || true
-          if [ ! -s release_notes.md ]; then
-            echo "Release ${GITHUB_REF_NAME}." > release_notes.md
-          fi
-
-      # Enable only for protected stable tags after provisioning the signer.
-      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
-        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
-        with:
-          sdk: '3.14.0'
-
-      - name: Prepare the pinned update publisher
-        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
-        run: |
-          dart pub global activate fvm 4.3.2
-          dart pub global run fvm:main install
-          dart pub global run fvm:main flutter pub get --enforce-lockfile
-
-      - name: Sign and verify installer block maps
-        if: vars.GETMAN_SIGN_DESKTOP_UPDATES == 'true' && !contains(github.ref_name, '-')
+          mkdir signed
+          cp "windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage" signed/
+      - name: Rehearse with a disposable key
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: artifacts
+        run: '"$RUNNER_TEMP/signer" signed "$VERSION" --rehearse "$GITHUB_RUN_ID" notes/release_notes.md'
+      - name: Sign the stable release with the protected environment key
+        if: github.event_name == 'push'
+        working-directory: artifacts
         env:
           UPDATE_SIGNING_SEED: ${{ secrets.GETMAN_UPDATE_SIGNING_SEED }}
-          UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ needs.policy.outputs.public_key }}
         run: |
-          set -eo pipefail
+          set -euo pipefail
           test -n "$UPDATE_SIGNING_SEED"
-          printf '%s' "$UPDATE_SIGNING_SEED" | env -u UPDATE_SIGNING_SEED dart pub global run fvm:main dart run tool/update_pilot/sign_desktop.dart artifacts "$GITHUB_REF_NAME" "$UPDATE_PUBLIC_KEY" "$GITHUB_RUN_ID" release_notes.md
-
-      - name: List artifacts
-        run: ls -lh artifacts
-
-      - uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3
+          test -n "$UPDATE_PUBLIC_KEY"
+          printf '%s' "$UPDATE_SIGNING_SEED" | env -u UPDATE_SIGNING_SEED "$RUNNER_TEMP/signer" signed "$VERSION" "$UPDATE_PUBLIC_KEY" "$GITHUB_RUN_ID" notes/release_notes.md
+      - name: Bind the handoff to the exact signed bytes
+        working-directory: artifacts
+        run: |
+          cmp "windows/getman-${VERSION#v}-windows-x64-setup.exe" "signed/getman-${VERSION#v}-windows-x64-setup.exe"
+          cmp "linux/getman-$VERSION-linux-x86_64.AppImage" "signed/getman-$VERSION-linux-x86_64.AppImage"
+          sha256sum "windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage" signed/stable-windows-x64.json signed/stable-linux-x64.json notes/release_notes.md >signed/SHA256SUMS
+          sha256sum --check --strict signed/SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: github.event_name == 'push'
         with:
-          draft: false
-          body_path: release_notes.md
-          generate_release_notes: true
-          files: artifacts/*
+          name: signed
+          path: |
+            artifacts/signed/stable-windows-x64.json
+            artifacts/signed/stable-linux-x64.json
+            artifacts/signed/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [policy, build-macos, build-windows, build-linux, build-web, sign]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      needs.policy.result == 'success' && needs.build-macos.result == 'success' &&
+      needs.build-windows.result == 'success' && needs.build-linux.result == 'success' &&
+      needs.build-web.result == 'success' &&
+      ((needs.policy.outputs.stable == 'true' && needs.sign.result == 'success') ||
+       (needs.policy.outputs.stable == 'false' && needs.sign.result == 'skipped'))
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          path: artifacts
+      - name: Verify the handoff and publish only the expected release assets
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE: ${{ needs.policy.outputs.stable }}
+        run: |
+          set -euo pipefail
+          files=("windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage"
+                 "macos/getman-$VERSION-macos-arm64.dmg" "macos/getman-$VERSION-macos-x86_64.dmg"
+                 "web/getman-$VERSION-web.zip")
+          if [[ "$STABLE" == true ]]; then
+            sha256sum --check --strict signed/SHA256SUMS
+            files+=(signed/stable-windows-x64.json signed/stable-linux-x64.json)
+          else
+            files+=(--prerelease)
+          fi
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
+          test "$actual" = "$GITHUB_SHA"
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --notes-file notes/release_notes.md --generate-notes "${files[@]}"

@@ -7,7 +7,13 @@ Map<String, Object> desktopDefines(Map<String, String> env, String platform) {
     throw ArgumentError.value(platform);
   }
   final flag = env['GETMAN_SIGN_DESKTOP_UPDATES'] ?? '';
-  if (flag.isEmpty || flag == 'false') return {};
+  if (flag.isEmpty || flag == 'false') {
+    final version = env['VERSION'];
+    if (version != null && !version.contains('-')) {
+      throw const FormatException('A stable build requires signing');
+    }
+    return {};
+  }
   if (flag != 'true') throw const FormatException('Invalid signing flag');
   final tag = env['VERSION']!;
   if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tag)) {

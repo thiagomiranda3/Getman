@@ -1,0 +1,54 @@
+"""Exercise the tag and key boundary without creating tags or reading secrets."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from release_policy import PUBLIC_KEY, main, stable_release
+
+
+class ReleasePolicyTest(unittest.TestCase):
+    def test_stable_build_requires_the_reviewed_public_key(self):
+        for key in (None, "", "A" * 43 + "=", PUBLIC_KEY + "\n"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                stable_release("v1.2.3", key)
+        self.assertTrue(stable_release("v1.2.3", PUBLIC_KEY))
+        self.assertFalse(stable_release("v1.2.3-dev.4", None))
+
+    def test_rejects_ambiguous_tags_and_path_components(self):
+        for value in ("1.2.3", "v01.2.3", "v1.2.3-", "v1.2.3/../x", "v1.2.3\n"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                stable_release(value, PUBLIC_KEY)
+
+    @patch("release_policy.subprocess.run")
+    def test_only_exact_tags_on_master_can_request_stable_signing(self, run):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "outputs"
+            with patch.dict(os.environ, {
+                "VERSION": "v1.2.3",
+                "GITHUB_OUTPUT": str(output),
+                "GETMAN_UPDATE_PUBLIC_KEY": PUBLIC_KEY,
+                "GITHUB_EVENT_NAME": "push",
+                "GITHUB_REF": "refs/heads/v1.2.3",
+            }):
+                with self.assertRaises(ValueError):
+                    main()
+                run.assert_not_called()
+                os.environ["GITHUB_REF"] = "refs/tags/v1.2.3"
+                run.side_effect = subprocess.CalledProcessError(1, "git")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    main()
+                self.assertFalse(output.exists())
+                run.assert_called_once_with(
+                    ["git", "merge-base", "--is-ancestor", "HEAD", "origin/master"],
+                    check=True,
+                )
+                run.side_effect = None
+                main()
+                self.assertEqual(output.read_text(), f"stable=true\npublic_key={PUBLIC_KEY}\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
