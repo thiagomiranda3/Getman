@@ -27,8 +27,13 @@ def prepare(version, output):
         raise SystemExit("Choose a directory outside the build bundle")
     output.mkdir(parents=True, exist_ok=False)
 
+    # Windows installs fvm.bat, which CreateProcess cannot find by stem.
+    fvm = shutil.which("fvm")
+    if not fvm:
+        raise SystemExit("FVM is required")
+
     def sdk(*args):
-        subprocess.run(["fvm", *args], cwd=ROOT, check=True)
+        subprocess.run([fvm, *args], cwd=ROOT, check=True)
 
     sdk("flutter", "pub", "get", "--enforce-lockfile")
     sdk("flutter", "build", target, "--release", "--no-pub",

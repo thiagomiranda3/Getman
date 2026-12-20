@@ -210,6 +210,18 @@ workspace mirrors and other files outside that profile are **not** reverted.
    probation or a clean exit. For recovery errors preserve the entire tree,
    including journal and profile snapshots, before attempting repair.
 
+### Native update rehearsal
+
+Manually dispatch `scripting-native.yml` with `desktop_updates=true` on
+a trusted branch. Linux and Windows run the signed session tests, build
+with disposable public inputs, and build a separate portable edition.
+The rehearsal signs two logical slots from the same executable, rejects a
+mismatched signature, opens Getman through its actual launcher and checks
+the confirmed slot and private Hive profile. Only the hosted Windows VM
+temporarily trusts the test certificate in the runner's user store. The
+signing key is deleted before importing the public certificate. No release
+credentials, publication or persistent certificate configuration are used.
+
 ### Opt-in Sparkle distribution (macOS)
 
 Getman pins flutter_update_kit 0.3.0-dev.4 from pub.dev in pubspec.yaml.

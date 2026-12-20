@@ -5,6 +5,11 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      desktop_updates:
+        description: 'Exercise signed updates and the portable launcher on isolated Windows and Linux runners'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -91,11 +96,23 @@ jobs:
             gdb --batch -ex 'set pagination off' -ex 'thread apply all bt' \
               .fvm/flutter_sdk/bin/cache/artifacts/engine/linux-x64/flutter_tester "$core"
           done
+      - name: Test signed manifests, staging, user consent and recovery
+        if: runner.os != 'macOS'
+        run: >-
+          fvm flutter test --no-pub -r expanded
+          test/features/updates/desktop_update_test.dart
+          test/features/updates/portable_update_test.dart
+          test/features/updates/presentation/signed_update_gate_test.dart
+      - name: Generate disposable public inputs for the signed desktop build
+        if: inputs.desktop_updates && runner.os != 'macOS'
+        run: fvm dart run tool/update_pilot/rehearsal.dart config
       - name: Build desktop release
         env:
           # Same MSVC compatibility define as the existing release build.
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-        run: fvm flutter build ${{ matrix.platform }} --release --no-pub
+        run: >-
+          fvm flutter build ${{ matrix.platform }} --release --no-pub
+          ${{ inputs.desktop_updates && runner.os != 'macOS' && '--dart-define-from-file=desktop-defines.json' || '' }}
       - name: Verify macOS universal app and native engine
         if: runner.os == 'macOS'
         run: |
@@ -122,6 +139,20 @@ jobs:
         run: |
           test -n "$(find build/windows/x64/runner/Release -name '*getman_quickjs*.dll' -print -quit)"
           test -n "$(find build/windows/x64/runner/Release -name '*getman_core*.dll' -print -quit)"
+      - name: Build Getman and the external launcher from the locked kit
+        if: inputs.desktop_updates && runner.os != 'macOS'
+        run: python tool/update_pilot/portable.py 1.0.0 build/portable
+      - name: Verify signed portable startup on Windows
+        if: inputs.desktop_updates && runner.os == 'Windows'
+        shell: powershell
+        run: ./tool/update_pilot/rehearsal.ps1
+      - name: Verify signed portable startup on Linux
+        if: inputs.desktop_updates && runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get install -y xvfb xauth dbus-daemon libgl1-mesa-dri
+          dbus-run-session -- xvfb-run -a python3 tool/update_pilot/rehearsal.py
       - name: Require native contracts to pass
         if: steps.contracts.outcome != 'success'
         run: exit 1
