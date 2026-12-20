@@ -496,12 +496,11 @@ packages:
   flutter_update_kit:
     dependency: "direct main"
     description:
-      path: "."
-      ref: "1372afe19022d6e8dd09597fb078af6b581d1e38"
-      resolved-ref: "1372afe19022d6e8dd09597fb078af6b581d1e38"
-      url: "https://github.com/thiagomiranda3/flutter_update_kit.git"
-    source: git
-    version: "0.2.0-dev.1"
+      name: flutter_update_kit
+      sha256: aa67dbe397c74b8fa8f45137733454f9add3294d54e1f7ab7e2ed2d2edcf7c6a
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.0-dev.3"
   flutter_web_plugins:
     dependency: transitive
     description: flutter

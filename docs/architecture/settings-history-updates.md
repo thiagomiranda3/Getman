@@ -141,8 +141,8 @@ Each signed manifest includes SHA-256 digests of the installer and each
 
 ### Opt-in Sparkle distribution (macOS)
 
-The Git dependency on flutter_update_kit and its SwiftPM plugin are pinned
-in pubspec.yaml and the lockfile. The regular release still uses the browser.
+Getman pins flutter_update_kit 0.3.0-dev.3 from pub.dev in pubspec.yaml.
+The lockfile records the archive digest. The package includes the SwiftPM plugin. The regular release still uses the browser.
 To prepare a **separate** build from the committed source on a distribution
 Mac, run the following with the public key of the appcast signer.
 
@@ -168,22 +168,23 @@ install directories. An in-place Sparkle installation does not use that launcher
 ### Isolated Flutter Update Kit pilot (macOS)
 
 `python3 tool/update_pilot/run.py` exports the current Getman commit into a
-temporary directory, checks out a pinned revision of
-[flutter_update_kit](https://github.com/thiagomiranda3/flutter_update_kit)
+temporary directory, resolves the locked version of
+[flutter_update_kit](https://pub.dev/packages/flutter_update_kit)
 and builds the native runner with a distinct bundle ID, sandbox and disposable
 profile. Run from the dev checkout with FVM, Python 3.10+, Git and Xcode.
 Swift Package Manager resolves Sparkle. The test opens a native window.
 The pilot templates have a `.dart.in` suffix because their dependencies and
-runner settings exist only in the disposable project. The pilot substitutes
-a local checkout of the same pinned kit revision. Use
+runner settings exist only in the disposable project. The pilot copies the
+locked publisher tools to a temporary directory to keep the cache read-only. Use
 `--local-kit ../flutter_update_kit` to test a trusted local commit without
-changing the production dependency. The runner prints the commit it tests.
+changing the production dependency. The runner prints the hosted version or
+the local commit it tests.
 Only committed changes enter the disposable checkouts. The post-readiness
 crash probe exits after mounting Getman and reporting a healthy frame.
 
 For the independent AOT experiment run
-`python3 tool/update_pilot/run.py --aot --local-kit ../flutter_update_kit`.
-This mode requires the local kit with the experimental Swift runner API.
+`python3 tool/update_pilot/run.py --aot`.
+This mode uses the experimental Swift runner API in the pinned package.
 It skips the module and Sparkle flows. The temporary runner embeds a fresh
 AOT public key and calls `MacAOT.start()` before creating its first engine.
 All three release builds keep native build 301. Only the disposable

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Run the update experiment against the checked-out commit in a disposable copy."""
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from urllib.request import url2pathname
 import argparse
+import json
 import os
 import secrets
 import plistlib
@@ -12,8 +15,6 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-KIT = "https://github.com/thiagomiranda3/flutter_update_kit.git"
-REVISION = "1372afe19022d6e8dd09597fb078af6b581d1e38"
 
 
 def run(cwd, *args, **options):
@@ -33,8 +34,6 @@ def configure(app, key):
 dependencies:
   http: ^1.6.0
 """)
-    replace(pubspec, f"  flutter_update_kit:\n    git:\n      url: {KIT}\n      ref: {REVISION}",
-            "  flutter_update_kit:\n    path: ../flutter_update_kit")
     replace(pubspec, "\n  assets:\n",
             "\n  assets:\n    - lib/features/updates/presentation/update_decision.dart\n")
     runner = app / "macos/Runner"
@@ -96,10 +95,27 @@ def pilot(root, delta, release, native, fallback, on_quit, local_kit=None, aot=F
     package = root / "app.tar"
     run(REPO, "git", "archive", "HEAD", "-o", package)
     run(app, "tar", "-xf", package)
-    source = KIT if local_kit is None else local_kit.resolve(strict=True)
-    run(root, "git", "clone", "--quiet", "--no-local", "--no-checkout", source, kit)
-    run(kit, "git", "checkout", "--quiet", "--detach", REVISION if local_kit is None else "HEAD")
-    run(kit, "git", "show", "-s", "--format=Testing kit %H")
+    if local_kit is None:
+        # Resolve the committed lock before changing the disposable pubspec.
+        # Publisher tools write build files, so keep them outside the pub cache.
+        run(app, "fvm", "flutter", "pub", "get", "--enforce-lockfile")
+        config = app / ".dart_tool/package_config.json"
+        package, = [p for p in json.loads(config.read_text())["packages"]
+                    if p["name"] == "flutter_update_kit"]
+        uri = urlsplit(urljoin(config.as_uri(), package["rootUri"]))
+        if uri.scheme != "file" or uri.netloc:
+            raise ValueError("Expected a local pub cache entry")
+        source = Path(url2pathname(uri.path))
+        print(f"Testing locked kit {source.name}", flush=True)
+        shutil.copytree(source, kit)
+        shutil.copyfile(app / ".fvmrc", kit / ".fvmrc")
+    else:
+        source = local_kit.resolve(strict=True)
+        run(root, "git", "clone", "--quiet", "--no-local", source, kit)
+        run(kit, "git", "show", "-s", "--format=Testing kit %H")
+        (app / "pubspec_overrides.yaml").write_text(
+            "dependency_overrides:\n  flutter_update_kit:\n    path: ../flutter_update_kit\n"
+        )
     run(kit, "fvm", "flutter", "pub", "get")
     seed = root / "temporary.key"
     seed.touch(mode=0o600)
@@ -142,8 +158,8 @@ if __name__ == "__main__":
     native.add_argument("--native-quit", action="store_true", help="Install on normal quit and verify the next launch")
     native.add_argument("--aot", action="store_true", help="Test signed code-only patches on the stock macOS engine")
     args = parser.parse_args()
-    if args.aot and (not args.local_kit or args.delta or args.release):
-        parser.error("--aot needs --local-kit and runs separately from --delta and --release")
+    if args.aot and (args.delta or args.release):
+        parser.error("--aot runs separately from --delta and --release")
     if sys.platform != "darwin":
         parser.error("This pilot uses the macOS runner and Sparkle")
     with tempfile.TemporaryDirectory(prefix="getman-update-") as temporary:
