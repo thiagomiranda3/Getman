@@ -22,16 +22,23 @@ try {
     Remove-Item "Cert:\CurrentUser\My\$id" -DeleteKey
 }
 try {
-    # Authenticode requires a trusted chain. Only the disposable VM gets
-    # the public certificate. Remove it immediately after the launch test.
-    Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+    # The user root store may open a confirmation dialog in session zero.
+    # Match the kit's hosted Windows probe. Only the public leaf remains.
+    Write-Host 'Importing the disposable test certificate on the hosted VM'
+    Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+    Write-Host 'Checking the Authenticode chain and thumbprint'
     $signature = Get-AuthenticodeSignature -LiteralPath $runner
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $id) {
         throw "Unexpected pilot signature: $($signature.Status)"
     }
     $env:GETMAN_UPDATE_WINDOWS_CERTIFICATE = $id
-    python tool/update_pilot/rehearsal.py
+    Write-Host 'Starting signed portable verification'
+    python -u tool/update_pilot/rehearsal.py
     if ($LASTEXITCODE) { throw 'Portable update verification failed' }
 } finally {
-    if (Test-Path "Cert:\CurrentUser\Root\$id") { Remove-Item "Cert:\CurrentUser\Root\$id" }
+    if (Test-Path "Cert:\LocalMachine\Root\$id") {
+        Remove-Item "Cert:\LocalMachine\Root\$id"
+    }
+    Remove-Item -LiteralPath $public.FullName
+    Write-Host 'Removed disposable test certificate'
 }

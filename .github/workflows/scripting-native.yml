@@ -143,10 +143,12 @@ jobs:
         if: inputs.desktop_updates && runner.os != 'macOS'
         run: python tool/update_pilot/portable.py 1.0.0 build/portable
       - name: Verify signed portable startup on Windows
+        timeout-minutes: 6
         if: inputs.desktop_updates && runner.os == 'Windows'
         shell: powershell
         run: ./tool/update_pilot/rehearsal.ps1
       - name: Verify signed portable startup on Linux
+        timeout-minutes: 6
         if: inputs.desktop_updates && runner.os == 'Linux'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'

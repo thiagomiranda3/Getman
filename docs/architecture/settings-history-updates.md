@@ -218,7 +218,7 @@ with disposable public inputs, and build a separate portable edition.
 The rehearsal signs two logical slots from the same executable, rejects a
 mismatched signature, opens Getman through its actual launcher and checks
 the confirmed slot and private Hive profile. Only the hosted Windows VM
-temporarily trusts the test certificate in the runner's user store. The
+temporarily trusts the public test certificate in its machine store. The
 signing key is deleted before importing the public certificate. No release
 credentials, publication or persistent certificate configuration are used.
 

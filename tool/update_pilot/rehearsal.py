@@ -14,17 +14,23 @@ def verify():
     root = Path("build/portable").resolve()
     launcher = root / ("GetmanLauncher.exe" if windows else "GetmanLauncher")
     incoming = Path("build/incoming").resolve()
-    subprocess.run([shutil.which("fvm"), "dart", "run", "tool/update_pilot/rehearsal.dart", "seal"], check=True)
+    print("Sealing the native executable and the candidate", flush=True)
+    subprocess.run(
+        [shutil.which("fvm"), "dart", "run", "tool/update_pilot/rehearsal.dart", "seal"],
+        check=True, timeout=90,
+    )
     installed = json.loads((root / "portable.json").read_text())
     signature = Path("build/candidate.sig").read_text()
     shutil.copytree(root / "versions/1.0.0", incoming)
     stage = [launcher, "--stage", incoming, "1.0.1"]
-    if subprocess.run([*stage, installed["signature"]], timeout=90).returncode == 0:
-        raise RuntimeError("Launcher accepted a signature for a different version")
+    print("Expecting rejection of the original signature on the new version", flush=True)
+    if subprocess.run([*stage, installed["signature"]], timeout=90).returncode != 1:
+        raise RuntimeError("Expected an explicit signature rejection")
     if (root / "slots.json").exists():
         raise RuntimeError("Invalid update changed the active pair")
     subprocess.run([*stage, signature], check=True, timeout=90)
     journal = root / "journal.json"
+    print("Launching Getman and waiting for trial confirmation", flush=True)
     child = subprocess.Popen([launcher], start_new_session=not windows)
     try:
         for _ in range(180):
