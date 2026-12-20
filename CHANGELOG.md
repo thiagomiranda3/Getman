@@ -5,6 +5,36 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-20
+
+### Added
+
+- Choose from 18 themes. Matrix joins Outrun, Sakura, Pixel Quest,
+  Interstellar, Pip-Boy, Windows 95, VHS, Ocean, Lofi and Circuit Board.
+  Liquid Glass now keeps request and response editors on solid backgrounds.
+- Review imports and shared credentials, limit where secrets are sent,
+  and inspect local storage. Use a local vault and per-host client certificates.
+- Attach OpenAPI specifications, review changes and check responses against
+  contracts. Use completion for GraphQL and JSONPath expressions.
+
+### Changed
+
+- Large documents and variable searches move more work off the UI thread.
+  Getman reuses unchanged editor pages and restores workspace data earlier.
+- macOS installers now come in separate Apple Silicon and Intel downloads.
+  Choose `-macos-arm64.dmg` for Apple Silicon or `-macos-x86_64.dmg` for Intel.
+  If upgrading from an older universal build on Intel, download the Intel
+  installer manually this time. Subsequent update checks select the matching
+  build. Standard macOS releases still open downloads in the browser.
+
+## [1.13.1] - 2026-12-17
+
+### Fixed
+
+- Desktop update checks now use the public GitHub release page when the API
+  is unavailable or rate limited. If both sources fail at startup, Getman
+  silently retries once after five minutes. Your update preferences still apply.
+
 ## [1.13.0] - 2026-12-17
 
 Getman now speaks English, Portuguese and Spanish. You can work on two
@@ -768,6 +798,7 @@ workflow. Runs on macOS, Windows, and Linux.
   machine.
 - Ships for **macOS**, **Windows**, and **Linux** desktop.
 
+[1.13.1]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.13.1
 [1.13.0]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.13.0
 [1.12.2]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.2
 [1.12.1]: https://github.com/thiagomiranda3/Getman/releases/tag/v1.12.1
