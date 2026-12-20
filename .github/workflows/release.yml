@@ -23,7 +23,7 @@ jobs:
     name: Validate release inputs
     runs-on: ubuntu-latest
     outputs:
-      stable: ${{ steps.policy.outputs.stable }}
+      channel: ${{ steps.policy.outputs.channel }}
       public_key: ${{ steps.policy.outputs.public_key }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verify the release policy
-        run: python3 -B -m unittest discover -s tool/update_pilot -p test_release_policy.py
+        run: python3 -B -m unittest discover -s tool/update_pilot -p 'test_*.py'
       - name: Check tag, source commit and publisher key
         id: policy
         env:
@@ -118,7 +118,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Pin signed updates to the release key and sequence
         env:
-          GETMAN_SIGN_DESKTOP_UPDATES: ${{ needs.policy.outputs.stable }}
+          GETMAN_SIGN_DESKTOP_UPDATES: ${{ needs.policy.outputs.channel == 'stable' || needs.policy.outputs.channel == 'beta' }}
           GETMAN_UPDATE_PUBLIC_KEY: ${{ needs.policy.outputs.public_key }}
           GETMAN_UPDATE_WINDOWS_CERTIFICATE: ${{ vars.GETMAN_UPDATE_WINDOWS_CERTIFICATE }}
         run: dart run tool/update_pilot/desktop_config.dart windows
@@ -157,6 +157,11 @@ jobs:
             }
           }
 
+      - name: Install the 1.15.0 candidate over the pinned public 1.14.0 (Inno Setup)
+        if: github.event_name == 'workflow_dispatch' && env.VERSION == 'v1.15.0'
+        timeout-minutes: 7
+        run: python tool/update_pilot/install_candidate.py
+
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: windows
@@ -194,7 +199,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Pin signed updates to the release key and sequence
         env:
-          GETMAN_SIGN_DESKTOP_UPDATES: ${{ needs.policy.outputs.stable }}
+          GETMAN_SIGN_DESKTOP_UPDATES: ${{ needs.policy.outputs.channel == 'stable' || needs.policy.outputs.channel == 'beta' }}
           GETMAN_UPDATE_PUBLIC_KEY: ${{ needs.policy.outputs.public_key }}
           GETMAN_UPDATE_WINDOWS_CERTIFICATE: ${{ vars.GETMAN_UPDATE_WINDOWS_CERTIFICATE }}
         run: dart run tool/update_pilot/desktop_config.dart linux
@@ -217,6 +222,11 @@ jobs:
           chmod +x appimagetool-x86_64.AppImage
           ./appimagetool-x86_64.AppImage --appimage-extract-and-run \
             "$APPDIR" "getman-${VERSION}-linux-x86_64.AppImage"
+
+      - name: Install the 1.15.0 candidate over the pinned public 1.14.0 (AppImage)
+        if: github.event_name == 'workflow_dispatch' && env.VERSION == 'v1.15.0'
+        timeout-minutes: 7
+        run: python tool/update_pilot/install_candidate.py
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -253,10 +263,12 @@ jobs:
           if-no-files-found: error
 
   sign:
-    name: Sign and verify stable desktop installers
+    name: Sign and verify desktop installers
     needs: [policy, build-macos, build-windows, build-linux, build-web]
-    if: needs.policy.outputs.stable == 'true'
+    if: (needs.policy.outputs.channel == 'stable' || needs.policy.outputs.channel == 'beta')
     runs-on: ubuntu-latest
+    env:
+      CHANNEL: ${{ needs.policy.outputs.channel }}
     environment: ${{ github.event_name == 'push' && 'desktop-signing' || 'desktop-rehearsal' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -283,7 +295,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         working-directory: artifacts
         run: '"$RUNNER_TEMP/signer" signed "$VERSION" --rehearse "$GITHUB_RUN_ID" notes/release_notes.md'
-      - name: Sign the stable release with the protected environment key
+      - name: Sign the desktop release with the protected environment key
         if: github.event_name == 'push'
         working-directory: artifacts
         env:
@@ -299,15 +311,15 @@ jobs:
         run: |
           cmp "windows/getman-${VERSION#v}-windows-x64-setup.exe" "signed/getman-${VERSION#v}-windows-x64-setup.exe"
           cmp "linux/getman-$VERSION-linux-x86_64.AppImage" "signed/getman-$VERSION-linux-x86_64.AppImage"
-          sha256sum "windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage" signed/stable-windows-x64.json signed/stable-linux-x64.json notes/release_notes.md >signed/SHA256SUMS
+          sha256sum "windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage" "signed/$CHANNEL-windows-x64.json" "signed/$CHANNEL-linux-x64.json" notes/release_notes.md >signed/SHA256SUMS
           sha256sum --check --strict signed/SHA256SUMS
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: github.event_name == 'push'
         with:
           name: signed
           path: |
-            artifacts/signed/stable-windows-x64.json
-            artifacts/signed/stable-linux-x64.json
+            artifacts/signed/${{ env.CHANNEL }}-windows-x64.json
+            artifacts/signed/${{ env.CHANNEL }}-linux-x64.json
             artifacts/signed/SHA256SUMS
           if-no-files-found: error
 
@@ -319,8 +331,8 @@ jobs:
       needs.policy.result == 'success' && needs.build-macos.result == 'success' &&
       needs.build-windows.result == 'success' && needs.build-linux.result == 'success' &&
       needs.build-web.result == 'success' &&
-      ((needs.policy.outputs.stable == 'true' && needs.sign.result == 'success') ||
-       (needs.policy.outputs.stable == 'false' && needs.sign.result == 'skipped'))
+      (((needs.policy.outputs.channel == 'stable' || needs.policy.outputs.channel == 'beta') && needs.sign.result == 'success') ||
+       (needs.policy.outputs.channel == 'preview' && needs.sign.result == 'skipped'))
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -332,19 +344,41 @@ jobs:
         working-directory: artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          STABLE: ${{ needs.policy.outputs.stable }}
+          CHANNEL: ${{ needs.policy.outputs.channel }}
         run: |
           set -euo pipefail
           files=("windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage"
                  "macos/getman-$VERSION-macos-arm64.dmg" "macos/getman-$VERSION-macos-x86_64.dmg"
                  "web/getman-$VERSION-web.zip")
-          if [[ "$STABLE" == true ]]; then
+          if [[ "$CHANNEL" == stable || "$CHANNEL" == beta ]]; then
             sha256sum --check --strict signed/SHA256SUMS
-            files+=(signed/stable-windows-x64.json signed/stable-linux-x64.json)
-          else
+            files+=("signed/$CHANNEL-windows-x64.json" "signed/$CHANNEL-linux-x64.json")
+          fi
+          if [[ "$CHANNEL" != stable ]]; then
             files+=(--prerelease)
           fi
           actual=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
           test "$actual" = "$GITHUB_SHA"
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --notes-file notes/release_notes.md --generate-notes "${files[@]}"
+
+  verify-published:
+    name: Download and verify every published asset
+    needs: [policy, release]
+    if: "!cancelled() && needs.release.result == 'success' && github.event_name == 'push'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          path: artifacts
+      - name: Check the tag, release status, exact filenames and all SHA-256 digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.policy.outputs.channel }}
+        run: python3 -B tool/update_pilot/verify_assets.py

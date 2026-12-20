@@ -139,9 +139,20 @@ jobs:
         run: |
           test -n "$(find build/windows/x64/runner/Release -name '*getman_quickjs*.dll' -print -quit)"
           test -n "$(find build/windows/x64/runner/Release -name '*getman_core*.dll' -print -quit)"
-      - name: Build Getman and the external launcher from the locked kit
+      - name: Build the previous portable integration from its pinned commit
         if: inputs.desktop_updates && runner.os != 'macOS'
-        run: python tool/update_pilot/portable.py 1.0.0 build/portable
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          ref: 96e4857595df85c494d213bdbb45260adca15db0
+          path: build/baseline
+      - name: Prepare original 1.14.0 portable installation
+        if: inputs.desktop_updates && runner.os != 'macOS'
+        working-directory: build/baseline
+        run: python tool/update_pilot/portable.py 1.14.0 ../portable
+      - name: Build the 1.15.0 candidate independently from the current commit
+        if: inputs.desktop_updates && runner.os != 'macOS'
+        run: python tool/update_pilot/portable.py 1.15.0 build/candidate
       - name: Verify signed portable startup on Windows
         timeout-minutes: 6
         if: inputs.desktop_updates && runner.os == 'Windows'

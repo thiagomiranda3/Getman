@@ -7,6 +7,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:getman/features/updates/data/datasources/desktop_update_io.dart';
+import 'package:getman/features/updates/domain/repositories/signed_update_session.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -51,6 +52,15 @@ void main() {
         desktopDefines(env, 'windows')['GETMAN_UPDATE_WINDOWS_CERTIFICATE'],
         'A' * 40,
       );
+      env['VERSION'] = 'v1.0.0-beta.2';
+      expect(
+        desktopDefines(env, 'linux')['GETMAN_UPDATE_BETA'],
+        '1.0.0-beta.2',
+      );
+      expect(
+        () => desktopDefines({'VERSION': 'v1.0.0-beta.2'}, 'windows'),
+        throwsFormatException,
+      );
       env['VERSION'] = 'v1.0.0-dev';
       expect(() => desktopDefines(env, 'windows'), throwsFormatException);
     },
@@ -84,6 +94,67 @@ void main() {
     await expectLater(sign(public), throwsA(isA<FileSystemException>()));
     expect(windowsManifest.existsSync(), isFalse);
     expect(await linuxManifest.readAsString(), 'keep');
+  });
+
+  test('only a beta client accepts a signed numbered beta', () async {
+    final root = await Directory.systemTemp.createTemp('getman-beta-');
+    addTearDown(() => root.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    final public = base64Encode((await key.extractPublicKey()).bytes);
+    const tag = 'v2.0.0-beta.10';
+    const manifest = 'beta-windows-x64.json';
+    for (final file in installers.values) {
+      await File('${root.path}/${file.replaceFirst('2.0.0', '2.0.0-beta.10')}')
+          .writeAsString('inert');
+    }
+    await signDesktop(
+      directory: root.path,
+      tag: tag,
+      publicKey: public,
+      sequence: 11,
+      notes: 'Preview',
+      key: key,
+    );
+    final wire = await File('${root.path}/$manifest').readAsString();
+    for (final channel in ['stable', 'beta']) {
+      final session = http.runWithClient(
+        () => DesktopUpdate.create(
+          target: 'windows-x64',
+          current: channel == 'stable' ? '1.0.0' : '2.0.0-beta.9',
+          channel: channel,
+          storage: Directory('${root.path}/$channel'),
+          publicKey: public,
+          minimumSequence: 10,
+          certificate: '',
+        ),
+        () => MockClient((request) async {
+          if (request.url.host == 'api.github.com') {
+            return http.Response(
+              jsonEncode([
+                {
+                  'tag_name': tag,
+                  'prerelease': true,
+                  'draft': false,
+                  'assets': [
+                    {'name': manifest, 'state': 'uploaded'},
+                  ],
+                },
+              ]),
+              200,
+            );
+          }
+          expect(channel, 'beta');
+          expect(request.url.pathSegments.last, manifest);
+          return http.Response(wire, 200);
+        }),
+      );
+      addTearDown(session.close);
+      if (channel == 'stable') {
+        expect(await session.check(manual: true), isNull);
+      } else {
+        expect((await session.check(manual: true))!.version, '2.0.0-beta.10');
+      }
+    }
   });
 
   for (final target in installers.keys) {
@@ -175,15 +246,20 @@ void main() {
       await expectLater(session.stage(approved, (_) {}), throwsFormatException);
       await expectLater(session.install(approved), throwsStateError);
       corrupt = false;
-      final progress = <double>[];
+      final progress = <UpdateTransfer>[];
       await session.stage((await session.check(manual: true))!, progress.add);
-      expect(progress.last, 1);
+      expect(progress.last.fraction, 1);
+      expect(progress.last.verified, isTrue);
+      expect(progress.last.transferred, release.installer!.size);
+      expect(progress.last.saved, 0);
       final total = downloads;
       await session.close();
       final restored = open();
       addTearDown(restored.close);
       final ready = (await restored.check(manual: true))!;
-      await restored.stage(ready, (_) {});
+      await restored.stage(ready, progress.add);
+      expect(progress.last.saved, release.installer!.size);
+      expect(progress.last.secondsLeft, isNull);
       expect(downloads, total);
       wire = await release
           .withRevocations(versions: {version}, nextSequence: 10)

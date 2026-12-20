@@ -37,9 +37,18 @@ class _Session implements SignedUpdateSession {
   }
 
   @override
-  Future<void> stage(ReleaseInfo expected, void Function(double) progress) {
+  Future<void> stage(
+    ReleaseInfo expected,
+    void Function(UpdateTransfer) progress,
+  ) {
     calls.add('stage');
-    progress(0.5);
+    progress((
+      assembled: 1024,
+      total: 2048,
+      transferred: 512,
+      bytesPerSecond: 256,
+      verified: false,
+    ));
     return staged.future;
   }
 
@@ -115,6 +124,10 @@ void main() {
     await tester.tap(find.text('DOWNLOAD AND CLOSE').hitTestable());
     await tester.pump();
     expect(find.text('DOWNLOADING UPDATE…'), findsOneWidget);
+    expect(find.text('50% · 1.0 KiB / 2.0 KiB'), findsOneWidget);
+    expect(find.text('256 B/s'), findsOneWidget);
+    expect(find.text('About 4 s left'), findsOneWidget);
+    expect(find.textContaining('saved on this download'), findsNothing);
     expect(
       tester
           .widget<CircularProgressIndicator>(
@@ -179,7 +192,11 @@ void main() {
       expect(button, findsNothing);
       controller.checkNow();
       await tester.pumpAndSettle();
-      expect(find.text("Couldn't check for updates."), findsOneWidget);
+      expect(
+        find.textContaining('could not verify this update'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('invalid signature'), findsNothing);
     },
   );
   testWidgets(

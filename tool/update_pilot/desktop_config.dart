@@ -9,15 +9,19 @@ Map<String, Object> desktopDefines(Map<String, String> env, String platform) {
   final flag = env['GETMAN_SIGN_DESKTOP_UPDATES'] ?? '';
   if (flag.isEmpty || flag == 'false') {
     final version = env['VERSION'];
-    if (version != null && !version.contains('-')) {
+    if (version != null &&
+        (!version.contains('-') || version.contains('-beta'))) {
       throw const FormatException('A stable build requires signing');
     }
     return {};
   }
   if (flag != 'true') throw const FormatException('Invalid signing flag');
   final tag = env['VERSION']!;
-  if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tag)) {
-    throw const FormatException('Signed packages require a stable version');
+  if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]{0,8})?$')
+      .hasMatch(tag)) {
+    throw const FormatException(
+      'Signed packages require a stable or beta version',
+    );
   }
   final public = env['GETMAN_UPDATE_PUBLIC_KEY'] ?? '';
   final pin = env['GETMAN_UPDATE_WINDOWS_CERTIFICATE'] ?? '';
@@ -31,6 +35,7 @@ Map<String, Object> desktopDefines(Map<String, String> env, String platform) {
   return {
     'GETMAN_SIGN_DESKTOP_UPDATES': true,
     'GETMAN_UPDATE_PUBLIC_KEY': public,
+    if (tag.contains('-beta.')) 'GETMAN_UPDATE_BETA': tag.substring(1),
     'GETMAN_UPDATE_SEQUENCE': sequence,
     if (platform == 'windows' && pin.isNotEmpty)
       'GETMAN_UPDATE_WINDOWS_CERTIFICATE': pin,

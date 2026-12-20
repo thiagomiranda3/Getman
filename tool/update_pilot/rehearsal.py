@@ -1,4 +1,5 @@
 """Check the real launcher and editor in a disposable CI installation."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ def verify():
     windows = sys.platform == "win32"
     root = Path("build/portable").resolve()
     launcher = root / ("GetmanLauncher.exe" if windows else "GetmanLauncher")
-    incoming = Path("build/incoming").resolve()
+    incoming = Path("build/candidate/versions/1.15.0").resolve()
     print("Sealing the native executable and the candidate", flush=True)
     subprocess.run(
         [shutil.which("fvm"), "dart", "run", "tool/update_pilot/rehearsal.dart", "seal"],
@@ -21,8 +22,15 @@ def verify():
     )
     installed = json.loads((root / "portable.json").read_text())
     signature = Path("build/candidate.sig").read_text()
-    shutil.copytree(root / "versions/1.0.0", incoming)
-    stage = [launcher, "--stage", incoming, "1.0.1"]
+    payload = "data/app.so" if windows else "lib/libapp.so"
+    def digest(path):
+        return hashlib.sha256((path / payload).read_bytes()).digest()
+    original = root / "versions/1.14.0"
+    if digest(original) == digest(incoming):
+        raise RuntimeError("Expected independent Getman AOT builds")
+    marker = root / "data/original/portable-probe.txt"
+    marker.write_text("preserve existing profile")
+    stage = [launcher, "--stage", incoming, "1.15.0"]
     print("Expecting rejection of the original signature on the new version", flush=True)
     if subprocess.run([*stage, installed["signature"]], timeout=90).returncode != 1:
         raise RuntimeError("Expected an explicit signature rejection")
@@ -44,7 +52,11 @@ def verify():
                     profile = state["profile"]
                     if not profile.startswith("trial-") or not any((root / "data" / profile).rglob("*.hive")):
                         raise RuntimeError("Missing private editor profile")
-                    print("Verified Getman editor, private Hive profile and launcher confirmation")
+                    if (root / "data" / profile / marker.name).read_bytes() != marker.read_bytes():
+                        raise RuntimeError("Lost existing profile data")
+                    if digest(root / "versions/1.15.0") != digest(incoming):
+                        raise RuntimeError("Installed payload differs from candidate")
+                    print("Verified 1.14.0 -> 1.15.0 editor, profile snapshot and confirmation")
                     return
             time.sleep(0.5)
         raise TimeoutError("Getman did not confirm the staged slot")

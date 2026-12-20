@@ -18,7 +18,7 @@ Future<void> main(List<String> args) async {
       'GETMAN_SIGN_DESKTOP_UPDATES': 'true',
       'GETMAN_UPDATE_PUBLIC_KEY': public,
       'GITHUB_RUN_ID': '1',
-      'VERSION': 'v1.0.0',
+      'VERSION': 'v1.14.0',
     }, Platform.operatingSystem);
     await File('desktop-defines.json').writeAsString(jsonEncode(defines));
     return;
@@ -27,7 +27,7 @@ Future<void> main(List<String> args) async {
   final root = Directory('build/portable').absolute;
   await sealPortable(
     root: root,
-    version: '1.0.0',
+    version: '1.14.0',
     publicKey: public,
     key: key,
     certificate: Platform.environment['GETMAN_UPDATE_WINDOWS_CERTIFICATE'],
@@ -35,12 +35,10 @@ Future<void> main(List<String> args) async {
   final config = jsonDecode(
     await File(p.join(root.path, 'portable.json')).readAsString(),
   ) as Map<String, dynamic>;
-  // Reuse one native build to exercise a second signed slot without
-  // introducing a special test entry point into the release application.
   final signature = await signBundle(
-    Directory(p.join(root.path, 'versions', '1.0.0')),
+    Directory('build/candidate/versions/1.15.0').absolute,
     config['app'] as String,
-    '1.0.1',
+    '1.15.0',
     config['entry'] as String,
     key,
   );

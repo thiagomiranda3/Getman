@@ -49,10 +49,12 @@ Future<void> signDesktop({
   if (sequence < 1) {
     throw const FormatException('Expected a positive release sequence');
   }
-  if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tag)) {
-    throw const FormatException('Expected a stable Getman release tag');
+  if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]{0,8})?$')
+      .hasMatch(tag)) {
+    throw const FormatException('Expected a stable or beta Getman release tag');
   }
   final version = tag.substring(1);
+  final channel = version.contains('-beta.') ? 'beta' : 'stable';
   final public = await key.extractPublicKey();
   if (base64Encode(public.bytes) != publicKey) {
     throw const FormatException('Unexpected release signer');
@@ -72,7 +74,7 @@ Future<void> signDesktop({
     }
     final release = Release(
       app: 'getman',
-      channel: 'stable',
+      channel: channel,
       target: entry.key,
       version: version,
       sequence: sequence,
@@ -81,7 +83,7 @@ Future<void> signDesktop({
     ).fitForPublication();
     final signed = await release.sign(key);
     await Release.verify(signed, public);
-    manifests['$directory/stable-${entry.key}.json'] = signed;
+    manifests['$directory/$channel-${entry.key}.json'] = signed;
   }
   for (final path in manifests.keys) {
     if (FileSystemEntity.typeSync(path, followLinks: false) !=

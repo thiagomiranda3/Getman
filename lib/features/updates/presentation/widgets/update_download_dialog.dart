@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/features/updates/domain/repositories/signed_update_session.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Modal progress dialog shown while the update installer
@@ -16,7 +17,7 @@ import 'package:getman/l10n/l10n.dart';
 class UpdateDownloadDialog extends StatelessWidget {
   const new({this.progress, super.key});
 
-  final ValueListenable<double?>? progress;
+  final ValueListenable<UpdateTransfer?>? progress;
 
   /// Shows the dialog; the returned future completes when the update gate
   /// pops it (download failure) — on success the app exits first.
@@ -30,32 +31,59 @@ class UpdateDownloadDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.appLayout;
     return PopScope(
       canPop: false,
       child: ResponsiveDialogScaffold(
         title: Text(context.l10n.downloading),
-        content: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (progress case final value?)
-              ValueListenableBuilder<double?>(
-                valueListenable: value,
-                builder: (_, fraction, _) =>
-                    CircularProgressIndicator(value: fraction),
-              )
-            else
-              const CircularProgressIndicator(),
-            SizedBox(width: layout.tabSpacing),
-            Flexible(
-              child: Text(
+        content: progress == null
+            ? _body(context, null)
+            : ValueListenableBuilder<UpdateTransfer?>(
+                valueListenable: progress!,
+                builder: (context, sample, _) => _body(context, sample),
+              ),
+      ),
+    );
+  }
+
+  String _size(int bytes) => bytes >= 1024 * 1024
+      ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB'
+      : bytes >= 1024
+      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
+      : '$bytes B';
+
+  Widget _body(BuildContext context, UpdateTransfer? sample) {
+    final layout = context.appLayout;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircularProgressIndicator(value: sample?.fraction),
+        SizedBox(width: layout.tabSpacing),
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (sample != null) ...[
+                Text(
+                  '${(sample.fraction * 100).floor()}% · '
+                  '${_size(sample.assembled)} / ${_size(sample.total)}',
+                ),
+                if (sample.bytesPerSecond > 0)
+                  Text('${_size(sample.bytesPerSecond)}/s'),
+                if (sample.secondsLeft case final seconds?)
+                  Text(context.l10n.updateEta(seconds)),
+                if (sample.saved > 0)
+                  Text(context.l10n.updateSaved(_size(sample.saved))),
+                SizedBox(height: layout.tabSpacing),
+              ],
+              Text(
                 context.l10n.updateWillClose,
                 style: TextStyle(fontSize: layout.fontSizeNormal),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

@@ -133,7 +133,7 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 
 ### Signed Windows and Linux updates
 
-The stable Getman x64 release workflow requires Ed25519 signatures for
+The stable and numbered beta x64 workflows require Ed25519 signatures for
 both Windows and Linux. The first trusted installation must include the
 public key. Earlier versions cannot authenticate the initial transition.
 The default macOS browser flow and optional Sparkle distribution remain
@@ -161,6 +161,25 @@ separate. Never reuse installer keys for portable bundles or Sparkle.
    on stdin. The separate publication job verifies SHA-256 checksums, the
    tag target and exact asset names. Only that job has `contents: write`.
    Missing signatures or a rejected deployment block the stable release.
+
+5. A separate read-only job verifies the tag commit, draft and prerelease
+   flags and the exact public asset list. It downloads all expected files
+   and compares each SHA-256 digest with the CI artifact. If this job fails,
+   the release may already be visible. Inspect it before retrying or
+   withdrawing it. This job never edits or deletes releases.
+
+Tags such as `v1.15.0-beta.2` require the same approval and ancestry checks.
+The beta builds embed the full version in `GETMAN_UPDATE_BETA` because native
+version APIs can omit the suffix. They use `beta-{target}.json` and a separate
+`updates/beta/{target}` directory. Changing channels requires an explicit
+installation. Other preview labels retain the compatibility flow and are
+published only as prereleases.
+
+The download dialog uses assembled bytes for progress and response body bytes
+for average speed. Remaining time assumes all remaining bytes need a download.
+Savings are shown only after verification and include cache reuse. The UI
+maps verification, connection, disk, write and lock errors to localized
+messages without showing paths, exceptions or URLs.
 
 For recovery, retain a protected copy of the original seed outside the
 repository. Restore it only into the protected environment after checking
@@ -240,15 +259,21 @@ workspace mirrors and other files outside that profile are **not** reverted.
 
 ### Native update rehearsal
 
-Manually dispatch `scripting-native.yml` with `desktop_updates=true` on
-a trusted branch. Linux and Windows run the signed session tests, build
-with disposable public inputs, and build a separate portable edition.
-The rehearsal signs two logical slots from the same executable, rejects a
-mismatched signature, opens Getman through its actual launcher and checks
-the confirmed slot and private Hive profile. Only the hosted Windows VM
-temporarily trusts the public test certificate in its machine store. The
-signing key is deleted before importing the public certificate. No release
-credentials, publication or persistent certificate configuration are used.
+Dispatch `release.yml` manually with label `v1.15.0` to install the actual
+candidate on disposable hosted Windows and Linux runners. Each job checks
+the SHA-256 of the public 1.14.0 installer against a pinned digest, then
+uses a disposable key, a local signed feed and the kit's native handoff.
+Windows runs Inno Setup silently over the first installation and compares
+the installed bundle. Linux checks the replaced AppImage and extracted
+AOT image. This does not test consent dialogs or production credentials.
+
+Dispatch `scripting-native.yml` with `desktop_updates=true` on a trusted
+branch. Windows and Linux build the previous portable integration from
+`96e48575` and the current candidate independently. The smoke test requires
+distinct AOT images, rejects a mismatched signature and checks the new
+payload, profile snapshot, Hive data and confirmation from the actual editor.
+The hosted Windows runner trusts only the disposable public certificate
+after deleting its private key and removes the certificate after the test.
 
 ### Opt-in Sparkle distribution (macOS)
 

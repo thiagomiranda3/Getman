@@ -10,25 +10,28 @@ NUMBER = r"(?:0|[1-9][0-9]{0,8})"
 TAG = re.compile(rf"v{NUMBER}\.{NUMBER}\.{NUMBER}(-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?")
 
 
-def stable_release(version, public_key):
+def release_channel(version, public_key):
     match = TAG.fullmatch(version)
     if not match:
         raise ValueError("Invalid version label")
-    if match.group(1):
-        return False
+    suffix = match.group(1)
+    if suffix and not re.fullmatch(r"-beta\.[1-9][0-9]{0,8}", suffix):
+        if suffix.lower().startswith("-beta"):
+            raise ValueError("Use a numbered beta such as -beta.1")
+        return "preview"
     if public_key != PUBLIC_KEY:
         raise ValueError("Missing or unexpected Getman release public key")
-    return True
+    return "beta" if suffix else "stable"
 
 
 def main():
     version = os.environ["VERSION"]
-    stable = stable_release(version, os.environ.get("GETMAN_UPDATE_PUBLIC_KEY"))
+    channel = release_channel(version, os.environ.get("GETMAN_UPDATE_PUBLIC_KEY"))
     event = os.environ["GITHUB_EVENT_NAME"]
     if event == "push":
         if os.environ["GITHUB_REF"] != f"refs/tags/{version}":
             raise ValueError("Expected an exact tag ref")
-        if stable:
+        if channel != "preview":
             subprocess.run(
                 ["git", "merge-base", "--is-ancestor", "HEAD", "origin/master"],
                 check=True,
@@ -36,8 +39,8 @@ def main():
     elif event != "workflow_dispatch":
         raise ValueError("Unsupported release event")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        print(f"stable={str(stable).lower()}", file=output)
-        if stable:
+        print(f"channel={channel}", file=output)
+        if channel != "preview":
             print(f"public_key={PUBLIC_KEY}", file=output)
 
 

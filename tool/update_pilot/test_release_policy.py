@@ -6,21 +6,29 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from release_policy import PUBLIC_KEY, main, stable_release
+from release_policy import PUBLIC_KEY, main, release_channel
 
 
 class ReleasePolicyTest(unittest.TestCase):
     def test_stable_build_requires_the_reviewed_public_key(self):
         for key in (None, "", "A" * 43 + "=", PUBLIC_KEY + "\n"):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                stable_release("v1.2.3", key)
-        self.assertTrue(stable_release("v1.2.3", PUBLIC_KEY))
-        self.assertFalse(stable_release("v1.2.3-dev.4", None))
+                release_channel("v1.2.3", key)
+        self.assertEqual(release_channel("v1.2.3", PUBLIC_KEY), "stable")
+        self.assertEqual(release_channel("v1.2.3-dev.4", None), "preview")
+
+    def test_numbered_betas_require_the_pinned_key(self):
+        self.assertEqual(release_channel("v1.2.3-beta.10", PUBLIC_KEY), "beta")
+        with self.assertRaises(ValueError):
+            release_channel("v1.2.3-beta.10", None)
+        for suffix in ("beta", "beta.0", "beta.01", "beta.1-dev", "BETA.2"):
+            with self.assertRaises(ValueError):
+                release_channel("v1.2.3-" + suffix, PUBLIC_KEY)
 
     def test_rejects_ambiguous_tags_and_path_components(self):
         for value in ("1.2.3", "v01.2.3", "v1.2.3-", "v1.2.3/../x", "v1.2.3\n"):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                stable_release(value, PUBLIC_KEY)
+                release_channel(value, PUBLIC_KEY)
 
     @patch("release_policy.subprocess.run")
     def test_only_exact_tags_on_master_can_request_stable_signing(self, run):
@@ -47,7 +55,7 @@ class ReleasePolicyTest(unittest.TestCase):
                 )
                 run.side_effect = None
                 main()
-                self.assertEqual(output.read_text(), f"stable=true\npublic_key={PUBLIC_KEY}\n")
+                self.assertEqual(output.read_text(), f"channel=stable\npublic_key={PUBLIC_KEY}\n")
 
 
 if __name__ == "__main__":

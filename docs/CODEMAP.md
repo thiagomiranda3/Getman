@@ -431,7 +431,7 @@ features; follow them to trace an end-to-end behavior.
 4. `lib/features/updates/presentation/update_controller.dart` — drives dialog state (a `ChangeNotifier`).
 5. `lib/features/updates/presentation/widgets/update_dialog.dart` — Update now / Skip this version / Later (UPDATE NOW: macOS opens the browser; Windows/Linux confirm, download in-app, launch the installer, and quit).
 
-[Signed Windows and Linux builds](architecture/settings-history-updates.md#signed-windows-and-linux-updates) use `SignedUpdateGate` and `DesktopUpdate` instead of the compatibility source. `desktop_config.dart` sets the public build inputs and `sign_desktop.dart` publishes the manifest pair. [Portable builds](architecture/settings-history-updates.md#offline-portable-getman) enter through `GetmanLauncher` with a private profile and use offline staging.
+[Signed Windows and Linux builds](architecture/settings-history-updates.md#signed-windows-and-linux-updates) use `SignedUpdateGate` and `DesktopUpdate` instead of the compatibility source. `desktop_config.dart` sets the public build inputs and `sign_desktop.dart` publishes the manifest pair for the installed channel. `verify_assets.py` reads back all public release assets. `install_candidate.py` exercises the native installer handoff on disposable runners. [Portable builds](architecture/settings-history-updates.md#offline-portable-getman) enter through `GetmanLauncher` with a private profile and use offline staging.
 
 On macOS, `tool/update_pilot/distribution.py` prepares an opt-in Sparkle build with a pinned public key and a signed HTTPS appcast. The native gate handles both manual and startup checks. Default builds retain the browser flow.
 

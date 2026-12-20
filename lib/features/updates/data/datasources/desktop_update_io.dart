@@ -21,9 +21,12 @@ final class DesktopUpdate implements SignedUpdateSession {
     required int minimumSequence,
     required String certificate,
     String? appImage,
+    String channel = 'stable',
   }) {
     if (!{'windows-x64', 'linux-x64'}.contains(target) ||
         minimumSequence < 1 ||
+        !{'stable', 'beta'}.contains(channel) ||
+        (channel == 'beta' && !_betaVersion.hasMatch(current)) ||
         (certificate.isNotEmpty &&
             (target != 'windows-x64' ||
                 !RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(certificate)))) {
@@ -41,7 +44,7 @@ final class DesktopUpdate implements SignedUpdateSession {
     return DesktopUpdate._(
       UpdateKit(
         app: 'getman',
-        channel: 'stable',
+        channel: channel,
         target: target,
         current: current,
         abi: 'installer-only',
@@ -51,7 +54,7 @@ final class DesktopUpdate implements SignedUpdateSession {
         github: GitHubReleases(
           owner: 'thiagomiranda3',
           repository: 'Getman',
-          manifest: 'stable-$target.json',
+          manifest: '$channel-$target.json',
         ),
         exclusiveStorage: true,
         recheckInstallers: true,
@@ -73,6 +76,10 @@ final class DesktopUpdate implements SignedUpdateSession {
   ReleaseInfo? _review;
   bool _ready = false;
 
+  static const beta = String.fromEnvironment('GETMAN_UPDATE_BETA');
+  static final _betaVersion = RegExp(
+    r'^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]{0,8}$',
+  );
   static const _key = String.fromEnvironment('GETMAN_UPDATE_PUBLIC_KEY');
   static const _pin = String.fromEnvironment(
     'GETMAN_UPDATE_WINDOWS_CERTIFICATE',
@@ -86,6 +93,7 @@ final class DesktopUpdate implements SignedUpdateSession {
       (Platform.isLinux || Platform.isWindows) &&
       (const bool.fromEnvironment('GETMAN_SIGN_DESKTOP_UPDATES') ||
           _key.isNotEmpty ||
+          beta.isNotEmpty ||
           _pin.isNotEmpty);
 
   static Future<DesktopUpdate> open(String current) async {
@@ -95,10 +103,12 @@ final class DesktopUpdate implements SignedUpdateSession {
       _ => throw UnsupportedError('Only Getman x64 builds have a signed feed'),
     };
     final dir = await getApplicationSupportDirectory();
-    final storage = await Directory('${dir.path}/updates/stable/$target')
+    final channel = beta.isEmpty ? 'stable' : 'beta';
+    final storage = await Directory('${dir.path}/updates/$channel/$target')
         .create(recursive: true);
     return DesktopUpdate.create(
       target: target,
+      channel: channel,
       current: current,
       storage: storage,
       publicKey: _key,
@@ -122,7 +132,10 @@ final class DesktopUpdate implements SignedUpdateSession {
         : 'getman-$version-windows-x64-setup.exe';
     if (offer.kind != UpdateKind.installer ||
         release.installer?.name != expectedName ||
-        !RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(version) ||
+        !(_kit.channel == 'beta'
+                ? _betaVersion
+                : RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+$'))
+            .hasMatch(version) ||
         (_kit.target == 'linux-x64' && _previous == null)) {
       throw const FormatException('Unsupported Getman installer');
     }
@@ -145,12 +158,18 @@ final class DesktopUpdate implements SignedUpdateSession {
   @override
   Future<void> stage(
     ReleaseInfo expected,
-    void Function(double) progress,
+    void Function(UpdateTransfer) progress,
   ) async {
     final offer = _approved(expected);
     final subscription = _kit.events.listen((event) {
       if (event.phase == Phase.downloading && event.total > 0) {
-        progress((event.received / event.total).clamp(0, 1));
+        progress((
+          assembled: event.received,
+          total: event.total,
+          transferred: event.transferred,
+          bytesPerSecond: event.bytesPerSecond,
+          verified: false,
+        ));
       }
     });
     try {
@@ -159,7 +178,15 @@ final class DesktopUpdate implements SignedUpdateSession {
       }
       _approved(expected);
       _ready = true;
-      progress(1);
+      final ready = offer.installerReady ? null : _kit.lastEvent;
+      final size = offer.release.installer!.size;
+      progress((
+        assembled: size,
+        total: size,
+        transferred: ready?.transferred ?? 0,
+        bytesPerSecond: ready?.bytesPerSecond ?? 0,
+        verified: true,
+      ));
     } finally {
       await subscription.cancel();
     }

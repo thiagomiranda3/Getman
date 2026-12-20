@@ -7,7 +7,8 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows'
 $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
     Sort-Object FullName -Descending | Select-Object -First 1
 if (!$tool) { throw 'Windows SDK required' }
-$runner = (Get-Item 'build/portable/versions/1.0.0/getman.exe').FullName
+$runner = (Get-Item 'build/portable/versions/1.14.0/getman.exe').FullName
+$candidate = (Get-Item 'build/candidate/versions/1.15.0/getman.exe').FullName
 $launcher = (Get-Item 'build/portable/GetmanLauncher.exe').FullName
 $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Getman Pilot' `
     -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
@@ -15,7 +16,7 @@ $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Getman Pilo
 $id = $cert.Thumbprint
 try {
     $public = Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP/pilot.cer"
-    & $tool.FullName sign /fd SHA256 /sha1 $id $runner $launcher
+    & $tool.FullName sign /fd SHA256 /sha1 $id $runner $launcher $candidate
     if ($LASTEXITCODE) { throw 'Failed to sign the pilot runner' }
 } finally {
     # Destroy the private key before trusting the self-signed test identity.

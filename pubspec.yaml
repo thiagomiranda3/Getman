@@ -1,7 +1,7 @@
 name: getman
 description: "A fast and nice http program"
 publish_to: 'none'
-version: 1.14.0+4
+version: 1.15.0+5
 
 environment:
   sdk: ^3.14.0

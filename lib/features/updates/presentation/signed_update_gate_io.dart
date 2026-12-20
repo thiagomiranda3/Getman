@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart'
+    show UpdateSpaceException, UpdateStorageBusy;
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
@@ -122,7 +124,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
         _prompting = false;
         if (mounted) _controller.startUpdate = null;
       }
-    } on Object {
+    } on Object catch (error) {
       if (!mounted) return;
       final manual = _controller.manualInFlight;
       _controller
@@ -130,7 +132,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
         ..cachedRelease = null
         ..updateFromGate(phase: UpdatePhase.error);
       if (manual) {
-        showAppSnackBar(context, context.l10n.checkFailed);
+        showAppSnackBar(context, _message(context.l10n, error, checking: true));
       } else {
         _retry ??= Timer(const Duration(minutes: 5), _trigger);
       }
@@ -138,6 +140,23 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
       _checking = false;
     }
   }
+
+  // Never show raw exceptions, signed URLs, local paths or key material.
+  String _message(
+    AppLocalizations text,
+    Object error, {
+    required bool checking,
+  }) => switch (error) {
+    UpdateSpaceException() => text.updateNoSpace,
+    UpdateStorageBusy() => text.updateBusy,
+    FileSystemException() => text.updateFiles,
+    FormatException() => text.updateNotVerified,
+    TimeoutException() when !checking => text.downloadTimeout,
+    SocketException() ||
+    HttpException() ||
+    TimeoutException() => text.updateOffline,
+    _ => checking ? text.checkFailed : text.signedUpdateFailed,
+  };
 
   Future<void> _install(SignedUpdateSession session, ReleaseInfo offer) async {
     if (!mounted ||
@@ -148,7 +167,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
     }
     _installing = true;
     _controller.updateFromGate(phase: UpdatePhase.downloading);
-    final progress = ValueNotifier<double?>(null);
+    final progress = ValueNotifier<UpdateTransfer?>(null);
     var tracking = true;
     final navigator = Navigator.of(context, rootNavigator: true);
     final dialog = DialogRoute<void>(
@@ -181,12 +200,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
     } on Object catch (error) {
       if (!mounted) return;
       _controller.updateFromGate(phase: UpdatePhase.error);
-      showAppSnackBar(
-        context,
-        error is TimeoutException
-            ? messages.downloadTimeout
-            : messages.signedUpdateFailed,
-      );
+      showAppSnackBar(context, _message(messages, error, checking: false));
     } finally {
       tracking = false;
       _installing = false;

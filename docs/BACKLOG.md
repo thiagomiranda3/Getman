@@ -7,67 +7,21 @@
 > dropped (git history + `CLAUDE.md` are the record of what shipped). The
 > working agreement is at the bottom.
 
-## API client priorities
+## Priorities after the 1.14.0 review
 
-Proposed after the [Bruno, Postman and Insomnia review](API_CLIENT_COMPARISON.md)
-on 2026-12-19. Prioritize broken workflows, risk of accidental sharing and
-everyday use. Prefer changes that work locally and reuse existing components.
-Effort is relative. M crosses several components and L involves persistence,
-platform integration or a new parser. These bands imply no release dates.
-
-| Order | Goal | Items in suggested order |
+| Priority | Remaining work | Evidence to collect |
 |---|---|---|
-| P1 | Move a collection into Git safely and inspect responses | H5 inherited auth · DW7 migration report · LW6 credential review · UX5 JSONPath |
-| P2 | Reduce repeated setup and support other clients | LW1 vault · H6 folder headers · UX12 one-time input · DW8 Bruno · DW9 Insomnia · DW4 OpenAPI drift |
-| P3 | Extend workflows once their prerequisites are stable | UX9 selective sync · UX8 contract checks · UX13 GraphQL completion · H7 multiple certificates · DW10 README link · DW11 shared scripts |
+| P1 | First trusted signed release and next update | Verify downloaded release bytes and test the next real signed update on Windows and Linux with a disposable profile. |
+| P1 | Portable distribution | Provision a separate publisher key, verify a clean install and recovery from a failed upgrade. A Windows production bundle also needs trusted native signing. |
+| P1 | LW3 first Git workspace | Show the target before the first sync and verify cancellation leaves it untouched. |
+| P2 | L13 compact panel close and L14 theme metrics | Test a phone-width switcher, one remaining panel and unsaved edits. |
+| P2 | LW5 startup and memory budget | Establish a repeatable baseline and guard against regressions. |
+| P3 | DW2, DW5, UX6 and DL7 | File-based environment import, explicit variable scope, private notes and pinned requests. |
 
-DW7 can start before H5 if the preview flags missing auth. Reuse the report
-in DW8 and DW9. LW6 can use marked variables before LW1 ships. UX5 is
-independent. See the [changelog](../CHANGELOG.md) for shipped features.
-
----
+The [changelog](../CHANGELOG.md) and [architecture documentation](CODEMAP.md)
+describe the implemented features. Track only specific gaps here.
 
 # Open backlog (by feature type)
-
-## 🔐 Auth & Security
-
-### H5 — Folder-level auth (make INHERIT FROM PARENT real)
-- **Files**: `lib/features/collections/domain/entities/collection_node_entity.dart`
-  (no auth field today), `lib/core/domain/auth_application.dart`,
-  `lib/features/tabs/data/request_serializer.dart`, dispatch sites
-  (`url_bar.dart`, `main_screen.dart` SendRequestIntent), Postman mapper
-  (folder-level `auth` blocks are currently dropped on import), workspace
-  serializer + git-mirror parity.
-- **Problem** · Folders cannot hold auth. The [Postman mapper](../lib/core/utils/postman/postman_auth.dart)
-  also collapses omitted auth and explicit `noauth` on import and omits both
-  `none` and `inherit` on export. Those choices matter once a parent can
-  supply credentials.
-- **Fix**: add an optional `AuthConfig` to folders (+ editor UI on folder
-  nodes), an ancestor walk at dispatch time (same shape as `collectVariables`,
-  nearest ancestor wins), import Postman folder `auth`, mirror to
-  `.folder.json` and show which ancestor supplies the effective auth.
-- **Effort**: L. **Verify**: test nested folders, moves and the Postman
-  round-trip. Distinguish omitted Postman auth under a parent from explicit
-  `noauth`. Keep existing Getman `NO AUTH` requests unauthenticated. Show
-  the source folder and keep preview, send and code generation consistent.
-  Persist references for shared credentials and keep issued tokens local.
-
-### H6 — Default headers on folders
-- **M** · Extend the ancestor walk in `collections_tree_helper.dart` and
-  merge headers before `request_serializer.dart` builds the outgoing request.
-- **Acceptance** · A folder supplies `X-Tenant` to all descendants. A nearer
-  value wins regardless of casing. Disabling it on a request suppresses it.
-  Show its origin and keep authorization under H5. Mirror defaults once.
-
-### H7 — Choose a client certificate by host and port
-- **L** · Extend `client_certificate_tile.dart`, `network_config.dart` and
-  `dio_adapter_config_io.dart` on desktop. Offer migration of the existing
-  certificate with explicit scope.
-- **Acceptance** · Two endpoints can use different identities. Re-evaluate
-  each redirect and WebSocket destination. An unmatched host gets no scoped
-  identity. Report unreadable credentials before attempting a matched call.
-
----
 
 ## 🧭 UX, Layout & Accessibility
 
@@ -108,32 +62,11 @@ independent. See the [changelog](../CHANGELOG.md) for shipped features.
 > Keep everyday work fast, offline and available without an account.
 > Users choose what to share and which repository receives it.
 
-### LW1 — Encrypted-at-rest secrets (local vault)
-- **Idea**: secret env vars are masked on export today but stored **plaintext**
-  in Hive (`secretKeys` only flags them). Offer optional encryption of secret
-  *values* with a passphrase / OS keychain, so secrets at rest are never
-  readable from a copied box. Cover folder values too. Postman also offers
-  a [local vault](https://learning.postman.com/docs/use/postman-vault/manage-vault-secrets).
-- **Seam**: `EnvironmentModel.secretKeys` (`HiveField(3)`, typeId 4) + a crypto
-  layer at the Hive read/write boundary; a passphrase/keychain unlock on launch.
-  Send-time resolution must stay unchanged (decrypt → resolve like any var).
-- **L** · Verify migration and restart, a locked vault blocks dependent sends,
-  and ordinary exports contain only references. Distinguish protected backups
-  from live storage. Document platform coverage before enabling migration.
-
 ### LW3 — First-time Git workspace setup
 - **M** · [Sync and conflict resolution already ship](architecture/git-sync.md).
   Guide users through `workspace_settings_tile.dart` and `branch_chip.dart`.
   Show the local folder, branch and remote before the first sync. Cancellation
   leaves the repository untouched.
-
-### LW4 — "What Getman stores" data inspector
-- **Idea**: a settings panel listing every local Hive box with its size/count
-  and a per-category clear button. Builds trust ("nothing leaves this machine")
-  and keeps the install lean.
-- **Seam**: `core/storage/HiveBoxes` (box-name constants) + a settings section;
-  reuse `ConfirmDialog` for clears.
-- **Effort**: M.
 
 ### LW5 — Cold-start & memory budget guard
 - **Idea**: make "lightweight" measurable — a perf smoke test asserting boot
@@ -141,19 +74,6 @@ independent. See the [changelog](../CHANGELOG.md) for shipped features.
 - **Seam**: `main.dart` / `di.init()` (already opens boxes in parallel via
   `Future.wait`); add a timing probe + a test.
 - **Effort**: S–M.
-
-### LW6 — Review literal credentials before sharing
-- **M** · Check structured auth and known sensitive headers before the
-  workspace serializer writes a file or the Postman exporter emits JSON.
-  Reuse the folder secret mask and offer to replace a literal with a local
-  variable. Never open a dialog from an unattended mirror write.
-- **Acceptance** · A synthetic bearer token, API key or OAuth client secret
-  triggers a masked finding showing the request and field. Hold the affected
-  write and surface it in workspace review. After replacement, disk and
-  export contain only the reference. Do not change unrelated files or claim
-  coverage of arbitrary text. Keep password-protected backups separate.
-
----
 
 ## ✨ Delight & Differentiation
 
@@ -243,17 +163,6 @@ panel overflow and live theme switching.
   before sending.
 - **Effort**: S–M.
 
-### DW4 — OpenAPI drift detection
-- **Idea**: re-sync a collection imported from a spec when that spec changes;
-  flag added/removed/changed endpoints instead of a blind re-import.
-- **L** · Keep a local baseline of imported operations in
-  `core/utils/openapi/` linked to stable request IDs. Match unique operation
-  IDs first, then method and path. Ask about ambiguities.
-- **Acceptance** · Compare two user-selected specs. Separate upstream changes
-  from local edits. Show additions, removals and changed parameters without
-  writing to the tree. The same input twice yields no drift. UX9 applies
-  selected changes later.
-
 ### DW5 — Global / scoped variables
 - **Idea**: today there are environment + collection variables; add a **global**
   scope with clear precedence (global < collection < env < dynamic `{{$…}}`).
@@ -283,61 +192,11 @@ panel overflow and live theme switching.
 
 ---
 
-## Migration and reuse
-
-### DW7 — Preview partial Postman imports
-- **M** · Add a read-only report before `postman_import.dart` creates nodes.
-  List the affected collection, folder or request, the unsupported feature
-  and what will be skipped. Keep strict import available.
-- **Acceptance** · A v2.1 collection with blank hooks, a real script and plain
-  requests can import the compatible subset after confirmation. Flag every
-  request affected by skipped parent logic. Never fetch, run or grant trust
-  to foreign scripts. Preserve inert Getman script metadata. Cancellation
-  writes nothing and malformed input still fails validation.
-
-### DW8 — Import Bruno OpenCollection YAML
-- **L** · Map a user-selected OpenCollection 0.1 directory to
-  `CollectionNodeEntity` and `HttpRequestConfigEntity` through the DW7 preview.
-  Start with desktop HTTP requests, folders, variables and basic auth types.
-- **Acceptance** · Import a nested sample twice into separate collections.
-  Preserve order and placeholders. Report unsupported scripts, legacy
-  `.bru` files and unrecognized versions. Leave the source tree intact and
-  never follow file references outside it.
-
-### DW9 — Import Insomnia v5 YAML
-- **M** · Reuse the DW7 preview and map HTTP resources, folder relationships
-  and simple environment values to `CollectionNodeEntity` and `EnvironmentEntity`.
-- **Acceptance** · Preserve two same-named requests under different parents.
-  Show unsupported template tags, plugins and scripts per request. Require
-  review before import. Never evaluate tags or activate imported environments.
-
-### DW10 — Open an OpenAPI import from a README
-- **M** · Add a static web link in `app_router.dart` that pre-fills the URL
-  in `spec_import_dialog.dart`. Document the Markdown snippet.
-- **Acceptance** · Show the destination before fetching. Require explicit
-  confirmation, reject embedded credentials and allow only public HTTPS
-  specs. Offer file import on CORS failure. Opening a link never sends an
-  API request, executes scripts or mutates a collection.
-
-### DW11 — Reuse scripts at folder scope
-- **L** · Extend `execute_request_use_case.dart` and the existing
-  [script trust model](architecture/scripting.md) after H5. Start with one
-  shared pre-request hook per folder.
-- **Acceptance** · Preview the ordered sources from root to request.
-  Moving a request to a different chain or editing any source invalidates
-  the previous approval. Untrusted code stays inert. Enforce a shared
-  execution budget and label console output by source.
-
 ## Additional workflow ideas
 
 | ID | Feature | First useful increment |
 |---|---|---|
-| UX5 | JSONPath projection · M | Extend `json_path.dart` with a separate multi-match query and connect it to `response_body_view.dart`. Copy results of `$.orders[*].id`, distinguish missing paths from JSON null, bound large results and clear back to the original. History and raw export stay unchanged. |
 | UX6 | Private notes | Keep local Markdown notes separate from shared request descriptions. |
-| UX8 | Contract validation · L | Extend DW4's operation link and `normalized_api.dart` with JSON response schemas by status and media type. Show the failing path, expected type and observed type. Report unsupported schema features as unchecked. |
-| UX9 | Selective OpenAPI sync · L | Apply selected DW4 changes via `collection_builder.dart`. Preserve IDs, scripts, examples and local edits. Ask about conflicts, never delete silently and verify a repeat sync makes no further changes. |
-| UX12 | One-time input · M | Resolve a named prompt after scripts and before dispatch in `execute_request_use_case.dart`. Collect each name once. Cancel sends nothing. Keep input out of saved requests, history, inspector and logs. Require interactive input for every send. |
-| UX13 | GraphQL editor suggestions · M | Share the schema from `graphql_explorer.dart` with `json_code_editor.dart`. Suggest fields for the current parent type and flag unknown fields. Invalidate suggestions when the endpoint or auth changes. Editing offline still works. |
 
 ## Excluded from future suggestions
 

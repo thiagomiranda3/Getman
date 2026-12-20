@@ -215,8 +215,12 @@ class _UpdateGateState extends State<UpdateGate> {
   Future<void> _loadVersion() async {
     final info = await PackageInfo.fromPlatform();
     if (!mounted) return;
-    setState(() => _currentVersion = info.version);
-    context.read<UpdateController>().setCurrentVersion(info.version);
+    // Native version APIs can drop the prerelease suffix.
+    final version = DesktopUpdate.enabled && DesktopUpdate.beta.isNotEmpty
+        ? DesktopUpdate.beta
+        : info.version;
+    setState(() => _currentVersion = version);
+    context.read<UpdateController>().setCurrentVersion(version);
   }
 
   @override
