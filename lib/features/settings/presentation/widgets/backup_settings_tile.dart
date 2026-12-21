@@ -9,6 +9,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/core/ui/widgets/settings_section.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
@@ -104,79 +105,16 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            spacing: layout.tabSpacing,
-            children: [
-              Icon(Icons.inventory_2_outlined, size: layout.iconSize),
-              Expanded(
-                child: Text(
-                  strings.backupTitle,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeNormal,
-                    fontWeight: context.appTypography.titleWeight,
-                  ),
-                ),
-              ),
-            ],
+          SettingsSectionHeading(
+            Icons.inventory_2_outlined,
+            strings.backupTitle,
           ),
           SizedBox(height: layout.tabSpacing),
           Text(
             backups.restorePending ? strings.restoreReady : strings.backupHint,
-            style: TextStyle(fontSize: layout.fontSizeSmall),
+            style: settingsDescriptionStyle(context),
           ),
           SizedBox(height: layout.controlSpacing),
-          if (vault != null) ...[
-            Text(
-              strings.vaultTitle,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(
-              vault.pending
-                  ? strings.vaultPending
-                  : vault.enabled
-                  ? strings.vaultReady
-                  : strings.vaultHint,
-            ),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.lock_outline),
-              label: Text(
-                vault.enabled ? strings.vaultRotate : strings.vaultEnable,
-              ),
-              onPressed: _busy || backups.restorePending
-                  ? null
-                  : () => unawaited(
-                      _run((_) async {
-                        final password = await showResponsiveDialog<String>(
-                          context,
-                          builder: (_) => _PasswordDialog(
-                            create: true,
-                            title: vault.enabled
-                                ? strings.vaultRotate
-                                : strings.vaultEnable,
-                          ),
-                        );
-                        if (password != null && mounted) {
-                          await vault.setPassword(password);
-                        }
-                      }),
-                    ),
-            ),
-            if (inspector != null)
-              TextButton.icon(
-                icon: const Icon(Icons.storage),
-                label: Text(strings.storageInspect),
-                onPressed: _busy
-                    ? null
-                    : () => showResponsiveDialog<void>(
-                        context,
-                        builder: (_) => StorageInspectorDialog(
-                          inspector: inspector,
-                          vault: vault,
-                        ),
-                      ),
-              ),
-            const Divider(),
-          ],
           if (_busy) const LinearProgressIndicator(),
           Wrap(
             spacing: layout.controlSpacing,
@@ -204,6 +142,66 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
                 ),
             ],
           ),
+          if (vault != null) ...[
+            SizedBox(height: layout.tabSpacing),
+            const Divider(),
+            SizedBox(height: layout.tabSpacing),
+            SettingsSectionHeading(Icons.lock_outline, strings.vaultTitle),
+            SizedBox(height: layout.tabSpacing),
+            Text(
+              vault.pending
+                  ? strings.vaultPending
+                  : vault.enabled
+                  ? strings.vaultReady
+                  : strings.vaultHint,
+              style: settingsDescriptionStyle(context),
+            ),
+            SizedBox(height: layout.controlSpacing),
+            Wrap(
+              spacing: layout.controlSpacing,
+              runSpacing: layout.tabSpacing,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.key_outlined),
+                  label: Text(
+                    vault.enabled ? strings.vaultRotate : strings.vaultEnable,
+                  ),
+                  onPressed: _busy || backups.restorePending
+                      ? null
+                      : () => unawaited(
+                          _run((_) async {
+                            final password = await showResponsiveDialog<String>(
+                              context,
+                              builder: (_) => _PasswordDialog(
+                                create: true,
+                                title: vault.enabled
+                                    ? strings.vaultRotate
+                                    : strings.vaultEnable,
+                              ),
+                            );
+                            if (password != null && mounted) {
+                              await vault.setPassword(password);
+                            }
+                          }),
+                        ),
+                ),
+                if (inspector != null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.storage),
+                    label: Text(strings.storageInspect),
+                    onPressed: _busy
+                        ? null
+                        : () => showResponsiveDialog<void>(
+                            context,
+                            builder: (_) => StorageInspectorDialog(
+                              inspector: inspector,
+                              vault: vault,
+                            ),
+                          ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -6,6 +6,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/appearance_preview.dart';
 import 'package:getman/features/settings/presentation/widgets/backup_settings_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/git_identity_settings_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
@@ -31,30 +32,24 @@ class SettingsGeneralTab extends StatelessWidget {
     );
     final bloc = context.read<SettingsBloc>();
     return settingsPane(context, [
-      SettingRow(
+      SettingsChoice(
         title: context.l10n.language,
         icon: Icons.language,
-        trailing: DropdownButton<String>(
-          key: const ValueKey('language_dropdown'),
-          value: languageOverride(languageCode)?.languageCode ?? '',
-          underline: const SizedBox.shrink(),
-          items: [
+        fieldKey: const ValueKey('language_dropdown'),
+        value: languageOverride(languageCode)?.languageCode ?? '',
+        items: [
+          DropdownMenuItem(value: '', child: Text(context.l10n.systemDefault)),
+          for (final locale in AppLocalizations.supportedLocales)
             DropdownMenuItem(
-              value: '',
-              child: Text(context.l10n.systemDefault),
+              value: locale.languageCode,
+              child: Text(lookupAppLocalizations(locale).languageName),
             ),
-            for (final locale in AppLocalizations.supportedLocales)
-              DropdownMenuItem(
-                value: locale.languageCode,
-                child: Text(lookupAppLocalizations(locale).languageName),
-              ),
-          ],
-          onChanged: (code) {
-            if (code != null) {
-              bloc.add(UpdateLanguageCode(code.isEmpty ? null : code));
-            }
-          },
-        ),
+        ],
+        onChanged: (code) {
+          if (code != null) {
+            bloc.add(UpdateLanguageCode(code.isEmpty ? null : code));
+          }
+        },
       ),
       SettingRow(
         title: context.l10n.historyLimit,
@@ -127,24 +122,21 @@ class SettingsAppearanceTab extends StatelessWidget {
         value: isDarkMode,
         onChanged: (v) => bloc.add(UpdateDarkMode(isDarkMode: v)),
       ),
-      SettingRow(
+      SettingsChoice(
         title: context.l10n.theme,
         icon: Icons.palette_outlined,
-        trailing: DropdownButton<String>(
-          key: const ValueKey('theme_dropdown'),
-          value: themeId,
-          underline: const SizedBox.shrink(),
-          items: [
-            for (final descriptor in appThemes.values)
-              DropdownMenuItem(
-                value: descriptor.id,
-                child: Text(descriptor.displayName),
-              ),
-          ],
-          onChanged: (value) {
-            if (value != null) bloc.add(UpdateThemeId(value));
-          },
-        ),
+        fieldKey: const ValueKey('theme_dropdown'),
+        value: resolveThemeDescriptor(themeId).id,
+        items: [
+          for (final descriptor in appThemes.values)
+            DropdownMenuItem(
+              value: descriptor.id,
+              child: Text(descriptor.displayName),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null) bloc.add(UpdateThemeId(value));
+        },
       ),
       settingsToggle(
         context,
@@ -152,6 +144,11 @@ class SettingsAppearanceTab extends StatelessWidget {
         icon: Icons.view_compact,
         value: isCompactMode,
         onChanged: (v) => bloc.add(UpdateCompactMode(isCompactMode: v)),
+      ),
+      AppearancePreview(
+        themeName: resolveThemeDescriptor(themeId).displayName,
+        dark: isDarkMode,
+        compact: isCompactMode,
       ),
     ]);
   }

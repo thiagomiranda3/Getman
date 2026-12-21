@@ -7,14 +7,13 @@
 > dropped (git history + `CLAUDE.md` are the record of what shipped). The
 > working agreement is at the bottom.
 
-## Priorities after the 1.14.0 review
+## Release and product priorities
 
 | Priority | Remaining work | Evidence to collect |
 |---|---|---|
-| P1 | First trusted signed release and next update | Verify downloaded release bytes and test the next real signed update on Windows and Linux with a disposable profile. |
+| P1 | First signed upgrade from 1.15.0 | Verify downloaded release bytes and test the next signed update on Windows and Linux with a disposable profile. |
 | P1 | Portable distribution | Provision a separate publisher key, verify a clean install and recovery from a failed upgrade. A Windows production bundle also needs trusted native signing. |
 | P1 | LW3 first Git workspace | Show the target before the first sync and verify cancellation leaves it untouched. |
-| P2 | L13 compact panel close and L14 theme metrics | Test a phone-width switcher, one remaining panel and unsaved edits. |
 | P2 | LW5 startup and memory budget | Establish a repeatable baseline and guard against regressions. |
 | P3 | DW2, DW5, UX6 and DL7 | File-based environment import, explicit variable scope, private notes and pinned requests. |
 
@@ -22,40 +21,6 @@ The [changelog](../CHANGELOG.md) and [architecture documentation](CODEMAP.md)
 describe the implemented features. Track only specific gaps here.
 
 # Open backlog (by feature type)
-
-## 🧭 UX, Layout & Accessibility
-
-### L13 — Compact-phone (≤500px) can't close a panel  *(tab-panels follow-up)*
-- **Files**: `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart`
-  (the panel-chip row / `_PanelChip`);
-  `lib/features/tabs/presentation/widgets/panel_close_coordinator.dart`
-  (`closePanelWithSavePrompt` already exists + works).
-- **Problem**: The tab-panels feature deliberately scoped the compact-phone
-  bottom-sheet panel UI to create / switch / rename / move only (spec §8.3) —
-  there's no ✕/close affordance, so a phone-width user can't close a panel at
-  all. Desktop/tablet close via the `PanelSelector` row ✕.
-- **Fix**: Add a close affordance to each panel chip/row in the switcher sheet
-  that calls `closePanelWithSavePrompt(context, panelId)` (the sheet's context is
-  below `MaterialApp`, so the existing coordinator works). Hide it when only one
-  panel remains.
-- **Effort**: S. **Verify**: extend `tab_switcher_sheet_test.dart` — close a
-  clean panel → `RemovePanel`; affordance absent with one panel.
-
-### L14 — Panel widgets hardcode a few layout sizes/paddings (not in `AppLayout`)  *(tab-panels follow-up)*
-- **Files**: `panel_selector.dart` (module-level `_labelMaxWidth=120`,
-  `_labelMaxWidthCompact=64`, `_menuWidth=260`, `_menuGap=4`);
-  `request_tab_chip.dart` (`_TabDragFeedback` paddings); `tab_switcher_sheet.dart`
-  (panel-chip paddings).
-- **Problem**: CLAUDE.md's "Mandatory rules" mandates no hardcoded
-  sizes/paddings in widgets (pull from `context.appLayout`). The panels pass
-  left a few literals; not `custom_lint`-caught (that rule only covers colors).
-- **Fix**: Add fields to `AppLayout` (e.g. `selectorLabelMaxWidth`,
-  `panelMenuWidth`, a chip padding) and route these through all theme builders.
-- **Effort**: S. **Verify**: analyze clean; rendering unchanged. *Note*: debatable
-  whether menu-overlay geometry belongs in the theme extension; consider lifting
-  `EnvironmentSelector`'s identical 120 label cap at the same time.
-
----
 
 ## 🪶 Lightweight & Privacy
 

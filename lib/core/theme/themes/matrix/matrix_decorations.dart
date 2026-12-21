@@ -7,6 +7,7 @@ import 'package:getman/core/ui/material.dart';
 
 AppDecoration matrixDecoration({required bool reduceEffects}) => AppDecoration(
   useTabBarTheme: true,
+  hasIllustratedBackground: true,
   panelBox: _panel,
   tabShape: _tab,
   wrapInteractive: ({required child, onTap, scaleDown}) => SubtlePress(

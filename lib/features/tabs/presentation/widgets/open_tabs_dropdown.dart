@@ -1,10 +1,8 @@
 // Desktop/tablet open-tabs list (D1): a list icon button at the right end of
 // the tab strip opens an anchored, searchable dropdown of ALL open tabs
 // grouped by panel — method badge + tab title + dirty star per row. Clicking
-// a row activates its panel + tab (SetActivePanel, then SetActiveIndex with
-// the index computed inside that panel's tab list); Esc or a barrier tap
-// closes. Compact-phone keeps TabSwitcherSheet — main_screen only mounts
-// this when !context.useTabSwitcher.
+// a row or submitting search activates a tab by id. Esc or a barrier tap
+// closes the list. Compact phones use TabSwitcherSheet instead.
 //
 // Follows panel_selector.dart's manually-managed OverlayEntry pattern (an
 // anchored dropdown hosting a focused TextField can't ride PopupMenuButton).
@@ -14,7 +12,6 @@
 // _removeMenu() before assigning a new _menuEntry, or the orphaned barrier
 // soft-locks input (see panel_selector.dart's D2 note).
 
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -27,13 +24,8 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/open_tab_groups.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_menu_anchor.dart';
 import 'package:getman/l10n/l10n.dart';
-
-/// Width of the dropdown card: room for badge + ellipsized title + star.
-const double _menuWidth = 320;
-
-/// Gap between the strip button and the overlay it spawns.
-const double _menuGap = 4;
 
 /// The list icon button in the desktop/tablet tab strip that opens the
 /// searchable, panel-grouped list of every open tab.
@@ -76,19 +68,13 @@ class _OpenTabsDropdownState extends State<OpenTabsDropdown> {
     final buttonBox = context.findRenderObject() as RenderBox?;
     if (overlayBox == null || buttonBox == null) return;
 
-    // Anchor under the button, right-aligned to its right edge, clamped
-    // inside the overlay (mirrors panel_selector.dart).
-    final buttonTopLeft = buttonBox.localToGlobal(
-      Offset.zero,
-      ancestor: overlayBox,
+    final layout = context.appLayout;
+    final anchor = TabMenuAnchor.fromButton(
+      button: buttonBox,
+      overlay: overlayBox,
+      width: layout.openTabsMenuWidth,
+      gap: layout.panelMenuGap,
     );
-    final desiredLeft = buttonTopLeft.dx + buttonBox.size.width - _menuWidth;
-    final maxLeft = (overlayBox.size.width - _menuWidth).clamp(
-      0.0,
-      double.infinity,
-    );
-    final left = desiredLeft.clamp(0.0, maxLeft);
-    final top = buttonTopLeft.dy + buttonBox.size.height + _menuGap;
 
     // The overlay lives above MaterialApp: capture and re-inject everything
     // the rows need from the button's context.
@@ -98,9 +84,7 @@ class _OpenTabsDropdownState extends State<OpenTabsDropdown> {
 
     _menuEntry = OverlayEntry(
       builder: (_) => _OpenTabsMenu(
-        left: left,
-        top: top,
-        width: _menuWidth,
+        anchor: anchor,
         tabsBloc: tabsBloc,
         collectionsBloc: collectionsBloc,
         dirtyChecker: dirtyChecker,
@@ -135,9 +119,7 @@ class _OpenTabsDropdownState extends State<OpenTabsDropdown> {
 /// MaterialApp, outside the app's provider tree).
 class _OpenTabsMenu extends StatelessWidget {
   const new({
-    required this.left,
-    required this.top,
-    required this.width,
+    required this.anchor,
     required this.tabsBloc,
     required this.collectionsBloc,
     required this.dirtyChecker,
@@ -145,9 +127,7 @@ class _OpenTabsMenu extends StatelessWidget {
     required this.onDismiss,
   });
 
-  final double left;
-  final double top;
-  final double width;
+  final TabMenuAnchor anchor;
   final TabsBloc tabsBloc;
   final CollectionsBloc collectionsBloc;
   final TabDirtyChecker dirtyChecker;
@@ -173,29 +153,9 @@ class _OpenTabsMenu extends StatelessWidget {
                   onTap: onDismiss,
                 ),
               ),
-              Positioned(
-                left: left,
-                top: top,
-                width: width,
-                // A dedicated FocusScope: without one, the search field's
-                // autofocus is a silent no-op. This OverlayEntry mounts as a
-                // sibling of the route's own _ModalScope (not nested inside
-                // it), so the field's nearest ancestor FocusScopeNode would
-                // otherwise be the app's ROOT scope — which the ModalScope
-                // already claimed as its focusedChild the moment the route
-                // was installed. Autofocus only applies when its nearest
-                // scope's focusedChild is still null (see
-                // FocusManager._Autofocus.applyIfValid), so it was being
-                // discarded and Esc had nothing to bubble up from.
-                child: FocusScope(
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.escape):
-                          onDismiss,
-                    },
-                    child: _OpenTabsMenuCard(onDismiss: onDismiss),
-                  ),
-                ),
+              anchor.position(
+                onDismiss: onDismiss,
+                child: _OpenTabsMenuCard(onDismiss: onDismiss),
               ),
             ],
           ),
@@ -215,34 +175,20 @@ class _OpenTabsMenuCard extends StatefulWidget {
 }
 
 class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
-  final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
-  @override
-  void initState() {
-    super.initState();
-    // No Debouncer: the open-tab count is small (tens, not thousands), so a
-    // per-keystroke filter is cheap and keeps the dropdown snappy.
-    _searchController.addListener(
-      () => setState(() => _query = _searchController.text),
-    );
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _activate(BuildContext context, OpenTabGroup group, String tabId) {
-    final bloc = context.read<TabsBloc>();
-    final index = group.panel.tabs.indexWhere((t) => t.tabId == tabId);
-    // Panel first, then position within THAT panel's strip. SetActiveIndex is
-    // one of the two documented positional events (position is the operation
-    // once the panel is active); TabsBloc processes events in dispatch order.
-    bloc.add(SetActivePanel(group.panel.id));
-    if (index >= 0) bloc.add(SetActiveIndex(index));
+  void _activate(String tabId) {
+    context.read<TabsBloc>().add(ActivateTab(tabId));
     widget.onDismiss();
+  }
+
+  void _submit(String query) {
+    final groups = filterOpenTabGroups(
+      context.read<TabsBloc>().state.panels,
+      query,
+      untitled: context.l10n.newRequest,
+    );
+    if (groups.isNotEmpty) _activate(groups.first.tabs.first.tabId);
   }
 
   @override
@@ -262,14 +208,17 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
               padding: EdgeInsets.all(layout.tabSpacing),
               child: TextField(
                 key: const ValueKey('open_tabs_search_field'),
-                controller: _searchController,
+                onChanged: (value) => setState(() => _query = value),
+                textInputAction: TextInputAction.search,
+                // With no matches leave the field focused for corrections.
+                onEditingComplete: () {},
+                onSubmitted: _submit,
                 autofocus: true,
                 decoration: InputDecoration(
                   hintText: context.l10n.searchTabs,
-                  hintStyle: TextStyle(
+                  hintStyle: theme.inputDecorationTheme.hintStyle?.copyWith(
                     fontSize: layout.fontSizeSmall,
                     fontWeight: context.appTypography.displayWeight,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                   ),
                   prefixIcon: Icon(
                     Icons.search,
@@ -285,9 +234,9 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                       width: layout.borderThin,
                     ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: layout.controlSpacing,
+                    vertical: layout.inputPaddingVertical,
                   ),
                   isDense: true,
                 ),
@@ -318,7 +267,7 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                         style: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,
-                          color: theme.dividerColor.withValues(alpha: 0.5),
+                          color: theme.colorScheme.onSurface,
                         ),
                       ),
                     );
@@ -339,7 +288,7 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                           _OpenTabRow(
                             key: ValueKey('open_tabs_row_${tab.tabId}'),
                             tab: tab,
-                            onTap: () => _activate(context, group, tab.tabId),
+                            onTap: () => _activate(tab.tabId),
                           ),
                       ],
                     ],
@@ -380,7 +329,7 @@ class _GroupHeader extends StatelessWidget {
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ),
@@ -389,7 +338,7 @@ class _GroupHeader extends StatelessWidget {
             style: TextStyle(
               fontSize: layout.fontSizeSmall,
               fontWeight: context.appTypography.titleWeight,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -439,7 +388,7 @@ class _OpenTabRow extends StatelessWidget {
                   dirtyChecker(tab: tab, savedConfigs: collState.configById),
               builder: (context, isDirty) => isDirty
                   ? Padding(
-                      padding: const EdgeInsets.only(left: 6),
+                      padding: EdgeInsets.only(left: layout.dirtyStarGap),
                       child: Text(
                         '*',
                         style: TextStyle(

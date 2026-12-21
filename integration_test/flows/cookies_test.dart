@@ -46,12 +46,15 @@ void main() {
     await $.tester.ensureVisible(manageButton);
     await $.pumpAndSettle();
     await $(manageButton).tap();
+    expect($('session = abc123'), findsNothing);
+    await $(find.byTooltip('Reveal value').hitTestable()).tap();
+    await $.pumpAndSettle();
     expect($('session = abc123'), findsOneWidget);
 
     // Delete it (confirm) — the manager refreshes to empty.
-    await $(const ValueKey('delete_cookie_session')).tap();
+    await $(find.byTooltip('Delete cookie').hitTestable()).tap();
     await $('DELETE').tap();
     await $.pumpAndSettle();
-    expect($('session = abc123'), findsNothing);
+    expect($('NO COOKIES STORED'), findsOneWidget);
   });
 }

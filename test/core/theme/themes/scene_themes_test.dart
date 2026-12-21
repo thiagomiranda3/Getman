@@ -20,6 +20,7 @@ const Map<String, String> _scenes = {
   kOceanThemeId: 'OCEAN',
   kLofiThemeId: 'LOFI',
   kCircuitBoardThemeId: 'CIRCUIT BOARD',
+  kAxiomThemeId: 'AXIOM 3D',
 };
 
 void main() {

@@ -212,8 +212,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('response_history_button')));
       await tester.pumpAndSettle();
 
-      // '#2  ' (with trailing spaces from the _MenuRow widget) is the label
-      // for the second (older) entry. Use textContaining to match robustly.
       await tester.tap(find.textContaining('#2'));
       await tester.pumpAndSettle();
 
@@ -257,7 +255,14 @@ void main() {
     },
   );
 
-  testWidgets('no overflow', (tester) async {
+  testWidgets('open history menu fits a narrow phone with long timings', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 600);
+    addTearDown(tester.view.reset);
     const tab = HttpRequestTabEntity(
       tabId: 'rh4',
       config: HttpRequestConfigEntity(id: 'rh4'),
@@ -265,7 +270,21 @@ void main() {
     final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
-    await _pump(tester, bloc, tabId: 'rh4', history: [_entry1, _entry2]);
+    final slow = ResponseHistoryEntry(
+      id: 'slow',
+      response: const HttpResponseEntity(
+        statusCode: 504,
+        body: 'timed out',
+        headers: {},
+        durationMs: 1234567,
+      ),
+      capturedAt: DateTime(2026).millisecondsSinceEpoch,
+    );
+    await _pump(tester, bloc, tabId: 'rh4', history: [slow, _entry2]);
+    await tester.tap(find.byKey(const ValueKey('response_history_button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1234567'), findsOneWidget);
+    expect(find.text('504'), findsOneWidget);
 
     expect(tester.takeException(), isNull);
   });
@@ -327,7 +346,7 @@ void main() {
         matching: find.byType(Row),
       );
       expect(
-        find.descendant(of: checkedRow.first, matching: find.text('#2  ')),
+        find.descendant(of: checkedRow.first, matching: find.text('#2')),
         findsOneWidget,
       );
 

@@ -193,6 +193,7 @@ ThemeData draculaTheme(
       elevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.titleMedium?.fontFamily,
         fontSize: layout.fontSizeSubtitle,
         color: text,
         fontWeight: FontWeight.w700,
@@ -227,6 +228,7 @@ ThemeData draculaTheme(
           vertical: layout.buttonPaddingVertical,
         ),
         textStyle: TextStyle(
+          fontFamily: baseTextTheme.labelLarge?.fontFamily,
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w700,
           color: onPrimary,
@@ -245,6 +247,7 @@ ThemeData draculaTheme(
           vertical: layout.buttonPaddingVertical,
         ),
         textStyle: TextStyle(
+          fontFamily: baseTextTheme.labelLarge?.fontFamily,
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w600,
         ),
@@ -254,6 +257,7 @@ ThemeData draculaTheme(
       style: TextButton.styleFrom(
         foregroundColor: currentSecondary,
         textStyle: TextStyle(
+          fontFamily: baseTextTheme.labelLarge?.fontFamily,
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w600,
         ),
@@ -296,17 +300,29 @@ ThemeData draculaTheme(
         side: BorderSide(color: border, width: layout.borderThin),
       ),
       titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.titleMedium?.fontFamily,
         color: text,
         fontSize: layout.fontSizeSubtitle,
         fontWeight: FontWeight.w700,
       ),
-      contentTextStyle: TextStyle(color: text, fontSize: layout.fontSizeTitle),
+      contentTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodyMedium?.fontFamily,
+        color: text,
+        fontSize: layout.fontSizeTitle,
+      ),
     ),
     listTileTheme: ListTileThemeData(
       selectedTileColor: currentPrimary,
       selectedColor: onPrimary,
-      titleTextStyle: TextStyle(fontWeight: FontWeight.w600, color: text),
-      subtitleTextStyle: TextStyle(color: textSoft),
+      titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodyMedium?.fontFamily,
+        fontWeight: FontWeight.w600,
+        color: text,
+      ),
+      subtitleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodySmall?.fontFamily,
+        color: textSoft,
+      ),
     ),
   );
 

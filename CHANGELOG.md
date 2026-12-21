@@ -5,6 +5,24 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.16.0] - 2026-12-20
+
+### Added
+
+- Try Axiom 3D, the nineteenth theme. Preview your appearance settings
+  with a local example that never sends a request.
+- Combine method, URL and status terms in history search. Filter cookies
+  by name, domain or path and reveal one value at a time.
+- Close panels from the compact tab switcher, with a prompt for unsaved work.
+
+### Changed
+
+- Improved contrast, menus and settings layouts across themes and window
+  sizes. Resizing keeps active editors and tab search in place.
+- Response comparisons show clearer status indicators. Header and cookie
+  filters stay with their own tabs, and Copy All keeps the full table.
+- Cookie deletion now shows the path. Clear All is disabled while filtering.
+
 ## [1.15.0] - 2026-12-20
 
 ### Added

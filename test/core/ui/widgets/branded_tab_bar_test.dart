@@ -60,6 +60,46 @@ void main() {
     );
   }
 
+  testWidgets('fits localized labels before resorting to horizontal scroll', (
+    tester,
+  ) async {
+    const labels = [
+      'PARÂMETROS',
+      'AUTENTICAÇÃO',
+      'CABEÇALHOS',
+      'CORPO',
+      'SCRIPTS',
+    ];
+    Future<void> resize(double width) => pump(
+      tester,
+      SizedBox(
+        width: width,
+        child: DefaultTabController(
+          length: labels.length,
+          child: const BrandedTabBar(labels: labels, isScrollable: true),
+        ),
+      ),
+    );
+
+    await resize(800);
+    final tabs = find.byType(Tab);
+    final normal = tester.widget<TabBar>(find.byType(TabBar)).labelPadding!;
+    final width = tester.getTopRight(tabs.last).dx + normal.horizontal / 2;
+    await resize(width - normal.horizontal);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+    expect(scroll.position.maxScrollExtent, closeTo(0, .01));
+    expect(find.text('SCRIPTS').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('SCRIPTS'));
+    await tester.pumpAndSettle();
+    expect(scroll.position.maxScrollExtent, closeTo(0, .01));
+
+    await resize(width / 2);
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    await tester.ensureVisible(find.text('SCRIPTS'));
+    await tester.pump();
+    expect(find.text('SCRIPTS').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('uses an explicit controller when given one', (tester) async {
     final controller = TabController(length: 2, vsync: tester);
     addTearDown(controller.dispose);

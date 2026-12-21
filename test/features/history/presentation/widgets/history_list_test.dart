@@ -12,6 +12,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/theme/theme_ids.dart';
+import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -70,6 +72,7 @@ void main() {
   setUp(() {
     historyBloc = MockHistoryBloc();
     tabsBloc = MockTabsBloc();
+    when(() => historyBloc.isClosed).thenReturn(false);
     when(() => tabsBloc.state).thenReturn(const TabsState());
   });
 
@@ -187,6 +190,112 @@ void main() {
     expect(find.text('https://example.com/post-req'), findsNothing);
   });
 
+  testWidgets('combines method, URL and status, then clears immediately', (
+    tester,
+  ) async {
+    final order = _config('orders').copyWith(statusCode: 201);
+    final other = _config('other').copyWith(statusCode: 201);
+    final failed = _config('orders-failed').copyWith(statusCode: 500);
+    final post = _config(
+      'orders-post',
+      method: 'POST',
+    ).copyWith(statusCode: 201);
+    when(() => historyBloc.state)
+        .thenReturn(HistoryState(history: [order, other, failed, post]));
+    await tester.pumpWidget(
+      _host(historyBloc: historyBloc, tabsBloc: tabsBloc),
+    );
+    final field = find.byKey(const ValueKey('history_search_field'));
+    await tester.enterText(field, '  201   Orders gEt ');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(order.url), findsOneWidget);
+    for (final item in [other, failed, post]) {
+      expect(find.text(item.url), findsNothing);
+    }
+
+    await tester.enterText(field, 'pending');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Clear text'));
+    await tester.pump();
+    expect(find.text(other.url), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(order.url), findsOneWidget);
+    expect(find.byTooltip('Clear text'), findsNothing);
+    verifyNever(() => historyBloc.add(const ClearHistory()));
+  });
+
+  testWidgets('shows the local send time and omits it for legacy records', (
+    tester,
+  ) async {
+    final stamp = DateTime(2026, 3, 3, 14, 27);
+    final row = _config('time', sentAt: stamp.toUtc());
+    when(() => historyBloc.state)
+        .thenReturn(HistoryState(history: [row, _config('legacy')]));
+    await tester.pumpWidget(
+      _host(historyBloc: historyBloc, tabsBloc: tabsBloc),
+    );
+    final context = tester.element(find.byType(HistoryList));
+    final label = TimeOfDay.fromDateTime(stamp).format(context);
+    expect(find.text(label), findsOneWidget);
+    expect(find.text(_config('legacy').url), findsOneWidget);
+  });
+
+  testWidgets(
+    'AURIS fits method, status and a 12-hour clock at minimum width',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 600);
+      addTearDown(tester.view.reset);
+      final stamp = DateTime(2026, 1, 1, 23, 58);
+      final row = _config(
+        'small',
+        method: 'OPTIONS',
+        sentAt: stamp,
+      ).copyWith(statusCode: 204);
+      when(() => historyBloc.state).thenReturn(HistoryState(history: [row]));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: resolveThemeData(
+            kAurisThemeId,
+            Brightness.light,
+            isCompact: false,
+          ),
+          home: Scaffold(
+            body: BlocProvider<HistoryBloc>.value(
+              value: historyBloc,
+              child: const SizedBox(width: 200, child: HistoryList()),
+            ),
+          ),
+        ),
+      );
+      final context = tester.element(find.byType(HistoryList));
+      expect(find.text('204').hitTestable(), findsOneWidget);
+      expect(
+        find.text(TimeOfDay.fromDateTime(stamp).format(context)).hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('phone exposes delete without hover and keeps status readable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 600);
+    addTearDown(tester.view.reset);
+    final row = _config('phone', method: 'OPTIONS').copyWith(statusCode: 204);
+    when(() => historyBloc.state).thenReturn(HistoryState(history: [row]));
+    await tester.pumpWidget(
+      _host(historyBloc: historyBloc, tabsBloc: tabsBloc),
+    );
+    expect(find.text('204'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('history_delete_phone')));
+    await tester.pump();
+    verify(() => historyBloc.add(const DeleteHistoryEntry('phone'))).called(1);
+    verifyNever(() => tabsBloc.add(any()));
+  });
+
   testWidgets('fresh empty history shows the first-run guidance', (
     tester,
   ) async {
@@ -266,6 +375,9 @@ void main() {
   testWidgets('hover delete dispatches DeleteHistoryEntry and UNDO restores', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 720);
+    addTearDown(tester.view.reset);
     final c1 = _config('del-1', sentAt: DateTime.now());
     when(() => historyBloc.state).thenReturn(HistoryState(history: [c1]));
 
@@ -274,6 +386,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
 
+    final initialWidth = tester.getSize(find.text(c1.url)).width;
     // The ✕ only appears on hover.
     expect(find.byKey(const ValueKey('history_delete_del-1')), findsNothing);
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -282,6 +395,7 @@ void main() {
     await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('del-1'))));
     await tester.pump();
 
+    expect(tester.getSize(find.text(c1.url)).width, initialWidth);
     await tester.tap(find.byKey(const ValueKey('history_delete_del-1')));
     await tester.pumpAndSettle();
 
@@ -316,6 +430,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('CLEAR ALL HISTORY'), findsOneWidget);
 
+      // A request can finish while the confirmation is open.
+      final c2 = _config('c2', sentAt: DateTime.now());
+      when(() => historyBloc.state).thenReturn(HistoryState(history: [c2, c1]));
       await tester.tap(find.text('CLEAR'));
       await tester.pumpAndSettle();
       verify(() => historyBloc.add(const ClearHistory())).called(1);
@@ -325,10 +442,7 @@ void main() {
       final restored = verify(
         () => historyBloc.add(captureAny(that: isA<RestoreHistoryEntries>())),
       ).captured;
-      expect(
-        (restored.single as RestoreHistoryEntries).entries.single.id,
-        'c1',
-      );
+      expect((restored.single as RestoreHistoryEntries).entries, [c2, c1]);
     },
   );
 }

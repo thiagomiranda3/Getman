@@ -389,6 +389,16 @@ void _rowEditingTests() {
   });
 }
 
+Iterable<bool> _dragStates(WidgetTester tester) => tester
+    .widgetList<ReorderableDragStartListener>(
+      find.byType(ReorderableDragStartListener),
+    )
+    .map((handle) => handle.enabled);
+
+Iterable<bool> _duplicateStates(WidgetTester tester) => tester
+    .widgetList<IconButton>(find.widgetWithIcon(IconButton, Icons.content_copy))
+    .map((button) => button.onPressed != null);
+
 void _rowActionTests() {
   group('per-row enable checkbox (B1)', () {
     testWidgets('no checkbox column when rowEnabled/onToggleEnabled are null', (
@@ -398,7 +408,7 @@ void _rowActionTests() {
       expect(find.byType(Checkbox), findsNothing);
     });
 
-    testWidgets('one checkbox per row, none on the trailing blank row', (
+    testWidgets('the trailing blank row keeps a disabled checkbox', (
       tester,
     ) async {
       await _pump(
@@ -408,9 +418,11 @@ void _rowActionTests() {
           initiallyDisabled: {},
         ),
       );
-      // 3 rows rendered (A, B, trailing blank) but only 2 checkboxes.
       expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(3));
-      expect(find.byType(Checkbox), findsNWidgets(2));
+      expect(find.byType(Checkbox), findsNWidgets(3));
+      final draft = tester.widget<Checkbox>(find.byType(Checkbox).last);
+      expect(draft.value, isFalse);
+      expect(draft.onChanged, isNull);
     });
 
     testWidgets('toggling reports index, key, value and the new state', (
@@ -536,18 +548,17 @@ void _rowActionTests() {
     );
 
     testWidgets(
-      'data rows show handle + duplicate; the trailing blank row shows '
-      'neither',
+      'the trailing blank row keeps disabled reorder and duplicate controls',
       (tester) async {
         await _pump(
           tester,
           const _ReorderDuplicateHarness(initial: {'a': '1', 'b': '2'}),
         );
-        // 2 data rows + 1 trailing blank = 3 delete buttons, but only the
-        // 2 data rows get a handle and a duplicate button.
         expect(find.byIcon(Icons.delete_outline), findsNWidgets(3));
-        expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
-        expect(find.byIcon(Icons.content_copy), findsNWidgets(2));
+        expect(find.byIcon(Icons.drag_indicator), findsNWidgets(3));
+        expect(find.byIcon(Icons.content_copy), findsNWidgets(3));
+        expect(_dragStates(tester), [true, true, false]);
+        expect(_duplicateStates(tester), [true, true, false]);
       },
     );
 
@@ -628,8 +639,7 @@ void _rowActionTests() {
     );
 
     testWidgets(
-      'a disabled (parked) row shows neither a drag handle nor a duplicate '
-      'button — only the checkbox and delete stay live',
+      'a parked row keeps only its checkbox and delete button active',
       (tester) async {
         await _pump(
           tester,
@@ -638,54 +648,19 @@ void _rowActionTests() {
             disabledKeys: {'z'},
           ),
         );
-
-        // 3 data rows: a (enabled), z (disabled/parked), b (enabled).
-        expect(find.byType(Checkbox), findsNWidgets(3));
+        expect(_dragStates(tester), [true, false, true, false]);
+        expect(_duplicateStates(tester), [true, false, true, false]);
         expect(
-          find.byIcon(Icons.drag_indicator),
-          findsNWidgets(2),
-          reason: 'the parked row (z) must not get a drag handle',
+          tester.widget<Checkbox>(find.byType(Checkbox).at(1)).onChanged,
+          isNotNull,
         );
         expect(
-          find.byIcon(Icons.content_copy),
-          findsNWidgets(2),
-          reason: 'the parked row (z) must not get a duplicate button',
-        );
-
-        // Position-specific: the parked row's own layout Row (nearest Row
-        // ancestor of its key field) has neither affordance; the enabled
-        // neighbour's Row has both.
-        Finder rowOf(String fieldKey) => find
-            .ancestor(
-              of: find.byKey(ValueKey(fieldKey)),
-              matching: find.byType(Row),
-            )
-            .first;
-
-        expect(
-          find.descendant(
-            of: rowOf('kv_key_1'),
-            matching: find.byIcon(Icons.drag_indicator),
-          ),
-          findsNothing,
-          reason: "no drag handle in the parked row's ('z') own layout row",
-        );
-        expect(
-          find.descendant(
-            of: rowOf('kv_key_1'),
-            matching: find.byIcon(Icons.content_copy),
-          ),
-          findsNothing,
-          reason:
-              "no duplicate button in the parked row's ('z') own layout row",
-        );
-        expect(
-          find.descendant(
-            of: rowOf('kv_key_0'),
-            matching: find.byIcon(Icons.drag_indicator),
-          ),
-          findsOneWidget,
-          reason: "the enabled neighbour ('a') keeps its drag handle",
+          tester
+              .widget<IconButton>(
+                find.widgetWithIcon(IconButton, Icons.delete_outline).at(1),
+              )
+              .onPressed,
+          isNotNull,
         );
       },
     );
@@ -1226,10 +1201,9 @@ void _layoutTests() {
           ),
         );
 
-        expect(find.byType(Checkbox), findsNWidgets(2));
-        // Only the enabled row ('a') gets drag + duplicate; 'b' is disabled.
-        expect(find.byIcon(Icons.drag_indicator), findsOneWidget);
-        expect(find.byIcon(Icons.content_copy), findsOneWidget);
+        expect(find.byType(Checkbox), findsNWidgets(3));
+        expect(_dragStates(tester), [true, false, false]);
+        expect(_duplicateStates(tester), [true, false, false]);
         expect(find.byIcon(Icons.delete_outline), findsNWidgets(3));
       },
     );

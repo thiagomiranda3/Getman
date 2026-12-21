@@ -38,21 +38,21 @@ class TabChip extends StatelessWidget {
             context.l10n.noTabs;
 
         return InkWell(
-          onTap: tabs.isEmpty
+          onTap: state.activePanel == null
               ? null
               : () => TabSwitcherSheet.show(
                   context,
                   onRequestClose: (tabId) => onRequestClose(context, tabId),
                 ),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: EdgeInsets.symmetric(horizontal: layout.tabSpacing),
             child: Row(
               children: [
                 Flexible(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: layout.tabSpacing,
+                      vertical: layout.tabSpacing / 2,
                     ),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.primary,
@@ -65,8 +65,10 @@ class TabChip extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      tabs.isEmpty
+                      state.activePanel == null
                           ? '0'
+                          : tabs.isEmpty
+                          ? '$panelName · 0 ▾'
                           : '$panelName · ${activeIndex + 1}/${tabs.length} ▾',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

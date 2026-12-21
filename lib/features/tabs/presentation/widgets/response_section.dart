@@ -92,6 +92,7 @@ class ResponseSection extends StatelessWidget {
         if (response == null && tab.scriptExecutionResult == null) {
           return PaneEmptyState(
             icon: Icons.bolt_outlined,
+            art: context.appDecoration.responseArt,
             title: context.appCopy.emptyResponse(context.l10n),
             footer: context.isPhone ? null : const _SendHint(),
           );

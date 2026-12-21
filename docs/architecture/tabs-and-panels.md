@@ -42,7 +42,7 @@ UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio 
 - **CLOSE SAVED TABS** (tab-chip context menu): `CloseSavedTabs(panelId, savedConfigs)` bulk-closes every non-dirty tab of one panel in a single pass — dirty tabs are left untouched — pushing each closed tab onto the same reopen stack. `savedConfigs` is `CollectionsBloc.state.configById`, read at the widget layer (the bloc never reaches across features).
 - **Save all** (Cmd/Ctrl+Alt+S): `save_all_coordinator.dart`'s `saveAllTabs` is a widget-layer coordinator, not a `TabsBloc` event — saving writes to `CollectionsBloc`, which `TabsBloc` must not reach (same boundary as `panel_close_coordinator.dart`). The pure `planSaveAllTabs` walks every panel's tabs via `TabDirtyChecker`: dirty + linked to a still-existing node → save; dirty + unlinked (or linked to a since-deleted node) → skipped (a bulk action must never open a name prompt); clean → ignored. One `UpdateNodeRequest` per save, then a single snackbar ("Saved N requests · M unlinked tabs skipped").
 - **Revert changes** (`revert_tab_button.dart`, beside the URL bar's save button): visible only when the tab is dirty AND linked to a node whose saved config still exists — that saved config is the revert baseline, the same predicate `TabDirtyChecker` uses. Confirms via `ConfirmDialog`, then `RevertTab(tabId, savedConfig)` swaps `tab.config` back to the saved baseline while leaving the response and time-travel timeline untouched.
-- **Open-tabs dropdown** (desktop/tablet only; `open_tabs_dropdown.dart` + the pure `open_tab_groups.dart`): a list-icon button at the right end of the tab strip opens an anchored, searchable overlay listing every open tab grouped by panel (method badge + title + dirty star). `filterOpenTabGroups` is widget-free — matches tab title, HTTP method, or URL, case-insensitively — so grouping/filtering is unit-testable. Clicking a row dispatches `SetActivePanel` then `SetActiveIndex`. Follows `panel_selector.dart`'s manually-managed `OverlayEntry` pattern (an anchored dropdown hosting a focused `TextField` can't ride `PopupMenuButton`); compact-phone keeps `TabSwitcherSheet` instead and does not use this helper.
+- **Open-tabs dropdown** (desktop/tablet only; `open_tabs_dropdown.dart` + the pure `open_tab_groups.dart`): a list-icon button at the right end of the tab strip opens an anchored, searchable overlay listing every open tab grouped by panel (method badge + title + dirty star). `filterOpenTabGroups` is widget-free — matches tab title, HTTP method, or URL, case-insensitively — so grouping/filtering is unit-testable. Clicking a row or submitting the first search match dispatches one `ActivateTab(tabId)`. It resolves the current owning panel in the bloc. An empty result leaves the field focused. Follows `panel_selector.dart`'s manually-managed `OverlayEntry` pattern (an anchored dropdown hosting a focused `TextField` can't ride `PopupMenuButton`); compact-phone uses `TabSwitcherSheet` instead. `TabMenuAnchor` bounds both dropdowns to the available viewport, preserving their trailing inset on resize. Each overlay owns a focus scope and handles Escape.
 
 ## Pinned tabs and split view
 
@@ -266,6 +266,13 @@ visits only matches intersecting the bounded window.
 
 ### Bounded response comparison and CSV previews
 
+The comparison picker excludes the displayed timeline entry by
+`viewedHistoryEntryId` (defaulting to the newest entry) and skips placeholder
+bodies. Equal-valued responses from different sends remain comparable. The
+picker and time-travel menu share newest-first numbering. `ResponseDiffView`
+uses one scrollable viewport for the summary, header changes and body.
+Separate sliver lists build header and body rows on demand.
+
 Response comparison passes only body strings to a `compute` worker: formatting
 preflight, line splitting and exact LCS computation stay off the desktop UI
 isolate. Raw-identical bodies skip formatting/LCS. `LineDiff` strips a common
@@ -294,7 +301,7 @@ and FutureBuilder ignores late results after replacement/disposal.
 and Copy as bug report. Comparison targets are resolved when the menu opens
 and refreshed on selection to avoid scanning history on each editor rebuild.
 
-- **Find everywhere**: `ResponseBodyControls` — the shared find/copy/copy-as-bug-report/save-to-file/compare/save-as-example action row used by both the small and large body views — only renders FIND when the caller passes `onFind`, because dispatch is per-mode. PRETTY/RAW text bodies under `kLargeResponseViewerChars` route FIND to the editor's `CodeFindPanel`; TREE mode focuses the toolbar's filter field, backed by `json_tree_filter.dart`'s pure `filterJsonTree` (auto-expands matches + ancestors, capped at `kTreeFilterMaxRevealedNodes` revealed nodes) and `planExpandAll` (falls back to a depth cap on trees over `kTreeExpandAllMaxNodes` so EXPAND ALL can never freeze the UI); large plain-text bodies get `LargeBodyFindView` — match offsets are scanned off the UI isolate (`compute` over `plain_text_find.dart`'s helpers) and only a `kPlainTextFindWindowChars` window around the current match renders highlight spans, so per-navigation rendering is bounded; the initial scan still scales with body size. HEADERS/COOKIES tables get their own `ResponseRowFilterBar` (a magnifier that expands into a filter `TextField`), since `ResponseBodyControls` only renders on the BODY tab. Highlight colors are `AppPalette.findMatchHighlight` / `findMatchActiveHighlight` (all 7 themes — never hardcoded).
+- **Find everywhere**: `ResponseBodyControls` — the shared find/copy/copy-as-bug-report/save-to-file/compare/save-as-example action row used by both the small and large body views — only renders FIND when the caller passes `onFind`, because dispatch is per-mode. PRETTY/RAW text bodies under `kLargeResponseViewerChars` route FIND to the editor's `CodeFindPanel`; TREE mode focuses the toolbar's filter field, backed by `json_tree_filter.dart`'s pure `filterJsonTree` (auto-expands matches + ancestors, capped at `kTreeFilterMaxRevealedNodes` revealed nodes) and `planExpandAll` (falls back to a depth cap on trees over `kTreeExpandAllMaxNodes` so EXPAND ALL can never freeze the UI); large plain-text bodies get `LargeBodyFindView` — match offsets are scanned off the UI isolate (`compute` over `plain_text_find.dart`'s helpers) and only a `kPlainTextFindWindowChars` window around the current match renders highlight spans, so per-navigation rendering is bounded; the initial scan still scales with body size. HEADERS/COOKIES tables get their own `ResponseRowFilterBar` (a magnifier that expands into a filter `TextField`), since `ResponseBodyControls` only renders on the BODY tab. The query and field belong to the same table instance, keyed by tab ID. Escape closes the focused filter, and an empty response unmounts it. Filtering reuses parsed rows and leaves COPY ALL unfiltered. Highlight colors are `AppPalette.findMatchHighlight` / `findMatchActiveHighlight` (all themes).
 - **Word wrap**: a text-modes-only toggle in `response_body_view.dart` (PRETTY/RAW); TREE and the media viewers are unaffected.
 - **Media action cluster (C4)**: `ResponseMediaPanel` (image/video/audio/pdf/csv/html/binary) carries the same `ResponseBodyControls` cluster as text bodies — SAVE TO FILE (raw bytes), SAVE AS EXAMPLE, COMPARE, and COPY (gated to csv/html, the only text-representable media kinds).
 - **COPY AS BUG REPORT (C5)**: `BugReportComposer.compose` (pure, `core/utils/bug_report_composer.dart`) builds a markdown bundle — the resolved request as a curl block (via `CodeGenService`), response status/duration/size, headers, and body (truncated at `BugReportComposer.kBugReportBodyMaxChars`, 50 KB). `{{var}}` values are resolved before formatting, but any variable whose key is flagged secret — in env **or** collection-scoped `secretKeys` (env overlays collection, same layering as send) — resolves to `BugReportComposer.kSecretMask` (`•••`) **before** substitution, so a secret never reaches the bundle regardless of where it's interpolated (URL/headers/auth/body). The menu action in `response_body_controls.dart` gathers the live variable chain and calls `compose()`, then copies the markdown to the clipboard.
@@ -310,6 +317,18 @@ Events: `AddPanel` / `RemovePanel` / `RenamePanel` / `SetActivePanel` / `Reorder
 Persistence: per-panel tab order = `PanelModel.orderedTabIds`; panels store only **ids** (tab entities stay in the `tabs` box, typeId 2). Panel order + active panel live in the `tabs_meta` box under keys `panelOrder` / `activePanelId`. `LoadTabs` wraps pre-panels installs into a single seeded `"Panel 1"` (legacy migration) and persists it.
 
 UI: `PanelSelector` dropdown in the tab strip (desktop/tablet/phone) + folded into `TabSwitcherSheet` on compactPhone; moving tabs via the `MOVE TO PANEL ▸` tab context-submenu + long-press-drag onto the selector; the close-panel save flow is `closePanelWithSavePrompt` (widget-layer coordinator: discard-all vs review-and-save one-by-one) — call it with a context **below** `MaterialApp` (the root navigator's), since dismissing the selector overlay unmounts the row context. The tab strip is rendered by `TabStrip` (`tab_strip.dart`) + `request_tab_chip.dart` (`RequestTabChip`).
+
+The desktop strip tracks the selected id, its visible position, the theme's
+tab width and the viewport width. The expanded label fills `tabMaxWidth`.
+Collapsed siblings occupy zero width. An unrelated rebuild should leave
+manual scrolling alone. See `tab_strip.dart` and `main_screen_boot_test.dart`.
+
+On compact phones, the panel counter opens the switcher even for a
+loaded panel with no tabs. Its panel chips use the same close coordinator as
+the desktop menu. Keep the label's double-tap gesture separate from the edit
+and close buttons. Bring the selected chip into view only on mount or a
+panel change. A tab tap dispatches `ActivateTab` by id. Reorders carry the
+source panel id, with the reorderable list keyed by that panel.
 
 Shortcuts: **Cmd/Ctrl+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev panel, **+Shift+1–9** jump to panel N.
 

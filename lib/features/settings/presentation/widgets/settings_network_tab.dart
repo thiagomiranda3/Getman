@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/cookie_store.dart';
+import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
@@ -81,8 +82,9 @@ class SettingsNetworkTab extends StatelessWidget {
       SettingRow(
         title: context.l10n.cookies,
         icon: Icons.cookie_outlined,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
+        below: Wrap(
+          spacing: context.appLayout.tabSpacing,
+          runSpacing: context.appLayout.tabSpacing,
           children: [
             TextButton(
               key: const ValueKey('cookies_manage_button'),
@@ -146,18 +148,22 @@ class _ProxyFieldState extends State<_ProxyField> {
     return SettingRow(
       title: context.l10n.proxy,
       icon: Icons.lan_outlined,
-      below: TextField(
-        controller: _proxyController,
-        autocorrect: false,
-        enableSuggestions: false,
-        decoration: settingsInputDecoration(
-          context,
-          hint: context.l10n.proxyExample,
+      below: Semantics(
+        label: context.l10n.proxy,
+        child: TextField(
+          controller: _proxyController,
+          style: settingsFieldStyle(context),
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: settingsInputDecoration(
+            context,
+            hint: context.l10n.proxyExample,
+          ),
+          onChanged: (val) {
+            final trimmed = val.trim();
+            bloc.add(UpdateProxyUrl(trimmed.isEmpty ? null : trimmed));
+          },
         ),
-        onChanged: (val) {
-          final trimmed = val.trim();
-          bloc.add(UpdateProxyUrl(trimmed.isEmpty ? null : trimmed));
-        },
       ),
     );
   }

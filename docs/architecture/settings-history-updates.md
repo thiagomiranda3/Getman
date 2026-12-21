@@ -10,6 +10,11 @@
 - `settings_dialog.dart` hosts the five tabs in `settings_tabs.dart`, `settings_network_tab.dart` and `settings_shortcuts_tab.dart`. Each `SettingsNumberField` in `settings_controls.dart` tracks its own value and commits on focus loss, submission or dismissal. It restores the effective value even if clamping produces no state change. `network_settings_listener.dart` applies network changes to the live client.
 - The SHORTCUTS tab and the Cmd/Ctrl+/ cheat-sheet dialog (`ShortcutsHelpDialog`, docs/architecture/app-shell.md) render from one shared `ShortcutReferenceTable` (`lib/core/ui/widgets/shortcut_reference_table.dart`) over `shortcutCatalog()` (`lib/core/navigation/shortcut_catalog.dart`) — the single source of truth for shortcut **labels** (title/description/key caps), so the two surfaces can never drift apart. The **bindings** themselves still live in `main.dart`'s `buildAppShortcuts`; adding a shortcut means updating both. `useMetaShortcuts` (also in `shortcut_catalog.dart`) is the one macOS-vs-everything-else predicate every platform-aware surface — including the E2 tooltip hints on SEND/save/beautify/env-selector/new-tab/new-panel — reads; never re-derive it from `Theme.of(context).platform`.
 
+The Appearance pane renders a local example in `AppearancePreview` using
+the current theme's method badge, status badge and code palette. It does
+not send a request or access history. Fullscreen dialogs use the opaque
+surface color to cover the workspace when the window shrinks.
+
 ### Language and localization
 
 **SETTINGS → GENERAL → LANGUAGE** dispatches `UpdateLanguageCode`. A null
@@ -57,6 +62,7 @@ read/modify/write operations. A failed operation still reports its persistence
 error, but the queue recovers and invalidates the signature index. Reads wait for
 queued writes, so they never snapshot the intermediate delete-before-add state.
 
+- `HistoryList` filters the newest-first snapshot via `filterHistory`. Each term must match the URL, method or status. Display timestamps use local time and the platform clock preference. The bulk undo snapshot is taken when confirming so it includes entries received while the dialog was open.
 - History **appends** happen only inside `SendRequestUseCase`; since D3 (qol-wave-2) the UI also manages entries: `HistoryBloc` handles `DeleteHistoryEntry(id)` / `ClearHistory` (both optimistic emits — the debounced watch emission confirms) and `RestoreHistoryEntries(entries)` (the UNDO path — no optimistic emit; the repository's sentAt ordering places restored entries). The internal `HistoryUpdated` event still mirrors `watchHistory()` (subscribed on construction; the data source uses `Hive.Box.watch()`).
 - Each record carries a `DateTime? sentAt` (`HiveField(18)`, stamped by `HistoryRepositoryImpl.addToHistory`, excluded from the dedup signature). Reads stable-sort newest-first by `sentAt` (legacy `null` entries last); the HISTORY tab groups rows via `groupHistoryByDay` (`lib/features/history/domain/logic/history_day_grouper.dart`) under TODAY / YESTERDAY / `'MON, JUL 20'` / EARLIER headers.
 - **Dedup** in `HistoryLocalDataSourceImpl.addToHistory` is by request signature: `method + url + body` **plus the body-shape fields** `bodyType`, `graphqlVariables`, `bodyFilePath`, and `formFields` (so two GraphQL sends differing only in variables, or two different file uploads, are distinct history entries). Headers differences do not dedupe.

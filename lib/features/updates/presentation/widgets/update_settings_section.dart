@@ -47,10 +47,15 @@ class UpdateSettingsSection extends StatelessWidget {
             horizontal: layout.inputPadding,
             vertical: layout.tabSpacing,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: layout.tabSpacing,
+              runSpacing: layout.tabSpacing,
+              children: [
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -72,14 +77,13 @@ class UpdateSettingsSection extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-              SizedBox(width: layout.tabSpacing),
-              TextButton(
-                key: const ValueKey('check_updates_button'),
-                onPressed: controller.checkNow,
-                child: Text(context.l10n.checkUpdates),
-              ),
-            ],
+                TextButton(
+                  key: const ValueKey('check_updates_button'),
+                  onPressed: controller.checkNow,
+                  child: Text(context.l10n.checkUpdates),
+                ),
+              ],
+            ),
           ),
         ),
       ],

@@ -13,6 +13,7 @@
 import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
+import 'package:getman/core/theme/themes/axiom/axiom_theme.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/circuit_board/circuit_board_theme.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
@@ -144,6 +145,11 @@ const Map<String, ThemeDescriptor> appThemes = {
     displayName: 'CIRCUIT BOARD',
     builder: circuitBoardTheme,
   ),
+  kAxiomThemeId: ThemeDescriptor(
+    id: kAxiomThemeId,
+    displayName: 'AXIOM 3D',
+    builder: axiomTheme,
+  ),
 };
 
 ThemeDescriptor resolveThemeDescriptor(String? themeId) =>
@@ -177,7 +183,7 @@ ThemeData resolveThemeData(
       isCompact: isCompact,
       reduceEffects: reduceEffects,
     );
-    final theme = brightness == Brightness.dark ? _darkText(base) : base;
+    final theme = _readableText(base);
     // Use the theme's primary action shape and padding for both Material
     // constructors. Preserve a theme's own filled style if it defines one.
     return theme.copyWith(
@@ -211,9 +217,10 @@ TextButtonThemeData _readableTextButtons(ThemeData theme) {
 }
 
 // A hue used for a solid badge can be too dark as text on a dark panel.
+// Conversely, bright tokens wash out on parchment and light surfaces.
 // Resolve these roles separately at theme creation, including translucent
 // tints behind the diff lines and the input hints.
-ThemeData _darkText(ThemeData theme) {
+ThemeData _readableText(ThemeData theme) {
   final scheme = theme.colorScheme;
   final palette = theme.extension<AppPalette>()!;
   final surface = Color.alphaBlend(
@@ -224,10 +231,16 @@ ThemeData _darkText(ThemeData theme) {
   final input = Color.alphaBlend(field.fillColor ?? surface, surface);
   final code = Color.alphaBlend(palette.codeBackground, surface);
   final hint = field.hintStyle;
+  final label = field.labelStyle;
   Color ink(Color color, Color background) =>
       _readableInk(color, background, scheme.onSurface);
   final error = ink(scheme.error, surface);
   final adjusted = palette.copyWith(
+    statusTextColors: (
+      success: ink(palette.statusSuccess, surface),
+      warning: ink(palette.statusWarning, surface),
+      error: ink(palette.statusError, surface),
+    ),
     variableResolved: ink(ink(palette.variableResolved, input), code),
     variableUnresolved: ink(ink(palette.variableUnresolved, input), code),
     diffAddedForeground: ink(
@@ -240,12 +253,19 @@ ThemeData _darkText(ThemeData theme) {
     ),
   );
   return theme.copyWith(
-    colorScheme: scheme.copyWith(error: error, onError: palette.onColor(error)),
-    inputDecorationTheme: hint?.color == null
-        ? field
-        : field.copyWith(
-            hintStyle: hint!.copyWith(color: ink(hint.color!, input)),
-          ),
+    colorScheme: scheme.copyWith(
+      error: error,
+      onError: palette.onColor(error),
+      onSurfaceVariant: ink(scheme.onSurfaceVariant, surface),
+    ),
+    inputDecorationTheme: field.copyWith(
+      hintStyle: hint?.color == null
+          ? hint
+          : hint!.copyWith(color: ink(hint.color!, input)),
+      labelStyle: label?.color == null
+          ? label
+          : label!.copyWith(color: ink(label.color!, input)),
+    ),
     extensions: [
       for (final extension in theme.extensions.values)
         if (extension is! AppPalette) extension,

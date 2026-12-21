@@ -9,6 +9,7 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/compare_target_picker.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -255,7 +256,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('COMPARE WITH'), findsOneWidget);
 
-        await tester.tap(find.text('GET https://api.example.com/users · 200'));
+        await tester.tap(find.text('GET https://api.example.com/users'));
         // ResponseDiffBuilder prettifies both bodies via compute() — two
         // sequential isolate hops, each needing a real-async window
         // (runAsync) followed by a fake-zone microtask flush (pump).
@@ -269,12 +270,49 @@ void main() {
 
         expect(find.text('This response'), findsOneWidget);
         expect(
-          find.text('GET https://api.example.com/users · 200'),
+          find.text('GET https://api.example.com/users'),
           findsOneWidget,
           reason: 'the picked target labels the right side of the diff',
         );
       },
     );
+
+    for (final selected in [null, 'older']) {
+      testWidgets('equal responses are comparable when viewing $selected', (
+        tester,
+      ) async {
+        final tab = _tabWith(
+          response: _currentResponse,
+          responseHistory: const [
+            ResponseHistoryEntry(
+              id: 'newer',
+              response: _currentResponse,
+              capturedAt: 1700000300000,
+            ),
+            ResponseHistoryEntry(
+              id: 'older',
+              response: _currentResponse,
+              capturedAt: 1700000100000,
+            ),
+          ],
+        ).copyWith(viewedHistoryEntryId: selected);
+        await _pump(tester, tab: tab);
+        await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('compare_response_button')));
+        await tester.pumpAndSettle();
+        final picker = tester.widget<CompareTargetPicker>(
+          find.byType(CompareTargetPicker),
+        );
+        expect(picker.timeline.single.id, selected == null ? 'older' : 'newer');
+        expect(
+          picker.timeline.single.label,
+          selected == null ? 'HISTORY: #2' : 'Latest',
+        );
+        await tester.tap(find.text('CANCEL'));
+        await tester.pumpAndSettle();
+      });
+    }
 
     testWidgets(
       'lists saved examples and earlier timeline responses, excluding the '
@@ -352,14 +390,14 @@ void main() {
         expect(find.text('SAVED EXAMPLES'), findsOneWidget);
         expect(find.text('Golden'), findsOneWidget);
         expect(find.text('PREVIOUS RESPONSES (this tab)'), findsOneWidget);
-        expect(find.text('Response 201'), findsOneWidget);
+        expect(find.text('HISTORY: #2'), findsOneWidget);
         expect(
-          find.text('Response 200'),
+          find.text('Latest'),
           findsNothing,
           reason: 'the currently-displayed response is not a target',
         );
         expect(
-          find.text('Response 202'),
+          find.text('HISTORY: #3'),
           findsNothing,
           reason: 'placeholder bodies are not comparable',
         );

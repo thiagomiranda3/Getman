@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -96,6 +97,29 @@ void main() {
     await tester.pumpAndSettle();
     verify(() => bloc.add(const AddPanel())).called(1);
   });
+
+  testWidgets(
+    'short windows keep the add action visible and Escape releases the barrier',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(700, 320);
+      await tester.pumpWidget(_host(bloc));
+      final button = find.byKey(const ValueKey('panel_selector_button'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      final add = find.byKey(const ValueKey('panel_add_button'));
+      expect(tester.getBottomRight(add).dy, lessThanOrEqualTo(320));
+      expect(add.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(add, findsNothing);
+      expect(button.hitTestable(), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(add.hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets('double-tap the name opens rename', (tester) async {
     await tester.pumpWidget(_host(bloc));

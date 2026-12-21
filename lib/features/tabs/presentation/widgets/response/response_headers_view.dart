@@ -14,6 +14,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -22,16 +23,9 @@ import 'package:getman/l10n/l10n.dart';
 
 /// HEADERS tab: lists the response headers as key/value rows with a
 /// magnifier-toggled name+value row filter and a COPY ALL toolbar button.
-class ResponseHeadersView extends StatefulWidget {
+class ResponseHeadersView extends StatelessWidget {
   const new({required this.tabId, super.key});
   final String tabId;
-
-  @override
-  State<ResponseHeadersView> createState() => _ResponseHeadersViewState();
-}
-
-class _ResponseHeadersViewState extends State<ResponseHeadersView> {
-  String _filter = '';
 
   /// Copies every header as a `Key: value` line (original wire casing,
   /// `\n`-joined, ALL rows regardless of the active filter) — the C3 COPY
@@ -44,109 +38,44 @@ class _ResponseHeadersViewState extends State<ResponseHeadersView> {
     final strings = context.l10n;
     final text = [for (final e in entries) '${e.key}: ${e.value}'].join('\n');
     await Clipboard.setData(ClipboardData(text: text));
-    showAppSnackBarVia(messenger, strings.headersCopied);
+    if (messenger.mounted) showAppSnackBarVia(messenger, strings.headersCopied);
   }
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.appLayout;
-    final theme = Theme.of(context);
-
     return BlocBuilder<TabsBloc, TabsState>(
       buildWhen: (prev, next) {
         // response is replaced wholesale on each send, so a reference check is
         // an O(1) gate — no MapEquality over headers on every state emission.
         return !identical(
-          prev.tabs.byId(widget.tabId)?.response,
-          next.tabs.byId(widget.tabId)?.response,
+          prev.tabs.byId(tabId)?.response,
+          next.tabs.byId(tabId)?.response,
         );
       },
       builder: (context, state) {
-        final tab = state.tabs.byId(widget.tabId);
+        final tab = state.tabs.byId(tabId);
         final headers = tab?.response?.headers;
         if (headers == null || headers.isEmpty) {
-          return Center(
-            child: Text(
-              context.l10n.noResponseHeaders,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: context.appTypography.displayWeight,
-                color: theme.dividerColor.withValues(alpha: 0.6),
-              ),
-            ),
+          return PaneEmptyState(
+            icon: Icons.view_list_outlined,
+            title: context.l10n.noResponseHeaders,
           );
         }
 
         final allEntries = headers.entries.toList();
-        final q = _filter.trim().toLowerCase();
-        final visibleEntries = allEntries
-            .where(
-              (e) =>
-                  q.isEmpty ||
-                  e.key.toLowerCase().contains(q) ||
-                  e.value.toLowerCase().contains(q),
-            )
-            .toList();
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: ResponseRowFilterBar(
-                    onQueryChanged: (query) => setState(() => _filter = query),
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.only(right: layout.pagePadding),
-                  child: TextButton.icon(
-                    key: const ValueKey('headers_copy_all_button'),
-                    onPressed: () => unawaited(_copyAll(context, allEntries)),
-                    icon: Icon(
-                      Icons.copy_all_outlined,
-                      size: layout.smallIconSize,
-                    ),
-                    label: Text(
-                      context.l10n.copyAll,
-                      style: TextStyle(
-                        fontSize: layout.fontSizeSmall,
-                        fontWeight: context.appTypography.titleWeight,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            Expanded(
-              child: visibleEntries.isEmpty
-                  ? Center(
-                      child: Text(
-                        context.l10n.noMatches,
-                        key: const ValueKey('row_filter_no_matches'),
-                        style: TextStyle(
-                          fontSize: layout.fontSizeNormal,
-                          fontWeight: context.appTypography.displayWeight,
-                          color: theme.dividerColor.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: visibleEntries.length,
-                      itemBuilder: (context, index) {
-                        final e = visibleEntries[index];
-                        // Uppercase at the call site — preserves the existing
-                        // rendering (integration tests assert
-                        // find.textContaining('CONTENT-TYPE')).
-                        return context.appComponents.dataRow(
-                          context,
-                          label: e.key.toUpperCase(),
-                          value: e.value,
-                        );
-                      },
-                    ),
-            ),
-          ],
+        return ResponseRowFilterBar(
+          key: ValueKey(tabId),
+          rows: allEntries,
+          copyKey: const ValueKey('headers_copy_all_button'),
+          onCopyAll: () => unawaited(_copyAll(context, allEntries)),
+          matches: (e, query) =>
+              e.key.toLowerCase().contains(query) ||
+              e.value.toLowerCase().contains(query),
+          rowBuilder: (context, e) => context.appComponents.dataRow(
+            context,
+            label: e.key.toUpperCase(),
+            value: e.value,
+          ),
         );
       },
     );

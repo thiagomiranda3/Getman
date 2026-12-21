@@ -221,6 +221,7 @@ ThemeData sceneTheme(
         fontSize: layout.fontSizeSubtitle,
       ),
       contentTextStyle: TextStyle(
+        fontFamily: text.bodyMedium?.fontFamily,
         color: colors.ink,
         fontSize: layout.fontSizeTitle,
       ),
@@ -229,10 +230,14 @@ ThemeData sceneTheme(
       selectedTileColor: colors.primary.withValues(alpha: .1),
       selectedColor: colors.primary,
       titleTextStyle: TextStyle(
+        fontFamily: text.bodyMedium?.fontFamily,
         color: colors.ink,
         fontWeight: typography.titleWeight,
       ),
-      subtitleTextStyle: TextStyle(color: muted),
+      subtitleTextStyle: TextStyle(
+        fontFamily: text.bodySmall?.fontFamily,
+        color: muted,
+      ),
     ),
     extensions: [
       layout,

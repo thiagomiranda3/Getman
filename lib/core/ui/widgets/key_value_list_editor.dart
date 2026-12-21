@@ -11,11 +11,9 @@
 // Optional rowEnabled/onToggleEnabled adds a leading enable/disable checkbox
 // column (B1, params/headers); flags are seeded from rowEnabled on every
 // controller rebuild and tracked internally between rebuilds so they follow
-// rows through deletes. The trailing auto-blank row never shows a checkbox.
-// Optional onReorder/onDuplicate (B2) add a drag handle + duplicate button
-// per data row, gated additionally on rowEnabled (a parked/disabled row gets
-// neither — checkbox and delete stay live). Never shown on the trailing
-// auto-blank row.
+// rows through deletes. The trailing draft keeps its controls disabled.
+// Optional onReorder/onDuplicate (B2) add a drag handle + duplicate button.
+// On a parked row only the checkbox and delete stay live.
 //
 // Enabled-subsequence pre-move (2B.3 review fix): on drop, _handleReorder
 // locally repositions its row controllers BEFORE calling the host — but only
@@ -173,8 +171,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   final String? fieldPrefix;
 
   /// Seed-time enabled flag per decoded row index. When this and
-  /// [onToggleEnabled] are both non-null every row (except the trailing
-  /// auto-blank) shows a leading enable/disable checkbox. Flags are re-seeded
+  /// [onToggleEnabled] are both non-null every row shows a checkbox. The
+  /// trailing draft cannot be toggled. Flags are re-seeded
   /// from this callback whenever the controllers are rebuilt from [items];
   /// between rebuilds the editor tracks them itself (toggle flips, delete
   /// removes, new rows default to enabled) so they stay aligned with rows.
@@ -193,7 +191,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// Headers leave this false — disabled header rows stay editable.
   final bool disabledRowsReadOnly;
 
-  /// When non-null, every row except the trailing auto-blank one shows a
+  /// When non-null, each enabled data row can use its
   /// drag handle ([ReorderableDragStartListener] — immediate, desktop
   /// friendly, no long-press) and rows can be reordered. Called with
   /// (oldIndex, newIndex) in decoded-row space AFTER the editor has moved
@@ -206,7 +204,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// and [hostIndexing].
   final void Function(int oldIndex, int newIndex)? onReorder;
 
-  /// When non-null, every row except the trailing auto-blank one shows a
+  /// When non-null, each enabled data row can use its
   /// duplicate button next to delete. Called with the source row index; the
   /// editor inserts nothing itself — the host inserts the copy below
   /// (params: exact copy; map-backed hosts: a '-copy'-suffixed key) and the
@@ -499,7 +497,7 @@ class _KeyValueListEditorState<T extends Object>
   /// unchanged) never diverges from canonical order. The trailing auto-blank
   /// row (always "enabled") is deliberately excluded via [blankIndex] so it
   /// can never be pulled into the reshuffle. A disabled row can't itself be
-  /// the drag source (its handle is gated away in `build()`), so
+  /// the drag source (its handle is disabled in `build()`), so
   /// `_rowEnabledFlags[oldIndex]` is always true in practice; guarded
   /// defensively anyway.
   void _repositionWithinEnabledRows(int oldIndex, int target, int blankIndex) {
@@ -562,10 +560,10 @@ class _KeyValueListEditorState<T extends Object>
           supportsRecentValues: widget.supportsRecentValues,
           rowIndex: index,
           showToggleColumn: showToggles,
-          // The trailing auto-blank row never shows a checkbox.
-          showCheckbox: showToggles && !isTrailingBlankRow,
           isRowEnabled: _rowEnabledFlags[index],
-          onToggleEnabled: showToggles ? () => _toggleEnabled(index) : null,
+          onToggleEnabled: showToggles && !isTrailingBlankRow
+              ? () => _toggleEnabled(index)
+              : null,
           readOnlyWhenDisabled: widget.disabledRowsReadOnly,
           fieldPrefix: widget.fieldPrefix,
           keyController: _keyControllers[index],
@@ -581,12 +579,9 @@ class _KeyValueListEditorState<T extends Object>
           // Gate on the TRACKED flags (not widget.rowEnabled, whose indices
           // are decoded-space and drift from editor rows after an interior
           // key is cleared — flags follow rows through every local edit).
-          reserveDragHandle: widget.onReorder != null,
-          reserveDuplicate: onDuplicate != null,
-          showDragHandle:
-              widget.onReorder != null &&
-              !isTrailingBlankRow &&
-              _rowEnabledFlags[index],
+          showDragHandle: widget.onReorder != null,
+          showDuplicate: onDuplicate != null,
+          dragEnabled: !isTrailingBlankRow && _rowEnabledFlags[index],
           onDuplicate:
               onDuplicate == null ||
                   isTrailingBlankRow ||

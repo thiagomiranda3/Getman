@@ -19,6 +19,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/core/ui/widgets/settings_section.dart';
 import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
 import 'package:getman/core/utils/workspace/workspace_picker.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
@@ -63,37 +64,22 @@ class WorkspaceSettingsTile extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.folder_outlined, size: layout.iconSize),
-                  SizedBox(width: layout.tabSpacing),
-                  Text(
-                    context.l10n.workspace,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeNormal,
-                      fontWeight: context.appTypography.titleWeight,
-                    ),
-                  ),
-                ],
+              SettingsSectionHeading(
+                Icons.folder_outlined,
+                context.l10n.workspace,
               ),
               SizedBox(height: layout.tabSpacing),
               if (kIsWeb)
                 Text(
                   context.l10n.nativeOnly,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
+                  style: settingsDescriptionStyle(context),
                 )
               else ...[
                 Text(
                   path ?? context.l10n.noWorkspace,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
-                  ),
+                  style: settingsDescriptionStyle(context),
                 ),
                 if (needsReconnect) ...[
                   SizedBox(height: layout.tabSpacing),
@@ -108,7 +94,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
                 ],
                 SizedBox(height: layout.tabSpacing),
                 Wrap(
-                  spacing: 8,
+                  spacing: layout.tabSpacing,
                   children: [
                     TextButton(
                       onPressed: () => _choose(context),

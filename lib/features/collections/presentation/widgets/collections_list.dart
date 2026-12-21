@@ -25,7 +25,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
-import 'package:getman/core/utils/debouncer.dart';
+import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
@@ -78,12 +78,11 @@ class _CollectionsListState extends State<CollectionsList> {
   /// when the query is cleared — searching force-expands matching folders,
   /// and that must not permanently overwrite the manual state.
   Set<String>? _preSearchExpandedIds;
-  final TextEditingController _searchController = TextEditingController();
-  // Defers the recursive filter + force-expand until typing pauses, so each
-  // keystroke doesn't walk the whole tree and rebuild the node forest.
-  final Debouncer _searchDebouncer = Debouncer();
-  // Cursor and selection changes also notify the text controller.
-  String _lastSearch = '';
+  String _query = '';
+  late final _searchController = SidebarSearchController((query) {
+    _query = query;
+    _rebuildTree();
+  });
   // Owns the TreeView's vertical scroll so we can scroll the selected row into
   // view when the focused tab changes.
   final ScrollController _verticalController = ScrollController();
@@ -92,12 +91,6 @@ class _CollectionsListState extends State<CollectionsList> {
   void initState() {
     super.initState();
     _rebuildTree();
-    _searchController.addListener(() {
-      final text = _searchController.text;
-      if (_lastSearch == text) return;
-      _lastSearch = text;
-      _searchDebouncer.run(_rebuildTree);
-    });
     final initial = _activeLinkedNodeId(context.read<TabsBloc>().state);
     if (initial != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -109,7 +102,6 @@ class _CollectionsListState extends State<CollectionsList> {
   @override
   void dispose() {
     _verticalController.dispose();
-    _searchDebouncer.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -196,7 +188,7 @@ class _CollectionsListState extends State<CollectionsList> {
   void _rebuildTree({bool reuse = false}) {
     _sourceOrder = context.read<CollectionsBloc>().state.library.sourceOrder;
     final collections = context.read<CollectionsBloc>().state.collections;
-    final query = _searchController.text;
+    final query = _query;
     final filtered = query.isEmpty
         ? collections
         : _CollectionFilter(
@@ -295,11 +287,9 @@ class _CollectionsListState extends State<CollectionsList> {
         BlocListener<CollectionsBloc, CollectionsState>(
           listenWhen: (prev, next) =>
               prev.collections != next.collections ||
-              (_searchController.text.isNotEmpty &&
-                  prev.library.tags != next.library.tags),
+              (_query.isNotEmpty && prev.library.tags != next.library.tags),
           listener: (_, _) => _rebuildTree(
-            reuse:
-                _searchController.text.isEmpty && _preSearchExpandedIds == null,
+            reuse: _query.isEmpty && _preSearchExpandedIds == null,
           ),
         ),
         BlocListener<TabsBloc, TabsState>(
@@ -335,6 +325,12 @@ class _CollectionsListState extends State<CollectionsList> {
           }
           if (state.collections.isEmpty) {
             return _buildEmptyState(context);
+          }
+          if (_query.isNotEmpty && _tree.isEmpty) {
+            return PaneEmptyState(
+              icon: Icons.search_off,
+              title: context.l10n.noResults,
+            );
           }
           // Rows have unbounded cross-axis width in the 2D TreeView, so
           // we bound each one to the viewport width (restores the
@@ -398,11 +394,14 @@ class _CollectionsListState extends State<CollectionsList> {
                   );
                 },
               );
-              if (context.isPhone) return tree;
+              // Removing the wrapper during a resize would briefly mount
+              // two TreeViews on the same controller. Disable drops in place.
+              final allowDrop = !context.isPhone;
               // Typed to NodeDragData (not a bare String) so a dragged
               // TAB neither highlights nor gets accepted by the
               // root-of-tree drop target (D4).
               return DragTarget<NodeDragData>(
+                onWillAcceptWithDetails: (_) => allowDrop,
                 onAcceptWithDetails: (details) => context
                     .read<CollectionsBloc>()
                     .add(MoveNode(details.data.nodeId, null)),

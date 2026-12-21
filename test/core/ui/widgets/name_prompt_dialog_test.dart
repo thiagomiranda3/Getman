@@ -61,4 +61,21 @@ void main() {
     );
     expect(saveButton.onPressed, isNull);
   });
+
+  testWidgets('Enter and a simultaneous click confirm only once', (
+    tester,
+  ) async {
+    final names = <String>[];
+    await pump(tester, initial: 'Draft', onConfirm: names.add);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.decoration, isNotNull);
+    final save = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'SAVE'),
+    );
+    field.onSubmitted!('Draft');
+    save.onPressed!();
+    await tester.pumpAndSettle();
+    expect(names, ['Draft']);
+    expect(find.text('open').hitTestable(), findsOneWidget);
+  });
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -14,7 +15,9 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_head
 
 // Lightweight fake — only exposes `state`.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
-  new(super._state);
+  new(super._state) {
+    on<UpdateTab>((event, emit) => emit(TabsState(tabs: [event.tab])));
+  }
 
   @override
   bool get canReopenClosedTab => false;
@@ -63,6 +66,84 @@ Future<void> _openFilterAndType(WidgetTester tester, String query) async {
 }
 
 void main() {
+  for (final (name, view) in [
+    ('headers', const ResponseHeadersView(tabId: _kTabId)),
+    ('cookies', const ResponseCookiesView(tabId: _kTabId)),
+  ]) {
+    testWidgets('$name recovers after a response with no rows', (tester) async {
+      await _pump(
+        tester,
+        headers: const {'set-cookie': 'session=one'},
+        child: view,
+      );
+      await _openFilterAndType(tester, 'missing');
+      final bloc = tester.element(find.byWidget(view)).read<TabsBloc>();
+      final tab = bloc.state.tabs.single;
+      Future<void> replace(Map<String, String> headers) async {
+        bloc.add(
+          UpdateTab(
+            tab.copyWith(
+              response: HttpResponseEntity(
+                statusCode: 200,
+                body: '',
+                headers: headers,
+                durationMs: 5,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await replace(const {});
+      expect(find.byKey(const ValueKey('row_filter_field')), findsNothing);
+      await replace(const {'set-cookie': 'session=two'});
+      expect(find.byKey(const ValueKey('row_filter_no_matches')), findsNothing);
+      expect(find.textContaining('two'), findsOneWidget);
+    });
+
+    testWidgets('Escape restores all $name and leaves the table open', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        headers: const {'set-cookie': 'session=one'},
+        child: view,
+      );
+      await _openFilterAndType(tester, 'missing');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('row_filter_field')), findsNothing);
+      expect(find.textContaining('one'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets('shallow response panes prioritize the empty message', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      headers: const {},
+      child: const ResponseHeadersView(tabId: _kTabId),
+    );
+    final message = find.text('NO RESPONSE HEADERS');
+    final theme = Theme.of(tester.element(message));
+    expect(
+      tester.widget<Text>(message).style!.color,
+      theme.colorScheme.onSurface,
+    );
+    expect(find.byIcon(Icons.view_list_outlined), findsOneWidget);
+
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(480, 80);
+    await tester.pump();
+    expect(message.hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.view_list_outlined), findsNothing);
+  });
+
   group('ResponseHeadersView row filter', () {
     const headers = {
       'content-type': 'application/json',

@@ -47,4 +47,21 @@ void main() {
     expect(confirmed, 1);
     expect(find.text('Delete?'), findsNothing);
   });
+
+  testWidgets('a second activation during dismissal is ignored', (
+    tester,
+  ) async {
+    var count = 0;
+    await pumpOpener(tester, () => count++);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final button = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'DELETE'),
+    );
+    button.onPressed!();
+    button.onPressed!();
+    await tester.pumpAndSettle();
+    expect(count, 1);
+    expect(find.text('open').hitTestable(), findsOneWidget);
+  });
 }

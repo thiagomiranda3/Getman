@@ -50,7 +50,7 @@ Widget actionMenuLabel(
       : destructive
       ? theme.colorScheme.error
       : theme.colorScheme.onSurface;
-  return Row(
+  final row = Row(
     spacing: layout.controlSpacing,
     children: [
       Icon(icon, color: color, size: layout.smallIconSize),
@@ -66,4 +66,5 @@ Widget actionMenuLabel(
       ),
     ],
   );
+  return context.appDecoration.menu(row, item: true);
 }

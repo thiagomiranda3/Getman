@@ -96,6 +96,33 @@ void main() {
     expect(find.byKey(const ValueKey('diff_gutter_removed')), findsOneWidget);
   });
 
+  testWidgets('scrolls past a long header list to the body on phones', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    addTearDown(tester.view.reset);
+    await _pump(
+      tester,
+      ResponseDiffModel(
+        leftStatus: 200,
+        rightStatus: 201,
+        headerDeltas: [
+          for (var i = 0; i < 70; i++)
+            HeaderDelta(key: 'X-Header-$i', left: 'before', right: 'after'),
+        ],
+        bodyLines: const [DiffLine(DiffLineKind.added, 'new payload')],
+        bodiesIdentical: false,
+        tooLarge: false,
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.text('new payload'), 240);
+    await tester.pumpAndSettle();
+    expect(find.text('new payload').hitTestable(), findsOneWidget);
+    expect(find.text('CLOSE').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('header-delta count is summarized', (tester) async {
     await _pump(
       tester,
@@ -112,5 +139,7 @@ void main() {
       ),
     );
     expect(find.textContaining('2 header'), findsOneWidget);
+    expect(find.text('~ ETag: v1 → v2'), findsOneWidget);
+    expect(find.text('+ X-New: y'), findsOneWidget);
   });
 }

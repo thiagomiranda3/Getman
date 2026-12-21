@@ -192,6 +192,7 @@ ThemeData glassTheme(
       elevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.titleMedium?.fontFamily,
         fontSize: layout.fontSizeSubtitle,
         color: text,
         fontWeight: FontWeight.w700,
@@ -314,11 +315,16 @@ ThemeData glassTheme(
         side: BorderSide(color: border, width: layout.borderThin),
       ),
       titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.titleMedium?.fontFamily,
         color: text,
         fontSize: layout.fontSizeSubtitle,
         fontWeight: FontWeight.w700,
       ),
-      contentTextStyle: TextStyle(color: text, fontSize: layout.fontSizeTitle),
+      contentTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodyMedium?.fontFamily,
+        color: text,
+        fontSize: layout.fontSizeTitle,
+      ),
     ),
     listTileTheme: ListTileThemeData(
       selectedTileColor: accent.withValues(alpha: .13),

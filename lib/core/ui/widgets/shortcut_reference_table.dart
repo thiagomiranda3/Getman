@@ -7,6 +7,7 @@
 
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -21,6 +22,12 @@ class ShortcutReferenceTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final labelSize = MediaQuery.textScalerOf(context)
+        .scale(layout.fontSizeNormal);
+    final stackKeys =
+        context.layoutMode == LayoutMode.compactPhone ||
+        labelSize > layout.fontSizeTitle;
     final children = <Widget>[];
     String? section;
     for (final entry in shortcutCatalog(
@@ -36,6 +43,7 @@ class ShortcutReferenceTable extends StatelessWidget {
           title: entry.title,
           description: entry.description,
           keys: entry.keyCaps,
+          stackKeys: stackKeys,
         ),
       );
     }
@@ -66,7 +74,10 @@ class _ShortcutSection extends StatelessWidget {
         style: TextStyle(
           fontSize: layout.fontSizeNormal,
           fontWeight: context.appTypography.displayWeight,
-          color: Theme.of(context).colorScheme.primary,
+          color:
+              Theme.of(context).textButtonTheme.style?.foregroundColor
+                  ?.resolve({}) ??
+              Theme.of(context).colorScheme.onSurface,
         ),
       ),
     );
@@ -78,45 +89,61 @@ class _ShortcutRow extends StatelessWidget {
     required this.title,
     required this.description,
     required this.keys,
+    required this.stackKeys,
   });
 
   final String title;
   final String description;
   final List<String> keys;
+  final bool stackKeys;
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
+    final descriptionBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: layout.fontSizeTitle,
+            fontWeight: context.appTypography.titleWeight,
+          ),
+        ),
+        SizedBox(height: layout.inputPaddingVertical),
+        Text(
+          description,
+          style: TextStyle(
+            fontSize: layout.fontSizeNormal,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+    final combo = ShortcutKeyCombo(keys: keys);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: layout.inputPadding,
         vertical: layout.tabSpacing,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: stackKeys
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: layout.tabSpacing,
+              children: [descriptionBlock, combo],
+            )
+          : Row(
+              spacing: layout.tabSpacing,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeTitle,
-                    fontWeight: context.appTypography.titleWeight,
+                Expanded(child: descriptionBlock),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: layout.settingsDialogWidth / 2,
                   ),
-                ),
-                SizedBox(height: layout.inputPaddingVertical),
-                Text(
-                  description,
-                  style: TextStyle(fontSize: layout.fontSizeNormal),
+                  child: combo,
                 ),
               ],
             ),
-          ),
-          SizedBox(width: layout.tabSpacing),
-          ShortcutKeyCombo(keys: keys),
-        ],
-      ),
     );
   }
 }

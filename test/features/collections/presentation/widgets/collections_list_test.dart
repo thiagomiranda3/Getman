@@ -259,6 +259,46 @@ void main() {
     },
   );
 
+  testWidgets('resizing across the phone breakpoint keeps the filtered tree', (
+    tester,
+  ) async {
+    final bloc = build();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 600);
+    addTearDown(tester.view.reset);
+    bloc.add(
+      const ReplaceCollections([
+        CollectionNodeEntity(
+          id: 'f',
+          name: 'Folder',
+          children: [
+            CollectionNodeEntity(
+              id: 'r',
+              name: 'Invoices',
+              isFolder: false,
+              config: HttpRequestConfigEntity(id: 'r'),
+            ),
+          ],
+        ),
+      ]),
+    );
+    await bloc.stream.first;
+    await tester.pumpWidget(host(bloc, tabs));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'invoice');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    for (final width in [390.0, 1100.0]) {
+      tester.view.physicalSize = Size(width, 600);
+      await tester.pumpAndSettle();
+      expect(find.text('Invoices'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('tree search matches the request method (case-insensitive)', (
     tester,
   ) async {
@@ -379,11 +419,31 @@ void main() {
     );
     expect(button.onPressed, isNull);
 
-    // Clear the search.
-    await tester.enterText(find.byType(TextField), '');
-    // Past the search Debouncer.
+    // Escape cancels pending input and restores the collapsed tree.
+    expect(find.text('NestedReq'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '  Nested  ');
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('NestedReq'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'something else');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    expect(find.text('NestedReq'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('ApiFolder'), findsOneWidget);
     await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'no-such-node');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('NO RESULTS FOUND'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear text'));
+    await tester.pump();
+    expect(find.text('ApiFolder'), findsOneWidget);
+    expect(find.text('NO RESULTS FOUND'), findsNothing);
 
     // Button is enabled again.
     button = tester.widget<IconButton>(

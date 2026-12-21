@@ -57,7 +57,8 @@ ThemeData aurisTheme(
   // AurisTheme attaches AurisScheme automatically — confirmed in C1.
   // _normalizeTextLerp uses copyWith, which preserves base.extensions.
   final original = base.extension<AurisScheme>()!;
-  // AurisBadge paints dangerBright over a tint of the same color.
+  // AurisBadge tints the background with the text color. Deepen amber
+  // (PATCH) in daylight and lift danger (DELETE) in dark mode.
   final scheme = brightness == Brightness.dark
       ? original.copyWith(
           dangerBright: Color.lerp(
@@ -66,7 +67,9 @@ ThemeData aurisTheme(
             .15,
           ),
         )
-      : original;
+      : original.copyWith(
+          primaryDim: Color.lerp(original.primaryDim, original.textBright, .4),
+        );
 
   final layout = isCompact ? AppLayout.compact : AppLayout.normal;
 

@@ -172,6 +172,7 @@ ThemeData matrixTheme(
         fontSize: layout.fontSizeSubtitle,
       ),
       contentTextStyle: TextStyle(
+        fontFamily: text.bodyMedium?.fontFamily,
         color: colors.ink,
         fontSize: layout.fontSizeTitle,
       ),
@@ -180,10 +181,14 @@ ThemeData matrixTheme(
       selectedTileColor: colors.green.withValues(alpha: .1),
       selectedColor: colors.green,
       titleTextStyle: TextStyle(
+        fontFamily: text.bodyMedium?.fontFamily,
         color: colors.ink,
         fontWeight: typography.titleWeight,
       ),
-      subtitleTextStyle: TextStyle(color: colors.muted),
+      subtitleTextStyle: TextStyle(
+        fontFamily: text.bodySmall?.fontFamily,
+        color: colors.muted,
+      ),
     ),
     extensions: [
       layout,

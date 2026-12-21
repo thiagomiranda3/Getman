@@ -1,7 +1,7 @@
 // Widget tests for B2 host wiring in ParamsTabView and HeadersTabView:
 // drag-reorder rewrites the URL query / rebuilds the insertion-ordered
 // header map; duplicate inserts below (exact copy for params, '-copy' key
-// for headers); the trailing blank row has no affordances. Real TabsBloc
+// for headers); the trailing draft retains disabled controls. Real TabsBloc
 // over a mocked repository — harness style mirrors auth_tab_view_test.dart.
 //
 // Also covers the B1/B2 interaction: the params tab's composed display list
@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/param_row_composer.dart';
@@ -113,7 +114,12 @@ Future<TabsBloc> _loadedBloc(
   return bloc;
 }
 
-Future<void> _pump(WidgetTester tester, TabsBloc bloc, Widget child) async {
+Future<void> _pump(
+  WidgetTester tester,
+  TabsBloc bloc,
+  Widget child, {
+  ThemeData? theme,
+}) async {
   final settingsBloc = _settingsBloc();
   addTearDown(settingsBloc.close);
   final environmentsBloc = _environmentsBloc();
@@ -123,7 +129,7 @@ Future<void> _pump(WidgetTester tester, TabsBloc bloc, Widget child) async {
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: brutalistTheme(Brightness.light),
+      theme: theme ?? brutalistTheme(Brightness.light),
       home: Scaffold(
         body: MultiBlocProvider(
           providers: [
@@ -183,6 +189,87 @@ void main() {
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
+  for (final header in [false, true]) {
+    final prefix = header ? 'header' : 'param';
+    for (final compact in [false, true]) {
+      testWidgets(
+        '$prefix fields align and show draft controls (compact=$compact)',
+        (tester) async {
+          const tab = HttpRequestTabEntity(
+            tabId: 'draft',
+            config: HttpRequestConfigEntity(
+              id: 'draft',
+              url: 'https://example.test',
+              headers: {},
+            ),
+          );
+          final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+          addTearDown(bloc.close);
+          await _pump(
+            tester,
+            bloc,
+            header
+                ? const HeadersTabView(tabId: 'draft')
+                : const ParamsTabView(tabId: 'draft'),
+            theme: classicTheme(Brightness.light, isCompact: compact),
+          );
+          Finder field(String role, int index) =>
+              find.byKey(ValueKey('${prefix}_${role}_$index'));
+          void checkAlignment(int index) {
+            final key = tester.getRect(field('key', index));
+            final value = tester.getRect(field('val', index));
+            expect(value.size, key.size);
+            expect(value.top, key.top);
+          }
+
+          IconButton button(IconData icon, int index) =>
+              tester.widget<IconButton>(
+                find.widgetWithIcon(IconButton, icon).at(index),
+              );
+          void checkDraft(int index) {
+            checkAlignment(index);
+            expect(
+              tester.widget<Checkbox>(field('enabled', index)).onChanged,
+              isNull,
+            );
+            expect(
+              tester
+                  .widget<ReorderableDragStartListener>(
+                    find.byType(ReorderableDragStartListener).at(index),
+                  )
+                  .enabled,
+              isFalse,
+            );
+            expect(button(Icons.content_copy, index).onPressed, isNull);
+            expect(button(Icons.delete_outline, index).onPressed, isNull);
+          }
+
+          checkDraft(0);
+          final original = tester.getRect(field('key', 0));
+          await tester.enterText(field('val', 0), 'draft');
+          await tester.pump();
+          expect(button(Icons.delete_outline, 0).onPressed, isNotNull);
+          await tester.enterText(field('val', 0), '');
+          await tester.pump();
+          checkDraft(0);
+          await tester.enterText(field('key', 0), header ? 'Accept' : 'page');
+          await tester.pump();
+          expect(find.byIcon(Icons.history), findsOneWidget);
+          expect(tester.getRect(field('key', 0)), original);
+          checkAlignment(0);
+          checkDraft(1);
+          expect(button(Icons.content_copy, 0).onPressed, isNotNull);
+          await tester.tap(field('enabled', 0));
+          await tester.pump();
+          checkAlignment(0);
+          expect(button(Icons.content_copy, 0).onPressed, isNull);
+          expect(button(Icons.delete_outline, 0).onPressed, isNotNull);
+          await tester.pump(const Duration(seconds: 11));
+        },
+      );
+    }
+  }
+
   group('ParamsTabView (URL is the single source of truth)', () {
     const tab = HttpRequestTabEntity(
       tabId: 't',
@@ -232,20 +319,6 @@ void main() {
         await tester.pump(const Duration(seconds: 11));
       },
     );
-
-    testWidgets('the trailing blank row has no handle or duplicate button', (
-      tester,
-    ) async {
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-      addTearDown(bloc.close);
-      await _pump(tester, bloc, const ParamsTabView(tabId: 't'));
-
-      // 2 data rows -> exactly 2 handles + 2 duplicate buttons (blank: none).
-      expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
-      expect(find.byIcon(Icons.content_copy), findsNWidgets(2));
-
-      await tester.pump(const Duration(seconds: 11));
-    });
   });
 
   group('ParamsTabView with a parked (B1) row interleaved', () {
@@ -269,15 +342,10 @@ void main() {
         await _pump(tester, bloc, const ParamsTabView(tabId: 'tp'));
 
         // Drag the last data row (b, display index 2) all the way up past
-        // the parked row (z) to land before the first row (a). The parked
-        // row has no handle of its own (rowEnabled gating), so only 2
-        // handles render — a (icon index 0) and b (icon index 1). A large
-        // negative delta (mirroring the "past the trailing blank row
-        // clamps" case in key_value_list_editor_test.dart) reliably lands
-        // at the top slot regardless of live row reflow during the drag.
+        // the parked row (z) to land before the first row (a).
         await _dragHandleBy(
           tester,
-          find.byIcon(Icons.drag_indicator).at(1),
+          find.byIcon(Icons.drag_indicator).at(2),
           -1000,
         );
 
@@ -348,27 +416,34 @@ void main() {
       },
     );
 
-    testWidgets(
-      'the parked row shows neither a drag handle nor a duplicate button '
-      '(rowEnabled gating) — only the enabled neighbours (a, b) do',
-      (tester) async {
-        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
-        addTearDown(bloc.close);
-        await _pump(tester, bloc, const ParamsTabView(tabId: 'tp'));
+    testWidgets('dragging a parked handle keeps the URL and order unchanged', (
+      tester,
+    ) async {
+      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc, const ParamsTabView(tabId: 'tp'));
 
-        // 3 display rows (a enabled, z parked, b enabled) but only the 2
-        // enabled ones get a handle/duplicate button.
-        expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
-        expect(find.byIcon(Icons.content_copy), findsNWidgets(2));
+      await _dragHandleBy(
+        tester,
+        find.byIcon(Icons.drag_indicator).at(1),
+        -1000,
+      );
+      expect(bloc.state.tabs.byId('tp')!.config, tab.config);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('param_key_1')))
+            .controller!
+            .text,
+        'z',
+      );
 
-        await tester.pump(const Duration(seconds: 11));
-      },
-    );
+      await tester.pump(const Duration(seconds: 11));
+    });
 
     testWidgets(
       'dragging the parked row itself is a no-op at the host level — it has '
       'no live URL position to reorder into (defense in depth: the UI can '
-      "no longer trigger this since the row's handle is gated away, but "
+      "no longer trigger this since the row's handle is disabled, but "
       "ParamsTabView's own reorder() guard is still exercised directly)",
       (tester) async {
         final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);

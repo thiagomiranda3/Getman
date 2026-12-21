@@ -26,20 +26,8 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_menu_anchor.dart';
 import 'package:getman/l10n/l10n.dart';
-
-/// Max width of the active-panel label in the tab strip before it ellipsizes.
-/// Mirrors the environment selector's 120 cap so the two selectors line up; the
-/// compact (phone) variant shrinks it further.
-const double _labelMaxWidth = 120;
-const double _labelMaxWidthCompact = 64;
-
-/// Width of the drop-down overlay panel list. Wide enough for a panel name +
-/// tab-count chip + the rename/close affordances.
-const double _menuWidth = 260;
-
-/// Gap between the selector button and the overlay it spawns.
-const double _menuGap = 4;
 
 /// The tab-strip dropdown that switches between virtual-desktop panels. Shows
 /// the active panel's name (compact icon + short name on phone) and opens a
@@ -150,19 +138,13 @@ class _PanelSelectorState extends State<PanelSelector> {
     final buttonBox = context.findRenderObject() as RenderBox?;
     if (overlayBox == null || buttonBox == null) return;
 
-    // Anchor the menu under the button, right-aligned to its right edge, and
-    // clamped inside the overlay so it never spills off-screen.
-    final buttonTopLeft = buttonBox.localToGlobal(
-      Offset.zero,
-      ancestor: overlayBox,
+    final layout = context.appLayout;
+    final anchor = TabMenuAnchor.fromButton(
+      button: buttonBox,
+      overlay: overlayBox,
+      width: layout.panelMenuWidth,
+      gap: layout.panelMenuGap,
     );
-    final desiredLeft = buttonTopLeft.dx + buttonBox.size.width - _menuWidth;
-    final maxLeft = (overlayBox.size.width - _menuWidth).clamp(
-      0.0,
-      double.infinity,
-    );
-    final left = desiredLeft.clamp(0.0, maxLeft);
-    final top = buttonTopLeft.dy + buttonBox.size.height + _menuGap;
 
     // True (device) global coordinates — compared against the barrier tap's
     // own `globalPosition` in `_handleBarrierTapUp`.
@@ -174,12 +156,13 @@ class _PanelSelectorState extends State<PanelSelector> {
 
     _menuEntry = OverlayEntry(
       builder: (_) => _PanelMenu(
-        left: left,
-        top: top,
-        width: _menuWidth,
+        anchor: anchor,
         tabsBloc: tabsBloc,
         appTheme: Theme.of(context),
-        onDismiss: _removeMenu,
+        onDismiss: () {
+          _lastTapAt = null;
+          _removeMenu();
+        },
         onBarrierTapUp: _handleBarrierTapUp,
         droppedTabId: droppedTabId,
       ),
@@ -280,9 +263,7 @@ class _SelectorButton extends StatelessWidget {
                   SizedBox(width: layout.tabSpacing),
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: compact
-                          ? _labelMaxWidthCompact
-                          : _labelMaxWidth,
+                      maxWidth: layout.panelLabelWidth(narrow: compact),
                     ),
                     child: Text(
                       activeName,
@@ -319,9 +300,7 @@ class _SelectorButton extends StatelessWidget {
 /// the overlay stays open.
 class _PanelMenu extends StatelessWidget {
   const new({
-    required this.left,
-    required this.top,
-    required this.width,
+    required this.anchor,
     required this.tabsBloc,
     required this.appTheme,
     required this.onDismiss,
@@ -329,9 +308,7 @@ class _PanelMenu extends StatelessWidget {
     this.droppedTabId,
   });
 
-  final double left;
-  final double top;
-  final double width;
+  final TabMenuAnchor anchor;
   final TabsBloc tabsBloc;
   final ThemeData appTheme;
   final VoidCallback onDismiss;
@@ -365,10 +342,9 @@ class _PanelMenu extends StatelessWidget {
                 onTapUp: (details) => onBarrierTapUp(details.globalPosition),
               ),
             ),
-            Positioned(
-              left: left,
-              top: top,
-              width: width,
+            anchor.position(
+              onDismiss: onDismiss,
+              autofocus: true,
               child: _PanelMenuCard(
                 onDismiss: onDismiss,
                 droppedTabId: droppedTabId,

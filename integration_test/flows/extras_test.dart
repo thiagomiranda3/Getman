@@ -77,6 +77,6 @@ void main() {
     await $.pumpAndSettle();
     await $(manage).tap();
     await $.pumpAndSettle();
-    expect($(find.textContaining('sid = abc')), findsNothing);
+    expect($('NO COOKIES STORED'), findsOneWidget);
   });
 }

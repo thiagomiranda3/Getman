@@ -1,4 +1,4 @@
-// Verify dark text against the surfaces and translucent fills the UI uses.
+// Verify text against the surfaces and translucent fills the UI uses.
 import 'dart:math';
 
 import 'package:auris/auris_widgets.dart';
@@ -42,24 +42,33 @@ Iterable<Color> _badgeFills(WidgetTester tester, Finder text) {
 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+  for (final brightness in Brightness.values) {
+    group(brightness.name, () => _checkThemes(brightness));
+  }
+}
+
+void _checkThemes(Brightness brightness) {
   for (final id in appThemes.keys) {
     for (final compact in [false, true]) {
-      testWidgets('$id dark compact=$compact uses contrasting text', (
-        tester,
-      ) async {
-        final theme = resolveThemeData(id, Brightness.dark, isCompact: compact);
+      testWidgets('$id compact=$compact uses contrasting text', (tester) async {
+        final theme = resolveThemeData(id, brightness, isCompact: compact);
         final scheme = theme.colorScheme;
+        final wallpaper = brightness == Brightness.dark
+            ? GlassPalette.wallpaperBaseDark
+            : GlassPalette.wallpaperBaseLight;
         final surface = Color.alphaBlend(
           scheme.surface,
-          id == 'glass'
-              ? GlassPalette.wallpaperBaseDark
-              : theme.scaffoldBackgroundColor,
+          id == 'glass' ? wallpaper : theme.scaffoldBackgroundColor,
         );
         final field = theme.inputDecorationTheme;
         final input = Color.alphaBlend(field.fillColor ?? surface, surface);
         final palette = theme.extension<AppPalette>()!;
         final code = Color.alphaBlend(palette.codeBackground, surface);
         _check('body', scheme.onSurface, surface);
+        _check('secondary text', scheme.onSurfaceVariant, surface);
+        if (field.labelStyle?.color case final color?) {
+          _check('field label', color, input);
+        }
         final dialog = theme.dialogTheme.backgroundColor ?? surface;
         _check('dialog', scheme.onSurface, dialog);
         _check(
@@ -98,6 +107,9 @@ void main() {
           Color.alphaBlend(palette.diffRemovedBackground, code),
         );
         const codes = [200, 301, 404];
+        for (final code in codes) {
+          _check('history code $code', palette.statusText(code), surface);
+        }
         await tester.pumpWidget(
           MaterialApp(
             theme: theme,
@@ -131,6 +143,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         final tab = tester.widget<TabBar>(find.byType(TabBar));
+        _check('unselected tab', tab.unselectedLabelColor!, surface);
         for (final fill in _fills(tab.indicator!)) {
           _check(
             'selected tab',

@@ -144,6 +144,13 @@ A Hive-backed cookie jar: `CookieStore` (abstract) / `InMemoryCookieStore` (runt
 
 `CookieStore` exposes `all()` + `remove(cookie)` for the manager UI (`cookies/presentation/widgets/cookie_manager_dialog.dart`, reached via Settings → COOKIES → **MANAGE**, guarded by `ConfirmDialog` for the destructive actions); otherwise the feature is infra-only (no domain/data split).
 
+The manager sorts one snapshot at open and after mutations. Its filter reads
+only names, domains and paths. A single selected cookie can display its value
+until the query changes, another cookie is revealed or the dialog closes.
+Row keys use the escaped cookie identity. The delete confirmation includes
+the path, and clear-all stays disabled while the list is filtered. The manager
+does not change the values sent by the interceptor or their storage format.
+
 ### Round-trip
 
 1. `cookie_interceptor.dart` — attaches the `Cookie` header on request, captures `Set-Cookie` on response (once per hop, thanks to the manual redirect loop above).

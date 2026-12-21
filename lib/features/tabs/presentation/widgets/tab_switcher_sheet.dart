@@ -6,14 +6,17 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Full-height modal bottom sheet that replaces the horizontal tab strip on
@@ -85,25 +88,23 @@ class TabSwitcherSheet extends StatelessWidget {
                   _PanelRow(panels: panels, activePanelId: state.activePanelId),
                   Expanded(
                     child: tabs.isEmpty
-                        ? Center(
-                            child: Text(
-                              context.l10n.noOpenTabs,
-                              style: TextStyle(
-                                fontSize: layout.fontSizeSubtitle,
-                                fontWeight: context.appTypography.displayWeight,
-                                color: theme.dividerColor.withValues(
-                                  alpha: 0.5,
-                                ),
-                              ),
-                            ),
+                        ? PaneEmptyState(
+                            icon: Icons.tab_outlined,
+                            title: context.l10n.noOpenTabs,
                           )
                         : ReorderableListView.builder(
                             padding: EdgeInsets.all(layout.pagePadding / 2),
+                            key: ValueKey(state.activePanelId),
                             itemCount: tabs.length,
                             buildDefaultDragHandles: false,
-                            onReorderItem: (oldIndex, newIndex) => context
-                                .read<TabsBloc>()
-                                .add(ReorderTabs(oldIndex, newIndex)),
+                            onReorderItem: (oldIndex, newIndex) =>
+                                context.read<TabsBloc>().add(
+                                  ReorderTabs(
+                                    oldIndex,
+                                    newIndex,
+                                    panelId: state.activePanelId,
+                                  ),
+                                ),
                             itemBuilder: (_, index) {
                               final tab = tabs[index];
                               return _TabRow(
@@ -114,7 +115,7 @@ class TabSwitcherSheet extends StatelessWidget {
                                 panels: panels,
                                 onTap: () {
                                   context.read<TabsBloc>().add(
-                                    SetActiveIndex(index),
+                                    ActivateTab(tab.tabId),
                                   );
                                   Navigator.of(context).pop();
                                 },
@@ -172,21 +173,24 @@ class _Header extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 4,
+            width: layout.sheetHandleWidth,
+            height: layout.sheetHandleHeight,
             decoration: BoxDecoration(
               color: theme.dividerColor.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(layout.sheetHandleHeight / 2),
             ),
           ),
-          const SizedBox(width: 16),
-          Text(
-            context.l10n.tabsCount(count),
-            style: TextStyle(
-              fontSize: layout.headerFontSize,
-              fontWeight: context.appTypography.displayWeight,
-              color: theme.colorScheme.onSurface,
-              letterSpacing: -0.5,
+          SizedBox(width: layout.inputPadding),
+          Expanded(
+            child: Text(
+              context.l10n.tabsCount(count),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: layout.headerFontSize,
+                fontWeight: context.appTypography.displayWeight,
+                color: theme.colorScheme.onSurface,
+              ),
             ),
           ),
         ],
@@ -196,10 +200,48 @@ class _Header extends StatelessWidget {
 }
 
 /// Horizontally scrollable row of panel chips, shown above the tab list.
-class _PanelRow extends StatelessWidget {
+class _PanelRow extends StatefulWidget {
   const new({required this.panels, required this.activePanelId});
   final List<PanelEntity> panels;
   final String activePanelId;
+
+  @override
+  State<_PanelRow> createState() => _PanelRowState();
+}
+
+class _PanelRowState extends State<_PanelRow> {
+  final GlobalKey _active = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _revealSelection();
+  }
+
+  @override
+  void didUpdateWidget(_PanelRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activePanelId != widget.activePanelId) _revealSelection();
+  }
+
+  // Opening the sheet or creating a panel can put the active chip offstage.
+  // Other edits must leave the user's horizontal scroll position alone.
+  void _revealSelection() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _active.currentContext;
+      if (target != null) {
+        // Reveal only the clipped edge. Centering an already visible chip
+        // can hide the neighboring panel's name while leaving its × visible.
+        for (final policy in const [
+          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ]) {
+          Scrollable.ensureVisible(target, alignmentPolicy: policy);
+        }
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -218,17 +260,21 @@ class _PanelRow extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(
           horizontal: layout.pagePadding / 2,
-          vertical: 8,
+          vertical: layout.inputPaddingVertical,
         ),
         child: Row(
           children: [
-            for (final panel in panels)
+            for (final panel in widget.panels)
               Padding(
-                padding: const EdgeInsets.only(right: 8),
+                key: panel.id == widget.activePanelId
+                    ? _active
+                    : ValueKey(panel.id),
+                padding: EdgeInsets.only(right: layout.tabSpacing),
                 child: _PanelChip(
                   key: ValueKey('panel_chip_${panel.id}'),
                   panel: panel,
-                  isActive: panel.id == activePanelId,
+                  canClose: widget.panels.length > 1,
+                  isActive: panel.id == widget.activePanelId,
                 ),
               ),
             const _AddPanelChip(key: ValueKey('sheet_add_panel')),
@@ -241,8 +287,14 @@ class _PanelRow extends StatelessWidget {
 
 /// A single panel chip inside the panel row.
 class _PanelChip extends StatelessWidget {
-  const new({required this.panel, required this.isActive, super.key});
+  const new({
+    required this.panel,
+    required this.isActive,
+    required this.canClose,
+    super.key,
+  });
   final PanelEntity panel;
+  final bool canClose;
   final bool isActive;
 
   void _openRename(BuildContext context) {
@@ -270,43 +322,77 @@ class _PanelChip extends StatelessWidget {
         ? theme.colorScheme.primary
         : theme.colorScheme.surface;
 
+    final extent = layout.panelChipActionExtent;
+    final target = BoxConstraints.tightFor(width: extent, height: extent);
+    final radius = BorderRadius.circular(context.appShape.panelRadius);
     return Material(
       color: background,
       shape: RoundedRectangleBorder(
         side: BorderSide(color: theme.dividerColor, width: layout.borderThin),
-        borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+        borderRadius: radius,
       ),
-      child: InkWell(
-        onTap: () => context.read<TabsBloc>().add(SetActivePanel(panel.id)),
-        onDoubleTap: () => _openRename(context),
-        borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                panel.name,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: isActive
-                      ? context.appTypography.displayWeight
-                      : context.appTypography.bodyWeight,
-                  color: foreground,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Keep the double-tap recognizer off the action buttons. Otherwise
+          // it delays their taps and can interpret two fast actions as rename.
+          Semantics(
+            selected: isActive,
+            child: InkWell(
+              onTap: () =>
+                  context.read<TabsBloc>().add(SetActivePanel(panel.id)),
+              onDoubleTap: () => _openRename(context),
+              borderRadius: radius,
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: extent,
+                  maxWidth: layout.panelChipLabelWidth,
+                ),
+                padding: EdgeInsets.symmetric(
+                  horizontal: layout.controlSpacing,
+                ),
+                child: Align(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Tooltip(
+                    message: panel.name,
+                    excludeFromSemantics: true,
+                    child: Text(
+                      panel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: layout.fontSizeNormal,
+                        fontWeight: isActive
+                            ? context.appTypography.displayWeight
+                            : context.appTypography.bodyWeight,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 4),
-              IconButton(
-                icon: Icon(Icons.edit, size: layout.iconSize - 2),
-                onPressed: () => _openRename(context),
-                tooltip: context.l10n.rename,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                color: foreground,
-              ),
-            ],
+            ),
           ),
-        ),
+          IconButton(
+            icon: Icon(Icons.edit, size: layout.smallIconSize),
+            onPressed: () => _openRename(context),
+            tooltip: context.l10n.rename,
+            padding: EdgeInsets.zero,
+            constraints: target,
+            color: foreground,
+          ),
+          if (canClose)
+            IconButton(
+              key: ValueKey('sheet_close_panel_${panel.id}'),
+              icon: Icon(Icons.close, size: layout.smallIconSize),
+              onPressed: () => closePanelWithSavePrompt(context, panel.id),
+              tooltip: context.l10n.closePanel,
+              padding: EdgeInsets.zero,
+              constraints: target,
+              color: foreground,
+            ),
+        ],
       ),
     );
   }
@@ -330,25 +416,30 @@ class _AddPanelChip extends StatelessWidget {
         onTap: () => context.read<TabsBloc>().add(const AddPanel()),
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.add,
-                size: layout.iconSize - 2,
-                color: theme.colorScheme.onSurface,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                context.l10n.newPanelTitle,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: context.appTypography.bodyWeight,
+          padding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: layout.panelChipActionExtent,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.add,
+                  size: layout.smallIconSize,
                   color: theme.colorScheme.onSurface,
                 ),
-              ),
-            ],
+                SizedBox(width: layout.tabSpacing),
+                Text(
+                  context.l10n.newPanelTitle,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeNormal,
+                    fontWeight: context.appTypography.bodyWeight,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -382,85 +473,109 @@ class _TabRow extends StatelessWidget {
     // to move to). With a single panel there is nowhere to move to.
     final hasMultiplePanels = panels.length > 1;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: isActive ? theme.colorScheme.primary : theme.colorScheme.surface,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: theme.dividerColor, width: layout.borderThin),
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+    final colors = theme.colorScheme;
+    final radius = BorderRadius.circular(context.appShape.panelRadius);
+    final label = Expanded(
+      child: Tooltip(
+        message: title,
+        excludeFromSemantics: true,
+        child: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: layout.fontSizeNormal,
+            fontWeight: context.appTypography.titleWeight,
+            color: colors.onSurface,
+          ),
         ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: layout.isCompact ? 10 : 12,
+      ),
+    );
+    final drag = ReorderableDragStartListener(
+      index: index,
+      child: SizedBox.square(
+        dimension: context.touchTargetMin,
+        child: Icon(
+          Icons.drag_handle,
+          size: layout.iconSize,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+    final actions = [
+      IconButton(
+        icon: Icon(
+          tab.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+          size: layout.smallIconSize,
+        ),
+        color: tab.isPinned ? colors.primary : colors.onSurface,
+        tooltip: tab.isPinned ? context.l10n.unpinTab : context.l10n.pinTab,
+        onPressed: () => context.read<TabsBloc>().add(ToggleTabPin(tab.tabId)),
+      ),
+      if (hasMultiplePanels) _MoveToPanelButton(tab: tab, panels: panels),
+      IconButton(
+        icon: Icon(Icons.close, size: layout.iconSize),
+        color: colors.onSurface,
+        onPressed: onClose,
+        tooltip: context.l10n.close,
+      ),
+    ];
+    final narrow = context.useTabSwitcher;
+    final badge = MethodBadge(method: tab.config.method, small: narrow);
+    return Padding(
+      padding: EdgeInsets.only(bottom: layout.tabSpacing),
+      child: Semantics(
+        selected: isActive,
+        child: Material(
+          // Badge colors are calibrated against surface in every theme.
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              color: isActive ? colors.primary : theme.dividerColor,
+              width: isActive ? layout.borderThick : layout.borderThin,
             ),
-            child: Row(
-              children: [
-                MethodBadge(method: tab.config.method),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeNormal,
-                      fontWeight: context.appTypography.titleWeight,
-                      color: isActive
-                          ? theme.colorScheme.onPrimary
-                          : theme.colorScheme.onSurface,
+            borderRadius: radius,
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radius,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: layout.controlSpacing,
+                vertical: narrow
+                    ? layout.tabSpacing / 2
+                    : layout.controlSpacing,
+              ),
+              child: narrow
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(children: [label, drag]),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: badge,
+                                ),
+                              ),
+                            ),
+                            ...actions,
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        badge,
+                        SizedBox(width: layout.controlSpacing),
+                        label,
+                        ...actions,
+                        drag,
+                      ],
                     ),
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(
-                    tab.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    size: layout.smallIconSize,
-                  ),
-                  tooltip: tab.isPinned
-                      ? context.l10n.unpinTab
-                      : context.l10n.pinTab,
-                  onPressed: () =>
-                      context.read<TabsBloc>().add(ToggleTabPin(tab.tabId)),
-                ),
-                if (hasMultiplePanels)
-                  _MoveToPanelButton(
-                    tab: tab,
-                    panels: panels,
-                    isActive: isActive,
-                  ),
-                IconButton(
-                  icon: Icon(
-                    Icons.close,
-                    size: layout.iconSize,
-                    color: isActive
-                        ? theme.colorScheme.onPrimary
-                        : theme.colorScheme.error,
-                  ),
-                  onPressed: onClose,
-                  tooltip: context.l10n.close,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                ReorderableDragStartListener(
-                  index: index,
-                  child: Icon(
-                    Icons.drag_handle,
-                    size: layout.iconSize,
-                    color: isActive
-                        ? theme.colorScheme.onPrimary
-                        : theme.dividerColor,
-                  ),
-                ),
-              ],
             ),
           ),
         ),
@@ -471,18 +586,15 @@ class _TabRow extends StatelessWidget {
 
 /// Popup menu button for moving a tab to another panel.
 class _MoveToPanelButton extends StatelessWidget {
-  const new({required this.tab, required this.panels, required this.isActive});
+  const new({required this.tab, required this.panels});
   final HttpRequestTabEntity tab;
   final List<PanelEntity> panels;
-  final bool isActive;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final iconColor = isActive
-        ? theme.colorScheme.onPrimary
-        : theme.colorScheme.onSurface;
+    final iconColor = theme.colorScheme.onSurface;
 
     return PopupMenuButton<_MoveTarget>(
       key: ValueKey('tab_move_panel_${tab.tabId}'),
@@ -558,7 +670,7 @@ class _Footer extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: layout.controlSpacing),
           context.appDecoration.wrapInteractive(
             child: OutlinedButton(
               onPressed: onDismiss,

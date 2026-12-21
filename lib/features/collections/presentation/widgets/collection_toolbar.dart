@@ -37,56 +37,31 @@ class _CollectionToolbar extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: TextField(
-            key: const ValueKey('collections_search_field'),
+          child: SidebarSearchField(
+            fieldKey: const ValueKey('collections_search_field'),
             controller: controller,
-            decoration: InputDecoration(
-              hintText: context.l10n.searchCollections,
-              hintStyle: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.displayWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
-              ),
-              prefixIcon: IconButton(
-                tooltip: context.l10n.workUniversal,
-                onPressed: () => showLibrary(context),
-                icon: Icon(Icons.manage_search, size: layout.iconSize),
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(
-                  context.appShape.panelRadius,
-                ),
-                borderSide: BorderSide(
-                  color: theme.dividerColor,
-                  width: layout.borderThin,
-                ),
-              ),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: layout.controlSpacing,
-                vertical: layout.inputPaddingVertical,
-              ),
-              isDense: true,
-            ),
-            style: TextStyle(
-              fontSize: layout.fontSizeNormal,
-              fontWeight: context.appTypography.titleWeight,
-            ),
+            hint: context.l10n.searchCollections,
+            openSearchTooltip: context.l10n.workUniversal,
+            onOpenSearch: () => showLibrary(context),
           ),
         ),
         SizedBox(width: layout.tabSpacing),
-        context.appDecoration.wrapInteractive(
-          child: IconButton(
-            key: const ValueKey('collections_collapse_all'),
-            icon: Icon(
-              Icons.unfold_less,
-              size: layout.iconSize,
-              color: theme.colorScheme.onSurface,
-            ),
-            tooltip: controller.text.isNotEmpty
-                ? context.l10n.collapseSearch
-                : context.l10n.collapseAll,
-            onPressed: controller.text.isNotEmpty ? null : onCollapse,
-          ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            final searching = value.text.trim().isNotEmpty;
+            return context.appDecoration.wrapInteractive(
+              child: IconButton(
+                key: const ValueKey('collections_collapse_all'),
+                icon: Icon(Icons.unfold_less, size: layout.iconSize),
+                color: theme.colorScheme.onSurface,
+                tooltip: searching
+                    ? context.l10n.collapseSearch
+                    : context.l10n.collapseAll,
+                onPressed: searching ? null : onCollapse,
+              ),
+            );
+          },
         ),
       ],
     );

@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/settings_section.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Settings control for the Getman-owned git commit identity: name + email
@@ -43,25 +45,15 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
     super.dispose();
   }
 
-  /// Sentinel distinguishing "this field wasn't touched" from an explicit
-  /// clear — `name: null` must actually clear the stored name (the bloc and
-  /// entity support it), not silently keep authoring with the old identity.
-  static const Object _unchanged = Object();
-
-  void _update(
-    BuildContext context, {
-    Object? name = _unchanged,
-    Object? email = _unchanged,
-  }) {
-    final current = context.read<SettingsBloc>().state.settings;
+  // Multiple edits can arrive before the bloc emits. Always dispatch the
+  // pair currently on screen so the second edit cannot undo the first.
+  void _update(String _) {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
     context.read<SettingsBloc>().add(
       UpdateGitIdentity(
-        name: identical(name, _unchanged)
-            ? current.gitUserName
-            : name as String?,
-        email: identical(email, _unchanged)
-            ? current.gitUserEmail
-            : email as String?,
+        name: name.isEmpty ? null : name,
+        email: email.isEmpty ? null : email,
       ),
     );
   }
@@ -69,7 +61,6 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    final theme = Theme.of(context);
 
     return Padding(
       padding: EdgeInsets.symmetric(
@@ -79,40 +70,26 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.badge_outlined, size: layout.iconSize),
-              SizedBox(width: layout.tabSpacing),
-              Text(
-                context.l10n.commitIdentity,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: context.appTypography.titleWeight,
-                ),
-              ),
-            ],
+          SettingsSectionHeading(
+            Icons.badge_outlined,
+            context.l10n.commitIdentity,
           ),
           SizedBox(height: layout.tabSpacing),
           if (kIsWeb)
             Text(
               context.l10n.nativeOnly,
-              style: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
+              style: settingsDescriptionStyle(context),
             )
           else ...[
             Text(
               context.l10n.commitIdentityHint,
-              style: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
-              ),
+              style: settingsDescriptionStyle(context),
             ),
             SizedBox(height: layout.tabSpacing),
             TextField(
               key: const ValueKey('git_identity_name_field'),
               controller: _nameController,
+              style: settingsFieldStyle(context),
               decoration: InputDecoration(
                 labelText: context.l10n.nameTitle,
                 isDense: true,
@@ -121,10 +98,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
                   vertical: layout.inputPaddingVertical,
                 ),
               ),
-              onChanged: (val) {
-                final trimmed = val.trim();
-                _update(context, name: trimmed.isEmpty ? null : trimmed);
-              },
+              onChanged: _update,
             ),
             SizedBox(height: layout.tabSpacing),
             TextField(
@@ -132,6 +106,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
               controller: _emailController,
               autocorrect: false,
               enableSuggestions: false,
+              style: settingsFieldStyle(context),
               decoration: InputDecoration(
                 labelText: context.l10n.emailTitle,
                 isDense: true,
@@ -140,10 +115,7 @@ class _GitIdentitySettingsTileState extends State<GitIdentitySettingsTile> {
                   vertical: layout.inputPaddingVertical,
                 ),
               ),
-              onChanged: (val) {
-                final trimmed = val.trim();
-                _update(context, email: trimmed.isEmpty ? null : trimmed);
-              },
+              onChanged: _update,
             ),
           ],
         ],

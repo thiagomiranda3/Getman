@@ -101,7 +101,24 @@ class AppLayout extends ThemeExtension<AppLayout> {
       ? const EdgeInsets.all(8)
       : const EdgeInsets.symmetric(horizontal: 4, vertical: 2);
   double get settingsNumberWidth => 96;
+  double get settingsChoiceWidth => isCompact ? 168 : 192;
   double get settingsDividerThickness => 1;
+
+  /// Below this width the response table keeps COPY ALL as an icon.
+  double get responseFilterMinWidth => 400;
+
+  double panelLabelWidth({required bool narrow}) => narrow ? 64 : 120;
+  double get tabMenuMinHeight => 136;
+  double get openTabsMenuWidth => 320;
+  double get panelMenuWidth => 260;
+  double get panelMenuGap => 4;
+  double get sheetHandleWidth => 40;
+  double get sheetHandleHeight => 4;
+  double get panelChipActionExtent => 44;
+  double get panelChipLabelWidth => 160;
+  EdgeInsets get tabDragPadding =>
+      const EdgeInsets.symmetric(horizontal: 12, vertical: 6);
+  double get tabDragElevation => 4;
 
   double get tabMinWidth => isCompact ? 80 : 120;
   double get tabMaxWidth => isCompact ? 150 : 250;
