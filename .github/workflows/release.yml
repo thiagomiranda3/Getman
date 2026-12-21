@@ -21,6 +21,10 @@ env:
 jobs:
   policy:
     name: Validate release inputs
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       channel: ${{ steps.policy.outputs.channel }}
@@ -37,6 +41,11 @@ jobs:
         env:
           GETMAN_UPDATE_PUBLIC_KEY: ${{ vars.GETMAN_UPDATE_PUBLIC_KEY }}
         run: python3 tool/update_pilot/release_policy.py
+      - name: Require passing master CI on the checked-out commit
+        if: github.event_name == 'push' || github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tool/update_pilot/release_ci.py
       - name: Extract release notes once for both signatures and GitHub
         run: |
           awk -v ver="${VERSION#v}" '

@@ -150,25 +150,42 @@ separate. Never reuse installer keys for portable bundles or Sparkle.
    contain only public inputs. The `desktop-rehearsal` job generates an
    ephemeral signing key in memory, verifies both manifests and checks the
    exact installer bytes. It never publishes or uploads rehearsal signatures.
-3. For a real stable tag, review the tagged commit, workflow, dependencies
-   and artifact origins before approving `desktop-signing` in Actions.
-   The environment permits only tags matching `v*.*.*` and requires the
-   repository owner's approval. The owner may approve their own tag.
-   Admin bypass is disabled. Never approve an unexpected deployment.
+3. Review the target commit, release workflow and dependencies before
+   pushing a tag. Creating the version tag authorizes publication. Two
+   active tag rulesets cover `refs/tags/v*.*.*`. Only the repository
+   owner can create one. A separate rule blocks changes and deletion
+   without a bypass. These rules also cover older matching tags.
+   The `desktop-signing` environment accepts only matching tags and has
+   no required reviewer. Never tag an older revision that predates these
+   safeguards. A tag runs the workflow stored at its own commit.
+
+   Before any build, `release_ci.py` checks the protected tag, original
+   actor, rerun actor, repository, checkout and ancestry. It requires
+   successful `push` runs on `master` for that same commit in `ci.yml`
+   and `scripting-native.yml`, including all seven required jobs. Results
+   from PRs, forks or another SHA cannot satisfy the check. Manual runs
+   from `master` exercise this CI lookup with no publishing privileges.
+   Other branch rehearsals skip the lookup and use disposable keys.
+
+   The check waits up to 45 minutes for missing or pending CI. If a run
+   failed for a transient reason, rerun that exact master check and then
+   rerun the failed release as the owner. If a code change is needed, merge
+   it and choose a new version. Never move a published tag. When renaming
+   required jobs or transferring ownership, update the checks and tag
+   rules before creating another release.
 4. Only the signing step receives the environment secret
    `GETMAN_UPDATE_SIGNING_SEED` (canonical base64 of a 32-byte seed).
    The read-only job compiles the locked signer before supplying the seed
    on stdin. The separate publication job verifies SHA-256 checksums, the
    tag target and exact asset names. Only that job has `contents: write`.
-   Missing signatures or a rejected deployment block the stable release.
-
+   A failed CI check or missing signature blocks the stable release.
 5. A separate read-only job verifies the tag commit, draft and prerelease
    flags and the exact public asset list. It downloads all expected files
    and compares each SHA-256 digest with the CI artifact. If this job fails,
    the release may already be visible. Inspect it before retrying or
    withdrawing it. This job never edits or deletes releases.
 
-Tags such as `v1.15.0-beta.2` require the same approval and ancestry checks.
+Tags such as `v1.15.0-beta.2` require the same owner, CI and ancestry checks.
 The beta builds embed the full version in `GETMAN_UPDATE_BETA` because native
 version APIs can omit the suffix. They use `beta-{target}.json` and a separate
 `updates/beta/{target}` directory. Changing channels requires an explicit
