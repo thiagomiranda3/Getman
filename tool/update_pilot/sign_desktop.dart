@@ -7,13 +7,54 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
 Future<void> main(List<String> args) async {
-  final [directory, tag, publicKey] = args;
-  if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tag)) {
-    throw const FormatException('Expected a stable Getman release tag');
+  final [directory, tag, publicKey, revision, notesPath] = args;
+  // Manual builds exercise the publisher without production credentials.
+  final rehearsal = publicKey == '--rehearse';
+  final key = rehearsal ? await Ed25519().newKeyPair() : await _readKey();
+  final expected = rehearsal
+      ? base64Encode((await key.extractPublicKey()).bytes)
+      : publicKey;
+  await signDesktop(
+    directory: directory,
+    tag: tag,
+    publicKey: expected,
+    sequence: int.parse(revision),
+    notes: await File(notesPath).readAsString(),
+    key: key,
+  );
+}
+
+Future<SimpleKeyPair> _readKey() async {
+  // Never include a decoding exception or the rejected input in CI logs.
+  try {
+    final value = (await stdin.transform(utf8.decoder).join()).trim();
+    final bytes = base64Decode(value);
+    if (bytes.length != 32 || base64Encode(bytes) != value) {
+      throw const FormatException();
+    }
+    return await Ed25519().newKeyPairFromSeed(bytes);
+  } on Object {
+    throw const FormatException('Missing or invalid desktop signing seed');
+  }
+}
+
+Future<void> signDesktop({
+  required String directory,
+  required String tag,
+  required String publicKey,
+  required int sequence,
+  required String notes,
+  required SimpleKeyPair key,
+}) async {
+  if (sequence < 1) {
+    throw const FormatException('Expected a positive release sequence');
+  }
+  if (!RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]{0,8})?$')
+      .hasMatch(tag)) {
+    throw const FormatException('Expected a stable or beta Getman release tag');
   }
   final version = tag.substring(1);
-  final secret = await stdin.transform(utf8.decoder).join();
-  final key = await Ed25519().newKeyPairFromSeed(base64Decode(secret.trim()));
+  final channel = version.contains('-beta.') ? 'beta' : 'stable';
   final public = await key.extractPublicKey();
   if (base64Encode(public.bytes) != publicKey) {
     throw const FormatException('Unexpected release signer');
@@ -28,18 +69,30 @@ Future<void> main(List<String> args) async {
         FileSystemEntityType.file) {
       throw const FormatException('Missing regular installer');
     }
+    if (file.lengthSync() == 0) {
+      throw const FormatException('Empty installer');
+    }
     final release = Release(
       app: 'getman',
-      channel: 'stable',
+      channel: channel,
       target: entry.key,
       version: version,
-      installer: await Artifact.fromFile(file, differential: true),
-    );
+      sequence: sequence,
+      notes: notes.trim(),
+      installer: await Artifact.fromFile(file, fastCdc: true),
+    ).fitForPublication();
     final signed = await release.sign(key);
     await Release.verify(signed, public);
-    manifests['$directory/stable-${entry.key}.json'] = signed;
+    manifests['$directory/$channel-${entry.key}.json'] = signed;
+  }
+  for (final path in manifests.keys) {
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw const FileSystemException('Manifest already exists');
+    }
   }
   for (final entry in manifests.entries) {
-    await File(entry.key).writeAsString(entry.value, flush: true);
+    final output = await File(entry.key).create(exclusive: true);
+    await output.writeAsString(entry.value, flush: true);
   }
 }

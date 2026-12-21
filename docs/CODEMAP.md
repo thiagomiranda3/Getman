@@ -212,11 +212,11 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 
 | Path | Purpose |
 |---|---|
-| `lib/features/updates/data/datasources` | `github_release_data_source.dart` (fetch latest release + platform asset). |
+| `lib/features/updates/data/datasources` | `github_release_data_source.dart` (compatibility), `desktop_update_io.dart` (signed installers), `portable_profile_io.dart` (launcher profile). |
 | `lib/features/updates/data/repositories` | `update_repository_impl.dart` (fetch failure → `null`). |
 | `lib/features/updates/domain/entities` | `release_info.dart` (`ReleaseInfo` + `UpdatePlatform`). |
-| `lib/features/updates/domain/repositories` | `update_repository.dart` (abstract). |
-| `lib/features/updates/presentation` | Web-safety gate + logic: `update_gate.dart` (conditional export), `update_gate_io.dart`, `update_gate_stub.dart`, `update_decision.dart`, `update_controller.dart`, `update_phase.dart`. |
+| `lib/features/updates/domain/repositories` | `update_repository.dart` and `signed_update_session.dart`. |
+| `lib/features/updates/presentation` | Web-safety gate + logic: `update_gate.dart` (conditional export), `update_gate_io.dart`, `signed_update_gate_io.dart`, `update_gate_stub.dart`, `update_decision.dart`, `update_controller.dart`, `update_phase.dart`. |
 | `lib/features/updates/presentation/widgets` | `update_dialog.dart`, `update_download_dialog.dart` (blocking in-app download progress), `update_settings_section.dart`. |
 
 ---
@@ -433,6 +433,8 @@ features; follow them to trace an end-to-end behavior.
 3. `lib/features/updates/presentation/update_decision.dart` — `isNewerVersion` + `shouldPromptForUpdate`.
 4. `lib/features/updates/presentation/update_controller.dart` — drives dialog state (a `ChangeNotifier`).
 5. `lib/features/updates/presentation/widgets/update_dialog.dart` — Update now / Skip this version / Later (UPDATE NOW: macOS opens the browser; Windows/Linux confirm, download in-app, launch the installer, and quit).
+
+[Signed Windows and Linux builds](architecture/settings-history-updates.md#signed-windows-and-linux-updates) use `SignedUpdateGate` and `DesktopUpdate` instead of the compatibility source. `desktop_config.dart` sets the public build inputs and `sign_desktop.dart` publishes the manifest pair for the installed channel. `verify_assets.py` reads back all public release assets. `install_candidate.py` exercises the native installer handoff on disposable runners. [Portable builds](architecture/settings-history-updates.md#offline-portable-getman) enter through `GetmanLauncher` with a private profile and use offline staging.
 
 On macOS, `tool/update_pilot/distribution.py` prepares an opt-in Sparkle build with a pinned public key and a signed HTTPS appcast. The native gate handles both manual and startup checks. Default builds retain the browser flow.
 

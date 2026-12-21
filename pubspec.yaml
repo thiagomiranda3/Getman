@@ -1,7 +1,7 @@
 name: getman
 description: "A fast and nice http program"
 publish_to: 'none'
-version: 1.14.0+4
+version: 1.16.0+6
 
 environment:
   sdk: ^3.14.0
@@ -21,7 +21,7 @@ dependencies:
   flutter_bloc: ^9.1.4
   flutter_localizations:
     sdk: flutter
-  flutter_update_kit: 0.3.0-dev.3
+  flutter_update_kit: 0.3.0-dev.4
   get_it: ^9.3.0
   getman_quickjs:
     path: packages/getman_quickjs
@@ -32,6 +32,7 @@ dependencies:
   hive_ce: ^2.25.0
   hive_ce_flutter: ^2.6.2
   hooks: ^2.2.0
+  http: ^1.6.0
   intl: ^0.20.3
   media_kit: ^1.2.6
   media_kit_libs_video: ^1.0.7
@@ -43,6 +44,7 @@ dependencies:
       ref: 16ea5564266ae7e6a53df62c6cff4ba69e9288d9
       path: media_kit_video
   package_info_plus: ^10.2.2
+  path: ^1.9.1
   path_provider: ^2.1.6
   pdfx: ^2.11.1
   provider: ^6.1.6

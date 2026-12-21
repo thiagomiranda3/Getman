@@ -71,7 +71,7 @@ queued writes, so they never snapshot the intermediate delete-before-add state.
 
 ## Auto-update (GitHub-release)
 
-On startup, when `checkForUpdatesOnStartup` is enabled, `GithubReleaseDataSource`
+In compatibility builds, when `checkForUpdatesOnStartup` is enabled, `GithubReleaseDataSource`
 queries the GitHub REST API. On failure, `GithubPublicRelease` reads the public
 `releases/latest` redirect, checks the platform asset with HEAD and extracts
 the matching notes from the tagged CHANGELOG.md. If both sources fail, the
@@ -137,22 +137,170 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 
 `checkForUpdatesOnStartup` at `HiveField(25)` (default `true`) and `skippedUpdateVersion` at `HiveField(26)` (nullable; set when the user picks "Skip this version" — never cleared, so a still-newer release re-prompts because `shouldPromptForUpdate` suppresses only the exact skipped version). See docs/architecture/persistence-hive.md for the full field ledger.
 
-### Signed desktop installer metadata
+### Signed Windows and Linux updates
 
-On protected stable release tags, `.github/workflows/release.yml` can run
-`tool/update_pilot/sign_desktop.dart` after gathering the existing Windows
-and Linux artifacts. This is disabled unless the repository variable
-`GETMAN_SIGN_DESKTOP_UPDATES` is exactly `true`. Set the corresponding
-`GETMAN_UPDATE_PUBLIC_KEY` variable and private `GETMAN_UPDATE_SIGNING_SEED`
-secret only in a trusted release environment. Keep the appcast key separate.
-The publisher checks the public key and both signatures before adding
-`stable-windows-x64.json` and `stable-linux-x64.json` to the release.
-Each signed manifest includes SHA-256 digests of the installer and each
-2 MiB block. The ordinary Windows and Linux UI still uses updat.
+The stable and numbered beta x64 workflows require Ed25519 signatures for
+both Windows and Linux. The first trusted installation must include the
+public key. Earlier versions cannot authenticate the initial transition.
+The default macOS browser flow and optional Sparkle distribution remain
+separate. Never reuse installer keys for portable bundles or Sparkle.
+
+1. `tool/update_pilot/release_policy.py` classifies version labels before
+   building. Stable releases require a tag such as `v1.15.0` on a commit
+   reachable from `origin/master`. The repository variable
+   `GETMAN_UPDATE_PUBLIC_KEY` must match the reviewed public key in source.
+   The workflow derives `GETMAN_SIGN_DESKTOP_UPDATES` directly. It never
+   defaults a stable build to the compatibility updater. Prerelease tags
+   are explicitly published as prereleases.
+2. Run `release.yml` manually with a stable label to rehearse. The binaries
+   contain only public inputs. The `desktop-rehearsal` job generates an
+   ephemeral signing key in memory, verifies both manifests and checks the
+   exact installer bytes. It never publishes or uploads rehearsal signatures.
+3. Review the target commit, release workflow and dependencies before
+   pushing a tag. Creating the version tag authorizes publication. Two
+   active tag rulesets cover `refs/tags/v*.*.*`. Only the repository
+   owner can create one. A separate rule blocks changes and deletion
+   without a bypass. These rules also cover older matching tags.
+   The `desktop-signing` environment accepts only matching tags and has
+   no required reviewer. Never tag an older revision that predates these
+   safeguards. A tag runs the workflow stored at its own commit.
+
+   Before any build, `release_ci.py` checks the protected tag, original
+   actor, rerun actor, repository, checkout and ancestry. It requires
+   successful `push` runs on `master` for that same commit in `ci.yml`
+   and `scripting-native.yml`, including all seven required jobs. Results
+   from PRs, forks or another SHA cannot satisfy the check. Manual runs
+   from `master` exercise this CI lookup with no publishing privileges.
+   Other branch rehearsals skip the lookup and use disposable keys.
+
+   The check waits up to 45 minutes for missing or pending CI. If a run
+   failed for a transient reason, rerun that exact master check and then
+   rerun the failed release as the owner. If a code change is needed, merge
+   it and choose a new version. Never move a published tag. When renaming
+   required jobs or transferring ownership, update the checks and tag
+   rules before creating another release.
+4. Only the signing step receives the environment secret
+   `GETMAN_UPDATE_SIGNING_SEED` (canonical base64 of a 32-byte seed).
+   The read-only job compiles the locked signer before supplying the seed
+   on stdin. The separate publication job verifies SHA-256 checksums, the
+   tag target and exact asset names. Only that job has `contents: write`.
+   A failed CI check or missing signature blocks the stable release.
+5. A separate read-only job verifies the tag commit, draft and prerelease
+   flags and the exact public asset list. It downloads all expected files
+   and compares each SHA-256 digest with the CI artifact. If this job fails,
+   the release may already be visible. Inspect it before retrying or
+   withdrawing it. This job never edits or deletes releases.
+
+Tags such as `v1.15.0-beta.2` require the same owner, CI and ancestry checks.
+The beta builds embed the full version in `GETMAN_UPDATE_BETA` because native
+version APIs can omit the suffix. They use `beta-{target}.json` and a separate
+`updates/beta/{target}` directory. Changing channels requires an explicit
+installation. Other preview labels retain the compatibility flow and are
+published only as prereleases.
+
+The download dialog uses assembled bytes for progress and response body bytes
+for average speed. Remaining time assumes all remaining bytes need a download.
+Savings are shown only after verification and include cache reuse. The UI
+maps verification, connection, disk, write and lock errors to localized
+messages without showing paths, exceptions or URLs.
+
+For recovery, retain a protected copy of the original seed outside the
+repository. Restore it only into the protected environment after checking
+its rules and the matching public key. Never paste it into tickets, logs,
+workflow inputs, command arguments, repository variables or build defines.
+For a planned key change ship a trusted transition build first. If compromise
+is suspected, freeze signing, revoke access, and deliver new trust through
+an independently verified installation. Simply changing the repository
+variable cannot rotate trust in installed clients.
+
+`tool/update_pilot/desktop_config.dart` emits only public Flutter defines.
+The optional `GETMAN_UPDATE_WINDOWS_CERTIFICATE` pins a 40-digit hex
+Authenticode thumbprint. Enable it only after adding native signing between
+Inno Setup and the certificate check. Both the workflow and the client
+reject a mismatch. Without a certificate pin the signed manifest still
+authenticates installer bytes. Windows elevation remains under OS control.
+
+The workflow stamps the tag version and uses `GITHUB_RUN_ID` as the minimum
+sequence for the build and the publication sequence for both manifests.
+Always use a fresh, higher run ID for a new release. Never change published
+bytes under an existing sequence. `sign_desktop.dart` checks the public key,
+signs the changelog and the two final installers with FastCDC block maps
+bounded to the manifest limit, then verifies both before publication.
+The stable artifacts for version X.Y.Z follow these names.
+
+| Signed manifest | Installer |
+| --- | --- |
+| `stable-windows-x64.json` | `getman-X.Y.Z-windows-x64-setup.exe` |
+| `stable-linux-x64.json` | `getman-vX.Y.Z-linux-x86_64.AppImage` |
+
+`DesktopUpdate` binds the ABI, GitHub repository, channel, application ID,
+asset names and public key locally. The `SignedUpdateGate` owns the signed
+session exclusively. Failures never fall through to unsigned discovery.
+Startup preferences, one delayed retry, manual checks and version skips
+apply. A required release suppresses Skip while preserving explicit consent.
+The app stores verified downloads in application support under
+`updates/stable/<target>`, with exclusive ownership, 64 MiB reserve and
+128 MiB cache. Linux needs a writable installed AppImage and uses its bytes
+for differential reuse. After download, `ExitFlushGuard.beforeUpdate` drains
+tabs, collections, workspace and storage. The kit rechecks eligibility and
+the exact approved release before launch. On failure the app stays open.
+
+Run `fvm flutter test test/features/updates` for publisher-to-client fixtures,
+tampering, revocation after staging, consent, progress and storage failures.
+Use a disposable installation for actual native installation tests.
+
+### Offline portable Getman
+
+This separate Windows/Linux x64 build uses the kit's compiled launcher.
+It disables the in-app updater. It must run from a trusted, user-writable
+installation outside shared folders. It uses its own Hive profile. External
+workspace mirrors and other files outside that profile are **not** reverted.
+
+1. On the target OS run `python3 tool/update_pilot/portable.py 1.14.0 OUT`
+   with a fresh output path, FVM, and the normal desktop build prerequisites.
+   This builds Getman with `GETMAN_PORTABLE=true` and compiles the launcher
+   from the locked kit package.
+2. On Windows sign `GetmanLauncher.exe` and `versions/1.14.0/getman.exe`
+   with the trusted certificate and set `GETMAN_UPDATE_WINDOWS_CERTIFICATE`.
+3. Pipe the portable signing seed as base64 from a secure provider to
+   `fvm dart run tool/update_pilot/seal_portable.dart OUT 1.14.0 PUBLIC_KEY`.
+   Use the corresponding base64 public key in the command. Distribute the
+   complete sealed tree via a trusted channel, preserving file modes and
+   the empty `data/original` directory. Launch `GetmanLauncher[.exe]`.
+4. For an upgrade, prepare and seal a separate tree with a higher version
+   and the same trust settings. Stop Getman. From the installed directory run
+   `./GetmanLauncher --stage /outside/versions/1.15.0 1.15.0 SIGNATURE`
+   (Windows uses `.\GetmanLauncher.exe`). Use the new `signature` value,
+   keeping the installed launcher, `portable.json` and data in place.
+5. Start the installed launcher. The supervisor verifies the staged tree and
+   tries it with a private snapshot. Getman reports readiness after unlocking,
+   loading collections and the active tab, and rendering the editor. Unlock
+   within 45 seconds. A failed startup or early crash can select the previous
+   installation with its original profile. A successful trial has a ten-second
+   probation or a clean exit. For recovery errors preserve the entire tree,
+   including journal and profile snapshots, before attempting repair.
+
+### Native update rehearsal
+
+Dispatch `release.yml` manually with label `v1.15.0` to install the actual
+candidate on disposable hosted Windows and Linux runners. Each job checks
+the SHA-256 of the public 1.14.0 installer against a pinned digest, then
+uses a disposable key, a local signed feed and the kit's native handoff.
+Windows runs Inno Setup silently over the first installation and compares
+the installed bundle. Linux checks the replaced AppImage and extracted
+AOT image. This does not test consent dialogs or production credentials.
+
+Dispatch `scripting-native.yml` with `desktop_updates=true` on a trusted
+branch. Windows and Linux build the previous portable integration from
+`96e48575` and the current candidate independently. The smoke test requires
+distinct AOT images, rejects a mismatched signature and checks the new
+payload, profile snapshot, Hive data and confirmation from the actual editor.
+The hosted Windows runner trusts only the disposable public certificate
+after deleting its private key and removes the certificate after the test.
 
 ### Opt-in Sparkle distribution (macOS)
 
-Getman pins flutter_update_kit 0.3.0-dev.3 from pub.dev in pubspec.yaml.
+Getman pins flutter_update_kit 0.3.0-dev.4 from pub.dev in pubspec.yaml.
 The lockfile records the archive digest. The package includes the SwiftPM plugin. The regular release still uses the browser.
 To prepare a **separate** build from the committed source on a distribution
 Mac, run the following with the public key of the appcast signer.

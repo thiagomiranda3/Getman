@@ -125,7 +125,7 @@ your local time. Your requests stay open when you switch.
 |-------------|----------------------------------------------------------------------------------------------------|
 | macOS 12+ (Apple Silicon) | `getman-vX.Y.Z-macos-arm64.dmg` |
 | macOS 12+ (Intel) | `getman-vX.Y.Z-macos-x86_64.dmg` |
-| Windows     | `getman-vX.Y.Z-windows-x64-setup.exe` — run the Inno Setup installer                               |
+| Windows     | `getman-X.Y.Z-windows-x64-setup.exe` — run the Inno Setup installer                               |
 | Linux (x64) | `getman-vX.Y.Z-linux-x86_64.AppImage` — `chmod +x getman-*.AppImage && ./getman-*.AppImage`        |
 | Web         | [Open the live demo](https://thiagomiranda3.github.io/Getman/) (CORS applies — see note below)     |
 
@@ -137,10 +137,15 @@ into `/Applications`. If your Intel Mac runs an older universal build,
 download the Intel DMG manually once. Older updaters always request the
 `arm64` filename.
 
-The first time you open the macOS or Windows build you'll see an
-"unidentified developer" / SmartScreen warning — the releases aren't
-code-signed yet. On macOS: right-click the app → Open, then confirm. On
-Windows: click "More info" → "Run anyway".
+Windows and Linux x64 builds from 1.15.0 verify the publisher's Ed25519
+signature and installer bytes on later updates. Start from a trusted copy.
+Stable builds stay on stable releases. To use the separate beta feed, install
+a numbered beta explicitly. To leave it, install a newer stable build from
+Releases. Keep a Linux AppImage in a writable directory.
+
+Windows and macOS may warn about an unverified publisher. If that happens,
+cancel and check the source of the download. The in-app verification cannot
+establish the identity of the first installer.
 
 ## Keyboard shortcuts
 
