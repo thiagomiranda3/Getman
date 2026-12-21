@@ -9,6 +9,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
+import 'package:getman/core/ui/widgets/settings_section.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -119,7 +120,6 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    final theme = Theme.of(context);
 
     return BlocBuilder<SettingsBloc, SettingsState>(
       buildWhen: (p, n) =>
@@ -139,27 +139,15 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.verified_user_outlined, size: layout.iconSize),
-                  SizedBox(width: layout.tabSpacing),
-                  Text(
-                    context.l10n.clientCert,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeNormal,
-                      fontWeight: context.appTypography.titleWeight,
-                    ),
-                  ),
-                ],
+              SettingsSectionHeading(
+                Icons.verified_user_outlined,
+                context.l10n.clientCert,
               ),
               SizedBox(height: layout.tabSpacing),
               if (kIsWeb)
                 Text(
                   context.l10n.nativeOnly,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
+                  style: settingsDescriptionStyle(context),
                 )
               else ...[
                 for (final identity in state.settings.clientCertificates)
@@ -172,17 +160,18 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                       onPressed: () => _remove(identity),
                     ),
                   ),
-                Text(context.l10n.editorCertScope),
+                Text(
+                  context.l10n.editorCertScope,
+                  style: settingsDescriptionStyle(context),
+                ),
+                SizedBox(height: layout.tabSpacing),
                 Text(
                   certPath == null
                       ? context.l10n.noCert
                       : context.l10n.certFile(_fileName(certPath)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
-                  ),
+                  style: settingsDescriptionStyle(context),
                 ),
                 Text(
                   keyPath == null
@@ -190,10 +179,7 @@ class _ClientCertificateTileState extends State<ClientCertificateTile> {
                       : context.l10n.keyFile(_fileName(keyPath)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
-                  ),
+                  style: settingsDescriptionStyle(context),
                 ),
                 SizedBox(height: layout.tabSpacing),
                 TextField(

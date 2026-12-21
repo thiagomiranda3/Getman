@@ -9,6 +9,16 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/l10n/l10n.dart';
 
+/// An action can fire again during the closing animation, or after a
+/// keyboard submission. Never pop the underlying page or repeat the action.
+bool dismissCurrentDialog(BuildContext context) {
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
+    return false;
+  }
+  Navigator.of(context).pop();
+  return true;
+}
+
 /// Renders its children as either an [AlertDialog] or a full-screen [Scaffold]
 /// page based on `BuildContext.isDialogFullscreen`.
 ///
@@ -96,7 +106,9 @@ class ResponsiveDialogScaffold extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      // Scene and glass scaffolds are translucent by design. A dialog
+      // covers its parent route even when a desktop window shrinks.
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),

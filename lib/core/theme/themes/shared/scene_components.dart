@@ -29,6 +29,7 @@ AppDecoration sceneDecoration(
   required bool reduceEffects,
 }) => AppDecoration(
   useTabBarTheme: true,
+  hasIllustratedBackground: true,
   wrapInteractive: ({required child, onTap, scaleDown}) => SubtlePress(
     onTap: onTap,
     scaleDown: scaleDown,
@@ -179,7 +180,7 @@ AppComponents sceneComponents(
         clipBehavior: Clip.hardEdge,
         decoration: context.appDecoration.panelBox(
           context,
-          color: theme.cardColor.withValues(alpha: raised ? 1 : .65),
+          color: theme.cardColor.withValues(alpha: raised ? 1 : .84),
           borderWidth: accent ? layout.borderThick : layout.borderThin,
         ),
         child: Column(

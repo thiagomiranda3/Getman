@@ -63,13 +63,12 @@ class ConfirmDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => dismissCurrentDialog(context),
           child: Text(cancelLabel ?? context.l10n.cancel),
         ),
         TextButton(
           onPressed: () {
-            Navigator.pop(context);
-            onConfirm();
+            if (dismissCurrentDialog(context)) onConfirm();
           },
           style: destructive
               ? TextButton.styleFrom(foregroundColor: colorScheme.error)

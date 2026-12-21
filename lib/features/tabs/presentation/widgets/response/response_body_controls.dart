@@ -308,8 +308,11 @@ class ResponseBodyControls extends StatelessWidget {
         CompareTarget(
           id: entry.id,
           source: CompareTargetSource.history,
-          label: '${entry.method} ${entry.url} · ${entry.statusCode}',
-          subtitle: '${entry.durationMs ?? 0} ms',
+          label: '${entry.method} ${entry.url}',
+          subtitle: [
+            '${entry.durationMs ?? 0} ms',
+            if (entry.sentAt case final sentAt?) _hhmm(sentAt.toLocal()),
+          ].join(' · '),
           response: response,
         ),
       );
@@ -324,17 +327,22 @@ class ResponseBodyControls extends StatelessWidget {
     BuildContext context,
     HttpRequestTabEntity tab,
   ) {
-    final current = tab.response;
+    if (tab.responseHistory.isEmpty) return const [];
+    // Match the timeline selection by ID. Two sends can have identical
+    // bodies, headers and timings and still be distinct comparisons.
+    final currentId = tab.viewedHistoryEntryId ?? tab.responseHistory.first.id;
     final out = <CompareTarget>[];
-    for (final entry in tab.responseHistory) {
+    for (final (index, entry) in tab.responseHistory.indexed) {
+      if (entry.id == currentId) continue;
       final r = entry.response;
-      if (r == current) continue;
       if (isResponseBodyPlaceholder(r.body)) continue;
       out.add(
         CompareTarget(
           id: entry.id,
           source: CompareTargetSource.timeline,
-          label: context.l10n.responseStatus(r.statusCode),
+          label: index == 0
+              ? context.l10n.latest
+              : context.l10n.historyIndex(index + 1),
           subtitle:
               '${r.durationMs} ms · '
               '${_hhmm(DateTime.fromMillisecondsSinceEpoch(entry.capturedAt))}',
@@ -355,8 +363,8 @@ class ResponseBodyControls extends StatelessWidget {
     final timeline = _timelineTargets(context, tab);
     if (examples.isEmpty && history.isEmpty && timeline.isEmpty) return;
 
-    final target = await showDialog<CompareTarget>(
-      context: context,
+    final target = await showResponsiveDialog<CompareTarget>(
+      context,
       builder: (_) => CompareTargetPicker(
         examples: examples,
         history: history,

@@ -69,6 +69,10 @@ Widget _identityFrost(
   BorderRadius? borderRadius,
 }) => child;
 
+/// A menu card or the contents of one native popup entry.
+typedef MenuSurface = Widget Function(Widget child, {bool item});
+typedef ResponseArt = Widget Function(BuildContext context, Size available);
+
 class AppDecoration extends ThemeExtension<AppDecoration> {
   const new({
     required this.panelBox,
@@ -78,8 +82,11 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
     this.frost = _identityFrost,
     this.brandedTabIndicator,
     this.useTabBarTheme = false,
+    this.hasIllustratedBackground = false,
     this.dialogSurface,
     this.navigationSurface,
+    this.menuSurface,
+    this.responseArt,
   });
   final PanelBoxBuilder panelBox;
   final TabShapeBuilder tabShape;
@@ -92,6 +99,9 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
 
   /// Use the theme’s tab indicator and ink together for neutral navigation.
   final bool useTabBarTheme;
+
+  /// Add a reading surface behind bare labels that overlap artwork.
+  final bool hasIllustratedBackground;
 
   /// Optional override for `BrandedTabBar`'s selected-tab indicator. When null
   /// (e.g. Brutalist) BrandedTabBar keeps its signature solid filled
@@ -107,6 +117,11 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
   /// else leaves it null and keeps the standard `AlertDialog`.
   final DialogSurfaceBuilder? dialogSurface;
   final NavigationSurfaceBuilder? navigationSurface;
+  final MenuSurface? menuSurface;
+  final ResponseArt? responseArt;
+
+  Widget menu(Widget child, {bool item = false}) =>
+      menuSurface?.call(child, item: item) ?? child;
 
   @override
   AppDecoration copyWith({
@@ -118,8 +133,11 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
     Decoration Function(BuildContext context, {bool topBorder})?
     brandedTabIndicator,
     bool? useTabBarTheme,
+    bool? hasIllustratedBackground,
     DialogSurfaceBuilder? dialogSurface,
     NavigationSurfaceBuilder? navigationSurface,
+    MenuSurface? menuSurface,
+    ResponseArt? responseArt,
   }) {
     return AppDecoration(
       panelBox: panelBox ?? this.panelBox,
@@ -129,8 +147,12 @@ class AppDecoration extends ThemeExtension<AppDecoration> {
       frost: frost ?? this.frost,
       brandedTabIndicator: brandedTabIndicator ?? this.brandedTabIndicator,
       useTabBarTheme: useTabBarTheme ?? this.useTabBarTheme,
+      hasIllustratedBackground:
+          hasIllustratedBackground ?? this.hasIllustratedBackground,
       dialogSurface: dialogSurface ?? this.dialogSurface,
       navigationSurface: navigationSurface ?? this.navigationSurface,
+      menuSurface: menuSurface ?? this.menuSurface,
+      responseArt: responseArt ?? this.responseArt,
     );
   }
 

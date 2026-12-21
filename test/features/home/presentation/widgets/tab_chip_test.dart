@@ -136,10 +136,37 @@ void main() {
     await tester.pumpWidget(_host(bloc));
 
     expect(find.text('NO TABS'), findsOneWidget);
-    // With no tabs the chip is inert — tapping must not open the sheet.
+    // Before LoadTabs there are no panels to switch to (tabs-and-panels.md).
     await tester.tap(find.byType(TabChip));
     await tester.pumpAndSettle();
     expect(find.byType(TabSwitcherSheet), findsNothing);
+  });
+
+  testWidgets('empty panels can still switch back to another panel', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    final empty = _panel('p2', 'Sandbox', [
+      't2',
+    ]).copyWith(tabs: const [], activeTabId: '');
+    when(() => bloc.state).thenReturn(
+      TabsState(
+        panels: [
+          _panel('p1', 'Work', ['t1']),
+          empty,
+        ],
+        activePanelId: 'p2',
+      ),
+    );
+    await tester.pumpWidget(_host(bloc));
+    await tester.tap(find.byType(TabChip));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabSwitcherSheet), findsOneWidget);
+    await tester.tap(find.text('Work'));
+    await tester.pump(const Duration(milliseconds: 500));
+    verify(() => bloc.add(const SetActivePanel('p1'))).called(1);
   });
 
   testWidgets('tapping the chip opens the tab switcher sheet', (tester) async {

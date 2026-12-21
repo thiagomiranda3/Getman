@@ -163,6 +163,7 @@ ThemeData brutalistTheme(
       centerTitle: false,
       // Intentional change from reference's const 18: now responsive via AppLayout.fontSizeSubtitle (18/14).
       titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.titleMedium?.fontFamily,
         fontSize: layout.fontSizeSubtitle,
         color: text,
         fontWeight: FontWeight.w900,
@@ -203,6 +204,7 @@ ThemeData brutalistTheme(
             // Intentionally responsive via AppLayout (was const 14
             // pre-refactor).
             textStyle: TextStyle(
+              fontFamily: baseTextTheme.labelLarge?.fontFamily,
               fontSize: layout.fontSizeTitle,
               fontWeight: FontWeight.w900,
               color: BrutalistPalette.textLight,
@@ -232,6 +234,7 @@ ThemeData brutalistTheme(
         ),
         // Intentionally responsive via AppLayout (was const 14 pre-refactor).
         textStyle: TextStyle(
+          fontFamily: baseTextTheme.labelLarge?.fontFamily,
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w900,
         ),
@@ -242,6 +245,7 @@ ThemeData brutalistTheme(
         foregroundColor: currentSecondary,
         // Intentionally responsive via AppLayout (was const 14 pre-refactor).
         textStyle: TextStyle(
+          fontFamily: baseTextTheme.labelLarge?.fontFamily,
           fontSize: layout.fontSizeTitle,
           fontWeight: FontWeight.w900,
         ),
@@ -288,18 +292,30 @@ ThemeData brutalistTheme(
       ),
       // Intentionally responsive via AppLayout (was const 18 pre-refactor).
       titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.titleMedium?.fontFamily,
         color: text,
         fontSize: layout.fontSizeSubtitle,
         fontWeight: FontWeight.w900,
       ),
       // Intentionally responsive via AppLayout (was const 14 pre-refactor).
-      contentTextStyle: TextStyle(color: text, fontSize: layout.fontSizeTitle),
+      contentTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodyMedium?.fontFamily,
+        color: text,
+        fontSize: layout.fontSizeTitle,
+      ),
     ),
     listTileTheme: ListTileThemeData(
       selectedTileColor: currentPrimary,
       selectedColor: BrutalistPalette.textLight,
-      titleTextStyle: TextStyle(fontWeight: FontWeight.bold, color: text),
-      subtitleTextStyle: TextStyle(color: text.withValues(alpha: 0.7)),
+      titleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodyMedium?.fontFamily,
+        fontWeight: FontWeight.bold,
+        color: text,
+      ),
+      subtitleTextStyle: TextStyle(
+        fontFamily: baseTextTheme.bodySmall?.fontFamily,
+        color: text.withValues(alpha: 0.7),
+      ),
     ),
   );
 

@@ -40,6 +40,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/core/network/request_inspection.dart';
+import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -1232,6 +1233,7 @@ void main() {
     });
 
     _drawerTests();
+    _windowTests();
 
     testWidgets('Ctrl+N opens a new tab and Ctrl+W closes it again '
         '(root Shortcuts → MainScreen Actions)', (tester) async {
@@ -1316,4 +1318,75 @@ void _drawerTests() {
       );
     },
   );
+}
+
+void _windowTests() {
+  testWidgets('sidebar search survives changes of navigation surface', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    await tester.tap(find.byKey(const ValueKey('menutab_tab_HISTORY')));
+    await _pumpBounded(tester);
+    final search = find.byKey(const ValueKey('history_search_field'));
+    await tester.enterText(search, 'items');
+    await _pumpBounded(tester);
+    for (final id in [kAxiomThemeId, kClassicThemeId]) {
+      di.sl<SettingsBloc>().add(UpdateThemeId(id));
+      await _pumpBounded(tester);
+      expect(di.sl<SettingsBloc>().state.settings.themeId, id);
+      expect(search.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(search).controller!.text, 'items');
+    }
+  });
+
+  testWidgets('sidebar changes preserve the editor and open tab search', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final url = find.byKey(const ValueKey('url_field'));
+    final editor = tester.element(url);
+    await tester.tap(find.byKey(const ValueKey('open_tabs_button')));
+    await _pumpBounded(tester);
+    final search = find.byKey(const ValueKey('open_tabs_search_field'));
+    await tester.enterText(search, 'orders');
+    await tester.pump();
+    for (final size in [_drawerSize, _desktopSize]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      expect(search.hitTestable(), findsOneWidget);
+      expect(find.text('orders'), findsOneWidget);
+      expect(tester.element(url), same(editor));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _pumpBounded(tester);
+    expect(search, findsNothing);
+    expect(url.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('opening a wide tab reveals its title and close action', (
+    tester,
+  ) async {
+    await _bootGetman(tester, window: const Size(800, 650));
+    final bloc = di.sl<TabsBloc>()..add(const AddPanel(name: 'Orders'));
+    await _pumpBounded(tester);
+    for (final path in ['catalog', 'products', 'summary', 'items']) {
+      bloc.add(
+        AddTab(
+          config: HttpRequestConfigEntity(
+            id: path,
+            url: 'https://example.org/orders/$path',
+          ),
+        ),
+      );
+      await _pumpBounded(tester, rounds: 4);
+    }
+    final target = bloc.state.tabs[1].tabId;
+    bloc.add(ActivateTab(bloc.state.tabs.first.tabId));
+    await _pumpBounded(tester);
+    bloc.add(ActivateTab(target));
+    await _pumpBounded(tester);
+    final button = find.byKey(ValueKey('tab_close_$target'));
+    expect(button.hitTestable(), findsOneWidget);
+    expect(find.byKey(ValueKey('tab_$target')).hitTestable(), findsOneWidget);
+  });
 }

@@ -127,23 +127,59 @@ void main() {
     expect(find.text('MAIN'), findsNothing);
   });
 
+  testWidgets('clicking a row activates the tab by id across panels', (
+    tester,
+  ) async {
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('open_tabs_row_t3')));
+    await tester.pumpAndSettle();
+
+    verify(() => tabs.add(const ActivateTab('t3'))).called(1);
+    // Menu closed after activation.
+    expect(find.byKey(const ValueKey('open_tabs_search_field')), findsNothing);
+  });
+
+  testWidgets('Enter opens the first matching tab and ignores empty results', (
+    tester,
+  ) async {
+    await open(tester);
+    final search = find.byKey(const ValueKey('open_tabs_search_field'));
+    await tester.enterText(search, 'missing');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(search.hitTestable(), findsOneWidget);
+    verifyNever(() => tabs.add(any()));
+    await tester.enterText(search, 'orders');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    verify(() => tabs.add(const ActivateTab('t2'))).called(1);
+    expect(search, findsNothing);
+  });
+
   testWidgets(
-    'clicking a row activates its panel then its tab (panel-relative index)',
+    'resizing the window keeps the typed query and its results reachable',
     (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1260, 800);
       await open(tester);
-
-      await tester.tap(find.byKey(const ValueKey('open_tabs_row_t3')));
-      await tester.pumpAndSettle();
-
-      verifyInOrder([
-        () => tabs.add(const SetActivePanel('p2')),
-        () => tabs.add(const SetActiveIndex(1)),
-      ]);
-      // Menu closed after activation.
+      final search = find.byKey(const ValueKey('open_tabs_search_field'));
+      await tester.enterText(search, 'orders');
+      await tester.pump();
+      tester.view.physicalSize = const Size(620, 300);
+      await tester.pump();
+      expect(search.hitTestable(), findsOneWidget);
+      expect(find.text('orders'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('open_tabs_search_field')),
-        findsNothing,
+        find.byKey(const ValueKey('open_tabs_row_t2')).hitTestable(),
+        findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('open_tabs_row_t1')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
     },
   );
 

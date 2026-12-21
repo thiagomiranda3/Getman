@@ -101,6 +101,34 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
+    testWidgets('a narrow filtered table still copies every header', (
+      tester,
+    ) async {
+      final clips = _mockClipboard(tester);
+      await _pump(
+        tester,
+        headers: const {'X-Id': 'first', 'X-Other': 'second'},
+        view: const ResponseHeadersView(tabId: _kTabId),
+      );
+      await tester.tap(find.byKey(const ValueKey('row_filter_toggle')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('row_filter_field'));
+      await tester.enterText(field, 'first');
+      await tester.pump();
+      expect(find.text('1 / 2'), findsOneWidget);
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(250, 340);
+      await tester.pump();
+      expect(tester.getSize(field).width, greaterThan(110));
+      expect(find.text('first'), findsWidgets);
+      expect(find.text('second'), findsNothing);
+      await tester.tap(find.byTooltip('COPY ALL'));
+      await tester.pump();
+      expect(clips, ['X-Id: first\nX-Other: second']);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
     testWidgets('no toolbar on the empty state', (tester) async {
       await _pump(
         tester,

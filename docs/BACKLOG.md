@@ -69,40 +69,6 @@ independent. See the [changelog](../CHANGELOG.md) for shipped features.
 
 ---
 
-## 🧭 UX, Layout & Accessibility
-
-### L13 — Compact-phone (≤500px) can't close a panel  *(tab-panels follow-up)*
-- **Files**: `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart`
-  (the panel-chip row / `_PanelChip`);
-  `lib/features/tabs/presentation/widgets/panel_close_coordinator.dart`
-  (`closePanelWithSavePrompt` already exists + works).
-- **Problem**: The tab-panels feature deliberately scoped the compact-phone
-  bottom-sheet panel UI to create / switch / rename / move only (spec §8.3) —
-  there's no ✕/close affordance, so a phone-width user can't close a panel at
-  all. Desktop/tablet close via the `PanelSelector` row ✕.
-- **Fix**: Add a close affordance to each panel chip/row in the switcher sheet
-  that calls `closePanelWithSavePrompt(context, panelId)` (the sheet's context is
-  below `MaterialApp`, so the existing coordinator works). Hide it when only one
-  panel remains.
-- **Effort**: S. **Verify**: extend `tab_switcher_sheet_test.dart` — close a
-  clean panel → `RemovePanel`; affordance absent with one panel.
-
-### L14 — Panel widgets hardcode a few layout sizes/paddings (not in `AppLayout`)  *(tab-panels follow-up)*
-- **Files**: `panel_selector.dart` (module-level `_labelMaxWidth=120`,
-  `_labelMaxWidthCompact=64`, `_menuWidth=260`, `_menuGap=4`);
-  `request_tab_chip.dart` (`_TabDragFeedback` paddings); `tab_switcher_sheet.dart`
-  (panel-chip paddings).
-- **Problem**: CLAUDE.md's "Mandatory rules" mandates no hardcoded
-  sizes/paddings in widgets (pull from `context.appLayout`). The panels pass
-  left a few literals; not `custom_lint`-caught (that rule only covers colors).
-- **Fix**: Add fields to `AppLayout` (e.g. `selectorLabelMaxWidth`,
-  `panelMenuWidth`, a chip padding) and route these through all theme builders.
-- **Effort**: S. **Verify**: analyze clean; rendering unchanged. *Note*: debatable
-  whether menu-overlay geometry belongs in the theme extension; consider lifting
-  `EnvironmentSelector`'s identical 120 label cap at the same time.
-
----
-
 ## 🪶 Lightweight & Privacy
 
 > Keep everyday work fast, offline and available without an account.

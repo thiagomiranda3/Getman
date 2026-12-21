@@ -5,7 +5,7 @@
 # Getman
 
 A fast, native HTTP client for desktop and the web — built with Flutter,
-with 18 visual themes and light, dark and compact modes.
+with 19 visual themes and light, dark and compact modes.
 
 **Live demo:** https://thiagomiranda3.github.io/Getman/
 **Download:** [latest release for macOS, Windows, Linux](https://github.com/thiagomiranda3/Getman/releases/latest)
@@ -107,10 +107,10 @@ your local time. Your requests stay open when you switch.
 - **Cancel in-flight requests.** Long-running call? Hit cancel — the Dio
   client is torn down cleanly and no stale response arrives five minutes
   later.
-- **18 visual themes.** Switch live between Classic, Brutalist, Editorial,
+- **19 visual themes.** Switch live between Classic, Brutalist, Editorial,
   Arcane Quest, Dracula, Liquid Glass, Auris, Matrix, Outrun, Sakura,
-  Pixel Quest, Interstellar, Pip-Boy, Windows 95, VHS, Ocean, Lofi and
-  Circuit Board. Each supports light, dark and compact modes.
+  Pixel Quest, Interstellar, Pip-Boy, Windows 95, VHS, Ocean, Lofi,
+  Circuit Board and Axiom 3D. Each supports light, dark and compact modes.
 - **Auto-update (desktop).** Checks GitHub for a newer release on startup and
   offers to update; toggle it off in Settings.
 - **Keyboard-driven.** Send, save, beautify, open/close/switch tabs, manage

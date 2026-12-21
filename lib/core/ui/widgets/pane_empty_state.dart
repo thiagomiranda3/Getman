@@ -8,6 +8,7 @@ class PaneEmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     this.hint,
+    this.art,
     this.footer,
     super.key,
   });
@@ -15,49 +16,89 @@ class PaneEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? hint;
+  final ResponseArt? art;
   final Widget? footer;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: _content);
+
+  Widget _content(BuildContext context, BoxConstraints bounds) {
     final layout = context.appLayout;
+    // Keep the message visible in shallow split panes.
+    final showArt =
+        bounds.maxHeight >=
+        layout.controlHeight * 2 +
+            layout.sectionSpacing +
+            layout.pagePadding * 2;
     final colors = Theme.of(context).colorScheme;
     final typography = context.appTypography;
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: layout.pagePadding,
+        vertical: showArt ? layout.pagePadding : layout.tabSpacing,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showArt) ...[
+            ExcludeSemantics(
+              child:
+                  art?.call(
+                    context,
+                    Size(
+                      bounds.maxWidth - layout.pagePadding * 2,
+                      bounds.maxHeight -
+                          layout.pagePadding * 2 -
+                          layout.sectionSpacing -
+                          layout.controlHeight * 3,
+                    ),
+                  ) ??
+                  _EmptyIllustration(icon: icon),
+            ),
+            SizedBox(height: layout.sectionSpacing),
+          ],
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: layout.fontSizeTitle,
+              fontWeight: typography.displayWeight,
+              color: colors.onSurface,
+            ),
+          ),
+          if (hint case final message?) ...[
+            SizedBox(height: layout.tabSpacing),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: layout.fontSizeNormal,
+                fontWeight: typography.bodyWeight,
+                color: colors.onSurface.withValues(alpha: .8),
+              ),
+            ),
+          ],
+          if (footer case final child?) ...[
+            SizedBox(height: layout.controlSpacing),
+            child,
+          ],
+        ],
+      ),
+    );
     return Center(
       child: SingleChildScrollView(
         primary: false,
-        padding: EdgeInsets.all(layout.pagePadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ExcludeSemantics(child: _EmptyIllustration(icon: icon)),
-            SizedBox(height: layout.sectionSpacing),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeTitle,
-                fontWeight: typography.displayWeight,
-                color: colors.onSurface,
-              ),
-            ),
-            if (hint case final message?) ...[
-              SizedBox(height: layout.tabSpacing),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: typography.bodyWeight,
-                  color: colors.onSurface.withValues(alpha: .8),
+        child: art == null && context.appDecoration.hasIllustratedBackground
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(
+                    context.appShape.panelRadius,
+                  ),
                 ),
-              ),
-            ],
-            if (footer case final child?) ...[
-              SizedBox(height: layout.controlSpacing),
-              child,
-            ],
-          ],
-        ),
+                child: content,
+              )
+            : content,
       ),
     );
   }

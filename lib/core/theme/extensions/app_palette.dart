@@ -4,6 +4,8 @@
 // picks black or white for the higher-WCAG-contrast text on a colored chip.
 import 'package:getman/core/ui/material.dart';
 
+typedef StatusColors = ({Color success, Color warning, Color error});
+
 class AppPalette extends ThemeExtension<AppPalette> {
   const new({
     required this.methodColors,
@@ -24,12 +26,14 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.diffAddedForeground,
     required this.diffRemovedBackground,
     required this.diffRemovedForeground,
+    this.statusTextColors,
   });
   final Map<String, Color> methodColors;
   final Color methodFallback;
   final Color statusSuccess;
   final Color statusWarning;
   final Color statusError;
+  final StatusColors? statusTextColors;
   final Color statusAccentSuccess;
   final Color statusAccentWarning;
   final Color statusAccentError;
@@ -66,23 +70,26 @@ class AppPalette extends ThemeExtension<AppPalette> {
   Color methodColor(String method) =>
       methodColors[method.toUpperCase()] ?? methodFallback;
 
-  Color statusColor(int code) {
-    // < 100 is not a real HTTP status: 0 is the transport-failure sentinel
-    // (a NetworkFailure with no response — see tabs_repository_impl), which
-    // must read as an error, not fall into the 1xx/3xx warning bucket.
-    if (code < 100) return statusError;
-    if (code >= 200 && code < 300) return statusSuccess;
-    if (code >= 400) return statusError;
-    return statusWarning;
-  }
+  // Codes below 100 include the transport failure sentinel (0).
+  Color _status(int code, StatusColors colors) => switch (code) {
+    < 100 || >= 400 => colors.error,
+    >= 200 && < 300 => colors.success,
+    _ => colors.warning,
+  };
 
-  Color statusAccent(int code) {
-    // Mirrors statusColor: < 100 (transport-failure sentinel 0) → error.
-    if (code < 100) return statusAccentError;
-    if (code >= 200 && code < 300) return statusAccentSuccess;
-    if (code >= 400) return statusAccentError;
-    return statusAccentWarning;
-  }
+  StatusColors get _fills =>
+      (success: statusSuccess, warning: statusWarning, error: statusError);
+
+  Color statusColor(int code) => _status(code, _fills);
+
+  /// Plain text on a panel. Badge fills retain their original colors.
+  Color statusText(int code) => _status(code, statusTextColors ?? _fills);
+
+  Color statusAccent(int code) => _status(code, (
+    success: statusAccentSuccess,
+    warning: statusAccentWarning,
+    error: statusAccentError,
+  ));
 
   /// Non-text focus indicators need contrast against the actual panel.
   /// Light accents (e.g. yellow on white) fall back to the surface ink.
@@ -115,6 +122,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? statusSuccess,
     Color? statusWarning,
     Color? statusError,
+    StatusColors? statusTextColors,
     Color? statusAccentSuccess,
     Color? statusAccentWarning,
     Color? statusAccentError,
@@ -135,6 +143,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       statusSuccess: statusSuccess ?? this.statusSuccess,
       statusWarning: statusWarning ?? this.statusWarning,
       statusError: statusError ?? this.statusError,
+      statusTextColors: statusTextColors ?? this.statusTextColors,
       statusAccentSuccess: statusAccentSuccess ?? this.statusAccentSuccess,
       statusAccentWarning: statusAccentWarning ?? this.statusAccentWarning,
       statusAccentError: statusAccentError ?? this.statusAccentError,
@@ -163,6 +172,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
       statusSuccess: Color.lerp(statusSuccess, other.statusSuccess, t)!,
       statusWarning: Color.lerp(statusWarning, other.statusWarning, t)!,
       statusError: Color.lerp(statusError, other.statusError, t)!,
+      statusTextColors: (
+        success: Color.lerp(statusText(200), other.statusText(200), t)!,
+        warning: Color.lerp(statusText(300), other.statusText(300), t)!,
+        error: Color.lerp(statusText(400), other.statusText(400), t)!,
+      ),
       statusAccentSuccess: Color.lerp(
         statusAccentSuccess,
         other.statusAccentSuccess,

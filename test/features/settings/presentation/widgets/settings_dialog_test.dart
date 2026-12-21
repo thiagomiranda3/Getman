@@ -14,6 +14,7 @@ import 'package:getman/features/settings/presentation/widgets/settings_dialog.da
 import 'package:getman/features/updates/domain/entities/release_info.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
@@ -56,6 +57,8 @@ Future<void> _open(
   SettingsTab initialTab = SettingsTab.general,
   CookieStore? cookieStore,
   ThemeData? theme,
+  Locale locale = const Locale('en'),
+  TextScaler textScaler = TextScaler.noScaling,
 }) async {
   final controller = _controller();
   addTearDown(controller.dispose);
@@ -63,6 +66,13 @@ Future<void> _open(
     value: controller,
     child: MaterialApp(
       theme: theme ?? brutalistTheme(Brightness.light),
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+        child: child!,
+      ),
       home: BlocProvider.value(
         value: bloc,
         child: Scaffold(
@@ -89,6 +99,61 @@ Future<void> _open(
 void main() {
   setUpAll(() {
     registerFallbackValue(const SettingsEntity());
+  });
+
+  for (final tab in SettingsTab.values) {
+    testWidgets('Portuguese ${tab.name} fits with enlarged text', (
+      tester,
+    ) async {
+      final bloc = _bloc();
+      addTearDown(bloc.close);
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 700);
+      await _open(
+        tester,
+        bloc,
+        initialTab: tab,
+        locale: const Locale('pt'),
+        textScaler: const TextScaler.linear(1.5),
+        theme: resolveThemeData(
+          kAurisThemeId,
+          Brightness.light,
+          isCompact: false,
+          reduceEffects: true,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('FECHAR').hitTestable(), findsOneWidget);
+      if (tab == SettingsTab.appearance) {
+        expect(find.text('PRÉVIA').hitTestable(), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets('preview reflects theme and density edits immediately', (
+    tester,
+  ) async {
+    final bloc = _bloc();
+    addTearDown(bloc.close);
+    await _open(tester, bloc, initialTab: SettingsTab.appearance);
+    expect(find.text('/api/theme'), findsOneWidget);
+    expect(
+      find.textContaining('"CLASSIC"', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('COMPACT MODE'));
+    await tester.pump();
+    expect(
+      find.textContaining('"compact": true', findRichText: true),
+      findsOneWidget,
+    );
+    bloc.add(const UpdateThemeId(kDraculaThemeId));
+    await tester.pump();
+    expect(
+      find.textContaining('"DRACULA"', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   for (final compact in [false, true]) {
@@ -369,6 +434,38 @@ void main() {
 
       expect(bloc.state.settings.isCompactMode, isTrue);
     });
+  });
+
+  testWidgets('network inputs announce their own localized names', (
+    tester,
+  ) async {
+    final bloc = _bloc();
+    addTearDown(bloc.close);
+    await _open(
+      tester,
+      bloc,
+      initialTab: SettingsTab.network,
+      locale: const Locale('pt'),
+    );
+    final fields = find.byType(EditableText);
+    final strings = tester.element(fields.first).l10n;
+    final labels = <String>[];
+    for (final field in fields.evaluate()) {
+      final input = find.byWidget(field.widget);
+      await tester.ensureVisible(input);
+      await tester.pumpAndSettle();
+      labels.add(tester.getSemantics(input).label);
+    }
+    expect(
+      labels,
+      containsAll([
+        strings.connectTimeout,
+        strings.sendTimeout,
+        strings.receiveTimeout,
+        strings.maxRedirects,
+        contains(strings.proxy),
+      ]),
+    );
   });
 
   group('NETWORK pane controls dispatch their Update events', () {

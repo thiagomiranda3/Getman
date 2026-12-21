@@ -85,12 +85,12 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
   }
 
   void _submit() {
+    if (!mounted) return;
     final value = _controller.text;
     if (!widget.allowEmpty && value.trim().isEmpty) {
       return; // matches the disabled-confirm guard
     }
-    Navigator.pop(context);
-    widget.onConfirm(value);
+    if (dismissCurrentDialog(context)) widget.onConfirm(value);
   }
 
   @override
@@ -108,15 +108,13 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
         minLines: widget.multiline ? 3 : 1,
         maxLines: widget.multiline ? 6 : 1,
         keyboardType: widget.multiline ? TextInputType.multiline : null,
-        decoration: widget.hintText == null
-            ? null
-            : InputDecoration(hintText: widget.hintText),
+        decoration: InputDecoration(hintText: widget.hintText),
         // Multiline fields use Enter for newlines; submit via the button.
         onSubmitted: widget.multiline ? null : (_) => _submit(),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => dismissCurrentDialog(context),
           child: Text(widget.cancelLabel ?? context.l10n.cancel),
         ),
         // Disable confirm while the field is empty so the no-op isn't silent

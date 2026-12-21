@@ -71,9 +71,18 @@ class RunicPanel extends StatelessWidget {
     final bg = isDark ? RpgPalette.surfaceDark : RpgPalette.surfaceLight;
     final borderColor = isDark ? RpgPalette.borderDark : RpgPalette.borderLight;
 
-    final panel = CustomPaint(
-      painter: _RunicBorderPainter(borderColor: borderColor),
-      child: ColoredBox(color: bg, child: child),
+    final radius = context.appShape.panelRadius;
+    final panel = ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: CustomPaint(
+        // The opaque parchment hides anything painted behind the content.
+        foregroundPainter: _RunicBorderPainter(
+          borderColor: borderColor,
+          radius: radius,
+          width: layout.borderThin,
+        ),
+        child: ColoredBox(color: bg, child: child),
+      ),
     );
 
     if (title == null) return panel;
@@ -90,52 +99,54 @@ class RunicPanel extends StatelessWidget {
 }
 
 class _RunicBorderPainter extends CustomPainter {
-  new({required this.borderColor})
+  new({required this.borderColor, required this.radius, required this.width})
     : _paint = Paint()
         ..color = borderColor
-        ..strokeWidth = 1.5
+        ..strokeWidth = width
         ..style = PaintingStyle.stroke;
 
   final Color borderColor;
+  final double radius;
+  final double width;
   final Paint _paint;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Mutate the hoisted Paint's color (borderColor may differ between
-    // instances; a single painter is constructed per build, not per frame).
-    _paint.color = borderColor;
-
-    const r = 6.0;
-    const flourish = 8.0;
-
-    // Main rect.
-    final rect = RRect.fromLTRBR(
-      0,
-      0,
-      size.width,
-      size.height,
-      const Radius.circular(r),
+    if (size.shortestSide <= width) return;
+    final inset = width / 2;
+    final frame = (Offset.zero & size).deflate(inset);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(frame, Radius.circular(radius - inset)),
+      _paint,
     );
-    canvas.drawRRect(rect, _paint);
 
-    // Corner flourishes — small cross marks at each corner.
-    // Inline instead of allocating a List<Offset> per call.
-    void drawCorner(double cx, double cy) {
-      final dx = cx == 0 ? flourish : -flourish;
-      final dy = cy == 0 ? flourish : -flourish;
+    // Short gilded lines finish the corners inside the parchment edge.
+    if (size.shortestSide < radius * 4) return;
+    void corner(Offset origin, double dx, double dy) {
       canvas
-        ..drawLine(Offset(cx + dx / 2, cy), Offset(cx + dx, cy), _paint)
-        ..drawLine(Offset(cx, cy + dy / 2), Offset(cx, cy + dy), _paint);
+        ..drawLine(
+          origin.translate(dx, dy * 2),
+          origin.translate(dx, dy),
+          _paint,
+        )
+        ..drawLine(
+          origin.translate(dx, dy),
+          origin.translate(dx * 2, dy),
+          _paint,
+        );
     }
 
-    drawCorner(0, 0);
-    drawCorner(size.width, 0);
-    drawCorner(0, size.height);
-    drawCorner(size.width, size.height);
+    corner(frame.topLeft, radius, radius);
+    corner(frame.topRight, -radius, radius);
+    corner(frame.bottomLeft, radius, -radius);
+    corner(frame.bottomRight, -radius, -radius);
   }
 
   @override
-  bool shouldRepaint(_RunicBorderPainter old) => old.borderColor != borderColor;
+  bool shouldRepaint(_RunicBorderPainter old) =>
+      old.borderColor != borderColor ||
+      old.radius != radius ||
+      old.width != width;
 }
 
 class _EngravedHeader extends StatelessWidget {

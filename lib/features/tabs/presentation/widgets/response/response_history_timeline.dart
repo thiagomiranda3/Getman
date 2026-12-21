@@ -75,10 +75,10 @@ class ResponseHistoryTimeline extends StatelessWidget {
           ),
       ],
       child: Container(
-        margin: EdgeInsets.only(right: layout.isCompact ? 8 : 12),
+        margin: EdgeInsets.only(right: layout.controlSpacing),
         padding: EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: layout.isCompact ? 4 : 8,
+          horizontal: layout.controlSpacing,
+          vertical: layout.tabSpacing,
         ),
         decoration: BoxDecoration(
           color: viewingOld
@@ -140,40 +140,61 @@ class _MenuRow extends StatelessWidget {
     final layout = context.appLayout;
     final palette = context.appPalette;
     final r = entry.response;
+    final size = formatBytes(responseSizeBytes(r));
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-          size: layout.iconSize,
-          color: selected ? theme.colorScheme.secondary : theme.dividerColor,
-        ),
-        SizedBox(width: layout.tabSpacing),
-        Text(
-          '$label  ',
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: context.appTypography.titleWeight,
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: layout.badgePaddingVertical),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            selected
+                ? Icons.radio_button_checked
+                : Icons.radio_button_unchecked,
+            size: layout.iconSize,
+            color: selected
+                ? AppPalette.focusInk(theme.colorScheme)
+                : theme.colorScheme.onSurfaceVariant,
           ),
-        ),
-        Text(
-          '${r.statusCode}',
-          style: TextStyle(
-            color: palette.statusAccent(r.statusCode),
-            fontSize: layout.fontSizeSmall,
-            fontWeight: context.appTypography.displayWeight,
+          SizedBox(width: layout.tabSpacing),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: layout.tabSpacing,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: layout.fontSizeNormal,
+                        fontWeight: context.appTypography.titleWeight,
+                      ),
+                    ),
+                    Text(
+                      '${r.statusCode}',
+                      style: TextStyle(
+                        color: palette.statusText(r.statusCode),
+                        fontSize: layout.fontSizeNormal,
+                        fontWeight: context.appTypography.displayWeight,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${r.durationMs} ms · $size · $clock',
+                  style: TextStyle(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontSize: layout.fontSizeSmall,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        SizedBox(width: layout.tabSpacing),
-        Text(
-          '${r.durationMs}ms · ${formatBytes(responseSizeBytes(r))} · $clock',
-          style: TextStyle(
-            color: theme.colorScheme.secondary,
-            fontSize: layout.fontSizeSmall,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

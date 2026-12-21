@@ -33,11 +33,9 @@ class TabStrip extends StatefulWidget {
 class _TabStripState extends State<TabStrip> {
   final ScrollController _tabScrollController = ScrollController();
 
-  /// The tab id last scrolled into view. Keyed on identity (not the bare
-  /// index) so switching to a different panel whose active index happens to
-  /// equal the previous panel's still scrolls — a different tab, same
-  /// position, must not be treated as "no change" (D7).
-  String? _lastActiveTabId;
+  // Keep manual scrolling intact across unrelated rebuilds. A different
+  // panel, group collapse, reorder or viewport width can change the target.
+  (String, int, double, double)? _lastTarget;
 
   @override
   void dispose() {
@@ -48,21 +46,42 @@ class _TabStripState extends State<TabStrip> {
   void _ensureActiveTabVisible(
     int activeIndex,
     List<HttpRequestTabEntity> tabs,
-    AppLayout layout,
+    EditorLibrary? library,
+    double tabWidth,
+    double viewportWidth,
   ) {
-    if (activeIndex < 0 || activeIndex >= tabs.length) return;
-    final activeTabId = tabs[activeIndex].tabId;
-    if (activeTabId == _lastActiveTabId) return;
-    _lastActiveTabId = activeTabId;
+    if (activeIndex < 0 || activeIndex >= tabs.length) {
+      _lastTarget = null;
+      return;
+    }
+    // The Expanded label fills tabMaxWidth. Collapsed siblings are zero
+    // width, so the selected tab's logical index is not its display index.
+    var visibleIndex = activeIndex;
+    if (library != null && library.collapsed.isNotEmpty) {
+      for (var i = 0; i < activeIndex; i++) {
+        if (library.collapsed.contains(library.groups[tabs[i].tabId])) {
+          visibleIndex--;
+        }
+      }
+    }
+    final target = (
+      tabs[activeIndex].tabId,
+      visibleIndex,
+      tabWidth,
+      viewportWidth,
+    );
+    if (_lastTarget == target) return;
+    _lastTarget = target;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_tabScrollController.hasClients) return;
+      if (!mounted ||
+          !_tabScrollController.hasClients ||
+          _lastTarget != target) {
+        return;
+      }
       final position = _tabScrollController.position;
-      // Tab widths are variable (min 80/120, max 150/250). An average lets us
-      // animate approximately into view without per-tab measurement.
-      final avgTabWidth = (layout.tabMinWidth + layout.tabMaxWidth) / 2;
-      final targetStart = activeIndex * avgTabWidth;
-      final targetEnd = targetStart + avgTabWidth;
+      final targetStart = visibleIndex * tabWidth;
+      final targetEnd = targetStart + tabWidth;
       final viewStart = position.pixels;
       final viewEnd = viewStart + position.viewportDimension;
 
@@ -105,7 +124,7 @@ class _TabStripState extends State<TabStrip> {
     final layout = context.appLayout;
     final state = widget.state;
     final tabs = state.tabs;
-    _ensureActiveTabVisible(state.activeIndex, tabs, layout);
+    if (context.useTabSwitcher) _lastTarget = null;
     // EditorLibrary.copyWith preserves these references on snippet edits.
     context.select<EditorLibraryCubit?, Record>((cubit) {
       final data = cubit?.state.data;
@@ -142,7 +161,18 @@ class _TabStripState extends State<TabStrip> {
                     // Double-click on the strip's empty area = the "+" button
                     // (Postman parity). Chip clicks are excluded via
                     // TabChipHitTarget below.
-                    : _draggableTabs(context, data),
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          _ensureActiveTabVisible(
+                            state.activeIndex,
+                            tabs,
+                            data,
+                            layout.tabMaxWidth,
+                            constraints.maxWidth,
+                          );
+                          return _draggableTabs(context, data);
+                        },
+                      ),
               ),
               if (state.isSplit)
                 IconButton(
@@ -228,7 +258,7 @@ class _TabStripState extends State<TabStrip> {
             ),
             proxyDecorator: (child, index, animation) => Material(
               color: theme.scaffoldBackgroundColor,
-              elevation: 4,
+              elevation: context.appLayout.tabDragElevation,
               child: child,
             ),
             itemBuilder: (context, index) => _chip(context, index, data),

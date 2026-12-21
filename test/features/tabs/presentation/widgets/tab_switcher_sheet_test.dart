@@ -4,6 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -13,6 +17,9 @@ import 'package:getman/features/tabs/presentation/widgets/tab_switcher_sheet.dar
 import 'package:mocktail/mocktail.dart';
 
 class MockTabsBloc extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
+
+class _Collections extends MockBloc<CollectionsEvent, CollectionsState>
+    implements CollectionsBloc;
 
 class _FakeTabsEvent extends Fake implements TabsEvent;
 
@@ -64,13 +71,21 @@ Future<void> _pumpModal(
 }) async {
   when(() => bloc.state).thenReturn(state ?? _twoPanelState());
 
+  final collections = _Collections();
+  when(() => collections.state).thenReturn(CollectionsState());
   await tester.pumpWidget(
-    MaterialApp(
-      theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
-      home: Scaffold(
-        body: BlocProvider<TabsBloc>.value(
-          value: bloc,
-          child: Builder(
+    MultiBlocProvider(
+      providers: [
+        BlocProvider<TabsBloc>.value(value: bloc),
+        BlocProvider<CollectionsBloc>.value(value: collections),
+        RepositoryProvider<TabDirtyChecker>.value(
+          value: const TabDirtyChecker(),
+        ),
+      ],
+      child: MaterialApp(
+        theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
+        home: Scaffold(
+          body: Builder(
             builder: (context) => Center(
               child: ElevatedButton(
                 onPressed: () => TabSwitcherSheet.show(
@@ -112,6 +127,154 @@ void main() {
   });
 
   group('panel row — chips', () {
+    testWidgets('closing another panel confirms without activating it', (
+      tester,
+    ) async {
+      await _pumpModal(tester, bloc);
+      await tester.tap(find.byKey(const ValueKey('sheet_close_panel_p2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Close "Work" and its 2 tabs?'), findsOneWidget);
+      verifyNever(() => bloc.add(any()));
+      await tester.tap(find.text('CLOSE').hitTestable());
+      await tester.pump();
+      verify(() => bloc.add(const RemovePanel('p2'))).called(1);
+      verifyNever(() => bloc.add(const SetActivePanel('p2')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('panel_chip_p1')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('last panel stays protected in the switcher', (tester) async {
+      await _pumpSheet(tester, bloc, state: _onePanelState());
+      expect(find.byTooltip('Close panel'), findsNothing);
+      expect(find.byIcon(Icons.edit), findsOneWidget);
+    });
+
+    testWidgets('cancel a dirty panel review on a narrow screen', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 680);
+      final dirty = _tab('t1').copyWith(
+        config: const HttpRequestConfigEntity(
+          id: 't1',
+          url: 'https://example.org',
+        ),
+      );
+      final panel = _panel('p1', 'Work', ['t1']).copyWith(tabs: [dirty]);
+      await _pumpModal(
+        tester,
+        bloc,
+        state: TabsState(
+          activePanelId: 'p1',
+          panels: [
+            panel,
+            _panel('p2', 'Other', ['t2']),
+          ],
+          tabs: panel.tabs,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('sheet_close_panel_p1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('REVIEW & SAVE…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CANCEL REVIEW'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('switcher_t1')).hitTestable(),
+        findsOneWidget,
+      );
+      verifyNever(() => bloc.add(any()));
+    });
+
+    testWidgets('320px gives the request title its own row above the actions', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      const url = 'https://example.org/orders';
+      final tab = _tab('t1').copyWith(
+        config: const HttpRequestConfigEntity(
+          id: 't1',
+          method: 'OPTIONS',
+          url: url,
+        ),
+      );
+      final panel = _panel('p1', 'Main', ['t1']).copyWith(tabs: [tab]);
+      await _pumpSheet(
+        tester,
+        bloc,
+        state: TabsState(
+          activePanelId: 'p1',
+          panels: [
+            panel,
+            _panel('p2', 'Work', ['t2']),
+          ],
+          tabs: panel.tabs,
+        ),
+      );
+      final title = find.text(url);
+      final move = find.byKey(const ValueKey('tab_move_panel_t1'));
+      expect(tester.getSize(title).width, greaterThan(200));
+      expect(
+        tester.getBottomLeft(title).dy,
+        lessThan(tester.getTopLeft(move).dy),
+      );
+      expect(move.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the selected panel is visible even when the strip scrolls', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      final panels = [
+        for (var i = 0; i < 8; i++) _panel('p$i', 'Workspace $i', ['t$i']),
+      ];
+      await _pumpSheet(
+        tester,
+        bloc,
+        state: TabsState(
+          panels: panels,
+          activePanelId: 'p7',
+          tabs: panels.last.tabs,
+        ),
+      );
+      expect(find.text('Workspace 7').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('sheet_close_panel_p7')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a visible second panel keeps the first label in reach', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 640);
+      final state = _twoPanelState();
+      await _pumpSheet(
+        tester,
+        bloc,
+        state: state.copyWith(
+          activePanelId: 'p2',
+          tabs: state.panels.last.tabs,
+        ),
+      );
+      expect(find.text('Panel 1').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('sheet_close_panel_p2')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('shows a chip for each panel', (tester) async {
       await _pumpSheet(tester, bloc);
 
@@ -341,8 +504,8 @@ void main() {
 
       final captured = verify(() => bloc.add(captureAny())).captured;
       expect(
-        captured.whereType<ReorderTabs>(),
-        isNotEmpty,
+        captured.whereType<ReorderTabs>().single.panelId,
+        'p1',
         reason: 'the drag handle must dispatch a ReorderTabs event',
       );
     });
@@ -350,7 +513,7 @@ void main() {
 
   group('modal show() path', () {
     testWidgets(
-      'tapping a tab row dispatches SetActiveIndex and dismisses the sheet',
+      'tapping a tab row dispatches ActivateTab and dismisses the sheet',
       (tester) async {
         await _pumpModal(tester, bloc);
         expect(find.byType(TabSwitcherSheet), findsOneWidget);
@@ -358,7 +521,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('switcher_t1')));
         await tester.pumpAndSettle();
 
-        verify(() => bloc.add(const SetActiveIndex(0))).called(1);
+        verify(() => bloc.add(const ActivateTab('t1'))).called(1);
         expect(find.byType(TabSwitcherSheet), findsNothing);
       },
     );

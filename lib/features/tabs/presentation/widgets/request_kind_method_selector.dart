@@ -120,12 +120,15 @@ class RequestKindMethodSelector extends StatelessWidget {
                         // FittedBox(scaleDown): badges like DELETE + Brutalist
                         // padding exceed the SizedBox, causing a RenderFlex
                         // overflow. ScaleDown fits without clipping the badge.
-                        child: SizedBox(
-                          width: layout.methodSelectorWidth(narrow: isNarrow),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: MethodBadge(method: m),
+                        child: context.appDecoration.menu(
+                          SizedBox(
+                            width: layout.methodSelectorWidth(narrow: isNarrow),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: MethodBadge(method: m),
+                            ),
                           ),
+                          item: true,
                         ),
                       ),
                     )

@@ -27,23 +27,21 @@ class KeyValueEditorRow extends StatefulWidget {
     this.onToggleSecret,
     this.variableContext,
     this.showToggleColumn = false,
-    this.showCheckbox = false,
     this.isRowEnabled = true,
     this.onToggleEnabled,
     this.readOnlyWhenDisabled = false,
-    this.reserveDragHandle = false,
-    this.reserveDuplicate = false,
+    this.dragEnabled = false,
+    this.showDuplicate = false,
     this.showDragHandle = false,
     this.onDuplicate,
   });
   final bool showToggleColumn;
-  final bool showCheckbox;
   final bool isRowEnabled;
   final VoidCallback? onToggleEnabled;
   final bool readOnlyWhenDisabled;
-  // Keep columns aligned when a blank or disabled row gains actions.
-  final bool reserveDragHandle;
-  final bool reserveDuplicate;
+  // Keep row actions visible when temporarily unavailable.
+  final bool dragEnabled;
+  final bool showDuplicate;
   final bool showDragHandle;
   final VoidCallback? onDuplicate;
   final int rowIndex;
@@ -91,7 +89,19 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final isPhone = context.isPhone;
-    final fieldPadding = EdgeInsets.all(layout.controlSpacing);
+    // A history button can set the height of the InputDecorator. Give both
+    // fields the same vertical slot while leaving unused horizontal space
+    // available for text. Large text can still grow past the slot.
+    final decoration = InputDecoration(
+      isDense: true,
+      contentPadding: EdgeInsets.all(layout.controlSpacing),
+      suffixIconConstraints: BoxConstraints(
+        minWidth: layout.controlSpacing,
+        minHeight: layout.kvButtonExtent,
+        maxHeight: layout.kvButtonExtent,
+      ),
+      suffixIcon: widget.recentValues == null ? null : const SizedBox.shrink(),
+    );
     final textStyle = TextStyle(
       fontSize: context.appLayout.fontSizeNormal,
       fontWeight: context.appTypography.titleWeight,
@@ -101,27 +111,26 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       contextMenuBuilder: toolboxTextMenu,
       key: _fieldKey('key'),
       style: textStyle,
-      decoration: InputDecoration(
-        hintText: context.l10n.fieldKey,
-        isDense: true,
-        contentPadding: fieldPadding,
-      ),
+      decoration: decoration.copyWith(hintText: context.l10n.fieldKey),
       controller: widget.keyController,
       autocorrect: false,
       enableSuggestions: false,
       onChanged: widget.onKeyChanged,
     );
 
-    final valueField = _valueField(context, textStyle, fieldPadding);
+    final valueField = _valueField(
+      textStyle,
+      decoration.copyWith(
+        hintText: context.l10n.value,
+        suffixIcon: _suffix(context),
+      ),
+    );
     final row = Row(
       crossAxisAlignment: isPhone
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       children: [
-        if (widget.showDragHandle)
-          _dragHandle(context)
-        else if (widget.reserveDragHandle)
-          SizedBox(width: layout.kvHandleSize + layout.tabSpacing),
+        if (widget.showDragHandle) _dragHandle(context),
         if (widget.showToggleColumn) _enabledToggle(context),
         Expanded(child: _cell(context, keyField)),
         if (!isPhone) ...[
@@ -156,26 +165,20 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
     );
   }
 
-  Widget _valueField(
-    BuildContext context,
-    TextStyle textStyle,
-    EdgeInsets fieldPadding,
-  ) {
-    // Build the value field decoration once so both the plain path and the
-    // VariableTextField path share the exact same decoration.
-    final valueDecoration = InputDecoration(
-      hintText: context.l10n.value,
-      isDense: true,
-      contentPadding: fieldPadding,
+  bool get _isDraft =>
+      widget.showToggleColumn && widget.onToggleEnabled == null;
 
-      suffixIconConstraints: BoxConstraints(
-        minWidth: context.appLayout.kvButtonExtent,
-        minHeight: context.appLayout.kvButtonExtent,
-      ),
-      suffixIcon: _suffix(context),
-    );
+  Widget _valueField(TextStyle textStyle, InputDecoration valueDecoration) {
     final ctx = widget.variableContext;
     final valController = widget.valController;
+    final hadValue = valController.text.isNotEmpty;
+
+    void onChanged(String value) {
+      // Only text edits can change whether the draft is deletable. The
+      // controller also notifies during build for variable highlighting.
+      if (_isDraft && hadValue != value.isNotEmpty) setState(() {});
+      widget.onValChanged(value);
+    }
 
     // Use VariableTextField when the context is non-null and the controller
     // is a VariableHighlightController. Secret rows pass a null context (the
@@ -191,14 +194,14 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
             controller: valController,
             autocorrect: false,
             enableSuggestions: false,
-            onChanged: widget.onValChanged,
+            onChanged: onChanged,
           )
         : VariableTextField(
             fieldKey: _fieldKey('val'),
             variables: ctx,
             controller: valController,
             focusNode: _valueFocusNode,
-            onChanged: widget.onValChanged,
+            onChanged: onChanged,
             decoration: valueDecoration,
             style: textStyle,
           );
@@ -261,22 +264,26 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
 
   Widget _enabledToggle(BuildContext context) => SizedBox(
     width: context.appLayout.kvToggleSlotWidth,
-    child: widget.showCheckbox
-        ? Checkbox(
-            key: _fieldKey('enabled'),
-            value: widget.isRowEnabled,
-            visualDensity: VisualDensity.compact,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: (_) => widget.onToggleEnabled?.call(),
-          )
-        : null,
+    child: Checkbox(
+      key: _fieldKey('enabled'),
+      value: widget.onToggleEnabled != null && widget.isRowEnabled,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onChanged: widget.onToggleEnabled == null
+          ? null
+          : (_) => widget.onToggleEnabled!(),
+    ),
   );
+
   Widget _dragHandle(BuildContext context) {
     final theme = Theme.of(context);
     return ReorderableDragStartListener(
       index: widget.rowIndex,
+      enabled: widget.dragEnabled,
       child: MouseRegion(
-        cursor: SystemMouseCursors.grab,
+        cursor: widget.dragEnabled
+            ? SystemMouseCursors.grab
+            : SystemMouseCursors.basic,
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: context.appLayout.tabSpacing / 2,
@@ -284,7 +291,9 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
           child: Icon(
             Icons.drag_indicator,
             size: context.appLayout.kvHandleSize,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+            color: widget.dragEnabled
+                ? theme.colorScheme.onSurfaceVariant
+                : theme.disabledColor,
           ),
         ),
       ),
@@ -298,18 +307,24 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       Color color,
       VoidCallback? onPressed, {
       String? tooltip,
-    }) => SizedBox.square(
-      dimension: context.isPhone
-          ? context.touchTargetMin
-          : context.appLayout.kvButtonExtent,
-      child: context.appDecoration.wrapInteractive(
-        child: IconButton(
-          icon: Icon(icon, size: context.appLayout.kvActionSize, color: color),
-          onPressed: onPressed,
-          tooltip: tooltip,
-        ),
-      ),
-    );
+    }) {
+      final action = IconButton(
+        icon: Icon(icon, size: context.appLayout.kvActionSize),
+        color: color,
+        disabledColor: Theme.of(context).disabledColor,
+        onPressed: onPressed,
+        tooltip: tooltip,
+      );
+      return SizedBox.square(
+        dimension: context.isPhone
+            ? context.touchTargetMin
+            : context.appLayout.kvButtonExtent,
+        child: onPressed == null
+            ? action
+            : context.appDecoration.wrapInteractive(child: action),
+      );
+    }
+
     return [
       if (widget.showSecretToggle)
         button(
@@ -322,23 +337,17 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
               ? context.l10n.unmarkSecret
               : context.l10n.markSecret,
         ),
-      if (widget.onDuplicate != null)
+      if (widget.showDuplicate)
         button(
           Icons.content_copy,
           colors.secondary,
           widget.onDuplicate,
           tooltip: context.l10n.duplicateRow,
-        )
-      else if (widget.reserveDuplicate)
-        SizedBox(
-          width: context.isPhone
-              ? context.touchTargetMin
-              : context.appLayout.kvButtonExtent,
         ),
       button(
         Icons.delete_outline,
         colors.onSurfaceVariant,
-        widget.onDelete,
+        _isDraft && widget.valController.text.isEmpty ? null : widget.onDelete,
         tooltip: context.l10n.delete,
       ),
     ];

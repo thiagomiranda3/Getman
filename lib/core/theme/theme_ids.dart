@@ -19,3 +19,4 @@ const String kVhsThemeId = 'vhs';
 const String kOceanThemeId = 'ocean';
 const String kLofiThemeId = 'lofi';
 const String kCircuitBoardThemeId = 'circuit_board';
+const String kAxiomThemeId = 'axiom';

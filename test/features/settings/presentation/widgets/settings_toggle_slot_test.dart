@@ -132,9 +132,11 @@ void main() {
 
       expect(bloc.state.settings.saveLargeResponsesInHistory, isTrue);
 
-      await tester.tap(
-        find.byKey(const ValueKey('save_large_responses_switch')),
-      );
+      final toggle = find.byKey(const ValueKey('save_large_responses_switch'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(toggle.hitTestable(), findsOneWidget);
+      await tester.tap(toggle);
       await tester.pump();
 
       expect(bloc.state.settings.saveLargeResponsesInHistory, isFalse);

@@ -3,6 +3,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/settings_section.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -76,6 +77,8 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
         width: layout.settingsNumberWidth,
         child: TextField(
           key: widget.fieldKey,
+          style: settingsFieldStyle(context),
+          textAlign: TextAlign.end,
           keyboardType: TextInputType.number,
           controller: _controller,
           focusNode: _focus,
@@ -86,6 +89,13 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
     );
   }
 }
+
+TextStyle? settingsFieldStyle(BuildContext context) =>
+    Theme.of(context).textTheme.bodyMedium?.copyWith(
+      fontSize: context.appLayout.fontSizeNormal,
+      fontWeight: context.appTypography.titleWeight,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
 
 InputDecoration settingsInputDecoration(BuildContext context, {String? hint}) {
   final layout = context.appLayout;
@@ -160,19 +170,25 @@ class SettingRow extends StatelessWidget {
         title: Text(
           title,
           style: TextStyle(
+            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
             fontSize: layout.fontSizeNormal,
             fontWeight: context.appTypography.titleWeight,
           ),
         ),
         subtitle: subtitle == null
             ? null
-            : Text(subtitle!, style: TextStyle(fontSize: layout.fontSizeSmall)),
-        trailing: trailing,
+            : Text(subtitle!, style: settingsDescriptionStyle(context)),
+        // An editable field owns a separate semantics node. Its value
+        // alone can't distinguish connection, send and receive timeouts.
+        trailing: trailing is SettingsNumberField
+            ? Semantics(label: title, child: trailing)
+            : trailing,
         onTap: onTap,
       ),
     );
     if (below == null) return tile;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         tile,
         Padding(
@@ -181,6 +197,80 @@ class SettingRow extends StatelessWidget {
         ),
         SizedBox(height: layout.tabSpacing),
       ],
+    );
+  }
+}
+
+/// Bounded choice field. Give the label its own line if the control would
+/// crowd it out on a small screen or with enlarged text.
+class SettingsChoice extends StatelessWidget {
+  const new({
+    required this.title,
+    required this.icon,
+    required this.fieldKey,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    super.key,
+  });
+
+  final String title;
+  final IconData icon;
+  final Key fieldKey;
+  final String value;
+  final List<DropdownMenuItem<String>> items;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final colors = Theme.of(context).colorScheme;
+    final fontSize = layout.fontSizeNormal;
+    final width =
+        layout.settingsChoiceWidth *
+        MediaQuery.textScalerOf(context).scale(fontSize) /
+        fontSize;
+    final radius = BorderRadius.circular(context.appShape.inputRadius);
+    final field = DecoratedBox(
+      decoration: BoxDecoration(
+        color:
+            Theme.of(context).inputDecorationTheme.fillColor ?? colors.surface,
+        border: Border.all(
+          color: Theme.of(context).dividerColor,
+          width: layout.borderThin,
+        ),
+        borderRadius: radius,
+      ),
+      child: DropdownButton<String>(
+        key: fieldKey,
+        value: value,
+        isExpanded: true,
+        isDense: true,
+        padding: EdgeInsets.symmetric(
+          horizontal: layout.controlSpacing,
+          vertical: layout.inputPaddingVertical,
+        ),
+        borderRadius: radius,
+        iconSize: layout.smallIconSize,
+        underline: const SizedBox.shrink(),
+        style: settingsFieldStyle(context)
+            ?.copyWith(overflow: TextOverflow.ellipsis),
+        items: items,
+        onChanged: onChanged,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final stacked =
+            bounds.maxWidth <
+            width + layout.tabMinWidth + layout.inputPadding * 2;
+        return SettingRow(
+          title: title,
+          icon: icon,
+          trailing: stacked ? null : SizedBox(width: width, child: field),
+          below: stacked ? field : null,
+        );
+      },
     );
   }
 }

@@ -2,7 +2,7 @@
 // - renders the COMMIT IDENTITY header with name/email fields prefilled from
 //   the current settings;
 // - editing one field dispatches UpdateGitIdentity carrying the OTHER field's
-//   current value (the sentinel keeps untouched fields intact);
+//   current text, even when both fields change in a single frame;
 // - blanking a field clears it to null (an explicit clear, not "unchanged");
 // - values are trimmed before dispatch.
 
@@ -77,6 +77,32 @@ void main() {
     final email = tester.widget<TextField>(find.byKey(_emailField));
     expect(name.controller!.text, isEmpty);
     expect(email.controller!.text, isEmpty);
+  });
+
+  testWidgets('editing both fields in one frame preserves the pair', (
+    tester,
+  ) async {
+    final bloc = _bloc();
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+
+    void edit(Key key, String input) {
+      final field = tester.widget<TextField>(find.byKey(key));
+      field.controller!.text = input;
+      field.onChanged!(input);
+    }
+
+    edit(_nameField, ' Ada Lovelace ');
+    edit(_emailField, ' ada@example.test ');
+    await tester.pump();
+    expect(bloc.state.settings.gitUserName, 'Ada Lovelace');
+    expect(bloc.state.settings.gitUserEmail, 'ada@example.test');
+
+    edit(_emailField, '');
+    edit(_nameField, 'Grace Hopper');
+    await tester.pump();
+    expect(bloc.state.settings.gitUserName, 'Grace Hopper');
+    expect(bloc.state.settings.gitUserEmail, isNull);
   });
 
   testWidgets('typing a name keeps the stored email intact', (tester) async {

@@ -37,6 +37,10 @@ class _Workspace extends StatefulWidget {
 class _WorkspaceState extends State<_Workspace> {
   double? _localSideMenuWidth;
 
+  // Themes may insert or remove several wrappers around the sidebar. Move
+  // the existing subtree so its tab, search and folder expansion survive.
+  final GlobalKey _sidebarKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final width = context.select<SettingsBloc, double>(
@@ -70,10 +74,16 @@ class _WorkspaceState extends State<_Workspace> {
           Expanded(
             child: Stack(
               children: [
-                if (zen || useDrawer)
-                  _Editors(zen: zen, drawer: useDrawer)
-                else
-                  _withSidebar(currentWidth),
+                // Keep the editor in the same Row across drawer transitions.
+                // Replacing its parent disposes text selections and open menus.
+                Row(
+                  children: [
+                    if (!zen && !useDrawer) ..._sidebar(currentWidth),
+                    Expanded(
+                      child: _Editors(zen: zen, drawer: useDrawer),
+                    ),
+                  ],
+                ),
                 const UpdateGate(),
               ],
             ),
@@ -83,58 +93,49 @@ class _WorkspaceState extends State<_Workspace> {
     );
   }
 
-  Widget _withSidebar(double currentSideMenuWidth) {
+  List<Widget> _sidebar(double currentSideMenuWidth) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final frame = context.appDecoration.navigationSurface;
-    return Row(
-      children: [
-        Container(
-          width: currentSideMenuWidth,
-          decoration: frame != null
-              ? null
-              : BoxDecoration(
-                  border: Border(
-                    right: BorderSide(
-                      color: theme.dividerColor,
-                      width: layout.borderThick,
-                    ),
+    final menu = SideMenu(key: _sidebarKey);
+    return [
+      Container(
+        width: currentSideMenuWidth,
+        decoration: frame != null
+            ? null
+            : BoxDecoration(
+                border: Border(
+                  right: BorderSide(
+                    color: theme.dividerColor,
+                    width: layout.borderThick,
                   ),
                 ),
-          child:
-              frame?.call(
-                context,
-                NavigationSurface.sidebar,
-                const SideMenu(),
-              ) ??
-              const SideMenu(),
-        ),
-        Splitter(
-          isVertical: false,
-          onUpdate: (delta) {
-            setState(() {
-              _localSideMenuWidth = (currentSideMenuWidth + delta).clamp(
-                layout.sidebarMinWidth,
-                layout.sidebarMaxWidth,
-              );
-            });
-          },
-          onEnd: () {
-            final committed = _localSideMenuWidth;
-            if (committed == null) return;
-            context.read<SettingsBloc>().add(UpdateSideMenuWidth(committed));
-            setState(() => _localSideMenuWidth = null);
-          },
-        ),
-
-        const Expanded(child: _Editors()),
-      ],
-    );
+              ),
+        child: frame?.call(context, NavigationSurface.sidebar, menu) ?? menu,
+      ),
+      Splitter(
+        isVertical: false,
+        onUpdate: (delta) {
+          setState(() {
+            _localSideMenuWidth = (currentSideMenuWidth + delta).clamp(
+              layout.sidebarMinWidth,
+              layout.sidebarMaxWidth,
+            );
+          });
+        },
+        onEnd: () {
+          final committed = _localSideMenuWidth;
+          if (committed == null) return;
+          context.read<SettingsBloc>().add(UpdateSideMenuWidth(committed));
+          setState(() => _localSideMenuWidth = null);
+        },
+      ),
+    ];
   }
 }
 
 class _Editors extends StatelessWidget {
-  const new({this.zen = false, this.drawer = false});
+  const new({required this.zen, required this.drawer});
   final bool zen;
   final bool drawer;
 

@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:getman/core/theme/motion/ambient_signals.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 import 'package:getman/core/theme/themes/shared/scene_art.dart';
@@ -140,11 +141,28 @@ class _SceneBackgroundState extends State<SceneBackground>
               ),
             ),
           ),
-          widget.child,
+          SceneTimeline(frame: _frame, signals: signals, child: widget.child),
         ],
       ),
     );
   }
+}
+
+/// Foreground scene art can share the wallpaper clock and pointer without
+/// an extra ticker. Frame changes repaint listeners, never the widget tree.
+class SceneTimeline extends InheritedWidget {
+  const new({
+    required this.frame,
+    required this.signals,
+    required super.child,
+    super.key,
+  });
+  final ValueListenable<int> frame;
+  final AmbientSignals? signals;
+
+  @override
+  bool updateShouldNotify(SceneTimeline oldWidget) =>
+      frame != oldWidget.frame || signals != oldWidget.signals;
 }
 
 class _Landscape extends CustomPainter {

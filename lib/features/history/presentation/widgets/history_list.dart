@@ -1,8 +1,8 @@
 // Side-menu HISTORY tab: a debounced search field over HistoryBloc's
 // newest-first list (filter by URL/method/status code) with day-group
 // headers (TODAY / YESTERDAY / 'MON, JUL 20' / EARLIER via
-// groupHistoryByDay), a hover ✕ per row (instant delete + 5 s UNDO
-// snackbar), and a CLEAR ALL toolbar button (ConfirmDialog, then UNDO
+// groupHistoryByDay), row deletion (immediate with 5 s UNDO),
+// and a clear-history toolbar button (ConfirmDialog, then UNDO
 // snackbar restoring the captured list) — the A1 undo patterns. Tapping an
 // entry opens it as a new (unlinked) tab via AddTab with the stored,
 // templated config under a FRESH config id (withId — local script approvals are
@@ -16,14 +16,16 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/hover_highlight.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
-import 'package:getman/core/utils/debouncer.dart';
+import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/features/history/domain/logic/history_day_grouper.dart';
+import 'package:getman/features/history/domain/logic/history_search.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
@@ -40,24 +42,13 @@ class HistoryList extends StatefulWidget {
 }
 
 class _HistoryListState extends State<HistoryList> {
-  final TextEditingController _searchController = TextEditingController();
-  // Debounced query drives only the results list (via ValueListenableBuilder),
-  // so the search field and surrounding chrome don't rebuild on every keystroke
-  // and the O(n) filter runs only once typing pauses.
-  final ValueNotifier<String> _query = ValueNotifier<String>('');
-  final Debouncer _debouncer = Debouncer();
-
-  @override
-  void initState() {
-    super.initState();
-    _searchController.addListener(
-      () => _debouncer.run(() => _query.value = _searchController.text),
-    );
-  }
+  final _query = ValueNotifier<String>('');
+  late final _searchController = SidebarSearchController(
+    (query) => _query.value = query,
+  );
 
   @override
   void dispose() {
-    _debouncer.dispose();
     _query.dispose();
     _searchController.dispose();
     super.dispose();
@@ -81,8 +72,7 @@ class _HistoryListState extends State<HistoryList> {
   /// restoring the full captured list.
   void _confirmClearAll(BuildContext context) {
     final bloc = context.read<HistoryBloc>();
-    final captured = List<HttpRequestConfigEntity>.of(bloc.state.history);
-    if (captured.isEmpty) return;
+    if (bloc.state.history.isEmpty) return;
     unawaited(
       ConfirmDialog.show(
         context,
@@ -90,6 +80,11 @@ class _HistoryListState extends State<HistoryList> {
         message: context.l10n.clearHistoryQuestion,
         confirmLabel: context.l10n.clear,
         onConfirm: () {
+          if (!context.mounted || bloc.isClosed || bloc.state.history.isEmpty) {
+            return;
+          }
+          // Include requests that finished while the dialog was open.
+          final captured = List<HttpRequestConfigEntity>.of(bloc.state.history);
           bloc.add(const ClearHistory());
           // ConfirmDialog pops itself before onConfirm runs, so this context
           // (the HistoryList's) is still mounted.
@@ -107,68 +102,45 @@ class _HistoryListState extends State<HistoryList> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final layout = context.appLayout;
 
     return BlocBuilder<HistoryBloc, HistoryState>(
+      buildWhen: (before, after) =>
+          before.history != after.history ||
+          before.isLoading != after.isLoading,
       builder: (context, state) {
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(layout.controlSpacing),
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      key: const ValueKey('history_search_field'),
+                    child: SidebarSearchField(
+                      fieldKey: const ValueKey('history_search_field'),
                       controller: _searchController,
-                      decoration: InputDecoration(
-                        hintText: context.l10n.searchHistory,
-                        hintStyle: TextStyle(
-                          fontSize: layout.fontSizeSmall,
-                          fontWeight: context.appTypography.displayWeight,
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.5,
-                          ),
-                        ),
-                        prefixIcon: Icon(
-                          Icons.search,
-                          size: layout.iconSize,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(
-                            context.appShape.panelRadius,
-                          ),
-                          borderSide: BorderSide(
-                            color: theme.dividerColor,
-                            width: layout.borderThin,
-                          ),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        isDense: true,
-                      ),
-                      style: TextStyle(
-                        fontSize: layout.fontSizeNormal,
-                        fontWeight: context.appTypography.titleWeight,
-                      ),
+                      hint: context.l10n.searchHistory,
                     ),
                   ),
                   SizedBox(width: layout.tabSpacing),
                   context.appDecoration.wrapInteractive(
-                    child: TextButton(
-                      key: const ValueKey('history_clear_all'),
-                      onPressed: state.history.isEmpty
-                          ? null
-                          : () => _confirmClearAll(context),
-                      child: Text(
-                        context.l10n.clearAll,
-                        style: TextStyle(
-                          fontSize: layout.fontSizeSmall,
-                          fontWeight: context.appTypography.displayWeight,
+                    child: Tooltip(
+                      message: context.l10n.clearHistory,
+                      child: TextButton(
+                        key: const ValueKey('history_clear_all'),
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.square(layout.controlHeight),
+                          padding: EdgeInsets.all(layout.inputPaddingVertical),
+                          foregroundColor: Theme.of(context)
+                              .colorScheme
+                              .onSurface,
+                        ),
+                        onPressed: state.history.isEmpty
+                            ? null
+                            : () => _confirmClearAll(context),
+                        child: Icon(
+                          Icons.delete_sweep_outlined,
+                          size: layout.iconSize,
                         ),
                       ),
                     ),
@@ -196,32 +168,16 @@ class _HistoryListState extends State<HistoryList> {
     List<HttpRequestConfigEntity> history,
     String rawQuery,
   ) {
-    final query = rawQuery.toLowerCase();
-    final items = query.isEmpty
-        ? history
-        : history
-              .where(
-                (item) =>
-                    item.url.toLowerCase().contains(query) ||
-                    (item.statusCode?.toString().contains(query) ?? false) ||
-                    item.method.toLowerCase().contains(query),
-              )
-              .toList();
+    final items = filterHistory(history, rawQuery);
 
     if (items.isEmpty) {
       // First-run (nothing sent yet, no query) vs. a search with no match.
-      if (history.isEmpty && query.isEmpty) {
+      if (history.isEmpty && rawQuery.isEmpty) {
         return _buildFirstRunEmptyState(context);
       }
-      return Center(
-        child: Text(
-          context.l10n.noResults,
-          style: TextStyle(
-            fontSize: context.appLayout.fontSizeNormal,
-            fontWeight: context.appTypography.displayWeight,
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.5),
-          ),
-        ),
+      return PaneEmptyState(
+        icon: Icons.search_off,
+        title: context.l10n.noResults,
       );
     }
 
@@ -317,7 +273,7 @@ class _DayHeader extends StatelessWidget {
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
             fontWeight: context.appTypography.displayWeight,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       ),
@@ -341,9 +297,10 @@ class _HistoryItemWidget extends StatefulWidget {
 }
 
 class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
-  // Drives the hover-only ✕. Separate from HoverHighlight's internal hover
+  // Drives the desktop ✕. Separate from HoverHighlight's internal hover
   // (which only repaints the background decoration, not the tile subtree).
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -352,72 +309,94 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
 
     // The ListTile is built once here and passed as the stable child of
     // HoverHighlight, so hovering rebuilds only this row, not siblings.
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: HoverHighlight(
-        decoration: (hovered) => BoxDecoration(
-          color: hovered ? theme.hoverColor : Colors.transparent,
-          border: Border(
-            bottom: BorderSide(
-              color: theme.dividerColor.withValues(alpha: 0.1),
-            ),
-          ),
-        ),
-        // The hover background is painted by HoverHighlight's
-        // AnimatedContainer (a colored BoxDecoration). A transparency
-        // Material gives the ListTile its own ink surface so Flutter 3.44
-        // doesn't assert that the colored container hides the tile's
-        // background/splash — the hover color behind it still shows through.
-        child: Material(
-          type: MaterialType.transparency,
-          child: ListTile(
-            dense: true,
-            onTap: widget.onTap,
-            title: Text(
-              widget.config.url.isEmpty
-                  ? context.l10n.noUrl
-                  : widget.config.url,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: context.appTypography.titleWeight,
+    final showDelete = context.useDrawerNav || _hovered || _focused;
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: HoverHighlight(
+          decoration: (hovered) => BoxDecoration(
+            color: hovered ? theme.hoverColor : Colors.transparent,
+            border: Border(
+              bottom: BorderSide(
+                color: theme.dividerColor.withValues(alpha: 0.1),
               ),
             ),
-            subtitle: Row(
-              children: [
-                MethodBadge(method: widget.config.method, small: true),
-                if (widget.config.statusCode != null) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    widget.config.statusCode.toString(),
-                    style: TextStyle(
-                      color: context.appPalette.statusColor(
-                        widget.config.statusCode!,
-                      ),
-                      fontWeight: context.appTypography.displayWeight,
-                      fontSize: layout.fontSizeNormal,
-                    ),
+          ),
+          // The hover background is painted by HoverHighlight's
+          // AnimatedContainer (a colored BoxDecoration). A transparency
+          // Material gives the ListTile its own ink surface so Flutter 3.44
+          // doesn't assert that the colored container hides the tile's
+          // background/splash — the hover color behind it still shows through.
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: layout.controlSpacing,
+              ),
+              horizontalTitleGap: layout.tabSpacing,
+              onTap: widget.onTap,
+              title: Text(
+                widget.config.url.isEmpty
+                    ? context.l10n.noUrl
+                    : widget.config.url,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: layout.fontSizeNormal,
+                  fontWeight: context.appTypography.titleWeight,
+                ),
+              ),
+              subtitle: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: layout.tabSpacing,
+                runSpacing: layout.badgePaddingVertical,
+                children: [
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: layout.tabSpacing,
+                    children: [
+                      MethodBadge(method: widget.config.method, small: true),
+                      if (widget.config.statusCode case final code?)
+                        Text(
+                          '$code',
+                          style: TextStyle(
+                            color: context.appPalette.statusText(code),
+                            fontWeight: context.appTypography.displayWeight,
+                            fontSize: layout.fontSizeNormal,
+                          ),
+                        ),
+                    ],
                   ),
-                ],
-              ],
-            ),
-            trailing: _hovered
-                ? IconButton(
-                    key: ValueKey('history_delete_${widget.config.id}'),
-                    icon: Icon(
-                      Icons.close,
-                      size: layout.smallIconSize,
-                      color: theme.colorScheme.error,
+                  if (widget.config.sentAt case final sentAt?)
+                    Text(
+                      TimeOfDay.fromDateTime(sentAt.toLocal()).format(context),
+                      style: TextStyle(
+                        fontSize: layout.fontSizeSmall,
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                    tooltip: context.l10n.deleteEntry,
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(),
-                    padding: EdgeInsets.all(layout.badgePaddingVertical),
-                    onPressed: widget.onDelete,
-                  )
-                : null,
+                ],
+              ),
+              trailing: SizedBox.square(
+                dimension: context.touchTargetMin,
+                child: showDelete
+                    ? IconButton(
+                        key: ValueKey('history_delete_${widget.config.id}'),
+                        icon: Icon(Icons.close, size: layout.smallIconSize),
+                        color: theme.colorScheme.error,
+                        tooltip: context.l10n.deleteEntry,
+                        padding: EdgeInsets.zero,
+                        onPressed: widget.onDelete,
+                      )
+                    : null,
+              ),
+            ),
           ),
         ),
       ),

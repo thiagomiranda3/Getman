@@ -1,6 +1,6 @@
-// Cookie manager dialog: lists every stored cookie grouped by domain, lets
-// the user delete one cookie or clear the whole jar. Reached from Settings ->
-// COOKIES -> MANAGE. See CookieManagerDialog class doc below.
+// Settings → Cookies → Manage. Filter by domain, path or name, never by
+// value. A single value can be revealed until the next filter or mutation.
+// The jar is shared across tabs, even while this dialog is open.
 
 import 'dart:async';
 
@@ -12,6 +12,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Lists every stored cookie grouped by domain and lets the user inspect and
@@ -36,21 +37,48 @@ class CookieManagerDialog extends StatefulWidget {
 }
 
 class _CookieManagerDialogState extends State<CookieManagerDialog> {
-  /// Cookies grouped by domain, domains sorted, cookies sorted by name/path.
-  Map<String, List<NetworkCookie>> _grouped() {
-    final store = context.read<CookieStore>();
-    final groups = <String, List<NetworkCookie>>{};
-    for (final c in store.all()) {
-      groups.putIfAbsent(c.domain, () => []).add(c);
-    }
-    for (final list in groups.values) {
-      list.sort((a, b) {
-        final byName = a.name.compareTo(b.name);
-        return byName != 0 ? byName : a.path.compareTo(b.path);
-      });
-    }
-    return {for (final key in groups.keys.toList()..sort()) key: groups[key]!};
+  final _filter = TextEditingController();
+  late List<NetworkCookie> _cookies;
+  NetworkCookie? _revealed;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _filter.addListener(_filterChanged);
   }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  void _filterChanged() {
+    final next = _filter.text.trim().toLowerCase();
+    if (_query == next) return;
+    setState(() {
+      _revealed = null;
+      _query = next;
+    });
+  }
+
+  void _refresh() {
+    _revealed = null;
+    _cookies = context.read<CookieStore>().all().toList()
+      ..sort((a, b) {
+        final domain = a.domain.compareTo(b.domain);
+        if (domain != 0) return domain;
+        final name = a.name.compareTo(b.name);
+        return name != 0 ? name : a.path.compareTo(b.path);
+      });
+  }
+
+  bool _matches(NetworkCookie cookie) =>
+      cookie.domain.toLowerCase().contains(_query) ||
+      cookie.path.toLowerCase().contains(_query) ||
+      cookie.name.toLowerCase().contains(_query);
 
   Future<void> _delete(NetworkCookie cookie) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -58,7 +86,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     await store.remove(cookie);
     if (!mounted) return;
     showAppSnackBarVia(messenger, context.l10n.cookieDeleted(cookie.name));
-    setState(() {});
+    setState(_refresh);
   }
 
   void _confirmDelete(NetworkCookie cookie) {
@@ -66,7 +94,10 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
       ConfirmDialog.show(
         context,
         title: context.l10n.deleteCookieQuestion,
-        message: context.l10n.cookieWarning(cookie.domain, cookie.name),
+        message: context.l10n.cookieWarning(
+          '${cookie.domain}${cookie.path}',
+          cookie.name,
+        ),
         onConfirm: () => _delete(cookie),
       ),
     );
@@ -85,7 +116,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
           await store.clear();
           if (!mounted) return;
           showAppSnackBarVia(messenger, context.l10n.cookiesCleared);
-          setState(() {});
+          setState(_refresh);
         },
       ),
     );
@@ -94,8 +125,10 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    final grouped = _grouped();
-    final isEmpty = grouped.isEmpty;
+    final canClear = _query.isEmpty && _cookies.isNotEmpty;
+    final matches = _query.isEmpty
+        ? _cookies
+        : _cookies.where(_matches).toList();
 
     return ResponsiveDialogScaffold(
       title: DialogHeading(Icons.cookie_outlined, context.l10n.cookies),
@@ -103,21 +136,43 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
         width: layout.dialogWidth,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: layout.settingsDialogHeight),
-          child: isEmpty ? _buildEmpty(context) : _buildList(context, grouped),
+          child: _cookies.isEmpty
+              ? _buildEmpty(context, context.l10n.noStoredCookies)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SidebarSearchField(
+                      fieldKey: const ValueKey('cookie_filter'),
+                      controller: _filter,
+                      hint: context.l10n.filter,
+                    ),
+                    SizedBox(height: layout.tabSpacing),
+                    Flexible(
+                      child: matches.isEmpty
+                          ? SingleChildScrollView(
+                              child: _buildEmpty(
+                                context,
+                                context.l10n.noResults,
+                              ),
+                            )
+                          : _buildList(context, matches),
+                    ),
+                  ],
+                ),
         ),
       ),
       actions: [
-        if (!isEmpty)
-          TextButton(
-            onPressed: _confirmClear,
-            child: Text(
-              context.l10n.clearAll,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontWeight: context.appTypography.titleWeight,
-              ),
-            ),
+        TextButton(
+          onPressed: canClear ? _confirmClear : null,
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
           ),
+          child: Text(
+            context.l10n.clearAll,
+            style: TextStyle(fontWeight: context.appTypography.titleWeight),
+          ),
+        ),
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
           child: Text(context.l10n.done),
@@ -126,13 +181,13 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     );
   }
 
-  Widget _buildEmpty(BuildContext context) {
+  Widget _buildEmpty(BuildContext context, String message) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: layout.controlSpacing),
       child: Text(
-        context.l10n.noStoredCookies,
+        message,
         style: TextStyle(
           fontSize: layout.fontSizeNormal,
           fontWeight: context.appTypography.displayWeight,
@@ -142,38 +197,37 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     );
   }
 
-  Widget _buildList(
-    BuildContext context,
-    Map<String, List<NetworkCookie>> grouped,
-  ) {
+  Widget _buildList(BuildContext context, List<NetworkCookie> cookies) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final entries = grouped.entries.toList();
-
+    // Build one cookie at a time, even when all belong to the same host.
     return ListView.builder(
+      key: ValueKey(_query),
       shrinkWrap: true,
-      itemCount: entries.length,
+      itemCount: cookies.length,
       itemBuilder: (context, index) {
-        final domain = entries[index].key;
-        final cookies = entries[index].value;
+        final cookie = cookies[index];
+        final first = index == 0 || cookies[index - 1].domain != cookie.domain;
         return Column(
+          key: ValueKey(cookie.key),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: EdgeInsets.only(
-                top: layout.tabSpacing,
-                bottom: layout.tabSpacing / 2,
-              ),
-              child: Text(
-                domain.toUpperCase(),
-                style: TextStyle(
-                  fontSize: layout.fontSizeSmall,
-                  fontWeight: context.appTypography.displayWeight,
-                  color: theme.colorScheme.secondary,
+            if (first)
+              Padding(
+                padding: EdgeInsets.only(
+                  top: layout.tabSpacing,
+                  bottom: layout.tabSpacing / 2,
+                ),
+                child: Text(
+                  cookie.domain.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: layout.fontSizeSmall,
+                    fontWeight: context.appTypography.displayWeight,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            ),
-            for (final c in cookies) _cookieTile(context, c),
+            _cookieTile(context, cookie),
           ],
         );
       },
@@ -183,6 +237,12 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
   Widget _cookieTile(BuildContext context, NetworkCookie cookie) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
+    final visible = _revealed == cookie;
+    final titleStyle = TextStyle(
+      fontWeight: context.appTypography.titleWeight,
+      fontSize: layout.fontSizeNormal,
+      color: theme.colorScheme.onSurface,
+    );
     final flags = <String>[
       'path=${cookie.path}',
       if (cookie.secure) 'Secure',
@@ -199,32 +259,48 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
-        title: Text(
-          '${cookie.name} = ${cookie.value}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: context.appTypography.titleWeight,
-            fontSize: layout.fontSizeNormal,
-            color: theme.primaryColor,
-          ),
-        ),
+        horizontalTitleGap: layout.tabSpacing,
+        title: visible
+            ? SelectableText(
+                '${cookie.name} = ${cookie.value}',
+                style: titleStyle,
+              )
+            : Text('${cookie.name} = ••••••', style: titleStyle),
         subtitle: Text(
           flags,
           style: TextStyle(
             fontSize: layout.fontSizeSmall,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        trailing: IconButton(
-          key: ValueKey('delete_cookie_${cookie.name}'),
-          icon: Icon(
-            Icons.delete_outline,
-            size: layout.iconSize,
-            color: theme.colorScheme.error,
-          ),
-          tooltip: context.l10n.deleteCookie,
-          onPressed: () => _confirmDelete(cookie),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: ValueKey('reveal_cookie_${cookie.key}'),
+              icon: Icon(
+                visible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: layout.iconSize,
+              ),
+              tooltip: visible
+                  ? context.l10n.hideValue
+                  : context.l10n.revealValue,
+              onPressed: () =>
+                  setState(() => _revealed = visible ? null : cookie),
+            ),
+            IconButton(
+              key: ValueKey('delete_cookie_${cookie.key}'),
+              icon: Icon(
+                Icons.delete_outline,
+                size: layout.iconSize,
+                color: theme.colorScheme.error,
+              ),
+              tooltip: context.l10n.deleteCookie,
+              onPressed: () => _confirmDelete(cookie),
+            ),
+          ],
         ),
       ),
     );

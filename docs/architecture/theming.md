@@ -4,7 +4,24 @@
 
 ## Resolution
 
-The active `ThemeData` is produced by `resolveTheme(settings.themeId)(brightness, isCompact)` from `lib/core/theme/theme_registry.dart`. The registry contains 18 themes, each as a `ThemeDescriptor` (id + display name + builder). `classic` is the default for fresh installs.
+The registry in `lib/core/theme/theme_registry.dart` contains 19 themes,
+each with a `ThemeDescriptor` (id, display name and builder).
+`classic` is the default for fresh installs.
+
+Use `resolveThemeData` to get the cached theme the app renders. In both
+appearances it adjusts hints, labels, error colors, variable tokens and
+diff text against their painted backgrounds. Use `appPalette.statusText(code)`
+for a status printed directly on a panel. Badge fills use `statusColor(code)`
+with their corresponding foreground. Use the input theme's hint
+style for search fields and `onSurfaceVariant` for secondary panel text.
+The contrast tests cover both densities and composite translucent fills.
+
+Matrix and the illustrated scene themes set
+`AppDecoration.hasIllustratedBackground`. This gives section tabs and
+empty messages a solid surface above the background art. Scrollable
+section tabs measure both label weights and reduce horizontal padding
+before requiring scrolling. A shallow empty pane hides the decorative
+icon first so its message stays in view.
 
 ## The theme extensions
 
@@ -72,6 +89,25 @@ or if a shader is unavailable. The system high-contrast preference makes
 the navigation material solid. Reduced motion disables interactive light
 and the activity animation. The internal `reduceEffects` option also
 removes blur.
+
+## AXIOM 3D
+
+The response placeholder and appearance preview use `AppDecoration.responseArt`.
+`AxiomRotor` projects the 12 vertices of an icosahedron and sorts 20 beveled
+triangular plates by depth. The far plates render before the luminous core,
+the near plates afterwards. The shelf, ridgelines and model use different
+pointer offsets. Without a timeline, the painter uses a fixed pose.
+
+`AxiomBlock` frames the sidebar, tab strip, toolbar, working surfaces and
+anchored menus. It projects the side walls from the front outline and clips
+the contents to that face. A `RepaintBoundary` isolates the editor. The
+shared `SceneTimeline` drives the scenery clock and exposes pointer updates
+separately so the panels can tilt without rebuilding fields on every tick.
+The smallest viewports skip the tilt to retain space for controls.
+
+`AppDecoration.menu` wraps the anchored panels, open tabs, HTTP method
+entries and shared action labels. The identity fallback preserves the
+other themes. Paint transforms keep hit targets and focus order stable.
 
 ## Illustrated themes
 

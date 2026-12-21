@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/cookie_store.dart';
@@ -49,16 +50,93 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('lists stored cookies', (tester) async {
+  testWidgets('masks values and reveals only one cookie at a time', (
+    tester,
+  ) async {
     store
       ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'sid=abc; Path=/')
       ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'theme=dark; Path=/');
 
     await pumpAndOpen(tester);
 
-    expect(find.textContaining('sid = abc'), findsOneWidget);
-    expect(find.textContaining('theme = dark'), findsOneWidget);
+    expect(find.textContaining('sid = abc'), findsNothing);
+    expect(find.textContaining('theme = dark'), findsNothing);
+    expect(find.byTooltip('Reveal value'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Reveal value').first);
+    await tester.pumpAndSettle();
+    expect(find.text('sid = abc'), findsOneWidget);
+    await tester.tap(find.byTooltip('Reveal value'));
+    await tester.pumpAndSettle();
+    expect(find.text('sid = abc'), findsNothing);
+    expect(find.text('theme = dark'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide value'));
+    await tester.pumpAndSettle();
+    expect(find.text('theme = dark'), findsNothing);
     expect(find.textContaining('API.DEV'), findsOneWidget);
+  });
+
+  testWidgets(
+    'filters metadata only, masks on change and protects hidden rows',
+    (tester) async {
+      store
+        ..storeFromSetCookie(
+          Uri.parse('https://api.dev/'),
+          'sid=opaque; Path=/users',
+        )
+        ..storeFromSetCookie(
+          Uri.parse('https://test.dev/'),
+          'sid=other; Path=/',
+        );
+      await pumpAndOpen(tester);
+      final field = find.byKey(const ValueKey('cookie_filter'));
+      await tester.tap(find.byTooltip('Reveal value').first);
+      await tester.pumpAndSettle();
+      expect(find.text('sid = opaque'), findsOneWidget);
+      for (final text in ['  API.DEV  ', '/USERS', 'opaque']) {
+        await tester.enterText(field, text);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('TEST.DEV'), findsNothing);
+        expect(find.text('sid = opaque'), findsNothing);
+        expect(
+          find.text('API.DEV'),
+          text == 'opaque' ? findsNothing : findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, 'CLEAR ALL'))
+              .onPressed,
+          isNull,
+        );
+      }
+      expect(find.text('NO RESULTS FOUND'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byTooltip('Reveal value'), findsNWidgets(2));
+      expect(store.all(), hasLength(2));
+      expect(find.text('DONE'), findsOneWidget);
+    },
+  );
+
+  testWidgets('delete confirmation distinguishes same-name cookies by path', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    store
+      ..storeFromSetCookie(Uri.parse('https://api.dev/'), 'sid=root; Path=/')
+      ..storeFromSetCookie(
+        Uri.parse('https://api.dev/'),
+        'sid=other; Path=/users',
+      );
+    await pumpAndOpen(tester);
+    await tester.tap(find.byTooltip('Delete cookie').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('api.dev/users'), findsOneWidget);
+    await tester.tap(find.text('DELETE'));
+    await tester.pumpAndSettle();
+    expect(store.all().single.path, '/');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows the empty state when the jar is empty', (tester) async {

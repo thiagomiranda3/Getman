@@ -2,10 +2,14 @@
 // selectable prior response (saved example, history, or this tab's
 // time-travel timeline); CompareTargetPicker is a pure presentational
 // dialog listing them in three sections and popping the chosen target.
+import 'dart:math' as math;
+
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/comparison_status_badge.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -33,7 +37,7 @@ class CompareTarget extends Equatable {
   List<Object?> get props => [id, source, label, subtitle, response];
 }
 
-/// Lists saved-example and matching-history targets in two labeled sections.
+/// Groups previous responses, saved examples and matching history by source.
 /// A pure presentational atom — passed its data, never reads blocs. Pops the
 /// chosen [CompareTarget] (or null on cancel) via the dialog Navigator.
 class CompareTargetPicker extends StatelessWidget {
@@ -88,87 +92,93 @@ class CompareTargetPicker extends StatelessWidget {
   ) {
     final layout = context.appLayout;
     final theme = Theme.of(context);
+    final title = Text(
+      heading,
+      style: TextStyle(
+        fontSize: layout.fontSizeSmall,
+        fontWeight: context.appTypography.displayWeight,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    if (targets.isEmpty) {
+      return Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: layout.tabSpacing,
+        children: [
+          title,
+          Text(
+            context.l10n.noneLabel,
+            style: TextStyle(
+              fontSize: layout.fontSizeNormal,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          heading,
-          style: TextStyle(
-            fontSize: layout.fontSizeSmall,
-            fontWeight: context.appTypography.displayWeight,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-          ),
-        ),
+        title,
         SizedBox(height: layout.tabSpacing),
-        if (targets.isEmpty)
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
-            child: Text(
-              context.l10n.noneLabel,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-              ),
-            ),
-          )
-        else
-          for (final t in targets) _row(context, t),
+        for (final t in targets) _row(context, t),
       ],
     );
   }
 
   Widget _row(BuildContext context, CompareTarget target) {
     final layout = context.appLayout;
-    final palette = context.appPalette;
     final theme = Theme.of(context);
-    final bg = palette.statusAccent(target.response.statusCode);
 
     return context.appDecoration.wrapInteractive(
-      onTap: () => Navigator.of(context).pop(target),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: layout.tabSpacing / 2),
-        child: Row(
-          children: [
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: layout.badgePaddingHorizontal,
-                vertical: layout.badgePaddingVertical,
-              ),
-              color: bg,
-              child: Text(
-                '${target.response.statusCode}',
-                style: TextStyle(
-                  fontSize: layout.fontSizeSmall,
-                  fontWeight: context.appTypography.displayWeight,
-                  color: palette.onColor(bg),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+        onTap: () => Navigator.of(context).pop(target),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(layout.controlHeight, context.touchTargetMin),
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              vertical: layout.tabSpacing / 2,
+              horizontal: layout.tabSpacing,
+            ),
+            child: Row(
+              children: [
+                ComparisonStatusBadge(target.response.statusCode),
+                SizedBox(width: layout.tabSpacing),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        target.label,
+                        style: TextStyle(
+                          fontSize: layout.fontSizeNormal,
+                          fontWeight: context.appTypography.titleWeight,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      Text(
+                        target.subtitle,
+                        style: TextStyle(
+                          fontSize: layout.fontSizeSmall,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                Icon(
+                  Icons.chevron_right,
+                  size: layout.smallIconSize,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
             ),
-            SizedBox(width: layout.tabSpacing),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    target.label,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeNormal,
-                      fontWeight: context.appTypography.titleWeight,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                  Text(
-                    target.subtitle,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeSmall,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

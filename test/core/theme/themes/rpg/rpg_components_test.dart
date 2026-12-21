@@ -183,7 +183,12 @@ void main() {
       (c) => c.appComponents.surface(c, child: const Text('BODY')),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(RunicPanel), findsOneWidget);
+    final panel = find.byType(RunicPanel);
+    expect(panel, findsOneWidget);
+    final frame = tester.widget<CustomPaint>(
+      find.descendant(of: panel, matching: find.byType(CustomPaint)).first,
+    );
+    expect(frame.foregroundPainter, isNotNull);
     expect(find.text('BODY'), findsOneWidget);
   });
 

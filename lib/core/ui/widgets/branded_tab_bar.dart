@@ -1,4 +1,6 @@
 // Shared section navigation in the editors, sidebar and settings.
+import 'dart:math' as math;
+
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 
@@ -87,28 +89,25 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
           ),
         );
 
-    final bar = TabBar(
+    final style =
+        defaults?.labelStyle ??
+        TextStyle(
+          fontSize: layout.fontSizeNormal,
+          fontWeight: context.appTypography.displayWeight,
+          overflow: TextOverflow.fade,
+        );
+    Widget buildBar(EdgeInsetsGeometry? insets) => TabBar(
       controller: controller,
       dividerColor: Colors.transparent,
       isScrollable: isScrollable,
       tabAlignment: tabAlignment ?? (isScrollable ? TabAlignment.start : null),
       padding: padding,
-      labelPadding:
-          labelPadding ??
-          (isScrollable
-              ? EdgeInsets.symmetric(horizontal: layout.controlSpacing)
-              : null),
+      labelPadding: insets,
       indicator: indicator,
       labelColor: defaults?.labelColor ?? theme.colorScheme.onPrimary,
       unselectedLabelColor:
           defaults?.unselectedLabelColor ?? theme.colorScheme.onSurface,
-      labelStyle:
-          defaults?.labelStyle ??
-          TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.displayWeight,
-            overflow: TextOverflow.fade,
-          ),
+      labelStyle: style,
       tabs: [
         for (final (index, label) in labels.indexed)
           Tab(
@@ -119,11 +118,69 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
           ),
       ],
     );
+    // Spend the available width on labels before scrolling. Measure outside
+    // the layout callback so dragging a splitter only recomputes the insets.
+    final adapt = isScrollable && labelPadding == null && labels.isNotEmpty;
+    final textWidth = adapt ? _labelWidth(context, theme, style) : 0;
+    final bar = !adapt
+        ? buildBar(labelPadding)
+        : LayoutBuilder(
+            builder: (context, bounds) {
+              final room = bounds.maxWidth - (padding?.horizontal ?? 0);
+              final gap = (room - textWidth) / (2 * labels.length);
+              final normal = layout.controlSpacing;
+              return buildBar(
+                EdgeInsets.symmetric(horizontal: gap.clamp(normal / 2, normal)),
+              );
+            },
+          );
+    if (context.appDecoration.hasIllustratedBackground) {
+      return Material(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(context.appShape.panelRadius),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: bar,
+      );
+    }
     return context.appDecoration.navigationSurface?.call(
           context,
           NavigationSurface.segments,
           bar,
         ) ??
         bar;
+  }
+
+  double _labelWidth(BuildContext context, ThemeData theme, TextStyle style) {
+    // The selected label can change weight or font. Reserve the wider
+    // measurement per tab so switching sections never shifts the padding.
+    final base = theme.useMaterial3
+        ? theme.textTheme.titleSmall!
+        : theme.primaryTextTheme.bodyLarge!;
+    final selected = base.merge(style);
+    final other = base.merge(theme.tabBarTheme.unselectedLabelStyle ?? style);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: 1,
+    );
+    double width(String label, TextStyle style) {
+      painter
+        ..text = TextSpan(text: label, style: style)
+        ..layout();
+      return painter.width;
+    }
+
+    var total = 0.0;
+    for (final label in labels) {
+      final active = width(label, selected);
+      total += selected == other
+          ? active
+          : math.max(active, width(label, other));
+    }
+    painter.dispose();
+    return total;
   }
 }

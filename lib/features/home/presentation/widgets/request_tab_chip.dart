@@ -369,10 +369,10 @@ class _TabDragFeedback extends StatelessWidget {
     final layout = context.appLayout;
     return Material(
       color: theme.colorScheme.surface,
-      elevation: 4,
+      elevation: layout.tabDragElevation,
       borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: layout.tabDragPadding,
         child: Text(
           title,
           style: TextStyle(

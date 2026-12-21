@@ -50,6 +50,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/theme/motion` | Ambient/pulse/theme-switch motion helpers. | `ambient_signals.dart`, `workspace_pulse_controller.dart`, `theme_switch_transition.dart` |
 | `lib/core/theme/themes/auris` | AURIS "sci-fi HUD" theme (composes `auris` pub kit). | `auris_theme.dart`, `auris_components.dart`, `auris_ambient.dart` |
 | `lib/core/theme/themes/brutalist` | Brutalist ink-press theme. | `brutalist_theme.dart`, `brutalist_components.dart`, `brutalist_palette.dart` |
+| `lib/core/theme/themes/axiom` | AXIOM 3D. Projected icosahedron, beveled panels, perspective menus and pointer parallax. | `axiom_theme.dart`, `axiom_block.dart`, `axiom_rotor.dart`, `axiom_scene.dart`, `axiom_motion.dart` |
 | `lib/core/theme/themes/circuit_board` | CIRCUIT BOARD. Copper PCB traces with traveling pulses, solder pads and chips. | `circuit_board_theme.dart` |
 | `lib/core/theme/themes/classic` | Classic calm/native default theme. | `classic_theme.dart`, `classic_palette.dart`, `classic_decorations.dart` |
 | `lib/core/theme/themes/dracula` | Dracula neon dev-console theme. | `dracula_theme.dart`, `dracula_components.dart`, `dracula_palette.dart` |
@@ -103,7 +104,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 |---|---|
 | `lib/features/cookies/data` | `hive_cookie_persistence.dart` (durable backing for the core `CookieStore`). |
 | `lib/features/cookies/data/models` | `stored_cookie_model.dart` (typeId 6). |
-| `lib/features/cookies/presentation/widgets` | `cookie_manager_dialog.dart` (Settings → COOKIES → MANAGE). |
+| `lib/features/cookies/presentation/widgets` | `cookie_manager_dialog.dart` (Settings → NETWORK → COOKIES → MANAGE, filter by name/domain/path and reveal individual values). |
 
 ### `developer_toolbox` — local conversions and generators
 
@@ -134,7 +135,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/history/data/datasources` | `history_local_data_source.dart` (dedup by signature, trim, `Box.watch()`). |
 | `lib/features/history/data/models` | `request_config_model.dart` (typeId 1; `==` excludes id). |
 | `lib/features/history/data/repositories` | `history_repository_impl.dart` (debounced newest-first watch). |
-| `lib/features/history/domain/logic` | Pure history helpers: `history_day_grouper.dart` (TODAY / YESTERDAY / weekday day-group headers for the HISTORY tab). |
+| `lib/features/history/domain/logic` | `history_search.dart` (combine method, URL and status terms) and `history_day_grouper.dart` (TODAY / YESTERDAY / weekday day-group headers for the HISTORY tab). |
 | `lib/features/history/domain/repositories` | `history_repository.dart` (abstract). |
 | `lib/features/history/domain/usecases` | `history_usecases.dart`. |
 | `lib/features/history/presentation/bloc` | `history_bloc.dart` (no load event; subscribes on construct). |
@@ -187,7 +188,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/settings/domain/repositories` | `settings_repository.dart` (abstract). |
 | `lib/features/settings/domain/usecases` | `settings_usecases.dart`. |
 | `lib/features/settings/presentation/bloc` | `settings_bloc.dart` (one handler per `Update*`; no load event). |
-| `lib/features/settings/presentation/widgets` | `settings_dialog.dart` (5 tabs), `settings_tabs.dart`, `settings_network_tab.dart`, `settings_controls.dart`, `network_settings_listener.dart`, `client_certificate_tile.dart`, `git_identity_settings_tile.dart`, `settings_shortcuts_tab.dart`. |
+| `lib/features/settings/presentation/widgets` | `settings_dialog.dart` (5 tabs), `settings_tabs.dart`, `appearance_preview.dart` (live theme preview), `settings_network_tab.dart`, `settings_controls.dart`, `network_settings_listener.dart`, `client_certificate_tile.dart`, `git_identity_settings_tile.dart`, `settings_shortcuts_tab.dart`. |
 
 ### `tabs` — request/response editor (most complex feature)
 
@@ -304,6 +305,8 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Git — review changes | `lib/features/collections/data/services/workspace_review_service.dart`, `lib/features/collections/presentation/widgets/review_changes_dialog.dart` |
 | GraphQL | `lib/core/domain/entities/body_type.dart`, `lib/features/tabs/data/request_serializer.dart`, `lib/features/tabs/presentation/widgets/body_tab_view.dart` |
 | History + dedup | `lib/features/history/data/datasources/history_local_data_source.dart` |
+| Response comparison picker, status badges and scrollable diff | `lib/core/ui/widgets/compare_target_picker.dart`, `comparison_status_badge.dart`, `response_diff_view.dart` |
+| Sidebar search, clear and Escape | `lib/core/ui/widgets/sidebar_search_field.dart`, `lib/features/history/domain/logic/history_search.dart`, `lib/features/collections/presentation/widgets/collection_filter.dart` |
 | History day grouping (TODAY/YESTERDAY headers) | `lib/features/history/domain/logic/history_day_grouper.dart`, `lib/features/history/presentation/widgets/history_list.dart` |
 | Hive boxes / storage | `lib/core/storage/storage_connection.dart`, `lib/core/storage/storage_backend.dart`, `lib/core/storage/background_repositories.dart`, `lib/core/storage/hive_boxes.dart`, `lib/core/storage/hive_helpers.dart` |
 | Hover copy (data rows) | `lib/core/ui/widgets/hover_copy_row.dart` |
@@ -327,7 +330,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Name prompt dialog | `lib/core/ui/widgets/name_prompt_dialog.dart` |
 | Open-tabs dropdown (desktop) | `lib/features/tabs/presentation/widgets/open_tabs_dropdown.dart`, `lib/features/tabs/presentation/widgets/open_tab_groups.dart` |
 | OpenAPI / Swagger import | `lib/core/utils/openapi/spec_normalizer.dart`, `lib/core/utils/openapi/collection_builder.dart`, `lib/features/collections/presentation/widgets/spec_import_dialog.dart` |
-| Panels (virtual desktops) | `lib/features/tabs/data/models/panel_model.dart`, `lib/features/tabs/presentation/widgets/panel_selector.dart`, `lib/features/tabs/presentation/bloc/tabs_bloc.dart` |
+| Panels (virtual desktops) | `lib/features/tabs/data/models/panel_model.dart`, `lib/features/tabs/presentation/widgets/panel_selector.dart`, `lib/features/tabs/presentation/widgets/tab_menu_anchor.dart`, `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart`, `lib/features/tabs/presentation/bloc/tabs_bloc.dart` |
 | Per-row enable/disable (params/headers) | `lib/core/domain/entities/parked_param_entity.dart`, `lib/features/tabs/data/models/parked_param_model.dart`, `lib/core/utils/param_row_composer.dart`, `lib/features/tabs/presentation/widgets/params_tab_view.dart`, `lib/features/tabs/presentation/widgets/headers_tab_view.dart` |
 | Postman import / export | `lib/core/utils/postman/postman_collection_mapper.dart`, `lib/core/utils/postman/postman_environment_mapper.dart`, `lib/core/utils/json_file_io.dart` |
 | Proxy | `lib/core/network/dio_adapter_config_io.dart`, `lib/core/network/network_config.dart` |

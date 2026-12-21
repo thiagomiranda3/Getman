@@ -118,6 +118,11 @@ an inferred tool and stays available when switching tools.
 
 ## Request tools and focus
 
+Keep the editors in the same trailing `Expanded` under the workspace row
+when switching between inline navigation and a drawer. Swapping the parent
+disposes editor controllers and closes the tab search during a resize.
+`main_screen_boot_test.dart` checks the field identity in both directions.
+
 The `SideMenu` header and footer sit outside its tab view. The footer
 invokes `CommandPaletteIntent` after closing the drawer. Collection
 actions, including **NEW FOLDER**, live in `collection_toolbar.dart`.

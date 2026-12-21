@@ -35,6 +35,17 @@ Future<void> _pumpDialog(
   await tester.pumpAndSettle();
 }
 
+// Material replaces the inherited style for dialog text and actions.
+// Losing the theme family here silently switches to the platform default.
+void _expectDialogFonts(WidgetTester tester) {
+  for (final label in ['SETTINGS', 'body', 'SAVE']) {
+    final rich = tester.widget<RichText>(
+      find.descendant(of: find.text(label), matching: find.byType(RichText)),
+    );
+    expect(rich.text.style?.fontFamily, isNotEmpty, reason: label);
+  }
+}
+
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -115,6 +126,41 @@ void main() {
   );
 
   group('phone width (fullscreen page)', () {
+    for (final id in appThemes.keys) {
+      testWidgets('$id covers the editor when a dialog becomes fullscreen', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(960, 760);
+        addTearDown(tester.view.reset);
+        for (final brightness in Brightness.values) {
+          final theme = resolveThemeData(id, brightness, isCompact: false);
+          await _pumpDialog(
+            tester,
+            theme,
+            actions: [TextButton(onPressed: () {}, child: const Text('SAVE'))],
+          );
+          _expectDialogFonts(tester);
+          tester.view.physicalSize = const Size(360, 760);
+          await tester.pump();
+          _expectDialogFonts(tester);
+          final page = tester.widget<Scaffold>(
+            find.ancestor(
+              of: find.text('body'),
+              matching: find.byType(Scaffold),
+            ),
+          );
+          expect(page.backgroundColor!.a, 1);
+          expect(page.backgroundColor, theme.colorScheme.surface);
+          expect(find.text('body').hitTestable(), findsOneWidget);
+          await tester.tap(find.byTooltip('BACK'));
+          await tester.pumpAndSettle();
+          tester.view.physicalSize = const Size(960, 760);
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      });
+    }
+
     testWidgets('opens as a full-screen page, not a dialog, and BACK pops it', (
       tester,
     ) async {

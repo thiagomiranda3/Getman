@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
@@ -12,24 +13,22 @@ HttpResponseEntity _resp(int status) => HttpResponseEntity(
   durationMs: 1,
 );
 
-Future<CompareTarget?> _open(
+Future<void> _open(
   WidgetTester tester, {
   required List<CompareTarget> examples,
   required List<CompareTarget> history,
   List<CompareTarget> timeline = const [],
+  ValueChanged<CompareTarget?>? onPicked,
+  String themeId = kBrutalistThemeId,
 }) async {
-  CompareTarget? result;
   await tester.pumpWidget(
     MaterialApp(
-      theme: resolveTheme(kBrutalistThemeId)(
-        Brightness.light,
-        isCompact: false,
-      ),
+      theme: resolveTheme(themeId)(Brightness.light, isCompact: false),
       home: Scaffold(
         body: Builder(
           builder: (context) => TextButton(
             onPressed: () async {
-              result = await showDialog<CompareTarget>(
+              final result = await showDialog<CompareTarget>(
                 context: context,
                 builder: (_) => CompareTargetPicker(
                   examples: examples,
@@ -37,6 +36,7 @@ Future<CompareTarget?> _open(
                   timeline: timeline,
                 ),
               );
+              onPicked?.call(result);
             },
             child: const Text('open'),
           ),
@@ -46,7 +46,6 @@ Future<CompareTarget?> _open(
   );
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
-  return result;
 }
 
 void main() {
@@ -123,6 +122,29 @@ void main() {
     expect(find.text('None'), findsOneWidget);
   });
 
+  testWidgets('keyboard can pick the first comparison target', (tester) async {
+    final picked = CompareTarget(
+      id: 'keyboard',
+      source: CompareTargetSource.example,
+      label: 'Production',
+      subtitle: 'Yesterday',
+      response: _resp(200),
+    );
+    CompareTarget? result;
+    await _open(
+      tester,
+      examples: [picked],
+      history: const [],
+      onPicked: (value) => result = value,
+      themeId: kClassicThemeId,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(result, picked);
+  });
+
   testWidgets('tapping a row pops that target', (tester) async {
     final picked = CompareTarget(
       id: 'e1',
@@ -132,32 +154,12 @@ void main() {
       response: _resp(200),
     );
     CompareTarget? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: resolveTheme(kBrutalistThemeId)(
-          Brightness.light,
-          isCompact: false,
-        ),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                result = await showDialog<CompareTarget>(
-                  context: context,
-                  builder: (_) => CompareTargetPicker(
-                    examples: [picked],
-                    history: const [],
-                  ),
-                );
-              },
-              child: const Text('open'),
-            ),
-          ),
-        ),
-      ),
+    await _open(
+      tester,
+      examples: [picked],
+      history: const [],
+      onPicked: (value) => result = value,
     );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('200 · 14:03'));
     await tester.pumpAndSettle();
     expect(result, isNotNull);
