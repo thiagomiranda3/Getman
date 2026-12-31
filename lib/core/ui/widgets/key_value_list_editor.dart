@@ -6,8 +6,8 @@
 // Gotchas: never bypass with a bespoke row editor — _lastEmitted
 // echo-suppression is what keeps focus and half-typed text alive across the
 // BLoC round-trip (a matching echo does NOT reset the row controllers).
-// Optional secretKeys/onSecretKeysChanged adds the per-row lock+reveal
-// affordance; wired only by the env editor, left null for params/headers.
+// Environment and collection variables use onVariablesChanged to commit
+// the rows and their locks together, even during a partial rename.
 // The optional checkbox column reads rowEnabled for ordered parameters
 // or disabledKeys for headers. Flags are seeded on every
 // controller rebuild and tracked internally between rebuilds so they follow
@@ -54,6 +54,7 @@
 // (decode(encode(prefix)).length — first-occurrence + canonicalization for
 // free); `auto` infers map hosts from the runtime type of items, so list
 // hosts (params) keep the original every-non-empty-key-counts rule.
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_editor_row.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
@@ -112,7 +113,6 @@ enum KeyValueHostIndexing {
 class KeyValueListEditor<T extends Object> extends StatefulWidget {
   const new({
     required this.items,
-    required this.onChanged,
     required this.decode,
     required this.encode,
     required this.equals,
@@ -121,7 +121,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.recentValues,
     this.supportsRecentValues,
     this.secretKeys,
-    this.onSecretKeysChanged,
+    this.onChanged,
+    this.onVariablesChanged,
     this.variableContext,
     this.fieldPrefix,
     this.rowEnabled,
@@ -132,6 +133,12 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.onDuplicate,
     this.hostIndexing = KeyValueHostIndexing.auto,
   }) : assert(
+         secretKeys == null
+             ? onChanged != null && onVariablesChanged == null
+             : onChanged == null && onVariablesChanged != null,
+         'Variable rows must report their values and secret flags together.',
+       ),
+       assert(
          rowEnabled == null || disabledKeys == null,
          'Use either row positions or disabled keys to toggle entries.',
        );
@@ -141,7 +148,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   final bool Function(String key)? supportsRecentValues;
   final List<String> Function(String key)? recentValues;
   final T items;
-  final ValueChanged<T> onChanged;
+  final ValueChanged<T>? onChanged;
   final List<(String, String)> Function(T items) decode;
   final T Function(List<(String, String)> rows) encode;
   final bool Function(T a, T b) equals;
@@ -151,8 +158,9 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// used by params/headers) disables all secret affordances.
   final Set<String>? secretKeys;
 
-  /// Called with the new secret-key set when a row's lock is toggled.
-  final ValueChanged<Set<String>>? onSecretKeysChanged;
+  /// Replaces [onChanged] for variables. A renamed secret must never be
+  /// delivered to a host separately from its new lock.
+  final void Function(T items, Set<String> secrets)? onVariablesChanged;
 
   /// When non-null, value fields highlight `{{var}}` tokens, show a hover
   /// popover resolving them, and offer autocomplete suggestions from the
@@ -232,10 +240,36 @@ class _KeyValueListEditorState<T extends Object>
   late List<bool> _rowEnabledFlags;
   T? _lastEmitted;
 
+  // A key may be blank or the same as a neighbor while typing. A lock
+  // belongs to its row until the user explicitly removes it. Persist only
+  // the projection onto actual variable names, just like the host codec.
+  Set<TextEditingController> _locked = {};
+
+  Set<String> get _lockedNames => {
+    for (final row in _locked)
+      if (row.text.trim().isNotEmpty) row.text.trim(),
+  };
+
+  void _syncLocks() {
+    final names = widget.secretKeys;
+    if (names == null) {
+      _locked.clear();
+      return;
+    }
+    _locked = {
+      for (final row in _keyControllers)
+        if (names.contains(row.text) ||
+            names.contains(row.text.trim()) ||
+            (row.text.trim().isEmpty && _locked.contains(row)))
+          row,
+    };
+  }
+
   @override
   void initState() {
     super.initState();
     _initControllers(widget.decode(widget.items));
+    _syncLocks();
   }
 
   TextEditingController _newValueController(String value) {
@@ -274,6 +308,12 @@ class _KeyValueListEditorState<T extends Object>
     if ((lastEmitted != null && widget.equals(widget.items, lastEmitted)) ||
         (widget.equals(widget.items, oldWidget.items) &&
             _sameDecodedOrder(widget.items, oldWidget.items))) {
+      // Host echoes can temporarily collapse two names into one. Never
+      // transfer that lock to the other row when the user keeps typing.
+      if (!setEquals(oldWidget.secretKeys, widget.secretKeys) &&
+          !setEquals(_lockedNames, widget.secretKeys)) {
+        _syncLocks();
+      }
       // A restore can change the header mask without changing any text.
       // Also resync a newly named draft whose old key was disabled. Never
       // use the display index here: empty and duplicate rows are local.
@@ -287,6 +327,7 @@ class _KeyValueListEditorState<T extends Object>
       return;
     }
     _reconcile(widget.decode(widget.items));
+    _syncLocks();
     _lastEmitted = null;
   }
 
@@ -389,17 +430,22 @@ class _KeyValueListEditorState<T extends Object>
     ];
     final value = widget.encode(rows);
     _lastEmitted = value;
-    widget.onChanged(value);
+    final variables = widget.onVariablesChanged;
+    if (variables != null) {
+      variables(value, _lockedNames);
+    } else {
+      widget.onChanged!(value);
+    }
   }
 
-  void _toggleSecret(int index) {
-    final secrets = widget.secretKeys;
-    if (secrets == null) return;
-    final key = _keyControllers[index].text.trim();
-    if (key.isEmpty) return;
-    final next = Set<String>.of(secrets);
-    next.contains(key) ? next.remove(key) : next.add(key);
-    widget.onSecretKeysChanged?.call(next);
+  void _toggleSecret(TextEditingController row) {
+    final name = row.text.trim();
+    if (name.isEmpty || !_keyControllers.contains(row)) return;
+    if (_keyControllers.any((c) => c != row && c.text.trim() == name)) return;
+    setState(() {
+      if (!_locked.remove(row)) _locked.add(row);
+    });
+    _emit();
   }
 
   /// Whether host-index translation should use map semantics — explicit via
@@ -563,6 +609,15 @@ class _KeyValueListEditorState<T extends Object>
   @override
   Widget build(BuildContext context) {
     final onDuplicate = widget.onDuplicate;
+    final secretNames = widget.secretKeys == null ? null : _lockedNames;
+    final duplicates = <String>{};
+    if (secretNames != null) {
+      final names = <String>{};
+      for (final row in _keyControllers) {
+        final name = row.text.trim();
+        if (!names.add(name)) duplicates.add(name);
+      }
+    }
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
@@ -573,11 +628,8 @@ class _KeyValueListEditorState<T extends Object>
       onReorderItem: _handleReorder,
       itemCount: _keyControllers.length,
       itemBuilder: (context, index) {
-        final secrets = widget.secretKeys;
-        // Compare trimmed — secretKeys is stored trimmed (matches _toggleSecret
-        // and the env editor's trimming encode), so an untrimmed compare would
-        // mis-flag a key with surrounding whitespace.
-        final keyText = _keyControllers[index].text.trim();
+        final keyController = _keyControllers[index];
+        final keyText = keyController.text.trim();
         final isTrailingBlankRow = index == _keyControllers.length - 1;
 
         final showToggles =
@@ -599,12 +651,16 @@ class _KeyValueListEditorState<T extends Object>
           keyController: _keyControllers[index],
           valController: _valControllers[index],
 
-          showSecretToggle: secrets != null,
+          showSecretToggle: secretNames != null,
           isSecret:
-              secrets != null &&
-              keyText.isNotEmpty &&
-              secrets.contains(keyText),
-          onToggleSecret: secrets == null ? null : () => _toggleSecret(index),
+              _locked.contains(keyController) ||
+              (secretNames?.contains(keyText) ?? false),
+          onToggleSecret:
+              secretNames == null ||
+                  keyText.isEmpty ||
+                  duplicates.contains(keyText)
+              ? null
+              : () => _toggleSecret(keyController),
           variableContext: widget.variableContext,
           // Gate on the TRACKED flags (not widget.rowEnabled, whose indices
           // are decoded-space and drift from editor rows after an interior
@@ -634,6 +690,7 @@ class _KeyValueListEditorState<T extends Object>
           onValChanged: (_) => _emit(),
           onDelete: () {
             setState(() {
+              _locked.remove(_keyControllers[index]);
               _keyControllers.removeAt(index).dispose();
               _valControllers.removeAt(index).dispose();
               _rowEnabledFlags.removeAt(index);

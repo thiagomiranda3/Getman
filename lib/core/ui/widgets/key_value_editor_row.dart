@@ -121,7 +121,10 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       controller: widget.keyController,
       autocorrect: false,
       enableSuggestions: false,
-      onChanged: widget.onKeyChanged,
+      onChanged: (value) {
+        if (_revealed) setState(() => _revealed = false);
+        widget.onKeyChanged(value);
+      },
     );
 
     final valueField = _valueField(

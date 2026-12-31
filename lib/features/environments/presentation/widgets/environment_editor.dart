@@ -89,7 +89,7 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
     }
     final secrets = {...incoming.secretKeys}
       ..removeAll(before.secretKeys.difference(_draft.secretKeys))
-      ..addAll(_draft.secretKeys.difference(before.secretKeys));
+      ..addAll(_draft.secretEditsSince(before));
     if (_nameController.text == before.name) {
       _nameController.text = incoming.name;
     }
@@ -155,7 +155,10 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
       showAppSnackBar(context, context.l10n.destinationConflict);
       return;
     }
-    final updated = _draft.copyWith(
+    // Two edits can arrive before the widget has rebuilt. Use the exact
+    // previous draft so even a quick edit followed by a revert is preserved.
+    final previous = _draft;
+    final updated = previous.copyWith(
       restricted: restricted,
       name: _nameController.text.trim().isEmpty
           ? _draft.name
@@ -165,7 +168,7 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
     );
     setState(() => _draft = updated);
     context.read<EnvironmentsBloc>().add(
-      UpdateEnvironment(updated, previous: widget.environment),
+      UpdateEnvironment(updated, previous: previous),
     );
   }
 
@@ -281,15 +284,8 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
             },
             equals: _orderedVariablesEqual,
             secretKeys: _draft.secretKeys,
-            onSecretKeysChanged: (keys) => _emit(secretKeys: keys),
-            // Drop secret flags for variables that no longer exist (e.g. a
-            // renamed or deleted key) so the set never drifts from the map.
-            onChanged: (variables) => _emit(
-              variables: variables,
-              secretKeys: _draft.secretKeys.intersection(
-                variables.keys.toSet(),
-              ),
-            ),
+            onVariablesChanged: (variables, secrets) =>
+                _emit(variables: variables, secretKeys: secrets),
             onReorder: _reorderVariable,
             onDuplicate: _duplicateVariable,
           ),

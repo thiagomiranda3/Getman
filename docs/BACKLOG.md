@@ -29,13 +29,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### Patch — Keep private variables masked while renaming
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q84 | Renaming or temporarily clearing a secret variable name must never reveal or silently publish its value. Preserve the lock through typing, collisions, edits, swapping rows, Undo and Save. Check the environment and collection editors with synthetic values. | KeyValueListEditor, environment and collection variable editing and export | L |
-| Q86 | When a masked value is updated after the previous storage snapshot lost the key or its flag, keep the replacement locked on disk and in the live editor. Never reapply an old lock change over a conflicting script during recovery. Check export after reload. | EnvironmentEditor, environment merge and persistence | M |
-
 ### M4 — Responsiveness and long sessions
 
 | ID | Work and acceptance check | Main seam | Effort |

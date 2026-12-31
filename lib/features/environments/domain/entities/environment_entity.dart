@@ -29,6 +29,16 @@ class EnvironmentEntity extends Equatable {
       : {...variables, for (final key in restricted.keys) key: '***'};
   Set<String> get maskedKeys => {...secretKeys, ...restricted.keys};
 
+  /// Apply the lock with every newly masked or edited secret. A script
+  /// might have removed the value and its lock since the editor opened.
+  /// Unchanged rows still respect the current state of the environment.
+  Iterable<String> secretEditsSince(EnvironmentEntity previous) =>
+      secretKeys.where(
+        (key) =>
+            !previous.secretKeys.contains(key) ||
+            previous.variables[key] != variables[key],
+      );
+
   EnvironmentEntity copyWith({
     String? name,
     Map<String, String>? variables,
