@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -71,14 +72,15 @@ void main() {
     expect(tabCount($), 1);
   });
 
-  patrolWidgetTest('copy URL reports via snackbar', ($) async {
+  patrolWidgetTest('copy URL confirms after the menu has closed', ($) async {
     await bootGetman($);
+    const url = 'https://example.test/copy';
+    await enterUrl($, url);
 
     await openTabMenu($, 0);
-    await $('COPY URL').tap();
-    await $.pumpAndSettle();
-
-    expect($('URL copied'), findsWidgets);
+    await $('COPY URL').tap(settlePolicy: SettlePolicy.noSettle);
+    await $('URL copied').waitUntilVisible();
+    expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, url);
   });
 
   patrolWidgetTest('dirty star appears only after editing a saved tab', (

@@ -116,7 +116,8 @@ Future<void> _hoverAndCopyFirstRow(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('row_copy_value_button')).first);
   await tester.pump();
-  // Flush the 'Value copied' snackbar timer.
+  expect(find.byIcon(Icons.check), findsOneWidget);
+  expect(find.byType(SnackBar), findsNothing);
   await tester.pump(const Duration(seconds: 3));
 }
 

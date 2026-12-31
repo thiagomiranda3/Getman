@@ -77,8 +77,13 @@ queries the GitHub REST API. On failure, `GithubPublicRelease` reads the public
 the matching notes from the tagged CHANGELOG.md. If both sources fail, the
 gate retries once after five minutes. Manual checks share an in-flight check
 or supersede a scheduled retry. They use both sources and surface a final error.
-If a newer version is found, `UpdateDialog`
-prompts Update now / Skip this version / Later. Logic lives in
+Optional startup offers set `UpdateController.backgroundVersion`, visible
+as a dot on Settings and a version line in General. This never grants install
+consent. A manual check clears the dot and fetches a fresh result. Only
+explicit checks and mandatory signed offers open `UpdateDialog`. A repeated
+manual check gives updat a frame to observe its checking state, so an
+immediate response with the same status still reaches its callback.
+Version eligibility lives in
 `update_decision.dart` (`isNewerVersion` + `shouldPromptForUpdate`);
 `UpdateController` (a `ChangeNotifier`) drives dialog state and is provided via
 `ChangeNotifierProvider` above `MaterialApp`. A GENERAL-tab toggle + "CHECK FOR

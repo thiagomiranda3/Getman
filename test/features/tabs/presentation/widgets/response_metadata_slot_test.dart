@@ -4,10 +4,13 @@
 // with no exceptions, using a real brutalist theme (which uses
 // defaultAppComponents).
 
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -22,17 +25,26 @@ import 'package:getman/features/settings/domain/usecases/settings_usecases.dart'
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
 
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
+
+class _Journal extends Mock implements RequestJournal;
+
+class _Tabs extends Mock implements TabsBloc;
 
 class MockTabsRepository extends Mock implements TabsRepository;
 
@@ -233,6 +245,248 @@ void main() {
   // -------------------------------------------------------------------------
   // ResponseSection integration — slot output appears in the metadata row
   // -------------------------------------------------------------------------
+
+  testWidgets(
+    'compact history retains its index with large text in a narrow split',
+    (tester) async {
+      const response = HttpResponseEntity(
+        statusCode: 200,
+        body: 'test',
+        headers: {},
+        durationMs: 32500,
+        timingUs: [12000, 32500000],
+      );
+      const tab = HttpRequestTabEntity(
+        tabId: 'history',
+        config: HttpRequestConfigEntity(id: 'history'),
+        response: response,
+        viewedHistoryEntryId: 'older',
+        responseHistory: [
+          ResponseHistoryEntry(id: 'new', capturedAt: 2, response: response),
+          ResponseHistoryEntry(id: 'older', capturedAt: 1, response: response),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          home: const Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+              child: SizedBox(width: 128, child: ResponseSummary(tab: tab)),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('#2').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('HISTORY: #2'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a new send has its own full grace period after cancellation', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'rapid',
+      config: HttpRequestConfigEntity(id: 'rapid'),
+    );
+    final tabs = _Tabs();
+    final stream = StreamController<TabsState>.broadcast();
+    addTearDown(stream.close);
+    var state = const TabsState(tabs: [tab]);
+    when(() => tabs.state).thenAnswer((_) => state);
+    when(() => tabs.stream).thenAnswer((_) => stream.stream);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: BlocProvider<TabsBloc>.value(
+            value: tabs,
+            child: ResponseSection(
+              tabId: tab.tabId,
+              responseController: controller,
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> show(HttpRequestTabEntity next) async {
+      stream.add(state = TabsState(tabs: [next]));
+      await tester.idle();
+      await tester.pump();
+    }
+
+    final status = find.text('Sending request…');
+    await show(tab.copyWith(isSending: true, executionId: 'first'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await show(tab);
+    await show(tab.copyWith(isSending: true, executionId: 'second'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(status, findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(status.hitTestable(), findsOneWidget);
+    await show(tab);
+    expect(status, findsNothing);
+    await show(tab.copyWith(isSending: true, executionId: 'third'));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [340.0, 800.0]) {
+    testWidgets('resend keeps controls, tabs and body in place at $width', (
+      tester,
+    ) async {
+      const first = HttpResponseEntity(
+        statusCode: 200,
+        body: 'hello',
+        headers: {},
+        durationMs: 5,
+        timingUs: [100, 5000],
+      );
+      final inspection = RequestInspection();
+      inspection.hops.add((
+        url: 'https://sample.test',
+        method: 'GET',
+        status: 200,
+        body: '',
+        headers: {},
+        previewOnly: false,
+      ));
+      final tab = HttpRequestTabEntity(
+        tabId: 'one',
+        config: const HttpRequestConfigEntity(id: 'one'),
+        response: first,
+        inspection: inspection,
+        responseHistory: const [
+          ResponseHistoryEntry(id: 'entry2', capturedAt: 2, response: first),
+          ResponseHistoryEntry(id: 'entry1', capturedAt: 1, response: first),
+        ],
+      );
+      final tabs = _Tabs();
+      final stream = StreamController<TabsState>.broadcast();
+      addTearDown(stream.close);
+      var state = TabsState(tabs: [tab]);
+      when(() => tabs.state).thenAnswer((_) => state);
+      when(() => tabs.stream).thenAnswer((_) => stream.stream);
+      final journal = _Journal();
+      final baseline = Completer<HttpResponseEntity?>();
+      when(() => journal.baseline('one')).thenAnswer((_) => baseline.future);
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          // Exercise the wider Portuguese labels in a real locale.
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('pt'),
+          home: Scaffold(
+            body: MultiBlocProvider(
+              providers: [
+                BlocProvider<TabsBloc>.value(value: tabs),
+                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+                BlocProvider<CollectionsBloc>(
+                  create: (_) => _FakeCollectionsBloc(),
+                ),
+                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+              ],
+              child: RepositoryProvider<RequestJournal>.value(
+                value: journal,
+                child: SizedBox(
+                  width: width,
+                  child: ResponseSection(
+                    tabId: tab.tabId,
+                    responseController: controller,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final flag = find.byKey(const ValueKey('response_baseline'));
+      final inspector = find.byTooltip('Inspetor de requisição');
+      final timeline = find.byKey(const ValueKey('response_history_button'));
+      expect(
+        tester.getCenter(timeline).dy,
+        tester.getCenter(flag).dy,
+        reason: 'History should share the same line as other tools.',
+      );
+      final timing = find.byIcon(Icons.waterfall_chart);
+      final timingRect = tester.getRect(timing);
+      if (width == 800) {
+        expect(tester.getCenter(timing).dy, tester.getCenter(flag).dy);
+      }
+      final sizePosition = tester.getCenter(find.text('5 B')).dx;
+      final area = find.byType(TabBarView);
+      final strip = find.byType(TabBar);
+      final before = [
+        for (final f in [strip, area, flag, inspector, timeline])
+          tester.getRect(f),
+      ];
+      void checkPosition() {
+        for (final f in [strip, area, flag, inspector, timeline]) {
+          expect(f, findsOneWidget);
+        }
+        expect([
+          for (final f in [strip, area, flag, inspector, timeline])
+            tester.getRect(f),
+        ], before);
+      }
+
+      Future<void> show(HttpRequestTabEntity next) async {
+        stream.add(state = TabsState(tabs: [next]));
+        await tester.idle();
+        await tester.pump();
+      }
+
+      // The first response already has a stable toolbar position before
+      // the second response makes the history picker available.
+      await show(tab.copyWith(responseHistory: [tab.responseHistory.first]));
+      expect(timeline.hitTestable(), findsNothing);
+      expect(tester.getRect(area), before[1]);
+      expect(tester.getRect(flag), before[2]);
+      await show(tab);
+      checkPosition();
+      await show(tab.copyWith(isSending: true, inspection: null));
+      checkPosition();
+      expect(find.text('Resposta anterior').hitTestable(), findsOneWidget);
+      expect(tester.widget<IconButton>(flag).onPressed, isNull);
+      expect(tester.widget<PopupMenuButton<String>>(timeline).enabled, isFalse);
+      baseline.complete();
+      await tester.pump();
+      checkPosition();
+
+      await show(
+        tab.copyWith(
+          response: const HttpResponseEntity(
+            statusCode: 201,
+            body: 'hello',
+            headers: {'Content-Length': '12000'},
+            durationMs: 1024,
+            timingUs: [100, 1024000],
+          ),
+        ),
+      );
+      checkPosition();
+      expect(find.text('Resposta anterior'), findsNothing);
+      expect(find.text('1024 ms').hitTestable(), findsOneWidget);
+      expect(tester.getRect(timing), timingRect);
+      if (width == 340) {
+        expect(tester.getCenter(find.text('11.7 KB')).dx, sizePosition);
+      }
+      await tester.pump();
+      checkPosition();
+      expect(tester.widget<IconButton>(flag).onPressed, isNotNull);
+      // Let the editor finish its scheduled initial cursor blink.
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   group('ResponseSection metadata row via slots', () {
     testWidgets('STATUS, TIME, SIZE labels all appear in the metadata row', (

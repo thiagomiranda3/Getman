@@ -207,7 +207,10 @@ class _TabStripState extends State<TabStrip> {
     );
   }
 
-  Widget _frame(BuildContext context, Widget child) {
+  Widget _frame(BuildContext context, Widget controls) {
+    // Preserve the last focused editor when switching tabs or dismissing
+    // the tab and panel search overlays with Escape.
+    final child = TextFieldTapRegion(child: controls);
     final frame = context.appDecoration.navigationSurface;
     if (frame != null) return frame(context, NavigationSurface.requests, child);
     final theme = Theme.of(context);

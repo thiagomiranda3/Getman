@@ -30,8 +30,10 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_positions.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
+import 'package:getman/features/tabs/presentation/widgets/unresolved_vars_chip.dart';
 import 'package:getman/l10n/l10n.dart';
 
 void _setControllerPreservingEnd(
@@ -58,6 +60,7 @@ class _UrlFieldState extends State<UrlField> {
   final VariableHoverController _hoverController = VariableHoverController();
   late final FocusNode _urlFocusNode;
   late final UrlFocusRegistry _focusRegistry;
+  late final TabsBloc _tabs;
 
   @override
   void initState() {
@@ -68,10 +71,32 @@ class _UrlFieldState extends State<UrlField> {
       ..onVariableEnter = _showVariablePopover
       ..onVariableExit = _hoverController.scheduleHide;
     // Register this tab's URL field so the Cmd/Ctrl+L shortcut can focus it.
+    _tabs = context.read<TabsBloc>();
+    final tab = _tabs.state.tabs.byId(widget.tabId);
+    if (tab != null) {
+      final saved = RequestEditorPositions.of(tab).url;
+      if (saved != null &&
+          saved.isValid &&
+          saved.end <= tab.config.url.length) {
+        _urlController.value = TextEditingValue(
+          text: tab.config.url,
+          selection: saved,
+        );
+      }
+    }
     _syncVariables();
     _urlFocusNode = FocusNode(debugLabel: 'url_${widget.tabId}');
     _focusRegistry = context.read<UrlFocusRegistry>()
-      ..register(widget.tabId, _urlFocusNode);
+      ..register(
+        widget.tabId,
+        _urlFocusNode,
+        selectAll: () {
+          _urlController.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _urlController.text.length,
+          );
+        },
+      );
   }
 
   void _syncVariables() {
@@ -116,6 +141,10 @@ class _UrlFieldState extends State<UrlField> {
 
   @override
   void dispose() {
+    final tab = _tabs.state.tabs.byId(widget.tabId);
+    if (tab != null && tab.config.url == _urlController.text) {
+      RequestEditorPositions.of(tab).url = _urlController.selection;
+    }
     _focusRegistry.unregister(widget.tabId, _urlFocusNode);
     _urlFocusNode.dispose();
     _hoverController.dispose();
@@ -208,6 +237,9 @@ class _UrlFieldState extends State<UrlField> {
               ),
           controller: _urlController,
           focusNode: _urlFocusNode,
+          // Desktop focus restoration must preserve the previous selection.
+          // Cmd/Ctrl+L explicitly selects the address via UrlFocusRegistry.
+          selectAllOnFocus: false,
           style: TextStyle(
             fontSize: layout.fontSizeTitle,
             fontWeight: context.appTypography.titleWeight,
@@ -215,6 +247,10 @@ class _UrlFieldState extends State<UrlField> {
           ),
           decoration: InputDecoration(
             hintText: context.l10n.urlHint,
+            // Async warnings live inside the field, so they never move the
+            // field border or the toolbar actions as the user types.
+            suffixIcon: UnresolvedVarsChip(tabId: widget.tabId),
+            suffixIconConstraints: const BoxConstraints(),
             border: outline,
             enabledBorder: outline.copyWith(borderSide: BorderSide.none),
             focusedBorder: outline,

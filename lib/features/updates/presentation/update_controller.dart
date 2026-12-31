@@ -9,7 +9,7 @@ import 'package:getman/features/updates/presentation/update_phase.dart';
 /// Shared command bus between the (io-only) update gate, the themed update
 /// dialog, and the Settings "Check for updates" button. Holds the cached
 /// release + display version and the gate's action callbacks. Web-safe (no
-/// `updat`/`dart:io` import); exposed to the widget tree via `RepositoryProvider`.
+/// `updat`/`dart:io` import); exposed to the widget tree via `ChangeNotifierProvider`.
 class UpdateController extends ChangeNotifier {
   new(this._repository);
 
@@ -21,6 +21,17 @@ class UpdateController extends ChangeNotifier {
   UpdatePhase phase = UpdatePhase.idle;
   bool manualInFlight = false;
   ReleaseInfo? cachedRelease;
+
+  // A passive startup notice grants no permission to download or install.
+  // The Settings button always checks again, including signed eligibility.
+  String? _backgroundVersion;
+  String? get backgroundVersion => _backgroundVersion;
+
+  void announceUpdate(String version) {
+    if (_backgroundVersion == version) return;
+    _backgroundVersion = version;
+    notifyListeners();
+  }
 
   /// True when this platform installs updates in-app (Windows/Linux: download
   /// to the Downloads folder, then auto-launch + quit) rather than handing
@@ -40,6 +51,10 @@ class UpdateController extends ChangeNotifier {
   /// surfaced (even "up to date") regardless of the auto-check toggle / skip.
   void checkNow() {
     manualInFlight = true;
+    if (_backgroundVersion != null) {
+      _backgroundVersion = null;
+      notifyListeners();
+    }
     triggerCheck?.call();
   }
 

@@ -78,7 +78,7 @@ class ExampleMenu extends StatelessWidget {
         initialText: exampleName,
         onConfirm: (name) {
           bloc.add(RenameExample(nodeId, exampleId, name));
-          showAppSnackBarVia(messenger, strings.renamed(name));
+          showAppSnackBarVia(messenger, strings.renamed(name), routine: true);
         },
       ),
     );

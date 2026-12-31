@@ -80,7 +80,7 @@ class _MainScreenActionsState extends State<MainScreenActions> {
     if (_tabs.canReopenClosedTab) {
       _tabs.add(const ReopenClosedTab());
     } else {
-      showAppSnackBar(context, context.l10n.nothingToReopen);
+      showAppSnackBar(context, context.l10n.nothingToReopen, routine: true);
     }
   }
 

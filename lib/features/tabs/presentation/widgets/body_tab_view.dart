@@ -226,10 +226,12 @@ class _RawBodyEditor extends StatefulWidget {
     required this.tabId,
     required this.controller,
     required this.validateJson,
+    this.graphqlVariables = false,
   });
   final String tabId;
   final CodeLineEditingController controller;
   final bool validateJson;
+  final bool graphqlVariables;
 
   @override
   State<_RawBodyEditor> createState() => _RawBodyEditorState();
@@ -281,6 +283,8 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
             controller: widget.controller,
             enabled: widget.validateJson,
             child: BodyCodeEditor(
+              tabId: widget.tabId,
+              graphqlVariables: widget.graphqlVariables,
               controller: widget.controller,
               variableContext: varContext,
               dictionary: context.read<BodyFieldDictionaryCubit?>(),
@@ -321,15 +325,17 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
                 // (their newer text must win) while it ran.
                 if (!isCurrent()) return;
                 if (prettified != original) {
-                  final applied = await replaceCodeText(
+                  await replaceCodeText(
                     controller,
                     prettified,
                     isCurrent: isCurrent,
                   );
-                  if (!applied) return;
-                  showAppSnackBarVia(messenger, strings.formatted);
                 } else {
-                  showAppSnackBarVia(messenger, strings.alreadyFormatted);
+                  showAppSnackBarVia(
+                    messenger,
+                    strings.alreadyFormatted,
+                    routine: true,
+                  );
                 }
               },
             ),
@@ -381,6 +387,7 @@ class _GraphqlBodyEditor extends StatelessWidget {
                     ? context.read<TabsBloc>().state.tabs.byId(tabId)
                     : null;
                 return BodyCodeEditor(
+                  tabId: tabId,
                   controller: queryController,
                   variableContext: varContext,
                   fieldsEnabled: false,
@@ -405,6 +412,7 @@ class _GraphqlBodyEditor extends StatelessWidget {
             child: _RawBodyEditor(
               tabId: tabId,
               controller: variablesController,
+              graphqlVariables: true,
               validateJson: true,
             ),
           ),

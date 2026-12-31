@@ -22,7 +22,6 @@ import 'package:getman/features/tabs/presentation/widgets/request_kind_method_se
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/features/tabs/presentation/widgets/revert_tab_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
-import 'package:getman/features/tabs/presentation/widgets/unresolved_vars_chip.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_field.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_overflow_menu.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -126,12 +125,7 @@ class _Toolbar extends StatelessWidget {
                 ],
               ),
               Divider(height: layout.tabSpacing, thickness: layout.borderThin),
-              Row(
-                children: [
-                  Expanded(child: field),
-                  UnresolvedVarsChip(tabId: tabId),
-                ],
-              ),
+              field,
             ],
           );
         }
@@ -141,7 +135,6 @@ class _Toolbar extends StatelessWidget {
             SizedBox(width: gap),
             Expanded(child: field),
             SizedBox(width: gap),
-            UnresolvedVarsChip(tabId: tabId),
             if (!isNarrow) ...[
               context.appDecoration.wrapInteractive(
                 child: IconButton(

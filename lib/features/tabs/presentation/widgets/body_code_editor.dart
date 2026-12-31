@@ -7,18 +7,22 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/body_completion.dart';
 import 'package:getman/features/tabs/domain/logic/graphql_completion.dart';
 import 'package:getman/features/tabs/domain/logic/json_field_extractor.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_positions.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -26,6 +30,8 @@ class BodyCodeEditor extends StatefulWidget {
   const new({
     required this.controller,
     required this.variableContext,
+    this.tabId,
+    this.graphqlVariables = false,
     this.dictionary,
     this.graph,
     this.findController,
@@ -34,6 +40,8 @@ class BodyCodeEditor extends StatefulWidget {
   });
   final CodeLineEditingController controller;
   final LayeredVariableContext variableContext;
+  final String? tabId;
+  final bool graphqlVariables;
   final GraphIndex? graph;
   final BodyFieldDictionaryCubit? dictionary;
   final CodeFindController? findController;
@@ -46,6 +54,20 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   final GlobalKey _stackKey = GlobalKey();
   final GlobalKey _gutterKey = GlobalKey();
   final _scroll = ScrollController();
+  late final TabsBloc? _tabs;
+  late final CodeScrollController _documentScroll;
+  double _top = 0;
+
+  RequestEditorPositions? get _positions {
+    final id = widget.tabId;
+    final tab = id == null ? null : _tabs?.state.tabs.byId(id);
+    if (tab == null) return null;
+    final text = widget.graphqlVariables
+        ? tab.config.graphqlVariables
+        : tab.config.body;
+    return text == _text ? RequestEditorPositions.of(tab) : null;
+  }
+
   late final FocusNode _focus;
   CodeIndicatorValueNotifier? _indicator;
   Timer? _learnTimer;
@@ -67,7 +89,32 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   void initState() {
     super.initState();
     _focus = FocusNode(onKeyEvent: _onKey)..addListener(_onFocus);
+    _tabs = context.read<TabsBloc?>();
     _attach();
+    final positions = _positions;
+    final saved = widget.graphqlVariables
+        ? positions?.variables
+        : positions?.body;
+    if (saved != null) {
+      _top = saved.top;
+      final controller = widget.controller;
+      // An existing controller (e.g. after changing sections) owns its
+      // selection and folds. A fresh editor always starts at the origin.
+      const origin = CodeLineSelection.collapsed(index: 0, offset: 0);
+      if (controller.selection == origin &&
+          controller.codeLines.length == controller.lineCount) {
+        controller.selection = saved.selection;
+      }
+    }
+    _documentScroll = CodeScrollController(
+      verticalScroller: ScrollController(
+        initialScrollOffset: _top,
+        keepScrollOffset: false,
+        onDetach: (p) {
+          if (p.hasPixels) _top = math.max(0, p.pixels);
+        },
+      ),
+    );
   }
 
   void _attach() {
@@ -454,6 +501,21 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     _learnTimer?.cancel();
     widget.controller.removeListener(_onChanged);
     _indicator?.removeListener(_queueCaret);
+    final positions = _positions;
+    if (positions != null) {
+      final saved = (
+        selection: widget.controller.unfoldLineSelection,
+        top: _top,
+      );
+      if (widget.graphqlVariables) {
+        positions.variables = saved;
+      } else {
+        positions.body = saved;
+      }
+    }
+    _documentScroll.verticalScroller.dispose();
+    _documentScroll.horizontalScroller.dispose();
+    _documentScroll.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -503,6 +565,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
         children: [
           Positioned.fill(
             child: JsonCodeEditor(
+              scrollController: _documentScroll,
               controller: widget.controller,
               findController: widget.findController,
               focusNode: _focus,

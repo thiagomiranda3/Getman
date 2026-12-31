@@ -1,6 +1,8 @@
 // Shell for the HTTP response pane: status/time/size metadata row plus the
 // BODY/HEADERS/COOKIES/TESTS tab strip. Each tab body lives under response/;
 // this widget owns the sending/empty/loaded state switch.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -9,7 +11,6 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
-import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/scripting/presentation/widgets/script_console_view.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -19,9 +20,7 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_body
 import 'package:getman/features/tabs/presentation/widgets/response/response_cookies_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_headers_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
 import 'package:getman/l10n/l10n.dart';
@@ -55,6 +54,7 @@ class ResponseSection extends StatelessWidget {
         return p.scriptExecutionResult != n.scriptExecutionResult ||
             p.scriptExecutionPhase != n.scriptExecutionPhase ||
             p.isSending != n.isSending ||
+            p.executionId != n.executionId ||
             !identical(p.response, n.response) ||
             p.inspection != n.inspection ||
             p.playground != n.playground ||
@@ -69,87 +69,47 @@ class ResponseSection extends StatelessWidget {
         if (tab == null) return const SizedBox.shrink();
 
         final response = tab.response;
-        if (tab.isSending &&
-            response == null &&
-            tab.scriptExecutionResult == null) {
-          return context.appComponents.surface(
-            context,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showMetadata)
-                  Padding(
-                    padding: EdgeInsets.all(context.appLayout.controlSpacing),
-                    child: ResponseFeedback.pending(tab.scriptExecutionPhase),
-                  ),
-                Expanded(
-                  child: context.appComponents.pendingIndicator(context),
-                ),
-              ],
-            ),
-          );
-        }
         if (response == null && tab.scriptExecutionResult == null) {
-          return PaneEmptyState(
-            icon: Icons.bolt_outlined,
-            art: context.appDecoration.responseArt,
-            title: context.appCopy.emptyResponse(context.l10n),
-            footer: context.isPhone ? null : const _SendHint(),
-          );
+          return _FirstResponse(tab: tab, showMetadata: showMetadata);
         }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (tab.isSending && showMetadata)
-              Padding(
-                padding: EdgeInsets.only(bottom: context.appLayout.tabSpacing),
-                child: ResponseFeedback.pending(tab.scriptExecutionPhase),
+        return DefaultTabController(
+          // Preserve the selected tab on ordinary sends; a new script
+          // failure still opens its diagnostic on the first frame.
+          key: tab.scriptExecutionResult?.error == null
+              ? null
+              : ValueKey((tab.executionId, tab.scriptExecutionResult?.error)),
+          initialIndex: tab.scriptExecutionResult?.error != null ? 4 : 0,
+          length: 5,
+          child: Column(
+            children: [
+              BrandedTabBar(
+                labels: [
+                  context.l10n.body,
+                  context.l10n.headers,
+                  context.l10n.cookies,
+                  context.l10n.tests,
+                  context.l10n.console,
+                ],
+                tabKeyPrefix: 'resptab',
+                tabIds: const [
+                  'BODY',
+                  'HEADERS',
+                  'COOKIES',
+                  'TESTS',
+                  'CONSOLE',
+                ],
+                isScrollable: true,
               ),
-            Expanded(
-              child: DefaultTabController(
-                // Preserve the selected tab on ordinary sends; a new script
-                // failure still opens its diagnostic on the first frame.
-                key: tab.scriptExecutionResult?.error == null
-                    ? null
-                    : ValueKey((
-                        tab.executionId,
-                        tab.scriptExecutionResult?.error,
-                      )),
-                initialIndex: tab.scriptExecutionResult?.error != null ? 4 : 0,
-                length: 5,
-                child: Column(
-                  children: [
-                    BrandedTabBar(
-                      labels: [
-                        context.l10n.body,
-                        context.l10n.headers,
-                        context.l10n.cookies,
-                        context.l10n.tests,
-                        context.l10n.console,
-                      ],
-                      tabKeyPrefix: 'resptab',
-                      tabIds: const [
-                        'BODY',
-                        'HEADERS',
-                        'COOKIES',
-                        'TESTS',
-                        'CONSOLE',
-                      ],
-                      isScrollable: true,
-                    ),
-                    Expanded(
-                      child: _ResponseContent(
-                        tab: tab,
-                        showMetadata: showMetadata,
-                        responseController: responseController,
-                      ),
-                    ),
-                  ],
+              Expanded(
+                child: _ResponseContent(
+                  tab: tab,
+                  showMetadata: showMetadata,
+                  responseController: responseController,
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -174,7 +134,14 @@ class _ResponseContent extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (showMetadata && response != null) _ResponseSummary(tab: tab),
+          if (showMetadata && (response != null || tab.isSending))
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: context.appLayout.controlSpacing,
+                vertical: context.appLayout.tabSpacing / 2,
+              ),
+              child: ResponseSummary(tab: tab),
+            ),
           Expanded(
             child: TabBarView(
               children: [
@@ -229,53 +196,77 @@ class _SendHint extends StatelessWidget {
   }
 }
 
-// The summary lives inside the response surface so the two panes share
-// a navigation baseline even when history and tools wrap to a second line.
-class _ResponseSummary extends StatelessWidget {
-  const new({required this.tab});
+// SEND becomes CANCEL immediately. Keep the existing empty pane mounted
+// until a request outlasts a short grace period so quick calls never flash
+// a full-pane loader. A response or script result disposes the timer.
+class _FirstResponse extends StatefulWidget {
+  const new({required this.tab, required this.showMetadata});
+
   final HttpRequestTabEntity tab;
+  final bool showMetadata;
+
+  @override
+  State<_FirstResponse> createState() => _FirstResponseState();
+}
+
+class _FirstResponseState extends State<_FirstResponse> {
+  Timer? _timer;
+  bool _showProgress = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_FirstResponse oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab.isSending != widget.tab.isSending ||
+        oldWidget.tab.executionId != widget.tab.executionId ||
+        oldWidget.tab.tabId != widget.tab.tabId) {
+      _sync();
+    }
+  }
+
+  void _sync() {
+    _timer?.cancel();
+    _showProgress = false;
+    if (widget.tab.isSending) {
+      _timer = Timer(
+        const Duration(milliseconds: 250),
+        () => setState(() => _showProgress = true),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.appLayout;
-    final response = tab.response!;
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.controlSpacing,
-        vertical: layout.tabSpacing / 2,
-      ),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: layout.tabSpacing,
-        runSpacing: layout.tabSpacing,
+    if (!_showProgress) {
+      return PaneEmptyState(
+        icon: Icons.bolt_outlined,
+        art: context.appDecoration.responseArt,
+        title: context.appCopy.emptyResponse(context.l10n),
+        footer: context.isPhone ? null : const _SendHint(),
+      );
+    }
+    return context.appComponents.surface(
+      context,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (response.statusCode == 0)
-            const ResponseFeedback.failure()
-          else ...[
-            context.appComponents.statusBadge(
-              context,
-              statusCode: response.statusCode,
+          if (widget.showMetadata)
+            Padding(
+              padding: EdgeInsets.all(context.appLayout.controlSpacing),
+              child: ResponseFeedback.pending(widget.tab.scriptExecutionPhase),
             ),
-            TimingWaterfall(
-              response: response,
-              child: context.appComponents.metric(
-                context,
-                label: context.l10n.time,
-                value: '${response.durationMs} ms',
-              ),
-            ),
-            context.appComponents.metric(
-              context,
-              label: context.l10n.size,
-              value: formatBytes(responseSizeBytes(response)),
-            ),
-          ],
-          ResponseTools(tab: tab),
-          ResponseHistoryTimeline(
-            tabId: tab.tabId,
-            history: tab.responseHistory,
-            viewedHistoryEntryId: tab.viewedHistoryEntryId,
-          ),
+          Expanded(child: context.appComponents.pendingIndicator(context)),
         ],
       ),
     );

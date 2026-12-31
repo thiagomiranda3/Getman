@@ -65,6 +65,12 @@ independent-section role remain unchanged. Custom builders bypass this
 cache. Hidden editors have muted tickers. Evicted focus scopes are released
 after the frame, including when the last tab closes.
 
+When an editor is evicted, `RequestEditorPositions` keeps URL selection,
+body and GraphQL selection and vertical scroll offsets. Only numeric
+positions are held, keyed weakly by the immutable tab. Replacing that tab
+invalidates the saved positions. The same five-view limit still applies.
+The body position uses unfolded line coordinates for a fresh controller.
+
 The tab divider uses `Splitter` and an in-memory drag override in
 `TabContentStack`. Both panes share the space left after the handle. Clamp
 the effective widths on layout so each occupies at least half of the phone
@@ -81,15 +87,28 @@ Two independent size treatments apply — do not conflate them:
 - **The `saveLargeResponsesInHistory: false` downgrade happens in `recordResponse`.** It downgrades *superseded* entries that are large — body over `kLargeResponseViewerChars` OR carrying `bodyBytes` (media buffers up to 50 MiB) — to `kHistoryBodyNotKeptPlaceholder` with bytes dropped, at the next record. The **newest entry always keeps its full body** — it is what "Latest" restores after time-travelling. In-session entries otherwise keep full bodies.
 - **The unconditional 1 MiB cap happens separately in `HiveTabsPersistence._toPersistableModel`.** It caps the current response body *and* every `responseHistory` entry over `kMaxPersistedResponseBodyChars` (1 MiB) at persist time, inside the native storage worker. `TabsRepositoryImpl` delegates persistence through `TabsPersistence`; HTTP remains separate from storage ownership.
 
-The metadata-row timeline is `ResponseHistoryTimeline` (hidden under 2 entries); earlier responses also appear in the Compare picker (`CompareTargetSource.timeline`).
+The metadata-row timeline is `ResponseHistoryTimeline` (enabled from two entries); earlier responses also appear in the Compare picker (`CompareTargetSource.timeline`).
 
 ## URL bar, Smart Paste, request editor tabs
 
 `HttpSendButton` reserves space for both localized labels so that cancellation
-stays under the pointer. The desktop summary and phone ribbon share
-`ResponseFeedback` for in-flight phases and the status-zero diagnostic.
-A local failure keeps its body and tools, but has no HTTP status, size or
-duration to display. Ordinary HTTP errors still use the theme's metric slots.
+stays under the pointer. A linked request keeps space for Revert and
+unresolved variable warnings appear inside `UrlField`. SEND changes to CANCEL
+immediately. The first response pane waits 250 ms before showing its themed
+loader, resetting that delay on cancellation or a new execution.
+
+The desktop pane and phone ribbon share `ResponseSummary`. When sending again,
+the previous body remains readable. An in-place label identifies it while the
+toolbar stays mounted and disabled. The history control reserves space after
+the first response and becomes available after the second. Narrow panes use
+compact metrics and show the selected history number. `ResponseFeedback`
+handles progress and the status-zero diagnostic. A local failure keeps its
+body and tools but has no HTTP status, size or duration to display.
+
+On phones, `UnifiedRequestPanel` opens RESPONSE after a new result or script
+error only if the user has left the panel and request alone since sending.
+Tapping the panel, choosing a different section or editing the URL keeps the
+current section selected. The next send starts a fresh decision.
 
 - `RequestRows<T>` shares row editing, bulk mode, variable context and recent
   values. The host editors own header ordering, repeated query keys and
@@ -294,6 +313,16 @@ decoded string/table. First frame says “Loading CSV…”. Rebuilds reuse the 
 response replacement hides stale rows immediately, including while offstage,
 and FutureBuilder ignores late results after replacement/disposal.
 
+### Reading a replacement body
+
+For a new JSON body in TREE mode, keep the tree mounted while decoding,
+hide stale rows, then reconcile manual expansions and the visible anchor by
+JSON path. Array indices are positional. Filter-only expansions stay separate
+from manual ones. Escape clears a focused tree filter. The large text viewer
+rescans an active query against the replacement body, keeping the match
+ordinal where possible. Both text finders leave the send shortcut to the
+parent and use Enter or Shift+Enter for navigation.
+
 ### Find-everywhere, word wrap, media actions, bug reports (C1–C5)
 
 `ResponseBodyControls` keeps find, wrap, copy and file save in the toolbar.
@@ -357,7 +386,9 @@ response diff renderer over request documents. Restoration changes editor
 state only. Both features are available from the tab menu and command palette.
 
 ResponseTools loads a per-config reference for the displayed response.
-Ignore stale asynchronous results on a new send. The automatic report
+The flag opens the dialog immediately. It awaits the in-flight read before
+enabling changes and lets the user close at any time. A failed or stale
+comparison cannot offer to overwrite an unseen reference. The automatic report
 compares status and text, walks JSON objects without regard to key order,
 compares arrays by index and limits output to 100 paths. A slowdown needs
 both 100 ms and 20 percent. The full diff also includes headers.

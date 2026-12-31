@@ -54,6 +54,24 @@ Future<void> _search(WidgetTester tester, String query) async {
 }
 
 void main() {
+  testWidgets('a changed query clears old hits during debounce', (
+    tester,
+  ) async {
+    await _pump(tester, body: kBigBody);
+    await _search(tester, 'needle');
+    expect(find.text('1/2'), findsOneWidget);
+    final field = find.byKey(const ValueKey('large_find_field'));
+    await tester.enterText(field, 'something else');
+    await tester.pump();
+    expect(find.text('1/2'), findsNothing);
+    expect(find.byKey(const ValueKey('large_find_window_text')), findsNothing);
+    expect(find.byKey(const ValueKey('large_find_searching')), findsOneWidget);
+    await tester.enterText(field, '');
+    await tester.pump();
+    expect(find.text('0/0'), findsOneWidget);
+    expect(find.byKey(const ValueKey('large_find_searching')), findsNothing);
+  });
+
   testWidgets('empty query shows the fallback view and a 0/0 counter', (
     tester,
   ) async {

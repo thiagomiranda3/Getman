@@ -97,7 +97,8 @@ void main() {
       await tester.tap(button);
       await tester.pump();
       expect(clips, ['content-type: application/json\nx-request-id: abc-123']);
-      expect(find.text('Headers copied'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 
@@ -160,7 +161,8 @@ void main() {
       await tester.tap(button);
       await tester.pump();
       expect(clips, ['sessionId: abc123; Path=/; HttpOnly\nplain: 1']);
-      expect(find.text('Cookies copied'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 

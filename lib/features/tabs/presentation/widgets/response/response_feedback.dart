@@ -6,10 +6,15 @@ import 'package:getman/features/tabs/domain/entities/execute_request_result.dart
 import 'package:getman/l10n/l10n.dart';
 
 class ResponseFeedback extends StatelessWidget {
-  const new pending(ScriptExecutionPhase this.phase, {super.key});
-  const new failure({super.key}) : phase = null;
+  const new pending(
+    ScriptExecutionPhase this.phase, {
+    this.previous = false,
+    super.key,
+  });
+  const new failure({super.key}) : phase = null, previous = false;
 
   final ScriptExecutionPhase? phase;
+  final bool previous;
 
   @override
   Widget build(BuildContext context) {
@@ -29,8 +34,9 @@ class ResponseFeedback extends StatelessWidget {
       _ => (Icons.send_outlined, strings.sending),
     };
     final accent = phase == null ? colors.error : colors.primary;
-    return Semantics(
+    final feedback = Semantics(
       liveRegion: true,
+      label: previous ? label : null,
       child: Container(
         decoration: BoxDecoration(
           color: accent.withValues(alpha: .10),
@@ -38,7 +44,9 @@ class ResponseFeedback extends StatelessWidget {
         ),
         padding: EdgeInsets.symmetric(
           horizontal: layout.tabSpacing,
-          vertical: layout.inputPaddingVertical,
+          vertical: previous
+              ? layout.badgePaddingVertical
+              : layout.inputPaddingVertical,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -47,7 +55,9 @@ class ResponseFeedback extends StatelessWidget {
             Icon(icon, size: layout.smallIconSize, color: colors.onSurface),
             Flexible(
               child: Text(
-                label,
+                previous ? strings.previousResponse : label,
+                maxLines: previous ? 1 : null,
+                overflow: previous ? TextOverflow.ellipsis : null,
                 style: TextStyle(
                   fontSize: layout.fontSizeNormal,
                   fontWeight: context.appTypography.titleWeight,
@@ -59,5 +69,8 @@ class ResponseFeedback extends StatelessWidget {
         ),
       ),
     );
+    return previous
+        ? Tooltip(message: label, excludeFromSemantics: true, child: feedback)
+        : feedback;
   }
 }

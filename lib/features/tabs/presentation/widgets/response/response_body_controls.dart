@@ -8,7 +8,6 @@
 // and a response exists to capture.
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
@@ -17,6 +16,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/compare_target_picker.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/response_diff_view.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -130,23 +130,25 @@ class ResponseBodyControls extends StatelessWidget {
   // Copy
   // ---------------------------------------------------------------------------
 
-  Future<void> _copyBody(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final strings = context.l10n;
-    final text = getCopyableText();
-    if (text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    showAppSnackBarVia(messenger, strings.responseCopied);
-  }
-
-  Widget _copyButton(BuildContext context) {
-    return IconButton(
-      tooltip: copyEnabled
-          ? context.l10n.copyResponse
-          : (copyDisabledTooltip ?? context.l10n.unavailableCopy),
-      visualDensity: VisualDensity.compact,
-      icon: Icon(Icons.copy_all_outlined, size: context.appLayout.iconSize),
-      onPressed: copyEnabled ? () => _copyBody(context) : null,
+  Widget _copyButton(BuildContext context, Object? response) {
+    return CopyFeedback(
+      source: response,
+      builder: (copy, status) => IconButton(
+        tooltip: copyEnabled
+            ? context.l10n.copyResponse
+            : (copyDisabledTooltip ?? context.l10n.unavailableCopy),
+        visualDensity: VisualDensity.compact,
+        icon: Icon(
+          status ?? Icons.copy_all_outlined,
+          size: context.appLayout.iconSize,
+        ),
+        onPressed: copyEnabled
+            ? () {
+                final text = getCopyableText();
+                if (text.isNotEmpty) copy(text, context.l10n.responseCopied);
+              }
+            : null,
+      ),
     );
   }
 
@@ -155,8 +157,6 @@ class ResponseBodyControls extends StatelessWidget {
   // ---------------------------------------------------------------------------
 
   Future<void> _copyBugReport(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final strings = context.l10n;
     // Re-read at press time so the bundle matches what is on screen.
     final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
     final response = tab?.response;
@@ -183,8 +183,7 @@ class ResponseBodyControls extends StatelessWidget {
       variables: {...collected.variables, ...env?.variables ?? const {}},
       secretKeys: {...collected.secretKeys, ...env?.secretKeys ?? const {}},
     );
-    await Clipboard.setData(ClipboardData(text: report));
-    showAppSnackBarVia(messenger, strings.copiedBug);
+    await copyAppText(context, report, confirmation: context.l10n.copiedBug);
   }
 
   // ---------------------------------------------------------------------------
@@ -255,7 +254,11 @@ class ResponseBodyControls extends StatelessWidget {
           ),
         );
         collectionsBloc.add(SaveExampleToNode(nodeId, example));
-        showAppSnackBarVia(messenger, strings.exampleSaved(trimmed));
+        showAppSnackBarVia(
+          messenger,
+          strings.exampleSaved(trimmed),
+          routine: true,
+        );
       },
     );
   }
@@ -433,18 +436,21 @@ class ResponseBodyControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasResponse = context.select<TabsBloc, bool>(
-      (bloc) => bloc.state.tabs.byId(tabId)?.response != null,
-    );
+    // Identity avoids comparing entire response bodies on every edit.
+    final response = context
+        .select<TabsBloc, ObjectKey>(
+          (bloc) => ObjectKey(bloc.state.tabs.byId(tabId)?.response),
+        )
+        .value;
     final layout = context.appLayout;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (onFind != null) _findButton(context),
         if (onToggleWordWrap != null) _wrapToggleButton(context),
-        _copyButton(context),
+        _copyButton(context, response),
         _saveButton(context),
-        if (hasResponse)
+        if (response != null)
           PopupMenuButton<_ResponseAction>(
             key: const ValueKey('response_more_actions'),
             tooltip: context.l10n.moreActions,

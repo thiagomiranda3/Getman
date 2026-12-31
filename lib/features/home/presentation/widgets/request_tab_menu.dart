@@ -2,7 +2,6 @@
 // Popups are built on demand against the live tab and collection baseline.
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
@@ -10,6 +9,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -82,11 +82,12 @@ void showRequestTabMenu(
       ),
     _item(context, Icons.copy, s.duplicate, () {
       tabs.add(DuplicateTab(tabId));
-      showAppSnackBar(context, s.duplicated);
+      showAppSnackBar(context, s.duplicated, routine: true);
     }),
     _item(context, Icons.link, s.copyUrl, () {
-      unawaited(Clipboard.setData(ClipboardData(text: tab.config.url)));
-      showAppSnackBar(context, s.urlCopied);
+      unawaited(
+        copyAppText(context, tab.config.url, confirmation: s.urlCopied),
+      );
     }),
     if (saved != null && saved != tab.config)
       _item(

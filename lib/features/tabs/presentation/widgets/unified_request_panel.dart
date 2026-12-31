@@ -1,12 +1,11 @@
 // Narrow-width alternative to RequestConfigSection + ResponseSection: a
 // single PARAMS/AUTH/HEADERS/BODY/SCRIPTS/RESPONSE tab strip with status
 // metadata above it. Auto-jumps to RESPONSE for a new response or script
-// failure, including failures before HTTP; cancellation preserves selection.
+// failure unless the user has resumed editing or the send was cancelled.
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
-import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -18,10 +17,7 @@ import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart'
     show RequestConfigSection;
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
-import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
     show ResponseSection;
@@ -30,10 +26,8 @@ import 'package:re_editor/re_editor.dart';
 
 /// Narrow-width alternative to [RequestConfigSection] + [ResponseSection].
 ///
-/// Collapses the split-pane editor into a single four-tab strip
-/// (PARAMS / HEADERS / BODY / RESPONSE). Status metadata sits above the tab
-/// strip so it stays visible on every tab. Auto-focuses the RESPONSE tab when
-/// a send completes.
+/// The request sections share a strip with RESPONSE. The ribbon above
+/// remains visible even while editing another section during a send.
 class UnifiedRequestPanel extends StatefulWidget {
   const new({
     required this.tabId,
@@ -56,6 +50,7 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
   static const int _responseTabIndex = 5;
   late TabController _tabController;
   late final RequestSectionIndex _sectionIndex;
+  bool _keepSection = false;
 
   @override
   void initState() {
@@ -97,6 +92,7 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
     // RESPONSE is specific to this phone layout — only the five request-editor
     // sections participate in the workspace-global selection.
     if (_tabController.index < _responseTabIndex) {
+      if (_sectionIndex.value != _tabController.index) _keepSection = true;
       _sectionIndex.value = _tabController.index;
     }
   }
@@ -110,78 +106,105 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<TabsBloc, TabsState>(
-      listenWhen: (prev, next) {
-        final p = prev.tabs.byId(widget.tabId);
-        final n = next.tabs.byId(widget.tabId);
-        // Completion focuses results for either a new HTTP response or a new
-        // script error. Cancellation must preserve the selected section.
-        final hasNewResponse =
-            n?.response != null && !identical(p?.response, n?.response);
-        // A stage error can already be present in the progress emission;
-        // completion may reuse that exact result instance.
-        final hasScriptError =
-            n?.scriptExecutionResult?.error != null &&
-            n?.scriptExecutionResult?.cancelled != true;
-        return p?.isSending == true &&
-            n?.isSending == false &&
-            (hasNewResponse || hasScriptError);
-      },
-      listener: (context, state) {
-        if (_tabController.index == _responseTabIndex) return;
-        // A send can complete while this view is offstage (the user switched
-        // request tabs mid-send). animateTo with muted tickers stalls the
-        // TabBarView warp — swap the controller instead for a clean jump.
-        if (TickerMode.getValuesNotifier(context).value.enabled) {
-          _tabController.animateTo(_responseTabIndex);
-        } else {
-          _recreateControllerAt(_responseTabIndex);
-        }
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _StatusRibbon(tabId: widget.tabId),
-          BrandedTabBar(
-            controller: _tabController,
-            labels: [
-              context.l10n.params,
-              context.l10n.auth,
-              context.l10n.headers,
-              context.l10n.body,
-              context.l10n.scripts,
-              context.l10n.response,
-            ],
-            isScrollable: true,
-          ),
-          Expanded(
-            child: context.appComponents.surface(
-              context,
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  ParamsTabView(tabId: widget.tabId),
-                  AuthTabView(tabId: widget.tabId),
-                  HeadersTabView(tabId: widget.tabId),
-                  BodyTabView(
-                    tabId: widget.tabId,
-                    controller: widget.bodyController,
-                    variablesController: widget.variablesController,
-                  ),
-                  ScriptsTabView(
-                    key: ValueKey('scripts_${widget.tabId}'),
-                    tabId: widget.tabId,
-                  ),
-                  ResponseArea(
-                    tabId: widget.tabId,
-                    responseController: widget.responseController,
-                    showMetadata: false,
-                  ),
-                ],
+    return MultiBlocListener(
+      listeners: [
+        // URL edits happen outside the panel. Remember them even when a user
+        // changes the value back before completion.
+        BlocListener<TabsBloc, TabsState>(
+          listenWhen: (prev, next) {
+            if (_keepSection) return false;
+            final before = prev.tabs.byId(widget.tabId);
+            if (before == null || !before.isSending) return false;
+            final after = next.tabs.byId(widget.tabId);
+            return after != null && before.config != after.config;
+          },
+          listener: (_, _) => _keepSection = true,
+        ),
+        BlocListener<TabsBloc, TabsState>(
+          listenWhen: (prev, next) {
+            final p = prev.tabs.byId(widget.tabId);
+            final n = next.tabs.byId(widget.tabId);
+            if (n != null && n.isSending) {
+              return p?.isSending != true || p?.executionId != n.executionId;
+            }
+            // New results and script errors may open RESPONSE. Cancellation
+            // must preserve the selected section.
+            final hasNewResponse =
+                n?.response != null && !identical(p?.response, n?.response);
+            // A stage error can already be present in the progress emission;
+            // completion may reuse that exact result instance.
+            final hasScriptError =
+                n?.scriptExecutionResult?.error != null &&
+                n?.scriptExecutionResult?.cancelled != true;
+            return p?.isSending == true &&
+                n?.isSending == false &&
+                (hasNewResponse || hasScriptError);
+          },
+          listener: (context, state) {
+            if (state.tabs.byId(widget.tabId)?.isSending == true) {
+              _keepSection = false;
+              return;
+            }
+            if (_keepSection || _tabController.index == _responseTabIndex) {
+              return;
+            }
+            // A send may complete after switching tabs. A muted ticker
+            // would stall the TabBarView warp, so jump synchronously.
+            if (TickerMode.getValuesNotifier(context).value.enabled) {
+              _tabController.animateTo(_responseTabIndex);
+            } else {
+              _recreateControllerAt(_responseTabIndex);
+            }
+          },
+        ),
+      ],
+      child: Listener(
+        onPointerDown: (_) => _keepSection = true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _StatusRibbon(tabId: widget.tabId),
+            BrandedTabBar(
+              controller: _tabController,
+              labels: [
+                context.l10n.params,
+                context.l10n.auth,
+                context.l10n.headers,
+                context.l10n.body,
+                context.l10n.scripts,
+                context.l10n.response,
+              ],
+              isScrollable: true,
+            ),
+            Expanded(
+              child: context.appComponents.surface(
+                context,
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    ParamsTabView(tabId: widget.tabId),
+                    AuthTabView(tabId: widget.tabId),
+                    HeadersTabView(tabId: widget.tabId),
+                    BodyTabView(
+                      tabId: widget.tabId,
+                      controller: widget.bodyController,
+                      variablesController: widget.variablesController,
+                    ),
+                    ScriptsTabView(
+                      key: ValueKey('scripts_${widget.tabId}'),
+                      tabId: widget.tabId,
+                    ),
+                    ResponseArea(
+                      tabId: widget.tabId,
+                      responseController: widget.responseController,
+                      showMetadata: false,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -193,7 +216,6 @@ class _StatusRibbon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final layout = context.appLayout;
 
     return BlocBuilder<TabsBloc, TabsState>(
@@ -220,76 +242,9 @@ class _StatusRibbon extends StatelessWidget {
 
         return Padding(
           padding: EdgeInsets.only(bottom: layout.tabSpacing),
-          child: Wrap(
-            spacing: layout.tabSpacing,
-            runSpacing: layout.tabSpacing,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (tab.isSending)
-                ResponseFeedback.pending(tab.scriptExecutionPhase)
-              else if (response != null) ...[
-                if (response.statusCode == 0)
-                  const ResponseFeedback.failure()
-                else ...[
-                  _Pill(
-                    label: response.statusCode.toString(),
-                    color: context.appPalette.statusAccent(response.statusCode),
-                  ),
-                  TimingWaterfall(
-                    response: response,
-                    child: _Pill(
-                      label: '${response.durationMs} ms',
-                      color: theme.colorScheme.secondary,
-                    ),
-                  ),
-                  _Pill(
-                    label: formatBytes(responseSizeBytes(response)),
-                    color: theme.colorScheme.secondary,
-                  ),
-                ],
-                ResponseTools(tab: tab),
-                ResponseHistoryTimeline(
-                  tabId: tabId,
-                  history: tab.responseHistory,
-                  viewedHistoryEntryId: tab.viewedHistoryEntryId,
-                ),
-              ],
-            ],
-          ),
+          child: ResponseSummary(tab: tab, compact: true),
         );
       },
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  const new({required this.label, required this.color});
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.badgePaddingHorizontal,
-        vertical: layout.badgePaddingVertical,
-      ),
-      decoration: BoxDecoration(
-        color: color,
-        border: Border.all(color: theme.dividerColor, width: layout.borderThin),
-        borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          // Luminance-based contrast against the variable pill color (a11y).
-          color: context.appPalette.onColor(color),
-          fontWeight: context.appTypography.displayWeight,
-          fontSize: layout.fontSizeNormal,
-        ),
-      ),
     );
   }
 }

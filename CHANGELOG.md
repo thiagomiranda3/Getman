@@ -5,6 +5,23 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-31
+
+### Changed
+
+- Repeated sends keep the previous response readable and label it while
+  waiting. Quick first requests skip the loading animation. On phones,
+  editing during a send keeps the current section open.
+- Copy buttons confirm success in place. Routine actions leave fewer messages
+  behind, while errors and time-sensitive Undo actions stay accessible.
+- Optional updates appear in Settings until you choose to review them.
+  Manual checks and required updates still prompt you.
+- Focus returns to editing after menus and dialogs. Cmd/Ctrl+L selects the
+  URL. Switching between many open tabs preserves editor positions.
+- The JSON tree keeps matching branches, filters and reading position across
+  sends. Large response searches follow the new text and keep the match
+  number where possible.
+
 ## [1.16.0] - 2026-12-20
 
 ### Added

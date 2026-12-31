@@ -22,6 +22,37 @@ describe the implemented features. Track only specific gaps here.
 
 # Open backlog (by feature type)
 
+## Everyday workspace quality
+
+Prioritize uninterrupted work over new controls. Each milestone includes
+regression coverage, a wiki update for changes in use and a desktop release
+from green master. Verify changes on small windows, wide screens, with keyboard
+and pointer, in translated layouts and with reduced motion.
+
+### M2 — Trust and recovery
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q06 | Explain connection failures in the user’s language with useful technical detail. Keep actual HTTP error responses inspectable. Avoid silent failures. | Request execution and response feedback | M |
+| Q07 | Locate validation issues at the relevant input and avoid redundant interruptions while retaining safety decisions. | Preflight, request editors | L |
+| Q08 | Distinguish saved, edited, sent and displayed states, environment at send, history, cancellation and last valid result without exposing sensitive values. | Request tab, execution and response history | L |
+
+### M3 — Desktop interaction, visual hierarchy and motion
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q09 | Review content priority, contrast, border density, alignment, icon weight, responsive spacing and discoverability across the 19 themes. | Theme extensions, shared chrome and panes | L |
+| Q10 | Refine hover, press, tooltips, context menus, hit targets, splitters, drag targets and trackpad scrolling. Exercise rapid input, cancellation, Escape, keyboard traversal and right-click selection. | Shared widgets, tree and tab strip | L |
+| Q11 | Calm decoration during sustained editing, selection and inspection. Respect system motion and inactive windows. Check parallax, interrupted transitions and loop boundaries frame by frame. | Workspace pulse, background clocks and theme motion | L |
+
+### M4 — Responsiveness and long sessions
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q12 | Measure input-to-frame, tab readiness, response-to-read, concurrent large JSON editing, resizing and themed frame gaps. Improve measured stalls and keep cancellation available for slow work. | Performance harness, editor and response paths | L |
+| Q13 | Extend LW5 with repeatable launch, memory and idle CPU measurements, background behavior and a two-hour soak using disposable data. Record hardware, limitations and regression budgets. | Startup gate, storage, tab cache and performance harness | L |
+| Q14 | Automate real workflows and inspect frames. Cover 30 repeat sends, 20 tabs, 10 copies, JSON investigation, rapid resize, keyboard focus, animated and static themes. | Widget and desktop integration tests, performance docs | L |
+
 ## 🪶 Lightweight & Privacy
 
 > Keep everyday work fast, offline and available without an account.

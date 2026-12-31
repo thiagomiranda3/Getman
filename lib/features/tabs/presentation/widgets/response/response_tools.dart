@@ -34,6 +34,14 @@ class _ResponseToolsState extends State<ResponseTools> {
   int _generation = 0;
   late final RequestJournal? _journal;
   bool _failed = false;
+  bool _loading = false;
+  late Future<void> _comparison;
+  bool _reserveInspector = false;
+
+  bool _hasInspector(HttpRequestTabEntity tab) =>
+      tab.viewedHistoryEntryId == null &&
+      (tab.inspection?.hops.isNotEmpty ?? false);
+
   @override
   void initState() {
     super.initState();
@@ -44,17 +52,27 @@ class _ResponseToolsState extends State<ResponseTools> {
   @override
   void didUpdateWidget(ResponseTools oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // TabRequestRun clears the trace as the next send starts. Keep only
+    // the visibility bit here, never the trace or its headers.
+    if (!widget.tab.isSending) {
+      _reserveInspector = false;
+    } else if (!oldWidget.tab.isSending) {
+      _reserveInspector = _hasInspector(oldWidget.tab);
+    }
     if (oldWidget.tab.config.id != widget.tab.config.id ||
         oldWidget.tab.playground != widget.tab.playground ||
         !identical(oldWidget.tab.response, widget.tab.response) ||
         oldWidget.tab.isSending != widget.tab.isSending) {
+      _failed = false;
       _reference = null;
       _report = null;
       unawaited(_load());
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load() => _comparison = _readReference();
+
+  Future<void> _readReference() async {
     final tab = widget.tab;
     final generation = ++_generation;
     final current = tab.response;
@@ -64,6 +82,8 @@ class _ResponseToolsState extends State<ResponseTools> {
         current == null) {
       return;
     }
+    _loading = true;
+    _failed = false;
     try {
       final before = await _journal.baseline(tab.config.id);
       if (!mounted || generation != _generation) return;
@@ -72,13 +92,19 @@ class _ResponseToolsState extends State<ResponseTools> {
           : await compute(compareBaseline, (before: before, after: current));
       if (mounted && generation == _generation) {
         setState(() {
+          _loading = false;
           _failed = false;
           _reference = before;
           _report = report;
         });
       }
     } on Object {
-      if (mounted && generation == _generation) setState(() => _failed = true);
+      if (mounted && generation == _generation) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
     }
   }
 
@@ -141,15 +167,50 @@ class _ResponseToolsState extends State<ResponseTools> {
 
   Future<void> _details() async {
     final s = context.l10n;
-    final before = _reference;
-    final report = _report;
     final current = widget.tab.response!;
     final id = widget.tab.config.id;
-    if (_failed) {
-      showAppSnackBar(context, s.journalError);
-      await _load();
-      return;
-    }
+    if (_failed) unawaited(_load());
+    final generation = _generation;
+    final pending = _loading ? _comparison : null;
+    // The status can paint before the local reference is available. Accept
+    // that first click immediately, and keep Close usable during the read.
+    await showResponsiveDialog<void>(
+      context,
+      builder: (dialog) => FutureBuilder<void>(
+        future: pending,
+        builder: (dialog, snapshot) {
+          final failed = !mounted || generation != _generation || _failed;
+          if (failed || snapshot.connectionState == ConnectionState.waiting) {
+            return ResponsiveDialogScaffold(
+              title: DialogHeading(Icons.outlined_flag, s.baselineTitle),
+              content: SizedBox(
+                width: dialog.appLayout.dialogWidth,
+                child: failed
+                    ? Text(s.journalError)
+                    : const LinearProgressIndicator(),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => dismissCurrentDialog(dialog),
+                  child: Text(s.close),
+                ),
+              ],
+            );
+          }
+          return _referenceDialog(dialog, current, id);
+        },
+      ),
+    );
+  }
+
+  Widget _referenceDialog(
+    BuildContext dialog,
+    HttpResponseEntity current,
+    String id,
+  ) {
+    final s = dialog.l10n;
+    final before = _reference;
+    final report = _report;
     final label = before == null ? s.useBaseline : s.replaceBaseline;
     String title(FieldChange kind) => switch (kind) {
       FieldChange.added => s.addedFields,
@@ -157,120 +218,113 @@ class _ResponseToolsState extends State<ResponseTools> {
       FieldChange.type => s.changedTypes,
       FieldChange.value => s.changedValues,
     };
-    await showResponsiveDialog<void>(
-      context,
-      builder: (dialog) {
-        void confirm({required bool remove}) {
-          unawaited(
-            ConfirmDialog.show(
-              dialog,
-              title: s.baselineTitle,
-              message: remove ? s.deleteReference : s.baselineConfirm,
-              destructive: remove || before != null,
-              confirmLabel: remove ? s.removeBaseline : label,
-              onConfirm: () {
-                Navigator.of(dialog).pop();
-                unawaited(_update(id, remove ? null : current));
-              },
-            ),
-          );
-        }
+    void confirm({required bool remove}) {
+      unawaited(
+        ConfirmDialog.show(
+          dialog,
+          title: s.baselineTitle,
+          message: remove ? s.deleteReference : s.baselineConfirm,
+          destructive: remove || before != null,
+          confirmLabel: remove ? s.removeBaseline : label,
+          onConfirm: () {
+            Navigator.of(dialog).pop();
+            unawaited(_update(id, remove ? null : current));
+          },
+        ),
+      );
+    }
 
-        final layout = dialog.appLayout;
-        return ResponsiveDialogScaffold(
-          title: DialogHeading(Icons.outlined_flag, s.baselineTitle),
-          content: SizedBox(
-            width: before == null
-                ? layout.dialogWidth
-                : layout.settingsDialogWidth,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: layout.tabSpacing,
-                children: [
-                  if (before != null) ...[
-                    Text(
-                      '${s.baselineTitle} · ${before.statusCode} '
-                      '· ${before.durationMs} ms',
+    final layout = dialog.appLayout;
+    return ResponsiveDialogScaffold(
+      title: DialogHeading(Icons.outlined_flag, s.baselineTitle),
+      content: SizedBox(
+        width: before == null ? layout.dialogWidth : layout.settingsDialogWidth,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: layout.tabSpacing,
+            children: [
+              if (before != null) ...[
+                Text(
+                  '${s.baselineTitle} · ${before.statusCode} '
+                  '· ${before.durationMs} ms',
+                ),
+                Text(
+                  '${s.baselineCurrent} · ${current.statusCode} '
+                  '· ${current.durationMs} ms',
+                ),
+              ],
+              if (report != null) ...[
+                Text(
+                  report.changed ? s.baselineChanged : s.baselineMatch,
+                  style: Theme.of(dialog).textTheme.titleMedium,
+                ),
+                if (report.slower) Text(s.baselineSlower),
+                for (final e in report.paths.entries) ...[
+                  Text(
+                    title(e.key),
+                    style: Theme.of(dialog).textTheme.labelLarge,
+                  ),
+                  SelectableText(
+                    e.value.join('\n'),
+                    style: TextStyle(
+                      fontFamily: dialog.appTypography.codeFontFamily,
                     ),
-                    Text(
-                      '${s.baselineCurrent} · ${current.statusCode} '
-                      '· ${current.durationMs} ms',
-                    ),
-                  ],
-                  if (report != null) ...[
-                    Text(
-                      report.changed ? s.baselineChanged : s.baselineMatch,
-                      style: Theme.of(dialog).textTheme.titleMedium,
-                    ),
-                    if (report.slower) Text(s.baselineSlower),
-                    for (final e in report.paths.entries) ...[
-                      Text(
-                        title(e.key),
-                        style: Theme.of(dialog).textTheme.labelLarge,
-                      ),
-                      SelectableText(
-                        e.value.join('\n'),
-                        style: TextStyle(
-                          fontFamily: dialog.appTypography.codeFontFamily,
-                        ),
-                      ),
-                    ],
-                    TextButton(
-                      onPressed: () async {
-                        final model = await ResponseDiffBuilder.build(
-                          before!,
-                          current,
-                        );
-                        if (!dialog.mounted) return;
-                        await showResponsiveDialog<void>(
-                          dialog,
-                          builder: (_) => ResponseDiffView(
-                            model: model,
-                            leftLabel: s.baselineTitle,
-                            rightLabel: s.baselineCurrent,
-                          ),
-                        );
-                      },
-                      child: Text(s.compareResponse),
-                    ),
-                  ],
-                  if (before == null)
-                    Text(
-                      '${s.baselineCurrent} · ${current.statusCode} '
-                      '· ${current.durationMs} ms',
-                    ),
-                  if (!canSetBaseline(current)) Text(s.baselineLimit),
+                  ),
                 ],
-              ),
-            ),
+                TextButton(
+                  onPressed: () async {
+                    final model = await ResponseDiffBuilder.build(
+                      before!,
+                      current,
+                    );
+                    if (!dialog.mounted) return;
+                    await showResponsiveDialog<void>(
+                      dialog,
+                      builder: (_) => ResponseDiffView(
+                        model: model,
+                        leftLabel: s.baselineTitle,
+                        rightLabel: s.baselineCurrent,
+                      ),
+                    );
+                  },
+                  child: Text(s.compareResponse),
+                ),
+              ],
+              if (before == null)
+                Text(
+                  '${s.baselineCurrent} · ${current.statusCode} '
+                  '· ${current.durationMs} ms',
+                ),
+              if (!canSetBaseline(current)) Text(s.baselineLimit),
+            ],
           ),
-          actions: [
-            if (before != null)
-              TextButton(
-                onPressed: () => confirm(remove: true),
-                child: Text(s.removeBaseline),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(dialog).pop(),
-              child: Text(s.close),
-            ),
-            if (canSetBaseline(current))
-              FilledButton(
-                onPressed: () => confirm(remove: false),
-                child: Text(label),
-              ),
-          ],
-        );
-      },
+        ),
+      ),
+      actions: [
+        if (before != null)
+          TextButton(
+            onPressed: () => confirm(remove: true),
+            child: Text(s.removeBaseline),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(dialog).pop(),
+          child: Text(s.close),
+        ),
+        if (canSetBaseline(current))
+          FilledButton(
+            onPressed: () => confirm(remove: false),
+            child: Text(label),
+          ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final tab = widget.tab;
-    if (tab.isSending || tab.response == null) return const SizedBox.shrink();
+    if (tab.response == null) return const SizedBox.shrink();
     final s = context.l10n;
     final operation = context.select<CollectionsBloc?, String?>(
       (bloc) => bloc?.state.library.operations[tab.collectionNodeId],
@@ -287,32 +341,39 @@ class _ResponseToolsState extends State<ResponseTools> {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.migrationCheck,
-            onPressed: () => unawaited(_contract(operation, tab.response!)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(_contract(operation, tab.response!)),
             icon: Icon(
               Icons.fact_check_outlined,
               size: context.appLayout.iconSize,
             ),
           ),
-        if (tab.viewedHistoryEntryId == null &&
-            (tab.inspection?.hops.isNotEmpty ?? false))
+        if (_hasInspector(tab) || _reserveInspector)
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.inspectorTitle,
-            onPressed: () => unawaited(showRequestInspector(context, tab)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(showRequestInspector(context, tab)),
             icon: Icon(Icons.manage_search, size: context.appLayout.iconSize),
           ),
         if (_journal != null && tab.responseHistory.isNotEmpty)
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.workInsights,
-            onPressed: () => unawaited(showInsights(context, tab)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(showInsights(context, tab)),
             icon: Icon(Icons.insights, size: context.appLayout.iconSize),
           ),
         if (_journal != null && tab.config.method == 'GET')
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.workPages,
-            onPressed: () => unawaited(showPages(context, tab)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(showPages(context, tab)),
             icon: Icon(Icons.skip_next, size: context.appLayout.iconSize),
           ),
         if (_journal != null && tab.playground == null)
@@ -320,7 +381,7 @@ class _ResponseToolsState extends State<ResponseTools> {
             key: const ValueKey('response_baseline'),
             visualDensity: VisualDensity.compact,
             tooltip: hint,
-            onPressed: _details,
+            onPressed: tab.isSending ? null : _details,
             icon: Icon(
               _failed
                   ? Icons.error_outline

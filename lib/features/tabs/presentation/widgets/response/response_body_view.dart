@@ -2,8 +2,8 @@
 // responses to a PRETTY/RAW/TREE toggle (keys body_toggle_*) over the JSON
 // editor / JsonTreeView. TREE is only offered for a JSON object/array under
 // kLargeResponseViewerChars; its decode is lazy (only on first TREE select)
-// and cached in _decoded so JsonTreeView keeps its expansion state across
-// rebuilds — a fresh decode object would reset it. Bodies over the threshold
+// and cached in _decoded. JsonTreeView stays mounted through asynchronous
+// replacements so it can reconcile paths. Bodies over the threshold
 // fall back to a plain-text large-body view unless
 // alwaysPrettifyLargeResponses opts in (or the user taps PRETTIFY ANYWAY);
 // the kResponseBodyTooLargePlaceholder sentinel always stays plain text.
@@ -17,8 +17,8 @@
 // (_treeFilterFocusNode), and PRETTY/RAW/opted-in-large open the editor's
 // CodeFindPanel via the caller-owned `_editorFindController`
 // (CodeFindController — this widget creates/disposes it, matching
-// JsonCodeEditor's caller-owned findController contract). `_findActive`
-// resets on every new body so a stale find session never survives a re-send.
+// JsonCodeEditor's caller-owned findController contract). A continuing
+// large-body search discards offsets and rescans on each replacement.
 // Word-wrap is a per-tab session override (_wordWrapOverride) layered over
 // the mode default.
 import 'dart:async';
@@ -86,6 +86,7 @@ class ResponseBodyView extends StatelessWidget {
           return ResponseMediaPanel(tabId: tabId);
         }
         return _TextualResponseBody(
+          key: ValueKey(tabId),
           tabId: tabId,
           responseController: responseController,
         );
@@ -100,7 +101,7 @@ class ResponseBodyView extends StatelessWidget {
 /// viewer (unless the user opts into highlighting). TREE is only offered for
 /// JSON object/array bodies under the large threshold.
 class _TextualResponseBody extends StatefulWidget {
-  const new({required this.tabId, required this.responseController});
+  const new({required this.tabId, required this.responseController, super.key});
   final String tabId;
   final CodeLineEditingController responseController;
 
@@ -120,9 +121,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   // controls.
   _BodyMode _mode = _BodyMode.pretty;
 
-  // Decoded JSON for the tree view, cached so the same instance survives
-  // rebuilds (a fresh decode would reset the tree's expansion state). Null +
-  // false when the body isn't a JSON object/array or is in large mode.
+  // The previous tree can supply expansion choices while a new one decodes.
+  // Its values are hidden until the current body is ready.
   Object? _decoded;
   String? _treeSource;
   bool _treeAvailable = false;
@@ -211,7 +211,6 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         _formatting = false;
         _showFullPreview = false;
         _highlightingOptedIn = false;
-        _findActive = false;
         _clearTreeState();
       });
       // The large-body path already exposes its current raw/formatted cache.
@@ -230,7 +229,19 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     // Normal path — prettify (or pass through verbatim in raw mode), then load
     // into the editor. The over-1-MB sentinel is known non-JSON, so render it
     // as plain text rather than spawning an isolate to fail-parse it.
-    final isPlaceholder = isResponseBodyPlaceholder(rawBody);
+    final treeMaybe =
+        _looksLikeJson(rawBody) && !isResponseBodyPlaceholder(rawBody);
+    if (_mode == _BodyMode.tree && treeMaybe) {
+      // Refresh the visible tree independently of PRETTY's background work.
+      // Small responses update on the first frame. Larger ones keep the
+      // filter mounted while decoding and hide the obsolete rows.
+      unawaited(_decodeForTree(rawBody));
+    } else if (_mode != _BodyMode.tree) {
+      // Lazy until the user chooses TREE. Invalidate any previous decode
+      // before the toggle can be pressed during formatting.
+      _clearTreeState();
+      _treeAvailable = treeMaybe;
+    }
     final text = switch (rawBody) {
       kResponseBodyTooLargePlaceholder => _strings!.bodyNotSaved,
       kHistoryBodyNotKeptPlaceholder => _strings!.bodyNotInHistory,
@@ -248,7 +259,6 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         _formatting = false;
         _showFullPreview = true;
         _highlightingOptedIn = false;
-        _findActive = false;
         _clearTreeState();
       });
       _pendingCopyBody = null;
@@ -261,11 +271,17 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     );
     if (!mounted || syncId != _pendingSyncId) return;
     _pendingCopyBody = null;
-    // Tree decode is now LAZY (see _decodeForTree): enable TREE optimistically
-    // from a cheap shape probe; the real (possibly off-isolate) decode happens
-    // only when the user selects TREE. This removes the synchronous jsonDecode
-    // that previously ran on every response arrival.
-    final treeMaybe = _looksLikeJson(rawBody) && !isPlaceholder;
+    // re_editor rescans on line replacement, but leaves old results in
+    // place until its worker returns. Avoid navigating into the old body.
+    final find = _editorFindController.value;
+    if (find != null &&
+        find.result != null &&
+        !find.result!.codeLines.equals(widget.responseController.codeLines)) {
+      _editorFindController.value = find.copyWith(
+        result: null,
+        searching: true,
+      );
+    }
     setState(() {
       _largeBody = null;
       _formattedLargeBody = null;
@@ -273,16 +289,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _showFullPreview = false;
       _highlightingOptedIn = false;
       _findActive = false;
-      _decoded = null;
-      _treeSource = null;
-      _treeDecoding = false;
-      _treeAvailable = treeMaybe;
-      if (_mode == _BodyMode.tree && !treeMaybe) _mode = _BodyMode.pretty;
+      if (!treeMaybe) _clearTreeState();
     });
-    // If the user is already viewing TREE and the body changed, re-decode now.
-    if (_mode == _BodyMode.tree && treeMaybe) {
-      unawaited(_decodeForTree());
-    }
   }
 
   /// Cheap shape probe — a JSON object/array body starts with `{`/`[`. Used to
@@ -296,19 +304,9 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   /// Decodes the current body for the tree, lazily and off the UI isolate for
   /// large bodies. On a parse miss (or a JSON scalar), disables TREE and falls
   /// back to PRETTY. Guarded by [_pendingSyncId] so a newer body wins.
-  Future<void> _decodeForTree() async {
-    final body = context
-        .read<TabsBloc>()
-        .state
-        .tabs
-        .byId(widget.tabId)
-        ?.response
-        ?.body;
+  Future<void> _decodeForTree(String? body) async {
     if (body == null || isResponseBodyPlaceholder(body)) {
-      setState(() {
-        _treeAvailable = false;
-        if (_mode == _BodyMode.tree) _mode = _BodyMode.pretty;
-      });
+      setState(_clearTreeState);
       return;
     }
     final syncId = _pendingSyncId;
@@ -316,7 +314,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     final decoded = body.length > kTreeInlineDecodeLimit
         ? await compute(JsonPath.tryDecode, body)
         : JsonPath.tryDecode(body);
-    if (!mounted || syncId != _pendingSyncId) return;
+    if (!mounted || syncId != _pendingSyncId || _mode != _BodyMode.tree) return;
     final treeOk = decoded is Map || decoded is List;
     setState(() {
       _treeDecoding = false;
@@ -324,14 +322,13 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         _decoded = decoded;
         _treeSource = body;
       } else {
-        _treeAvailable = false;
-        if (_mode == _BodyMode.tree) _mode = _BodyMode.pretty;
+        _clearTreeState();
       }
     });
     if (!treeOk) showAppSnackBar(context, context.l10n.invalidTree);
   }
 
-  /// Resets tree state (large mode has no tree). Call inside a setState.
+  /// Resets tree state (large mode has no tree).
   void _clearTreeState() {
     _decoded = null;
     _treeSource = null;
@@ -343,18 +340,18 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   void _setMode(_BodyMode mode) {
     if (_mode == mode) return;
     setState(() => _mode = mode);
+    final body = context
+        .read<TabsBloc>()
+        .state
+        .tabs
+        .byId(widget.tabId)
+        ?.response
+        ?.body;
     if (mode == _BodyMode.tree) {
       // Lazy: decode only now, and only if not already decoded/in-flight.
-      if (_decoded == null && !_treeDecoding) unawaited(_decodeForTree());
+      if (_decoded == null && !_treeDecoding) unawaited(_decodeForTree(body));
     } else {
       // Switching the editor's pretty/raw rendering needs a re-sync.
-      final body = context
-          .read<TabsBloc>()
-          .state
-          .tabs
-          .byId(widget.tabId)
-          ?.response
-          ?.body;
       unawaited(_syncBody(body));
     }
   }
@@ -383,7 +380,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _highlightingOptedIn = useEditor;
       _formattedLargeBody = useEditor ? null : prettified;
       _showFullPreview = true;
-      _findActive = false;
+      if (useEditor) _findActive = false;
     });
   }
 
@@ -488,6 +485,10 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
                     ? JsonTreeView(
                         data: _decoded,
                         source: _treeSource,
+                        pending:
+                            _treeDecoding ||
+                            (_pendingCopyBody != null &&
+                                !identical(_pendingCopyBody, _treeSource)),
                         filterFocusNode: _treeFilterFocusNode,
                       )
                     : const Center(child: CircularProgressIndicator()))

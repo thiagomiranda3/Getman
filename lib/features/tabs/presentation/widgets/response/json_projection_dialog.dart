@@ -3,10 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
@@ -106,11 +105,6 @@ class _JsonProjectionDialogState extends State<JsonProjectionDialog> {
     });
   }
 
-  Future<void> _copy(String output) async {
-    await Clipboard.setData(ClipboardData(text: output));
-    if (mounted) showAppSnackBar(context, context.l10n.responseCopied);
-  }
-
   @override
   void dispose() {
     _timer?.cancel();
@@ -176,9 +170,16 @@ class _JsonProjectionDialogState extends State<JsonProjectionDialog> {
       ],
       actions: [
         if (result != null && result.count > 0)
-          FilledButton(
-            onPressed: () => _copy(result.output),
-            child: Text(s.copy),
+          CopyFeedback(
+            source: result,
+            builder: (copy, status) => FilledButton.icon(
+              onPressed: () => copy(result.output, s.responseCopied),
+              icon: Icon(
+                status ?? Icons.copy_outlined,
+                size: context.appLayout.smallIconSize,
+              ),
+              label: Text(s.copy),
+            ),
           ),
       ],
     );

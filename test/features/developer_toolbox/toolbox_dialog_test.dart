@@ -80,6 +80,8 @@ void main() {
     await tester.tap(button);
     await tester.pump();
     expect(copied, 'a' * 4100);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
   });

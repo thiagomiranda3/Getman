@@ -125,9 +125,19 @@ Future<void> _pump(
       ),
     ),
   );
-  // Single pump: build the frame from current bloc state without draining
-  // async completions (keeps the isSending:true state visible).
+  // Keep the request in flight through the indicator's grace period.
   await tester.pump();
+  expect(find.byType(BrutalPressIndicator), findsNothing);
+  await tester.pump(const Duration(milliseconds: 250));
+}
+
+// A failed assertion must also release the mocked send before bloc.close().
+void _cancel(Completer<HttpResponseEntity> request) {
+  if (!request.isCompleted) {
+    request.completeError(
+      const NetworkFailure('cancelled', type: NetworkFailureType.cancelled),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +205,7 @@ void main() {
       );
       final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
       addTearDown(bloc.close);
+      addTearDown(() => _cancel(completer));
 
       // Trigger isSending:true by dispatching SendRequest.
       bloc.add(const SendRequest(tabId: tabId));
@@ -223,9 +234,7 @@ void main() {
 
       // Complete the in-flight request before tearDown runs bloc.close() so
       // the bloc can drain without hanging.
-      completer.completeError(
-        const NetworkFailure('cancelled', type: NetworkFailureType.cancelled),
-      );
+      _cancel(completer);
       // Let the error propagate through the bloc handler.
       await tester.pump();
     },
@@ -250,6 +259,7 @@ void main() {
     );
     final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
     addTearDown(bloc.close);
+    addTearDown(() => _cancel(completer));
 
     bloc.add(const SendRequest(tabId: tabId));
     await bloc.stream.firstWhere((s) {
@@ -275,9 +285,7 @@ void main() {
       matchesSemantics(label: 'PRINTING…', isLiveRegion: true),
     );
 
-    completer.completeError(
-      const NetworkFailure('cancelled', type: NetworkFailureType.cancelled),
-    );
+    _cancel(completer);
     await tester.pump();
   });
 }

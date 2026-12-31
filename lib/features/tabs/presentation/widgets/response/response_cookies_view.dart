@@ -7,14 +7,10 @@
 // identity, not a headers map compare, since the response is replaced
 // wholesale on every send; the filter is local widget state and never
 // widens that gate.
-import 'dart:async';
-
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/cookie_parser.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -36,19 +32,6 @@ class ResponseCookiesView extends StatelessWidget {
   static String _cookieLine(ParsedCookie c) => c.attributes.isEmpty
       ? '${c.name}: ${c.value}'
       : '${c.name}: ${c.value}; ${c.attributes}';
-
-  /// Copies every cookie regardless of the active filter — the C3 COPY ALL
-  /// payload contract.
-  static Future<void> _copyAll(
-    BuildContext context,
-    List<ParsedCookie> cookies,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final strings = context.l10n;
-    final text = [for (final c in cookies) _cookieLine(c)].join('\n');
-    await Clipboard.setData(ClipboardData(text: text));
-    if (messenger.mounted) showAppSnackBarVia(messenger, strings.cookiesCopied);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +68,8 @@ class ResponseCookiesView extends StatelessWidget {
           key: ValueKey(tabId),
           rows: cookies,
           copyKey: const ValueKey('cookies_copy_all_button'),
-          onCopyAll: () => unawaited(_copyAll(context, cookies)),
+          copiedLabel: context.l10n.cookiesCopied,
+          copyLine: _cookieLine,
           matches: (c, query) =>
               c.name.toLowerCase().contains(query) ||
               c.value.toLowerCase().contains(query),

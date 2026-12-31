@@ -1,18 +1,14 @@
-// Theme-consistent floating snackbar helpers: showAppSnackBar (from a live
-// BuildContext) and showAppSnackBarVia (from a captured
-// ScaffoldMessengerState, for callers firing after an await/dialog
-// dismissal where the original context may be deactivated). Both take an
-// optional actionLabel + onAction pair that renders a themed SnackBarAction
-// (used by the undo-on-delete flows). Always use these instead of
-// constructing a SnackBar inline.
+// Per-messenger feedback for the whole app. Routine confirmations replace
+// one another, important notices wait for undo, and a newer deletion replaces
+// the previous undo. Use showAppSnackBarVia after an async gap or dialog.
+import 'dart:async';
+
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 
-/// Theme-consistent floating snackbar. Use this instead of constructing
-/// `SnackBar`s inline so every feature gets the same chrome (panel border,
-/// radius, display-weight text). Pass BOTH [actionLabel] and [onAction] to
-/// render an action button (e.g. UNDO); pressing it fires [onAction] and
-/// dismisses the snackbar.
+/// Pass [routine] for confirmations the user can already see elsewhere.
+/// Errors and warnings use the default. Pass both [actionLabel] and [onAction]
+/// for a time-sensitive action such as undo.
 void showAppSnackBar(
   BuildContext context,
   String message, {
@@ -20,6 +16,7 @@ void showAppSnackBar(
   Duration duration = const Duration(seconds: 2),
   String? actionLabel,
   VoidCallback? onAction,
+  bool routine = false,
 }) {
   _showVia(
     ScaffoldMessenger.of(context),
@@ -29,13 +26,12 @@ void showAppSnackBar(
     duration: duration,
     actionLabel: actionLabel,
     onAction: onAction,
+    routine: routine,
   );
 }
 
-/// Like [showAppSnackBar] but takes a captured [ScaffoldMessengerState], for
-/// callers that fire after an `await` / dialog dismissal where the original
-/// `BuildContext` may be deactivated. Capture `ScaffoldMessenger.of(context)`
-/// before the gap and pass it here.
+/// Like [showAppSnackBar] but takes a [ScaffoldMessengerState] captured
+/// before a dialog or async operation that can outlive its caller.
 void showAppSnackBarVia(
   ScaffoldMessengerState messenger,
   String message, {
@@ -43,7 +39,9 @@ void showAppSnackBarVia(
   Duration duration = const Duration(seconds: 2),
   String? actionLabel,
   VoidCallback? onAction,
+  bool routine = false,
 }) {
+  if (!messenger.mounted) return;
   _showVia(
     messenger,
     messenger.context,
@@ -52,6 +50,7 @@ void showAppSnackBarVia(
     duration: duration,
     actionLabel: actionLabel,
     onAction: onAction,
+    routine: routine,
   );
 }
 
@@ -59,10 +58,11 @@ void _showVia(
   ScaffoldMessengerState messenger,
   BuildContext themeContext,
   String message, {
-  Color? backgroundColor,
-  Duration duration = const Duration(seconds: 2),
-  String? actionLabel,
-  VoidCallback? onAction,
+  required Color? backgroundColor,
+  required Duration duration,
+  required String? actionLabel,
+  required VoidCallback? onAction,
+  required bool routine,
 }) {
   final theme = Theme.of(themeContext);
   final layout = themeContext.appLayout;
@@ -70,45 +70,79 @@ void _showVia(
   final ink = backgroundColor == null
       ? theme.colorScheme.onPrimary
       : themeContext.appPalette.onColor(fill);
-  // FIX I1: ScaffoldMessenger queues by default, so a burst of action
-  // snackbars (e.g. rapid deletes) would otherwise stay live serially for
-  // their full duration — the spec (and undo-on-delete UX generally) says
-  // only the LATEST snackbar is undoable; earlier ones are accepted loss.
-  // Remove (not hide) any current snackbar first so the new one replaces it
-  // instantly rather than queuing behind an exit animation. Scoped to
-  // action-carrying snackbars — plain toasts have no undo state to protect
-  // and are left to the default queueing behavior.
-  if (actionLabel != null && onAction != null) {
-    messenger.removeCurrentSnackBar();
-  }
-  messenger.showSnackBar(
-    SnackBar(
-      backgroundColor: fill,
-      elevation: 0,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(themeContext.appShape.panelRadius),
-        side: BorderSide(color: theme.dividerColor, width: layout.borderThick),
-      ),
-      content: Text(
-        message,
-        style: TextStyle(
-          color: ink,
-          fontSize: layout.fontSizeNormal,
-          fontWeight: themeContext.appTypography.displayWeight,
-        ),
-      ),
-      // The action slot is typed SnackBarAction. Colors come from the theme
-      // (label color mirrors the content's ink); the label's font
-      // rides the theme's button typography, so nothing is hardcoded.
-      action: actionLabel != null && onAction != null
-          ? SnackBarAction(
-              label: actionLabel,
-              textColor: ink,
-              onPressed: onAction,
-            )
-          : null,
-      duration: duration,
+  final action = actionLabel != null && onAction != null
+      ? SnackBarAction(label: actionLabel, textColor: ink, onPressed: onAction)
+      : null;
+  // Flutter defaults to persistent for every action, even with a duration.
+  // Allow extra time and an explicit close when using accessible navigation.
+  final persistent =
+      action != null && MediaQuery.accessibleNavigationOf(themeContext);
+  final bar = SnackBar(
+    backgroundColor: fill,
+    elevation: 0,
+    behavior: SnackBarBehavior.floating,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(themeContext.appShape.panelRadius),
+      side: BorderSide(color: theme.dividerColor, width: layout.borderThick),
     ),
+    content: Text(
+      message,
+      style: TextStyle(
+        color: ink,
+        fontSize: layout.fontSizeNormal,
+        fontWeight: themeContext.appTypography.displayWeight,
+      ),
+    ),
+    action: action,
+    duration: duration,
+    persist: persistent,
+    showCloseIcon: persistent,
+    closeIconColor: ink,
   );
+  (_lanes[messenger] ??= _SnackBarLane()).show(messenger, (
+    bar: bar,
+    message: message,
+    routine: routine && action == null,
+  ));
+}
+
+// ScaffoldMessenger's internal FIFO cannot prioritize a new undo. Keep only
+// one bar there. The expando releases this state with its owning messenger.
+final _lanes = Expando<_SnackBarLane>();
+typedef _Notice = ({SnackBar bar, String message, bool routine});
+
+class _SnackBarLane {
+  _Notice? _active;
+  final _waiting = <String, _Notice>{};
+
+  void show(ScaffoldMessengerState messenger, _Notice next) {
+    final current = _active;
+    if (current != null) {
+      if (next.routine) {
+        if (!current.routine || current.message == next.message) return;
+      } else if (!current.routine && next.bar.action == null) {
+        // Preserve distinct failures and coalesce identical reports.
+        if (current.message != next.message || current.bar.action != null) {
+          _waiting[next.message] = next;
+        }
+        return;
+      }
+      if (current.bar.action == null && !current.routine) {
+        // An undo interrupted this notice. Show it again afterwards.
+        _waiting[current.message] = current;
+      }
+      messenger.removeCurrentSnackBar();
+    }
+    _active = next;
+    final controller = messenger.showSnackBar(next.bar);
+    unawaited(
+      controller.closed.then((_) {
+        // A removed bar can finish after its replacement is already active.
+        if (!identical(_active?.bar, next.bar)) return;
+        _active = null;
+        if (!messenger.mounted || _waiting.isEmpty) return;
+        show(messenger, _waiting.remove(_waiting.keys.first)!);
+      }),
+    );
+  }
 }

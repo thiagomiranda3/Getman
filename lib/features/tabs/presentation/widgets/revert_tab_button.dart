@@ -66,26 +66,34 @@ class RevertTabButton extends StatelessWidget {
             // surviving node; a vanished node hides the icon (nothing to
             // revert TO).
             final isDirty = savedConfig != null && tab.config != savedConfig;
-            if (!isDirty) return const SizedBox.shrink();
+            // Keep the button's actual themed footprint, including its tap
+            // target. A fixed width would drift across platforms and themes.
             final theme = Theme.of(context);
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                context.appDecoration.wrapInteractive(
-                  child: IconButton(
-                    key: const ValueKey('revert_tab_button'),
-                    icon: Icon(
-                      Icons.settings_backup_restore,
-                      color: theme.colorScheme.secondary,
-                      size: iconSize,
+            return Visibility(
+              visible: isDirty,
+              maintainSize: true,
+              maintainState: true,
+              maintainAnimation: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  context.appDecoration.wrapInteractive(
+                    child: IconButton(
+                      key: const ValueKey('revert_tab_button'),
+                      icon: Icon(
+                        Icons.settings_backup_restore,
+                        color: theme.colorScheme.secondary,
+                        size: iconSize,
+                      ),
+                      tooltip: context.l10n.revertLabel,
+                      onPressed: isDirty
+                          ? () => confirmTabRevert(context, tabId, savedConfig)
+                          : null,
                     ),
-                    tooltip: context.l10n.revertLabel,
-                    onPressed: () =>
-                        confirmTabRevert(context, tabId, savedConfig),
                   ),
-                ),
-                SizedBox(width: gap),
-              ],
+                  SizedBox(width: gap),
+                ],
+              ),
             );
           },
         );

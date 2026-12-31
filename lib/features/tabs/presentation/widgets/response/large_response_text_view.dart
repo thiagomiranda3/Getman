@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/utils/large_response_text.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 
@@ -57,6 +58,7 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.text != widget.text) {
       _ends = null;
+      _selection = '';
       _allSelected = false;
       unawaited(_index());
     }
@@ -108,9 +110,7 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
                 ),
                 CopySelectionTextIntent: _ResponseCopyAction(
                   () => _allSelected,
-                  () => unawaited(
-                    Clipboard.setData(ClipboardData(text: widget.text)),
-                  ),
+                  () => unawaited(copyAppText(context, widget.text)),
                 ),
               },
               child: SelectionArea(
@@ -128,11 +128,7 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
                             onPressed: () {
                               if (item.type == ContextMenuButtonType.copy &&
                                   _allSelected) {
-                                unawaited(
-                                  Clipboard.setData(
-                                    ClipboardData(text: widget.text),
-                                  ),
-                                );
+                                unawaited(copyAppText(context, widget.text));
                                 region.hideToolbar();
                               } else {
                                 item.onPressed?.call();

@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
@@ -165,11 +165,6 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
     if (!mounted || generation != _generation || data?.text == null) return;
     _input.text = data!.text!;
     _refresh();
-  }
-
-  Future<void> _copy(String value) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (mounted) showAppSnackBar(context, context.l10n.valueCopied);
   }
 
   String _modeLabel(ToolOperation mode, AppLocalizations s) => switch (mode) {
@@ -439,11 +434,14 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
                       _refresh();
                     },
                   ),
-                IconButton(
-                  key: ValueKey('toolbox_copy_${output.name}'),
-                  tooltip: s.copy,
-                  icon: const Icon(Icons.copy_outlined),
-                  onPressed: () => unawaited(_copy(value)),
+                CopyFeedback(
+                  source: value,
+                  builder: (copy, status) => IconButton(
+                    key: ValueKey('toolbox_copy_${output.name}'),
+                    tooltip: s.copy,
+                    icon: Icon(status ?? Icons.copy_outlined),
+                    onPressed: () => copy(value, s.valueCopied),
+                  ),
                 ),
               ],
             ),

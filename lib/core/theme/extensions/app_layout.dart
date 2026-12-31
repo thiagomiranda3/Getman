@@ -104,6 +104,21 @@ class AppLayout extends ThemeExtension<AppLayout> {
   double get settingsChoiceWidth => isCompact ? 168 : 192;
   double get settingsDividerThickness => 1;
 
+  /// Keep the status, duration and size columns steady for common responses.
+  double get responseFullMetricWidth => isCompact ? 400 : 460;
+  ({double status, double time, double size}) responseMetricWidths({
+    required bool pills,
+  }) {
+    if (pills) {
+      return isCompact
+          ? (status: 44.0, time: 72.0, size: 72.0)
+          : (status: 52.0, time: 80.0, size: 80.0);
+    }
+    return isCompact
+        ? (status: 112.0, time: 124.0, size: 136.0)
+        : (status: 120.0, time: 132.0, size: 148.0);
+  }
+
   /// Below this width the response table keeps COPY ALL as an icon.
   double get responseFilterMinWidth => 400;
 

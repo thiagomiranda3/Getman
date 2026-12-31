@@ -747,7 +747,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(NamePromptDialog), findsNothing);
-        expect(find.text('REQUEST UPDATED!'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
         final updated =
             verify(
                   () => collections.add(

@@ -68,12 +68,18 @@ class UpdateSettingsSection extends StatelessWidget {
                     SizedBox(height: layout.inputPaddingVertical),
                     AnimatedBuilder(
                       animation: controller,
-                      builder: (context, _) => Text(
-                        controller.currentVersion == null
-                            ? 'Getman'
-                            : 'Getman ${controller.currentVersion}',
-                        style: TextStyle(fontSize: layout.fontSizeSmall),
-                      ),
+                      builder: (context, _) {
+                        final current = controller.currentVersion;
+                        final latest = controller.backgroundVersion;
+                        return Text(
+                          current == null
+                              ? 'Getman'
+                              : latest == null
+                              ? 'Getman $current'
+                              : context.l10n.versionAvailable(current, latest),
+                          style: TextStyle(fontSize: layout.fontSizeSmall),
+                        );
+                      },
                     ),
                   ],
                 ),

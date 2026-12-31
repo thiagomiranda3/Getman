@@ -840,8 +840,13 @@ void main() {
     // is deferred by the framework until the double-tap window closes — pump
     // real time past kDoubleTapTimeout so the deferred onTap actually fires.
     final p1Id = _panelIdByName($, 'Panel 1');
-    await $(ValueKey('panel_chip_$p1Id'))
-        .tap(settlePolicy: SettlePolicy.noSettle);
+    // The middle of the whole chip can land on its separate Rename action.
+    // Exercise the actual labelled selection target.
+    final label = find.descendant(
+      of: find.byKey(ValueKey('panel_chip_$p1Id')),
+      matching: find.text('Panel 1'),
+    );
+    await $(label).tap(settlePolicy: SettlePolicy.noSettle);
     await $.tester.pump(const Duration(milliseconds: 400));
     await $.pumpAndSettle();
     expect(

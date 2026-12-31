@@ -158,6 +158,17 @@ window. Keep content scrollable and actions reachable on short viewports.
 
 The shared tab strip is `BrandedTabBar` (`core/ui/widgets/`) — used by the request panel, unified phone panel, response panel, and side menu. Snackbars go through `showAppSnackBar(context, message)` — never construct styled `SnackBar`s inline (use `showAppSnackBarVia(messenger, …)` with a captured `ScaffoldMessenger` after an `await`/dialog dismissal). Irreversible actions confirm through `ConfirmDialog.show(...)`. `NamePromptDialog.show(...)` is the single-line text prompt (pass `allowEmpty: true` + `multiline: true` for clearable free-text).
 
+Use `CopyFeedback` for a visible copy control. Provide the current source
+object and read the payload only on activation. A successful write replaces
+the icon briefly and announces the result through a live region. For menu
+items that disappear, `copyAppText` accepts a localized confirmation.
+
+Pass `routine: true` to either snackbar helper for low-priority confirmations.
+The latest one replaces its predecessor. Distinct warnings and errors stay
+available after undo. A newer deletion replaces the earlier undo immediately.
+Undo expires after its configured duration, except with accessible navigation
+where an explicit close control lets users dismiss it in their own time.
+
 ## Motion
 
 A theme also has a personality in motion. `AppMotion` carries the three collections-tree drag/drop hooks, plus an optional animated `scaffoldBackground` ambient and a theme-switch transition. There are **no** status-code reactions, send ritual, click ripple, tab/content transitions, or sound effects.

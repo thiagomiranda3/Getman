@@ -1,15 +1,8 @@
-// Hover-copy affordance shared by every theme's dataRow component slot
-// (response HEADERS/COOKIES rows): wraps a row and reveals a copy icon on
-// mouse hover that puts the row's VALUE on the clipboard (tooltip
-// 'Copy value', snackbar 'Value copied'). Used by app_components_defaults
-// and every per-theme dataRow override so C3 behaves identically across
-// themes — new themes get it by wrapping their bespoke row in this atom.
-import 'dart:async';
-
-import 'package:flutter/services.dart';
+// A shared hover control for the response header and cookie rows in every
+// theme. Copy and confirmation share one fixed target over the row.
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Wraps a data row (header/cookie) and reveals a copy icon on hover that
@@ -32,13 +25,6 @@ class HoverCopyRow extends StatefulWidget {
 class _HoverCopyRowState extends State<HoverCopyRow> {
   bool _hovered = false;
 
-  Future<void> _copy() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final strings = context.l10n;
-    await Clipboard.setData(ClipboardData(text: widget.value));
-    showAppSnackBarVia(messenger, strings.valueCopied);
-  }
-
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
@@ -59,12 +45,19 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
               child: Center(
                 child: Material(
                   type: MaterialType.transparency,
-                  child: IconButton(
-                    key: const ValueKey('row_copy_value_button'),
-                    tooltip: context.l10n.copyValue,
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(Icons.copy_outlined, size: layout.smallIconSize),
-                    onPressed: () => unawaited(_copy()),
+                  child: CopyFeedback(
+                    source: widget.value,
+                    builder: (copy, status) => IconButton(
+                      key: const ValueKey('row_copy_value_button'),
+                      tooltip: context.l10n.copyValue,
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        status ?? Icons.copy_outlined,
+                        size: layout.smallIconSize,
+                      ),
+                      onPressed: () =>
+                          copy(widget.value, context.l10n.valueCopied),
+                    ),
                   ),
                 ),
               ),

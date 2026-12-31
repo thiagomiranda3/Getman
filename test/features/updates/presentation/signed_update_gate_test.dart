@@ -153,6 +153,28 @@ void main() {
       expect(session.calls, ['check true']);
     },
   );
+  testWidgets('an optional startup update waits for explicit review', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(session.calls, ['check false']);
+    expect(button, findsNothing);
+    expect(controller.backgroundVersion, '2.0.0');
+    expect(controller.startUpdate, isNull);
+    expect(find.byType(SnackBar), findsNothing);
+    controller.checkNow();
+    expect(controller.backgroundVersion, isNull);
+    await tester.pumpAndSettle();
+    expect(session.calls, ['check false', 'check true']);
+    expect(button.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('skipped optional offers stay hidden at startup', (tester) async {
+    await start(tester, skipped: '2.0.0');
+    expect(controller.backgroundVersion, isNull);
+    expect(button, findsNothing);
+    expect(session.calls, ['check false']);
+  });
   testWidgets('save must succeed before installer handoff and quit', (
     tester,
   ) async {
@@ -169,6 +191,7 @@ void main() {
   testWidgets(
     'a save error leaves the editor usable and prevents installation',
     (tester) async {
+      session.requiredNow = true;
       await start(tester, failSave: true);
       await approve(tester);
       session.staged.complete();
@@ -202,6 +225,7 @@ void main() {
   testWidgets(
     'disposal cancels an outstanding stage and ignores late success',
     (tester) async {
+      session.requiredNow = true;
       await start(tester);
       await approve(tester);
       await tester.pumpWidget(const SizedBox.shrink());

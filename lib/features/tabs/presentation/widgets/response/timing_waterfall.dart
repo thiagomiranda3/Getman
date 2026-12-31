@@ -113,8 +113,8 @@ class TimingWaterfall extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: context.appLayout.tabSpacing,
           children: [
-            child,
             Icon(Icons.waterfall_chart, size: context.appLayout.smallIconSize),
+            Flexible(child: child),
           ],
         ),
       ),

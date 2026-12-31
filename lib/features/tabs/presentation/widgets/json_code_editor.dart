@@ -217,6 +217,7 @@ class JsonCodeEditor extends StatelessWidget {
     this.findController,
     this.focusNode,
     this.indicatorBuilder,
+    this.scrollController,
   });
   final CodeLineEditingController controller;
   final bool readOnly;
@@ -224,6 +225,7 @@ class JsonCodeEditor extends StatelessWidget {
   final bool autofocus;
   final FocusNode? focusNode;
   final CodeIndicatorBuilder? indicatorBuilder;
+  final CodeScrollController? scrollController;
 
   /// Externally-owned find controller. Pass one when the host widget needs to
   /// observe find-mode state (e.g. the body editor's Beautify overlay moves
@@ -255,6 +257,7 @@ class JsonCodeEditor extends StatelessWidget {
           toolbarController: ToolboxCodeMenu(controller, readOnly: readOnly),
           controller: controller,
           findController: finder,
+          scrollController: scrollController,
           readOnly: readOnly,
           wordWrap: wordWrap,
           maxLengthSingleLineRendering: maxRenderedLineChars,

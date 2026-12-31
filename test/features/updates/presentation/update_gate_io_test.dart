@@ -125,7 +125,9 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     }
 
-    testWidgets('recovers once and shows the usual dialog', (tester) async {
+    testWidgets('recovers once and waits for an explicit check', (
+      tester,
+    ) async {
       await start(tester);
       repo.result = const ReleaseInfo(
         version: '1.13.1',
@@ -137,8 +139,14 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
       expect(repo.calls, 2);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('update_now_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('update_now_button')), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
+      expect(controller.backgroundVersion, '1.13.1');
+      controller.checkNow();
+      expect(controller.backgroundVersion, isNull);
+      await tester.pumpAndSettle();
+      expect(repo.calls, 3);
+      expect(find.byKey(const ValueKey('update_now_button')), findsOneWidget);
     });
 
     testWidgets('persistent failure stays silent and bounded', (tester) async {
@@ -224,7 +232,7 @@ void main() {
   );
 
   testWidgets(
-    'C2: a release with a null changelog body still prompts the update '
+    'C2: a manual check with a null changelog still prompts the update '
     'dialog',
     (tester) async {
       final controller = UpdateController(
@@ -237,10 +245,11 @@ void main() {
         ),
       );
       final bloc = buildSettingsBloc();
-
       await tester.pumpWidget(harness(controller: controller, bloc: bloc));
       await tester.pumpAndSettle();
-
+      expect(find.byKey(const ValueKey('update_now_button')), findsNothing);
+      controller.checkNow();
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('update_now_button')), findsOneWidget);
     },
   );
@@ -336,6 +345,8 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      controller.checkNow();
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('update_now_button')));
       await tester.pump();
@@ -486,7 +497,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Startup check found 99.0.0 → update dialog prompted.
+      controller.checkNow();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('update_now_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('DOWNLOAD AND CLOSE'));
@@ -555,6 +567,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      controller.checkNow();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('update_now_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('DOWNLOAD AND CLOSE'));

@@ -1,11 +1,8 @@
 // Inspect the captured HTTP hops without rebuilding or replaying a request.
-import 'dart:async';
-
-import 'package:flutter/services.dart';
 import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -107,16 +104,17 @@ Future<void> showRequestInspector(
           ),
           actions: [
             if (!hop.previewOnly)
-              TextButton(
-                onPressed: () {
-                  unawaited(
-                    Clipboard.setData(
-                      ClipboardData(text: RequestInspection.curl(hop)),
-                    ),
-                  );
-                  showAppSnackBar(context, s.codeCopied);
-                },
-                child: Text(s.copyInspected),
+              CopyFeedback(
+                source: hop,
+                builder: (copy, status) => TextButton.icon(
+                  onPressed: () =>
+                      copy(RequestInspection.curl(hop), s.codeCopied),
+                  icon: Icon(
+                    status ?? Icons.copy_outlined,
+                    size: layout.smallIconSize,
+                  ),
+                  label: Text(s.copyInspected),
+                ),
               ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
