@@ -155,6 +155,40 @@ void main() {
     expect(find.byKey(const ValueKey('response_more_actions')), findsNothing);
   });
 
+  testWidgets('distinguishes the current request from an earlier response', (
+    tester,
+  ) async {
+    final clips = _mockClipboard(tester);
+    final tab =
+        _tabWith(
+          response: const HttpResponseEntity(
+            statusCode: 200,
+            body: 'ok',
+            headers: {},
+            durationMs: 34,
+          ),
+        ).copyWith(
+          responseOrigin: (
+            revision: 0,
+            environmentId: 'old-id',
+            environmentName: 'Old',
+          ),
+          requestRevision: 1,
+        );
+    await _pump(tester, tab: tab);
+    await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+    await tester.pumpAndSettle();
+    await tester.tap(buttonFinder);
+    await tester.pump();
+    final report = clips.single;
+    expect(report, contains('current editor'));
+    expect(report, contains('earlier send'));
+    expect(report, isNot(contains('old-id')));
+    expect(report, isNot(contains('super-secret-token')));
+    expect(report, contains('**Response:** 200'));
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('composes the bundle with secrets masked and confirms', (
     tester,
   ) async {

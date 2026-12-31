@@ -4,7 +4,7 @@
 // export to update_gate_stub.dart on web).
 // Distribution builds prepared by tool/update_pilot/distribution.py use
 // Sparkle for both startup and manual checks. It owns install-on-quit.
-// By default macOS opens the browser, flushes tabs and quits
+// By default macOS opens the browser, saves the workspace and quits
 // after the OS accepts the asset URL (a file downloaded by
 // this sandboxed, unsigned app carries a strict com.apple.quarantine flag
 // that Gatekeeper reports as "damaged", and the sandbox forbids clearing it);
@@ -22,6 +22,7 @@ import 'package:flutter_update_kit/supervisor.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/updates/data/datasources/desktop_update_io.dart';
@@ -51,19 +52,22 @@ UpdatePlatform macosUpdatePlatform(Abi abi) => switch (abi) {
 /// [UpdateDialog] / snackbars per the prompt decision.
 ///
 /// macOS: the download is handed to the user's browser (see
-/// `_openDownloadInBrowser`), then tabs are flushed and the app quits. The
+/// `_openDownloadInBrowser`), then the workspace is saved before quitting. The
 /// browser exposes no download-progress signal. Windows/Linux:
 /// updat downloads the installer (blocking [UpdateDownloadDialog], guarded by
-/// a download-stall watchdog), then [finishInAppUpdate] launches it, flushes
-/// tabs, and quits.
+/// a download-stall watchdog), then [finishInAppUpdate] saves the workspace,
+/// launches the installer and quits.
 class UpdateGate extends StatefulWidget {
   const new({
     super.key,
+    this.flush = ExitFlushGuard.beforeUpdate,
     this.debugInstallsInApp,
     this.debugInstallerLauncher,
     this.debugQuit,
     this.debugDownloadTimeout,
   });
+
+  final Future<void> Function(BuildContext) flush;
 
   /// Test seams — widget tests run on a macOS host, so the Windows/Linux
   /// in-app flow is unreachable without overrides. All null in production.
@@ -372,16 +376,15 @@ class _UpdateGateState extends State<UpdateGate> {
     if (ok && assetUrl != null) {
       // launchUrl confirms the OS handoff, not the browser's network transfer.
       // Keep the app alive when merely opening the fallback release page.
-      TabsBloc? tabs;
       try {
-        tabs = context.read<TabsBloc>();
-      } on ProviderNotFoundException {
-        tabs = null; // Tests may mount the gate without a TabsBloc.
+        await widget.flush(context);
+      } on Object {
+        if (!mounted) return;
+        _browserDownloadInFlight = false;
+        showAppSnackBar(context, context.l10n.updateSaveFailed);
+        return;
       }
-      await _flushTabsAndQuit(
-        flushTabs: () async => await tabs?.close(),
-        quit: widget.debugQuit ?? _exitApp,
-      );
+      if (mounted) (widget.debugQuit ?? _exitApp)();
       return;
     }
     _browserDownloadInFlight = false;
@@ -472,27 +475,25 @@ class _UpdateGateState extends State<UpdateGate> {
     Navigator.of(context, rootNavigator: true).pop();
   }
 
-  /// Download finished: run the terminal sequence (launch installer → flush
-  /// tabs → quit). Only the launch-failure outcome returns control here —
-  /// the app must then stay fully usable, with the installer path surfaced.
+  /// The download dialog blocks edits until the handoff succeeds or fails.
   Future<void> _finishInAppUpdate() async {
     final installer = _installerFile;
     if (installer == null) return;
-    TabsBloc? tabs;
-    try {
-      tabs = context.read<TabsBloc>();
-    } on Object {
-      tabs = null; // Tests may mount the gate without a TabsBloc.
-    }
     final launcher = widget.debugInstallerLauncher ?? launchDownloadedInstaller;
     final result = await finishInAppUpdate(
       launchInstaller: () => launcher(installer),
-      flushTabs: () async => await tabs?.close(),
+      flushWorkspace: () => widget.flush(context),
+      isCurrent: () => mounted,
       quit: widget.debugQuit ?? _exitApp,
     );
-    if (!mounted || result != UpdateFinishResult.launchFailed) return;
+    if (!mounted || result == UpdateFinishResult.quitting) return;
     _popDownloadDialogIfOpen();
-    showAppSnackBar(context, context.l10n.installerFailed(installer.path));
+    showAppSnackBar(
+      context,
+      result == UpdateFinishResult.saveFailed
+          ? context.l10n.updateSaveFailed
+          : context.l10n.installerFailed(installer.path),
+    );
   }
 
   static Never _exitApp() => exit(0);
@@ -605,45 +606,32 @@ class _UpdateGateState extends State<UpdateGate> {
   };
 }
 
-/// Outcome of [finishInAppUpdate]: tells the gate (and tests) apart "the app
-/// is about to exit" from "installer launch failed, keep the app alive".
-enum UpdateFinishResult { quitting, launchFailed }
+/// Keep the editor alive on failure or when this session has gone away.
+enum UpdateFinishResult { quitting, saveFailed, launchFailed, disposed }
 
-/// Terminal sequence of the in-app update: launch the downloaded installer,
-/// best-effort flush unsaved tabs, then quit.
-///
-/// Launch comes FIRST deliberately — flushing first would `close()` the
-/// TabsBloc, and if the launch then failed the app would sit open with dead
-/// tab persistence. A failed launch here leaves the app fully intact; a
-/// failed flush never blocks the quit (losing <10 s of tab edits beats
-/// stranding the update with the installer already running).
+/// Saving does not close the blocs. Even if the installer cannot launch,
+/// edits and further save attempts remain available.
 @visibleForTesting
 Future<UpdateFinishResult> finishInAppUpdate({
   required Future<void> Function() launchInstaller,
-  required Future<void> Function() flushTabs,
+  required Future<void> Function() flushWorkspace,
   required void Function() quit,
+  bool Function()? isCurrent,
 }) async {
+  try {
+    await flushWorkspace();
+  } on Object {
+    return UpdateFinishResult.saveFailed;
+  }
+  if (isCurrent?.call() == false) return UpdateFinishResult.disposed;
   try {
     await launchInstaller();
   } on Object {
     return UpdateFinishResult.launchFailed;
   }
-  await _flushTabsAndQuit(flushTabs: flushTabs, quit: quit);
-  return UpdateFinishResult.quitting;
-}
-
-/// Shared shutdown after a successful browser handoff or installer launch.
-Future<void> _flushTabsAndQuit({
-  required Future<void> Function() flushTabs,
-  required void Function() quit,
-}) async {
-  try {
-    await flushTabs();
-  } on Object catch (e) {
-    // Best-effort only — see doc above.
-    debugPrint('Tab flush before update install failed: $e');
-  }
+  if (isCurrent?.call() == false) return UpdateFinishResult.disposed;
   quit();
+  return UpdateFinishResult.quitting;
 }
 
 /// Launches the downloaded installer. Windows: start the Inno Setup `.exe`

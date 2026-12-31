@@ -12,9 +12,12 @@
 // macOS needs-reconnect renders, and the CHOOSE FOLDER connect flows (the
 // directory picker is driven through file_picker's mocked method channel).
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
@@ -28,6 +31,7 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/test_file_picker.dart';
@@ -71,6 +75,7 @@ class _FakeWorkspaceSyncService extends WorkspaceSyncService {
     // real gate: a mirror scheduled while suspended is dropped.
     if (isMirroringSuspended) return;
     scheduledMirrors.add((root, forest));
+    flushResult = true;
   }
 }
 
@@ -100,6 +105,7 @@ void main() {
     when(() => collectionsBloc.state).thenReturn(CollectionsState());
     when(() => collectionsBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => collectionsBloc.add(any())).thenReturn(null);
+    when(collectionsBloc.flushPendingSaves).thenAnswer((_) async {});
     settingsBloc = MockSettingsBloc();
     when(() => settingsBloc.state).thenReturn(
       const SettingsState(settings: SettingsEntity(workspacePath: '/tmp/ws')),
@@ -151,6 +157,46 @@ void main() {
 
     verifyNever(() => collectionsBloc.add(any()));
     expect(find.textContaining('Could not read the workspace'), findsOne);
+  });
+
+  testWidgets('a failed local save never receives a reload success message', (
+    tester,
+  ) async {
+    sync.onDisk = [const CollectionNodeEntity(id: 'n1', name: 'A')];
+    when(collectionsBloc.flushPendingSaves)
+        .thenThrow(const PersistenceFailure('/private'));
+    await pump(tester);
+    await tester.tap(find.text('RELOAD FROM DISK'));
+    await tester.pumpAndSettle();
+    expect(find.text(english.persistenceLocal), findsOneWidget);
+    expect(find.textContaining('Reloaded'), findsNothing);
+    expect(find.textContaining('/private'), findsNothing);
+  });
+
+  testWidgets('an edit during a delayed import save keeps the folder paused', (
+    tester,
+  ) async {
+    final saved = Completer<void>();
+    var flushes = 0;
+    when(collectionsBloc.flushPendingSaves).thenAnswer((_) async {
+      if (++flushes > 1) await saved.future;
+    });
+    sync.onDisk = [const CollectionNodeEntity(id: 'n1', name: 'Disk')];
+    await pump(tester);
+    await tester.tap(find.text(english.reloadDisk));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(flushes, 2);
+    when(() => collectionsBloc.state).thenReturn(
+      CollectionsState(
+        collections: const [CollectionNodeEntity(id: 'n1', name: 'Newer edit')],
+      ),
+    );
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(find.text(english.persistenceChanged), findsOneWidget);
+    expect(find.textContaining('Reloaded'), findsNothing);
   });
 
   testWidgets('a successful read replaces the collections', (tester) async {
@@ -358,10 +404,29 @@ void main() {
 
         // Empty on-disk folder → export + connect, exactly as with a
         // healthy flush.
-        expect(sync.calls, ['flushPending', 'read']);
+        expect(sync.calls, ['flushPending', 'read', 'flushPending']);
         verify(() => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')))
             .called(1);
         expect(find.text('Workspace connected'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a paused folder cannot replace local edits without confirmation',
+      (tester) async {
+        mockDirectoryPicker(tester, '/tmp/ws');
+        sync
+          ..pauseWorkspace('/tmp/ws')
+          ..flushResult = false
+          ..onDisk = [const CollectionNodeEntity(id: 'disk', name: 'Disk')];
+        await pump(tester);
+        await tester.tap(find.text(english.chooseFolder));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(english.cancel));
+        await tester.pumpAndSettle();
+        verifyNever(() => collectionsBloc.add(any()));
+        expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+        expect(sync.scheduledMirrors, isEmpty);
       },
     );
 

@@ -1,5 +1,5 @@
 // Domain entity for one request tab: request config, the currently displayed
-// response (null = nothing sent, or the last send was cancelled), isSending,
+// response (a cancelled send preserves the previous result), isSending,
 // time-travel responseHistory, and viewedHistoryEntryId (which history entry
 // the response was time-travelled to; null = viewing the latest — view state,
 // never persisted). copyWith uses an internal sentinel so callers can
@@ -40,6 +40,8 @@ class HttpRequestTabEntity extends Equatable {
     required this.config,
     required this.tabId,
     this.response,
+    this.requestRevision = 0,
+    this.responseOrigin,
     this.inspection,
     this.networkFailure,
     this.executionId,
@@ -56,11 +58,27 @@ class HttpRequestTabEntity extends Equatable {
   });
   final HttpRequestConfigEntity config;
 
-  /// Currently displayed response on this tab, or null when nothing has been
-  /// sent (or the last send was cancelled before completing). Defaults to the
-  /// newest send; time-travel (`ViewResponseHistoryEntry`) swaps it to an older
+  /// Currently displayed result. A cancelled send leaves an earlier result
+  /// visible, or null if there is none. The newest result is shown by default.
+  /// Time travel (`ViewResponseHistoryEntry`) swaps it to an older
   /// [responseHistory] entry without mutating the history.
   final HttpResponseEntity? response;
+
+  /// Changes since a send are independent of the saved collection baseline.
+  /// Both the revision and the response origin are session-only.
+  final int requestRevision;
+  final ResponseOrigin? responseOrigin;
+  bool get editedSinceResponse =>
+      response != null && requestRevision != (responseOrigin?.revision ?? 0);
+  bool get viewingOlderResponse =>
+      viewedHistoryEntryId != null &&
+      responseHistory.isNotEmpty &&
+      viewedHistoryEntryId != responseHistory.first.id;
+
+  /// A timeline selection is a view change. Reopening always shows Latest.
+  HttpResponseEntity? get responseForStorage =>
+      viewingOlderResponse ? responseHistory.first.response : response;
+
   final RequestInspection? inspection;
   final NetworkFailureType? networkFailure;
   final bool isSending;
@@ -91,6 +109,8 @@ class HttpRequestTabEntity extends Equatable {
   HttpRequestTabEntity copyWith({
     HttpRequestConfigEntity? config,
     Object? response = _unset,
+    int? requestRevision,
+    Object? responseOrigin = _unset,
     Object? inspection = _unset,
     Object? networkFailure = _unset,
     bool? isSending,
@@ -108,6 +128,10 @@ class HttpRequestTabEntity extends Equatable {
   }) {
     return HttpRequestTabEntity(
       config: config ?? this.config,
+      requestRevision: requestRevision ?? this.requestRevision,
+      responseOrigin: identical(responseOrigin, _unset)
+          ? this.responseOrigin
+          : responseOrigin as ResponseOrigin?,
       networkFailure: identical(networkFailure, _unset)
           ? this.networkFailure
           : networkFailure as NetworkFailureType?,
@@ -148,6 +172,8 @@ class HttpRequestTabEntity extends Equatable {
   List<Object?> get props => [
     config,
     response,
+    requestRevision,
+    responseOrigin,
     inspection,
     networkFailure,
     isSending,

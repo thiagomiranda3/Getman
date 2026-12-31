@@ -15,6 +15,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:getman/l10n/network_failure_copy.dart';
 
 List<Color> groupColors(BuildContext context) {
   final scheme = Theme.of(context).colorScheme;
@@ -184,10 +185,7 @@ class QuickSwitcher {
                             if (_tabs.length > 2 || offset >= 0)
                               _preview(ctx, (_index + offset) % _tabs.length),
                           if (current.response case final response?)
-                            Text(
-                              '${response.statusCode} · '
-                              '${response.durationMs} ms',
-                            ),
+                            Text(ctx.l10n.statusWithTime(response)),
                         ],
                       ),
                     ),

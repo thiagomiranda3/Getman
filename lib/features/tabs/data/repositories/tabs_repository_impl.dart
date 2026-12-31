@@ -101,10 +101,7 @@ class TabsRepositoryImpl implements TabsRepository {
       if (!HeaderUtils.hasHeader(headers, 'authorization')) {
         final repository = oauth;
         if (repository == null) {
-          throw const NetworkFailure(
-            'OAuth 2.0 unavailable',
-            type: NetworkFailureType.unknown,
-          );
+          throw NetworkFailure.fromType(NetworkFailureType.oauth);
         }
         final token = await AcquireOAuth2Token(repository)(
           config,
@@ -130,21 +127,12 @@ class TabsRepositoryImpl implements TabsRepository {
         headers: headers,
         envVars: envVars,
       );
-    } on FileBodyException catch (e) {
-      // A missing/unreadable file body is a real, user-visible error — surface
-      // it as a NetworkFailure (statusCode 0) so the response panel + history
-      // show it, rather than letting an uncaught throw silently drop the send.
-      throw NetworkFailure(
-        'Could not read file: ${e.path}',
-        type: NetworkFailureType.unknown,
-        statusCode: 0,
-      );
-    } on GraphqlVariablesException catch (e) {
-      // Invalid GraphQL variables are a real, user-visible error — surface as a
-      // status-0 NetworkFailure so the response panel + history show it.
-      throw NetworkFailure(
-        e.toString(),
-        type: NetworkFailureType.unknown,
+    } on FileBodyException {
+      // Paths and parser input can both contain private request values.
+      throw NetworkFailure.fromType(NetworkFailureType.fileRead, statusCode: 0);
+    } on GraphqlVariablesException {
+      throw NetworkFailure.fromType(
+        NetworkFailureType.graphqlVariables,
         statusCode: 0,
       );
     }

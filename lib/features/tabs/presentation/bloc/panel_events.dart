@@ -19,6 +19,9 @@ extension _PanelEvents on TabsBloc {
   }
 
   Future<void> _onAddPanel(AddPanel event, Emitter<TabsState> emit) async {
+    // The initial panel list may be unreadable. Replacing it would hide the
+    // existing workspace before a retry could recover it.
+    if (state.isLoading || state.panels.isEmpty && state.saveFailed) return;
     final panelId = TabsBloc._uuid.v4();
     // A new panel starts empty (no seeded tab) — it shows the "NO OPEN TABS"
     // placeholder until the user adds a request.

@@ -9,6 +9,7 @@ import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 import 'package:getman/features/tabs/domain/logic/response_history.dart';
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
@@ -35,6 +36,7 @@ class TabRequestRun {
   final SendRequestUseCase send;
   final ExecuteRequestUseCase? execute;
   late final NetworkCancelHandle _handle;
+  late final ResponseOrigin _origin;
   final String _executionId = const Uuid().v4();
   String get _id => event.tabId;
   bool get _current =>
@@ -43,6 +45,11 @@ class TabRequestRun {
   /// Returns true only if the run recorded a persistable response.
   Future<bool> start(HttpRequestTabEntity tab) async {
     _handle = requests.start(_id);
+    _origin = (
+      revision: tab.requestRevision,
+      environmentId: event.variables?.environmentId,
+      environmentName: event.variables?.environmentName,
+    );
     try {
       apply(
         (live) => live.copyWith(
@@ -81,28 +88,31 @@ class TabRequestRun {
         _stop();
         return false;
       }
-      final error = HttpResponseEntity(
-        statusCode: f.statusCode ?? 0,
-        body: f.message,
-        headers: const {},
-        durationMs: 0,
-      );
-      apply((live) => _record(live.copyWith(networkFailure: f.type), error));
-      return true;
+      return _fail(f.type, status: f.statusCode);
     } on Object catch (error) {
-      if (_current) {
-        log('SendRequest failed unexpectedly: $error', name: 'TabsBloc');
-        _stop();
-      }
-      return false;
+      if (!_current) return false;
+      log('Unexpected send error (${error.runtimeType})', name: 'TabsBloc');
+      return _fail(NetworkFailureType.unknown);
     } finally {
       requests.finish(_id, handle: _handle);
     }
   }
 
+  bool _fail(NetworkFailureType type, {int? status}) {
+    final diagnostic = HttpResponseEntity(
+      statusCode: status ?? 0,
+      body: type.code,
+      headers: const {},
+      durationMs: 0,
+    );
+    apply((live) => _record(live.copyWith(networkFailure: type), diagnostic));
+    return true;
+  }
+
   void _stop() => apply(
     (live) => live.copyWith(
       isSending: false,
+      scriptExecutionResult: const ExecuteRequestResult.cancelled(),
       scriptExecutionPhase: ScriptExecutionPhase.idle,
     ),
   );
@@ -115,6 +125,7 @@ class TabRequestRun {
     response,
     event.responseHistoryLimit,
     saveLarge: event.saveLargeResponsesInHistory,
+    origin: _origin,
   );
 
   Future<bool> _runScripts(

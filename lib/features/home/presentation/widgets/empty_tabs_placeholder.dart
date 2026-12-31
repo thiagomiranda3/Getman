@@ -16,6 +16,24 @@ class EmptyTabsPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.select<TabsBloc, bool>((b) => b.state.workspaceUnread)) {
+      final strings = context.l10n;
+      return Semantics(
+        liveRegion: true,
+        child: PaneEmptyState(
+          icon: Icons.folder_off_outlined,
+          title: strings.tabsReadError,
+          hint: strings.tabsReadHelp,
+          footer: context.appDecoration.wrapInteractive(
+            child: ElevatedButton.icon(
+              icon: Icon(Icons.refresh, size: context.appLayout.smallIconSize),
+              onPressed: () => context.read<TabsBloc>().add(const LoadTabs()),
+              label: Text(strings.persistenceRetry),
+            ),
+          ),
+        ),
+      );
+    }
     return PaneEmptyState(
       icon: Icons.tab_outlined,
       title: context.l10n.noOpenTabs,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -115,6 +116,8 @@ void main() {
       service.scheduleMirror('/ws', const []);
       await flush();
       expect(failures.length, 1);
+      expect(failures.single, isNot(contains('/ws')));
+      expect(failures.single, isNot(contains('denied')));
 
       // A successful write re-arms logging for that root.
       when(() => ds.write(any(), any())).thenAnswer((_) async {});
@@ -128,6 +131,117 @@ void main() {
       expect(failures.length, 2);
     },
   );
+
+  group('mirror recovery', () {
+    late WorkspaceSyncService service;
+    const initial = [CollectionNodeEntity(id: 'old', name: 'Original')];
+    const edited = [CollectionNodeEntity(id: 'new', name: 'Latest')];
+
+    setUp(() {
+      service = WorkspaceSyncService(ds, debounce: const Duration(hours: 1));
+      addTearDown(service.dispose);
+    });
+
+    test('flush drains even a still-armed edit made mid-write', () async {
+      final first = Completer<void>();
+      when(() => ds.write('/ws', initial)).thenAnswer((_) => first.future);
+      service.scheduleMirror('/ws', initial);
+      final flushing = service.flushPending();
+      await untilCalled(() => ds.write('/ws', initial));
+      service.scheduleMirror('/ws', edited);
+      first.complete();
+      expect(await flushing, isTrue);
+
+      verify(() => ds.write('/ws', edited)).called(1);
+    });
+
+    test(
+      'retry publishes one failure and one recovery, and uses current data',
+      () async {
+        final changes = <WorkspaceMirrorIssue?>[];
+        service.issue.addListener(() => changes.add(service.issue.value));
+        when(() => ds.write('/ws', initial)).thenThrow(Exception('denied'));
+        service.scheduleMirror('/ws', initial);
+        expect(await service.flushPending(), isFalse);
+        expect(await service.flushPending(), isFalse);
+        verify(() => ds.write('/ws', initial)).called(1);
+
+        service.retryMirror('/different', edited);
+        expect(await service.flushPending(), isFalse);
+        verifyNever(() => ds.write('/different', any()));
+        service.retryMirror('/ws', edited);
+        expect(await service.flushPending(), isTrue);
+        verify(() => ds.write('/ws', edited)).called(1);
+        expect(changes, [WorkspaceMirrorIssue.write, null]);
+      },
+    );
+
+    test('retry respects suspension and the failed-read protection', () async {
+      when(() => ds.write('/ws', initial)).thenThrow(Exception('denied'));
+      service.scheduleMirror('/ws', initial);
+      expect(await service.flushPending(), isFalse);
+      await service.withMirroringSuspended(() async {
+        service.retryMirror('/ws', edited);
+      });
+      expect(await service.flushPending(), isFalse);
+      when(() => ds.read('/ws')).thenThrow(Exception('unreadable'));
+      await expectLater(service.read('/ws'), throwsException);
+      service.retryMirror('/ws', edited);
+      expect(await service.flushPending(), isFalse);
+      verifyNever(() => ds.write('/ws', edited));
+    });
+
+    test('credentials never reach the workspace through retry', () async {
+      const protected = [
+        CollectionNodeEntity(
+          id: 'request',
+          name: 'Request',
+          isFolder: false,
+          config: HttpRequestConfigEntity(
+            id: 'request',
+            headers: {'Authorization': 'literal-value'},
+          ),
+        ),
+      ];
+      service.scheduleMirror('/ws', protected);
+      expect(await service.flushPending(), isFalse);
+      expect(service.issue.value, WorkspaceMirrorIssue.credentials);
+      service.retryMirror('/ws', protected);
+      expect(await service.flushPending(), isFalse);
+      verifyNever(() => ds.write(any(), any()));
+    });
+
+    test(
+      'disconnect drops pending writes and stale failure completions',
+      () async {
+        final first = Completer<void>();
+        when(() => ds.write('/ws', initial)).thenAnswer((_) => first.future);
+        service.scheduleMirror('/ws', initial);
+        final flushing = service.flushPending();
+        await untilCalled(() => ds.write('/ws', initial));
+        service
+          ..scheduleMirror('/ws', edited)
+          ..workspaceChanged(null);
+        first.completeError(Exception('gone'));
+        expect(await flushing, isTrue);
+        expect(await service.flushPending(), isTrue);
+        expect(service.issue.value, isNull);
+        verifyNever(() => ds.write('/ws', edited));
+      },
+    );
+
+    test('choosing another folder preserves its first queued export', () async {
+      when(() => ds.write('/old', initial)).thenThrow(Exception('gone'));
+      service.scheduleMirror('/old', initial);
+      expect(await service.flushPending(), isFalse);
+      service
+        ..scheduleMirror('/new', edited)
+        ..workspaceChanged('/new');
+      expect(await service.flushPending(), isTrue);
+      verify(() => ds.write('/new', edited)).called(1);
+      expect(service.issue.value, isNull);
+    });
+  });
 
   test('flushPending reports failure when the mirror write throws', () async {
     when(() => ds.write(any(), any())).thenThrow(Exception('read-only fs'));

@@ -172,9 +172,9 @@ fvm dart run build_runner build
 | Feature | When it writes |
 |---|---|
 | Settings | immediately on every `Update*` |
-| Collections | immediately after every mutation (saves the whole tree) |
+| Collections | Debounced 2 s for ordinary edits. Import, replacement, trash operations and workspace pause changes flush immediately. Closing, hiding, backups and installer handoff drain pending saves. |
 | History | via Hive `Box.watch()`; writes on each `add/delete/clear` |
-| Tabs | debounced 10 s after any change + flush on `close()` AND on app exit/hide (`ExitFlushGuard` → `TabsBloc.flushPendingSaves`; `close()` never runs on process exit, so without the guard Cmd+Q inside the window lost the last edits) |
+| Tabs | Edit debounce of 10 s, immediate structural writes. Explicit flush on backup, hide, exit, update and close. |
 | Environments | immediately after every mutation (single keyed put/delete per environment; batch import saves the list) |
 | JSON field dictionary | positive key-count additions after the body editor’s 200 ms debounce; repository writes immediately and serializes increments across editors (independent of the tabs’ 10 s save) |
 
@@ -207,6 +207,27 @@ immediately. It writes newly trashed subtrees before removing live nodes and
 retains earlier trash until the tree is saved. Restoring therefore writes
 the recovered tree before dropping the snapshot. MCP pairing lives outside
 the boxes and stays out of backups.
+
+The optional `workspacePaused` boolean in the same JSON object defaults to
+false for older profiles. It contains no path. A failed mirror or a
+concurrent edit during a folder reload records the pause before saving the
+tree. Only a successful mirror or a deliberate resolution clears it. On a
+restored backup with no connected folder the shell clears the orphaned flag.
+
+`TabWrites` tracks outstanding writes by tab, panel or layout metadata.
+Concurrent flushes share a drain. Retry resolves each failed identifier
+against the current state, including closures and reopens. A late result
+from an older write cannot change the status of a newer one. An explicit
+flush throws `PersistenceFailure` if any failed identifiers remain. An
+unsuccessful initial read requires a successful reload before saving the
+layout. `TabsBloc` reports failures to the shell without discarding edits.
+
+`CollectionsBloc.flushPendingSaves()` waits for prior events and drains edits
+arriving during a write. It throws a generic `PersistenceFailure` if the
+latest state cannot be persisted. Automatic saves keep the current tree
+dirty for retry. A failed per-root diff invalidates the repository snapshot,
+forcing a full keyed reconciliation on the next write even if the user has
+already undone the failed edit.
 
 ## Optional local vault
 

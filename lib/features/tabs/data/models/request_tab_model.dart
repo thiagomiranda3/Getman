@@ -1,16 +1,17 @@
-// Hive model for a request tab (box: 'tabs', typeId 2). The displayed
+// Hive model for a request tab (box: 'tabs', typeId 2). The latest
 // response is stored as four flat columns (statusCode/body/headers/
 // durationMs); statusCode == null is the discriminator for "no response
 // yet" — the entity keeps a nullable HttpResponseEntity, don't re-flatten.
 //
 // Gotchas:
 // - responseHistory (HiveField 9) is the time-travel list, separate from
-//   the flat "currently displayed" columns; null on tabs persisted before
+//   the flat response columns; null on tabs persisted before
 //   this field existed (treated as empty on read via toEntity()).
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/history/data/models/request_config_model.dart';
 import 'package:getman/features/tabs/data/models/stored_response_model.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:uuid/uuid.dart';
 
@@ -88,25 +89,32 @@ class HttpRequestTabModel extends HiveObject {
   @HiveField(11)
   List<int>? timingUs;
 
-  HttpRequestTabEntity toEntity() => HttpRequestTabEntity(
-    config: config.toEntity(),
-    // The Hive layout keeps the four response columns flat (typeId 2 is
-    // load-bearing); statusCode is the discriminator for "a response exists".
-    response: statusCode == null
-        ? null
-        : HttpResponseEntity(
-            statusCode: statusCode!,
-            body: responseBody ?? '',
-            headers: responseHeaders ?? const {},
-            durationMs: durationMs ?? 0,
-            timingUs: timingUs ?? const [],
-          ),
-    isSending: isSending,
-    isPinned: isPinned,
-    collectionNodeId: collectionNodeId,
-    collectionName: collectionName,
-    tabId: tabId,
-    responseHistory:
-        responseHistory?.map((m) => m.toEntity()).toList() ?? const [],
-  );
+  HttpRequestTabEntity toEntity() {
+    final entries =
+        responseHistory?.map((m) => m.toEntity()).toList() ??
+        const <ResponseHistoryEntry>[];
+    // Older builds could persist the selected historical body in the flat
+    // columns without its selection id. The ordered timeline is definitive.
+    final latest = entries.firstOrNull?.response;
+    return HttpRequestTabEntity(
+      config: config.toEntity(),
+      response:
+          latest ??
+          (statusCode == null
+              ? null
+              : HttpResponseEntity(
+                  statusCode: statusCode!,
+                  body: responseBody ?? '',
+                  headers: responseHeaders ?? const {},
+                  durationMs: durationMs ?? 0,
+                  timingUs: timingUs ?? const [],
+                )),
+      isSending: isSending,
+      isPinned: isPinned,
+      collectionNodeId: collectionNodeId,
+      collectionName: collectionName,
+      tabId: tabId,
+      responseHistory: entries,
+    );
+  }
 }

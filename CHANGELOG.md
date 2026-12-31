@@ -5,6 +5,30 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] - 2026-12-31
+
+### Changed
+
+- Connection failures explain what happened in your language and include a
+  diagnostic code you can copy. HTTP error responses keep their bodies,
+  headers and inspection tools.
+- Preflight warnings identify the affected request section. Select one to
+  return to that editor. Changing requests while a check runs invalidates
+  the pending approval.
+- The response header indicates when you edited the request, switched
+  environments or cancelled a later send. The timeline shows the environment
+  used for each send in the current session.
+
+### Fixed
+
+- Viewing an older result no longer mixes it with the latest script output
+  or changes which response opens after a restart.
+- Failed saves keep your latest tab and collection edits available to retry.
+  If the local and shared copies diverge, Getman pauses folder sync so you
+  can review them. A failed read no longer looks like an empty workspace.
+- When saving fails, you can stay in Getman instead of quitting. Updates
+  wait for your work to be saved before closing the editor.
+
 ## [1.17.0] - 2026-12-31
 
 ### Changed

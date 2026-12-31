@@ -201,10 +201,12 @@ void main() {
     );
     await tester.idle(); // Deliver the bloc event before the first frame.
     await tester.pump();
-    expect(find.text('No HTTP response').hitTestable(), findsOneWidget);
+    expect(find.text('Connection refused').hitTestable(), findsOneWidget);
     expect(find.text('0 ms'), findsNothing);
     expect(find.text('Sending request…'), findsNothing);
     await tester.pumpAndSettle();
+    expect(find.text('CONNECTION_REFUSED').hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('body_toggle_RAW')), findsNothing);
   });
 
   // Nested tab strips exist inside RESPONSE (ResponseSection has its own

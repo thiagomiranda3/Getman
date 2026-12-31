@@ -1,19 +1,36 @@
 // Shared feedback for the desktop response pane and unified phone ribbon.
 // Status zero carries a local diagnostic, not metrics from an HTTP exchange.
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:getman/l10n/network_failure_copy.dart';
+
+extension ResponseFailureDisplay on HttpRequestTabEntity {
+  // A time-travelled result must never inherit the latest send's failure.
+  NetworkFailureType? get displayedFailure {
+    if (response?.statusCode != 0) return null;
+    return NetworkFailureType.fromStored(
+      response?.body,
+      live: viewedHistoryEntryId == null ? networkFailure : null,
+    );
+  }
+}
 
 class ResponseFeedback extends StatelessWidget {
   const new pending(
     ScriptExecutionPhase this.phase, {
     this.previous = false,
     super.key,
-  });
-  const new failure({super.key}) : phase = null, previous = false;
+  }) : failureType = null;
+  const new failure(NetworkFailureType this.failureType, {super.key})
+    : phase = null,
+      previous = false;
 
   final ScriptExecutionPhase? phase;
+  final NetworkFailureType? failureType;
   final bool previous;
 
   @override
@@ -22,7 +39,10 @@ class ResponseFeedback extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final strings = context.l10n;
     final (icon, label) = switch (phase) {
-      null => (Icons.error_outline_rounded, strings.noHttp),
+      null => (
+        Icons.error_outline_rounded,
+        strings.networkFailure(failureType!).title,
+      ),
       ScriptExecutionPhase.preRequest => (
         Icons.code_rounded,
         strings.runningPre,

@@ -24,6 +24,7 @@ Future<void> showRequestInspector(
       builder: (context, setState) {
         final layout = context.appLayout;
         final s = context.l10n;
+        String status(int code) => code == 0 ? s.noHttp : '$code';
         final hop = trace.display(
           selected,
           tab.scriptSecretValues,
@@ -61,7 +62,7 @@ Future<void> showRequestInspector(
                         ChoiceChip(
                           label: Text(
                             '${i + 1} · ${trace.hops[i].method} '
-                            '${trace.hops[i].status}',
+                            '${status(trace.hops[i].status)}',
                           ),
                           selected: i == selected,
                           onSelected: (_) => setState(() => selected = i),

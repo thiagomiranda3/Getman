@@ -351,9 +351,40 @@ void main() {
         verify(() => addToHistory.call(captureAny(), any())).captured.single
             as HttpRequestConfigEntity;
     expect(recorded.statusCode, 500);
-    expect(recorded.responseBody, 'boom');
+    // This is an exception with a status code, not a server body.
+    expect(recorded.responseBody, 'CONNECTION_ERROR');
     expect(recorded.responseHeaders, isEmpty);
   });
+
+  test(
+    'local failures keep request details out of saved diagnostics',
+    () async {
+      when(
+        () => repository.sendRequest(
+          any(),
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).thenThrow(
+        const NetworkFailure(
+          'https://private.invalid/?token=secret',
+          type: NetworkFailureType.receiveTimeout,
+        ),
+      );
+      when(() => getSettings.call()).thenAnswer(
+        (_) async => const SettingsEntity(saveResponseInHistory: true),
+      );
+      await expectLater(
+        useCase(config: config, envVars: envVars),
+        throwsA(isA<NetworkFailure>()),
+      );
+      final saved =
+          verify(() => addToHistory.call(captureAny(), any())).captured.single
+              as HttpRequestConfigEntity;
+      expect(saved.statusCode, 0);
+      expect(saved.responseBody, 'RECEIVE_TIMEOUT');
+    },
+  );
 
   test('does NOT record cancelled requests', () async {
     when(

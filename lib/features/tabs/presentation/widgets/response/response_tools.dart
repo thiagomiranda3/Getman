@@ -79,7 +79,8 @@ class _ResponseToolsState extends State<ResponseTools> {
     if (_journal == null ||
         tab.isSending ||
         tab.playground != null ||
-        current == null) {
+        current == null ||
+        current.statusCode == 0) {
       return;
     }
     _loading = true;
@@ -325,6 +326,7 @@ class _ResponseToolsState extends State<ResponseTools> {
   Widget build(BuildContext context) {
     final tab = widget.tab;
     if (tab.response == null) return const SizedBox.shrink();
+    final hasHttpResponse = tab.response!.statusCode != 0;
     final s = context.l10n;
     final operation = context.select<CollectionsBloc?, String?>(
       (bloc) => bloc?.state.library.operations[tab.collectionNodeId],
@@ -341,7 +343,7 @@ class _ResponseToolsState extends State<ResponseTools> {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.migrationCheck,
-            onPressed: tab.isSending
+            onPressed: tab.isSending || !hasHttpResponse
                 ? null
                 : () => unawaited(_contract(operation, tab.response!)),
             icon: Icon(
@@ -371,7 +373,7 @@ class _ResponseToolsState extends State<ResponseTools> {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.workPages,
-            onPressed: tab.isSending
+            onPressed: tab.isSending || !hasHttpResponse
                 ? null
                 : () => unawaited(showPages(context, tab)),
             icon: Icon(Icons.skip_next, size: context.appLayout.iconSize),
@@ -381,7 +383,7 @@ class _ResponseToolsState extends State<ResponseTools> {
             key: const ValueKey('response_baseline'),
             visualDensity: VisualDensity.compact,
             tooltip: hint,
-            onPressed: tab.isSending ? null : _details,
+            onPressed: tab.isSending || !hasHttpResponse ? null : _details,
             icon: Icon(
               _failed
                   ? Icons.error_outline

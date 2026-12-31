@@ -28,6 +28,7 @@ void main() {
       expect(lastCertificateError, contains('Client certificate load failed'));
       expect(messages, hasLength(1));
       expect(messages.single, lastCertificateError);
+      expect(lastCertificateError, isNot(contains('/nonexistent/')));
     });
 
     test('a configure without a cert clears a previously recorded error '

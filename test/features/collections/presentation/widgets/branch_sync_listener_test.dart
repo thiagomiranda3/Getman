@@ -352,7 +352,10 @@ void main() {
       isNot(contains('Old branch edit')),
       reason: "the old branch's forest was mirrored onto the new branch",
     );
-    expect(collections.state.collections.single.name, 'From disk');
+    expect(collections.state.collections.single.name, 'Old branch edit');
+    expect(settings.state.settings.workspacePath, root);
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(collections.state.library.workspacePaused, isTrue);
   });
 
   group('tabsToRefreshAfterReload', () {

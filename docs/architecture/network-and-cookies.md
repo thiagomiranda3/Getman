@@ -31,6 +31,20 @@ Connection setup, upload and server wait share the headers interval. Dio
 does not expose individual DNS, TCP or TLS measurements here. Decoding
 after the stopwatch stops is excluded. Missing measurements hide the chart.
 
+## Local failure diagnostics
+
+`NetworkService.mapDioException` keeps the transport phase. The native
+`transport_failure_io.dart` adapter recognizes socket and TLS causes. On web,
+the browser can signal offline mode but often hides the underlying reason.
+Unknown connection failures stay generic.
+
+`NetworkFailureType.code` is the stable, locale-independent body for a local
+failure (status 0). Send and history paths discard exception text, which can
+contain resolved URLs, filenames and request values. `fromStored` maps known
+legacy messages using a bounded prefix. The UI renders, copies and saves
+only localized guidance plus the code. No data migration is needed. HTTP
+responses including 4xx and 5xx retain their original payloads and metrics.
+
 ## Restricted HTTP sends
 
 `NetworkService.buildDio` and `applyConfig` record the TLS verification

@@ -1,4 +1,5 @@
-// BODY tab: dispatches media responses to ResponseMediaPanel and textual
+// BODY tab: local failures bypass the editor and media detection. Dispatches
+// media responses to ResponseMediaPanel and textual
 // responses to a PRETTY/RAW/TREE toggle (keys body_toggle_*) over the JSON
 // editor / JsonTreeView. TREE is only offered for a JSON object/array under
 // kLargeResponseViewerChars; its decode is lazy (only on first TREE select)
@@ -44,6 +45,8 @@ import 'package:getman/features/tabs/presentation/widgets/response/json_tree_vie
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_failure_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_large_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/response_media_panel.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -63,8 +66,15 @@ class ResponseBodyView extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<TabsBloc, TabsState>(
       buildWhen: (prev, next) {
-        final p = prev.tabs.byId(tabId)?.response;
-        final n = next.tabs.byId(tabId)?.response;
+        final before = prev.tabs.byId(tabId);
+        final after = next.tabs.byId(tabId);
+        final p = before?.response;
+        final n = after?.response;
+        if (p?.statusCode == 0 || n?.statusCode == 0) {
+          return !identical(p, n) ||
+              before?.networkFailure != after?.networkFailure ||
+              before?.viewedHistoryEntryId != after?.viewedHistoryEntryId;
+        }
         // Identity, not length: for media, `body` is a placeholder derived
         // from content-type + size, so a re-sent response with different
         // bytes of the same length would otherwise never rebuild. Every send
@@ -76,6 +86,9 @@ class ResponseBodyView extends StatelessWidget {
       },
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
+        if (tab?.displayedFailure case final type?) {
+          return ResponseFailureView(tabId: tabId, type: type);
+        }
         final resp = tab?.response;
         final kind = classifyResponseMedia(
           contentType: contentTypeOf(resp?.headers ?? const {}),
@@ -407,7 +420,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
           listenWhen: (prev, next) {
             final prevTab = prev.tabs.byId(widget.tabId);
             final nextTab = next.tabs.byId(widget.tabId);
-            return prevTab?.response?.body != nextTab?.response?.body;
+            return nextTab?.response?.statusCode != 0 &&
+                prevTab?.response?.body != nextTab?.response?.body;
           },
           listener: (context, state) {
             final tab = state.tabs.byId(widget.tabId);

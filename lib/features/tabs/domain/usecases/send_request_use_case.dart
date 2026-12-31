@@ -82,6 +82,12 @@ class SendRequestUseCase {
           cancelHandle: handle,
         ),
       );
+      if (received.statusCode == 0) {
+        throw NetworkFailure.fromType(
+          NetworkFailureType.fromCode(received.body) ??
+              NetworkFailureType.badResponse,
+        );
+      }
       final response = masks.isEmpty
           ? received
           : redactInputEchoes(received, masks);
@@ -129,7 +135,9 @@ class SendRequestUseCase {
       if (!(admitted?.call() ?? true)) return;
       final settings = await getSettingsUseCase();
       if (!(admitted?.call() ?? true)) return;
-      final rawBody = response?.body ?? failure?.message;
+      // Keep real HTTP response bodies intact, even on a 4xx/5xx.
+      // An exception message may contain the resolved URL or request values.
+      final rawBody = response?.body ?? failure?.type.code;
       final cappedBody =
           rawBody != null && rawBody.length > kMaxPersistedResponseBodyChars
           ? kResponseBodyTooLargePlaceholder

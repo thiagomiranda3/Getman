@@ -46,7 +46,8 @@ class BranchSyncListener extends StatelessWidget {
     return BlocListener<GitSyncBloc, GitSyncState>(
       listenWhen: (prev, next) => prev.reloadToken != next.reloadToken,
       listener: (context, state) async {
-        final path = context.read<SettingsBloc>().state.settings.workspacePath;
+        final settings = context.read<SettingsBloc>();
+        final path = settings.state.settings.workspacePath;
         if (path == null || path.isEmpty) return;
         final sync = context.read<WorkspaceSyncService>();
         final collections = context.read<CollectionsBloc>();
@@ -65,6 +66,7 @@ class BranchSyncListener extends StatelessWidget {
         // Snapshot the saved configs *before* the reload so we can tell open
         // tabs that were untouched (safe to refresh) from those the user has
         // edited (must not be clobbered).
+        final before = collections.state.collections;
         final beforeIndex = collections.state.configById;
         // The disk read runs *inside* the suspension, not before it.
         // GitBranchService resumes mirroring the moment git returns, so the
@@ -83,6 +85,10 @@ class BranchSyncListener extends StatelessWidget {
           try {
             onDisk = await sync.read(path);
           } on Object catch (_) {
+            if (settings.state.settings.workspacePath != path) return;
+            if (!identical(collections.state.collections, before)) {
+              sync.pauseWorkspace(path);
+            }
             // A failed read must not break the session — but it must not be
             // SILENT either: Hive now holds a tree that no longer matches
             // disk, and a resumed mirror would overwrite the pulled/switched
@@ -95,6 +101,13 @@ class BranchSyncListener extends StatelessWidget {
             } else {
               debugPrint(failureMessage);
             }
+            return;
+          }
+          if (settings.state.settings.workspacePath != path) return;
+          // The user edited the old branch while the new one was being read.
+          // Keep both copies. A later explicit reload can resolve the pause.
+          if (!identical(collections.state.collections, before)) {
+            sync.pauseWorkspace(path);
             return;
           }
           // Secret variable values (masked to '' on disk) and saved examples
@@ -121,6 +134,10 @@ class BranchSyncListener extends StatelessWidget {
           // deliberately.)
           await Future<void>.delayed(Duration.zero);
         });
+        if (settings.state.settings.workspacePath != path ||
+            sync.isPaused(path)) {
+          return;
+        }
         // The tree is now the pulled/switched version. Bring untouched open
         // tabs along so "pull → my open request updates" holds; tabs with
         // unsaved edits are deliberately left as-is (never clobbered). Outside

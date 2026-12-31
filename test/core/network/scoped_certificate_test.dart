@@ -84,7 +84,13 @@ void main() {
     );
     expect(
       () => connectWebSocketChannel(Uri.parse('wss://example.org'), {}, config),
-      throwsA(isA<TlsException>()),
+      throwsA(
+        isA<TlsException>().having(
+          (e) => e.message,
+          'message',
+          isNot(contains(a.authority)),
+        ),
+      ),
     );
   });
 }

@@ -1,11 +1,11 @@
 // Selective restoration and Playground merge use the same sections.
 // Preserve literal query order, duplicate keys, disabled rows and fragments.
-import 'dart:convert';
-
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
-import 'package:getman/core/utils/http_url.dart';
+
+export 'package:getman/features/tabs/domain/logic/request_validation.dart'
+    show CheckIssue, Preflight, checkRequest;
 
 enum RequestPart { address, params, headers, auth, body, pre, post }
 
@@ -176,67 +176,4 @@ HttpRequestConfigEntity renameReferences(
       postResponse: rename(c.scripts.postResponse),
     ),
   );
-}
-
-enum CheckIssue { url, variable, header, json, body }
-
-typedef Preflight = ({
-  HttpRequestConfigEntity request,
-  Map<String, String> variables,
-});
-Map<CheckIssue, Set<String>> checkRequest(Preflight input) {
-  final c = input.request;
-  final vars = input.variables;
-  String resolve(String s) => EnvironmentResolver.resolve(s, vars);
-  final issues = <CheckIssue, Set<String>>{};
-  void warn(CheckIssue issue, [String detail = '']) =>
-      (issues[issue] ??= {}).add(detail);
-  final addr = withHttpScheme(resolve(c.url));
-  final uri = Uri.tryParse(addr);
-  if (uri == null ||
-      !{'https', 'http'}.contains(uri.scheme) ||
-      uri.host.isEmpty ||
-      uri.host.contains('%20')) {
-    warn(CheckIssue.url);
-  }
-  for (final text in requestStrings(c, active: true)) {
-    if (text.contains('{{')) {
-      for (final name in references([resolve(text)], variables: vars)) {
-        warn(CheckIssue.variable, name);
-      }
-    }
-  }
-  final keys = <String>{};
-  var json = c.bodyType == BodyType.raw;
-  for (final e in c.enabledHeaders.entries) {
-    final key = resolve(e.key).trim().toLowerCase();
-    if (!keys.add(key) ||
-        key.isEmpty ||
-        key.contains(RegExp(r'[\s:]')) ||
-        resolve(e.value).contains(RegExp(r'[\r\n]'))) {
-      warn(CheckIssue.header, e.key);
-    }
-    if (key == 'content-type') {
-      json = resolve(e.value).toLowerCase().contains('json');
-    }
-  }
-  final graphql = c.bodyType == BodyType.graphql;
-  final body = graphql ? c.graphqlVariables : c.body;
-  if ((graphql || json && c.bodyType == BodyType.raw) &&
-      body.trim().isNotEmpty) {
-    try {
-      final data = jsonDecode(resolve(body));
-      if (graphql && data is! Map) warn(CheckIssue.json);
-    } on FormatException {
-      warn(CheckIssue.json);
-    }
-  }
-  if (graphql && c.body.trim().isEmpty ||
-      c.bodyType == BodyType.binary && (c.bodyFilePath ?? '').isEmpty ||
-      c.bodyType == BodyType.multipart &&
-          c.formFields.any((f) => f.isFile && (f.filePath ?? '').isEmpty) ||
-      json && {BodyType.multipart, BodyType.urlencoded}.contains(c.bodyType)) {
-    warn(CheckIssue.body);
-  }
-  return issues;
 }

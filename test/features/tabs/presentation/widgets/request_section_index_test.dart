@@ -838,6 +838,24 @@ void main() {
     );
   });
 
+  test('a direct link follows the current split editor until it is closed', () {
+    final workspace = RequestSectionIndex()..value = 1;
+    addTearDown(workspace.dispose);
+    final old = workspace.splitFor('right');
+    expect(old.value, 1);
+    final replacement = workspace.splitFor('right');
+    old.dispose();
+    workspace.openSection('right', 3);
+    expect(replacement.value, 3);
+    expect(workspace.value, 1);
+    workspace.openSection('left', 0);
+    expect(workspace.value, 0);
+    expect(replacement.value, 3);
+    replacement.dispose();
+    workspace.openSection('right', 2);
+    expect(workspace.value, 2);
+  });
+
   testWidgets('phone RESPONSE tab stays local; sections still sync', (
     tester,
   ) async {
@@ -879,6 +897,17 @@ void main() {
     await tester.tap(find.text('RESPONSE'));
     await tester.pumpAndSettle();
     expect(sectionIndex.value, 2);
+
+    // A link to HEADERS must leave RESPONSE even when the stored index is
+    // already HEADERS, and must leave other tabs alone in that case.
+    sectionIndex.openSection('other', 2);
+    await tester.pump();
+    expect(find.byType(HeadersTabView).hitTestable(), findsNothing);
+    sectionIndex.openSection('t1', 2);
+    await tester.pump();
+    expect(find.byType(HeadersTabView).hitTestable(), findsOneWidget);
+    await tester.tap(find.text('RESPONSE'));
+    await tester.pumpAndSettle();
 
     // An external change (another request tab picked PARAMS) moves this
     // strip too.

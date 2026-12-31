@@ -98,6 +98,7 @@ class BackupCodec {
   static String encodeLibrary(CollectionLibrary data) => jsonEncode({
     'tags': data.tags.map((id, tags) => MapEntry(id, tags.toList())),
     'smart': data.smart,
+    if (data.workspacePaused) 'workspacePaused': true,
     if (data.sourceOrder.isNotEmpty) 'sourceOrder': data.sourceOrder,
     if (data.operations.isNotEmpty) 'operations': data.operations,
     'trash': [
@@ -128,6 +129,7 @@ class BackupCodec {
         (k, v) => MapEntry(k, Set<String>.from(v as List)),
       ),
       smart: Map<String, String>.from(data['smart'] as Map),
+      workspacePaused: data['workspacePaused'] == true,
       sourceOrder: Map<String, int>.from(
         data['sourceOrder'] as Map? ?? const {},
       ),

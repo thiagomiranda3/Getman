@@ -21,6 +21,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:getman/l10n/network_failure_copy.dart';
 
 (HttpResponseEntity, HttpResponseEntity) _documents(
   (HttpRequestConfigEntity, HttpRequestConfigEntity) configs,
@@ -189,8 +190,7 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
               ListTile(
                 leading: const Icon(Icons.send_outlined),
                 title: Text(
-                  '${s.workSent} · ${sent.response.statusCode} '
-                  '· ${sent.response.durationMs} ms',
+                  '${s.workSent} · ${s.statusWithTime(sent.response)}',
                 ),
                 subtitle: Text(
                   DateTime.fromMillisecondsSinceEpoch(event.at)

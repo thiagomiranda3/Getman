@@ -92,7 +92,7 @@ void main() {
     );
   });
 
-  test('clears isLoading and keeps current tree when the read fails', () async {
+  test('keeps the tree and reports the failed collection read', () async {
     // Arrange
     when(() => mockRepository.getCollections())
         .thenThrow(const PersistenceFailure('corrupted box'));
@@ -103,7 +103,10 @@ void main() {
     // Assert
     await expectLater(
       collectionsBloc.stream,
-      emitsInOrder([CollectionsState(isLoading: true), CollectionsState()]),
+      emitsInOrder([
+        CollectionsState(isLoading: true),
+        CollectionsState(saveFailed: true),
+      ]),
     );
   });
 

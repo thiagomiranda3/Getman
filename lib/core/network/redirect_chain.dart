@@ -34,11 +34,7 @@ class _RedirectChain {
           !RestrictedSecret.validTarget(uri) ||
           !allowedOrigins.contains(uri.origin) ||
           headers.keys.any((k) => k.trim().toLowerCase() == 'host')) {
-        throw const NetworkFailure(
-          'Restricted secret blocked. Check the HTTPS destination, '
-          'TLS verification and redirect settings.',
-          type: NetworkFailureType.unknown,
-        );
+        throw NetworkFailure.fromType(NetworkFailureType.restrictedDestination);
       }
     }
     final currentData = data;
@@ -114,12 +110,7 @@ class _RedirectChain {
 
     if (ref == null || !_redirectStatuses.contains(status)) return false;
     if (count >= maxRedirects) {
-      // Surface the same class of error Dio would when the HttpClient
-      // exceeds its redirect limit (mapped to NetworkFailure.unknown).
-      throw DioException(
-        requestOptions: response.requestOptions,
-        message: 'Redirect limit ($maxRedirects) exceeded',
-      );
+      throw NetworkFailure.fromType(NetworkFailureType.redirectLimit);
     }
     // Free the 3xx body's socket before the next hop.
     await _drain(response.data?.stream);

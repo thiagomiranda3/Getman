@@ -290,7 +290,8 @@ void main() {
       calls = [];
       tabs = _MockTabs();
       when(() => tabs.stream).thenAnswer((_) => const Stream.empty());
-      when(() => tabs.close()).thenAnswer((_) async => calls.add('flush'));
+      when(() => tabs.flushPendingSaves())
+          .thenAnswer((_) async => calls.add('flush'));
       settings = buildSettingsBloc();
     });
 
@@ -338,6 +339,8 @@ void main() {
               home: Scaffold(
                 body: UpdateGate(
                   debugInstallsInApp: false,
+                  flush: (context) =>
+                      context.read<TabsBloc>().flushPendingSaves(),
                   debugQuit: () => calls.add('quit'),
                 ),
               ),
@@ -357,7 +360,7 @@ void main() {
     ) async {
       final launched = Completer<bool>();
       final saved = Completer<void>();
-      when(() => tabs.close()).thenAnswer((_) {
+      when(() => tabs.flushPendingSaves()).thenAnswer((_) {
         calls.add('flush');
         return saved.future;
       });
@@ -391,6 +394,37 @@ void main() {
         await tester.pumpAndSettle();
       });
     }
+
+    testWidgets(
+      'a failed save leaves the editor usable after browser handoff',
+      (tester) async {
+        when(() => tabs.flushPendingSaves()).thenAnswer((_) async {
+          calls.add('flush');
+          throw StateError('private path');
+        });
+        await mount(tester, () async => true);
+        await tester.pumpAndSettle();
+        expect(calls, ['launch', 'flush']);
+        expect(find.textContaining('could not save your work'), findsOneWidget);
+        expect(find.textContaining('private path'), findsNothing);
+        when(() => tabs.flushPendingSaves())
+            .thenAnswer((_) async => calls.add('flush'));
+        await controller.startUpdate!();
+        expect(calls, ['launch', 'flush', 'launch', 'flush', 'quit']);
+      },
+    );
+
+    testWidgets('disposing the gate during save cannot quit a new session', (
+      tester,
+    ) async {
+      final saved = Completer<void>();
+      when(() => tabs.flushPendingSaves()).thenAnswer((_) => saved.future);
+      await mount(tester, () async => true);
+      await tester.pumpWidget(const SizedBox.shrink());
+      saved.complete();
+      await tester.pump();
+      expect(calls, ['launch']);
+    });
 
     testWidgets('opening the release page without an asset keeps app open', (
       tester,
@@ -428,37 +462,51 @@ void main() {
   });
 
   group('finishInAppUpdate', () {
-    test('launches, then flushes tabs, then quits — in that order', () async {
+    test('saves the workspace before launching an installer', () async {
       final calls = <String>[];
       final result = await finishInAppUpdate(
         launchInstaller: () async => calls.add('launch'),
-        flushTabs: () async => calls.add('flush'),
+        flushWorkspace: () async => calls.add('flush'),
         quit: () => calls.add('quit'),
       );
       expect(result, UpdateFinishResult.quitting);
-      expect(calls, ['launch', 'flush', 'quit']);
+      expect(calls, ['flush', 'launch', 'quit']);
     });
 
-    test('a failed launch keeps the app alive: no flush, no quit', () async {
+    test('an abandoned save cannot launch the installer', () async {
+      final calls = <String>[];
+      final result = await finishInAppUpdate(
+        launchInstaller: () async => calls.add('launch'),
+        flushWorkspace: () async => calls.add('flush'),
+        quit: () => calls.add('quit'),
+        isCurrent: () => false,
+      );
+      expect(result, UpdateFinishResult.disposed);
+      expect(calls, ['flush']);
+    });
+
+    test('a failed launch keeps the app alive after saving', () async {
       final calls = <String>[];
       final result = await finishInAppUpdate(
         launchInstaller: () async => throw Exception('no such file'),
-        flushTabs: () async => calls.add('flush'),
+        flushWorkspace: () async => calls.add('flush'),
         quit: () => calls.add('quit'),
       );
       expect(result, UpdateFinishResult.launchFailed);
-      expect(calls, isEmpty);
+      expect(calls, ['flush']);
     });
 
-    test('a failed tab flush still quits (best-effort flush)', () async {
+    test('a failed save prevents launch and quit', () async {
       var quitCalled = false;
+      var launched = false;
       final result = await finishInAppUpdate(
-        launchInstaller: () async {},
-        flushTabs: () async => throw Exception('hive is gone'),
+        launchInstaller: () async => launched = true,
+        flushWorkspace: () async => throw Exception('hive is gone'),
         quit: () => quitCalled = true,
       );
-      expect(result, UpdateFinishResult.quitting);
-      expect(quitCalled, isTrue);
+      expect(launched, isFalse);
+      expect(quitCalled, isFalse);
+      expect(result, UpdateFinishResult.saveFailed);
     });
   });
 
@@ -558,6 +606,7 @@ void main() {
                   debugInstallsInApp: true,
                   debugInstallerLauncher: (installer) async =>
                       onLaunch(installer),
+                  flush: (_) async {},
                   debugQuit: onQuit,
                 ),
               ),
@@ -624,7 +673,7 @@ void main() {
         expect(find.text('The update download timed out.'), findsNothing);
         expect(find.text("Couldn't download the update."), findsNothing);
 
-        // Drain the finish sequence (launch installer → flush tabs → quit).
+        // Drain the finish sequence (save workspace → launch installer → quit).
         // No pumpAndSettle past this point: on success the app "quits" with
         // the download dialog (indeterminate spinner) still up.
         await tester.pump();

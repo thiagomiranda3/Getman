@@ -159,7 +159,8 @@ SecurityContext? _loadClientSecurityContext({
       );
     return context;
   } on Object catch (e) {
-    final message = 'Client certificate load failed: $e';
+    // TLS and file exceptions can contain the configured paths.
+    final message = 'Client certificate load failed (${e.runtimeType})';
     _lastCertificateError = message;
     onCertificateError?.call(message);
     debugPrint(message);
@@ -230,9 +231,7 @@ HttpClient buildScopedClient(
     onCertificateError: onError,
   );
   if (context == null) {
-    throw TlsException(
-      'Client certificate load failed for ${identity.authority}',
-    );
+    throw const TlsException('Client certificate load failed');
   }
   return _httpClientWith(
     context: context,

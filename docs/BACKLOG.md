@@ -29,14 +29,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M2 — Trust and recovery
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q06 | Explain connection failures in the user’s language with useful technical detail. Keep actual HTTP error responses inspectable. Avoid silent failures. | Request execution and response feedback | M |
-| Q07 | Locate validation issues at the relevant input and avoid redundant interruptions while retaining safety decisions. | Preflight, request editors | L |
-| Q08 | Distinguish saved, edited, sent and displayed states, environment at send, history, cancellation and last valid result without exposing sensitive values. | Request tab, execution and response history | L |
-
 ### M3 — Desktop interaction, visual hierarchy and motion
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -52,6 +44,13 @@ and pointer, in translated layouts and with reduced motion.
 | Q12 | Measure input-to-frame, tab readiness, response-to-read, concurrent large JSON editing, resizing and themed frame gaps. Improve measured stalls and keep cancellation available for slow work. | Performance harness, editor and response paths | L |
 | Q13 | Extend LW5 with repeatable launch, memory and idle CPU measurements, background behavior and a two-hour soak using disposable data. Record hardware, limitations and regression budgets. | Startup gate, storage, tab cache and performance harness | L |
 | Q14 | Automate real workflows and inspect frames. Cover 30 repeat sends, 20 tabs, 10 copies, JSON investigation, rapid resize, keyboard focus, animated and static themes. | Widget and desktop integration tests, performance docs | L |
+
+### M5 — Recovery outside the request editor
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q15 | Make a failed preference or environment change recoverable, including a failure followed by another edit or script update. Keep successful changes quiet. Prevent raw storage details in notices. | SettingsBloc, EnvironmentsBloc, ExitFlushGuard | L |
+| Q16 | Reconcile history after failed delete, clear, restore or watch. Preserve newer entries. Never claim a change was saved after failure. | HistoryBloc and history list | M |
 
 ## 🪶 Lightweight & Privacy
 

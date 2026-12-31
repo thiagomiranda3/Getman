@@ -30,11 +30,20 @@ reset for each execution so a later identical value still produces a write.
 
 ### Responses are a value object
 
-`HttpRequestTabEntity.response` is an `HttpResponseEntity?` (`null` = nothing sent yet / last send cancelled). The Hive model (`HttpRequestTabModel`, typeId 2) still stores the four flat columns — `statusCode == null` is the discriminator on read. Don't re-flatten the entity.
+`HttpRequestTabEntity.response` is an `HttpResponseEntity?` (`null` when there is no completed result to display). The Hive model (`HttpRequestTabModel`, typeId 2) still stores the four flat columns — `statusCode == null` is the discriminator on read. Don't re-flatten the entity.
 
 ### Cancellation flow
 
-UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. Any non-`NetworkFailure` error in the send path also resets `isSending` (catch-all) — a tab must never be stuck on SENDING.
+UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. An unexpected failure in the current send clears `isSending` and records a generic [local diagnostic](network-and-cookies.md#local-failure-diagnostics). Cancelled or superseded sends never add a diagnostic.
+
+Both response layouts use `ResponseFeedback` for the local failure title
+and `ResponseFailureView` for guidance and the technical code. A history
+selection derives its category from the selected entry. Local failures
+are counted separately in Insights and excluded from payload comparisons.
+
+Cancellation or a script failure before a new response leaves the displayed
+result available. `responseNotice` distinguishes that earlier result from the
+attempt that just stopped. A late cancellation cannot relabel a completed send.
 
 ## Closing, saving, and reverting tabs
 
@@ -81,6 +90,21 @@ intact. Only drag end, accessibility adjustments or double-click reset emit
 ## Response time-travel
 
 Each successful/error send is prepended (newest-first) to `HttpRequestTabEntity.responseHistory` (`List<ResponseHistoryEntry>`), trimmed to `settings.responseHistoryLimit` by `recordResponse` in `response_history.dart`. `response` stays the *displayed* response (defaults to the newest); `ViewResponseHistoryEntry(tabId, entryId)` swaps it to an older entry **without** mutating the history (all response views read `tab.response` unchanged).
+
+`ResponseOrigin` holds the revision of the editor at dispatch and the active
+environment ID and display name from that send. The tab carries the origin even
+when the history limit is zero. `TabsState.withTab` advances the revision on
+configuration changes. Collection save status is independent of this revision.
+The response header shows when the editor has changed or a different
+environment is active. History entries retain their own origin in memory.
+The script and inspection results from the latest execution are hidden during
+time travel. Returning to Latest restores them.
+
+History selection and origin last for the session. `responseForStorage` chooses
+the newest result on writes. The storage proxy strips the origin before
+dispatch and `HttpRequestTabModel.toEntity` prefers the timeline head over a
+stale flat response from an older installation. No request text or resolved
+environment values are copied into provenance.
 
 Two independent size treatments apply — do not conflate them:
 
@@ -406,9 +430,18 @@ restore and Playground merge share changedParts and mergeRequest. Query
 strings and disabled parameters travel together. A selective apply uses
 the current source ID, records its previous config and closes the copy.
 
-Send, Enter and the shell shortcut share dispatchPreflight. Check the
-captured variable snapshot before scripts execute. The warning can be
-overridden. Manual preflight runs the same checks without sending.
+Send, Enter and the shell shortcut share `dispatchPreflight`. Manual checks run
+the same validation and never send. `checkRequestFields` checks enabled inputs
+against the captured variables and inherited headers. Large inputs and
+templates use a worker on desktop. Diagnostics keep only field identifiers,
+template names and coordinates. A warning opens the relevant editor or
+focuses the URL. Only a separate explicit approval continues the send.
+
+Repeated input during the same check is coalesced. The snapshot must still
+match before offering an override and before dispatch. Leaving the tab or
+panel invalidates the attempt even if the user returns while validation is
+running. The send event also carries the approved configuration so an
+intervening queued edit cannot inherit that approval.
 
 Response insights use the retained tab history and the same byte counts
 as the status ribbon. The pagination navigator accepts same-origin GET

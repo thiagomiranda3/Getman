@@ -32,6 +32,7 @@ import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:getman/l10n/network_failure_copy.dart';
 import 'package:uuid/uuid.dart';
 
 class HistoryList extends StatefulWidget {
@@ -363,7 +364,10 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
                       MethodBadge(method: widget.config.method, small: true),
                       if (widget.config.statusCode case final code?)
                         Text(
-                          '$code',
+                          context.l10n.statusLabel(
+                            code,
+                            widget.config.responseBody,
+                          ),
                           style: TextStyle(
                             color: context.appPalette.statusText(code),
                             fontWeight: context.appTypography.displayWeight,

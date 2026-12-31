@@ -31,6 +31,18 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:uuid/uuid.dart';
 
+enum _ReadFailure { tree, library }
+
+// A flush may be requested in the same turn as a burst of add() calls.
+// Wait for those edits to reach their synchronous commit before reading state.
+class _SaveCheckpoint extends CollectionsEvent {
+  const new([this.ready]);
+  final Completer<void>? ready;
+
+  @override
+  List<Object?> get props => [ready];
+}
+
 class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   new({
     required this._getCollectionsUseCase,
@@ -38,6 +50,20 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     this._library,
     this._saveDebounce = const Duration(seconds: 2),
   }) : super(CollectionsState()) {
+    on<_SaveCheckpoint>((event, emit) {
+      if (state.saveFailed != _saveFailed) {
+        emit(state.copyWith(saveFailed: _saveFailed));
+      }
+      event.ready?.complete();
+    });
+    on<SetWorkspacePaused>((event, emit) async {
+      if (state.library.workspacePaused == event.paused) return;
+      _updateLibrary(
+        emit,
+        state.library.copyWith(workspacePaused: event.paused),
+      );
+      await _flush();
+    });
     on<SetNodeTags>((e, emit) {
       if (CollectionsTreeHelper.findNode(state.collections, e.id) != null) {
         _updateLibrary(emit, state.library.tag(e.id, e.tags));
@@ -55,7 +81,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       _updateLibrary(emit, next);
       unawaited(_flush());
     });
-    on<LoadCollections>(_onLoadCollections);
+    on<LoadCollections>((_, emit) {
+      return _loadInFlight ??= _load(emit)
+          .whenComplete(() => _loadInFlight = null);
+    });
     on<AddFolder>(_onAddFolder);
     on<SaveRequestToCollection>(_onSaveRequestToCollection);
     on<UpdateNodeRequest>(_onUpdateNodeRequest);
@@ -161,6 +190,22 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   final Duration _saveDebounce;
   Timer? _saveTimer;
   bool _pendingSave = false;
+  bool _saveFailed = false;
+  Future<void>? _loadInFlight;
+  _ReadFailure? _readFailure;
+
+  void _reportSaveFailure(bool failed) {
+    if (_saveFailed == failed) return;
+    _saveFailed = failed;
+    if (!isClosed) add(const _SaveCheckpoint());
+  }
+
+  Future<void> _checkpoint() async {
+    if (isClosed) return;
+    final ready = Completer<void>();
+    add(_SaveCheckpoint(ready));
+    await ready.future;
+  }
 
   /// Tail of the serialized save chain. [_flush] queues every save behind the
   /// previous one, because the repository's per-root diff-save snapshots its
@@ -204,7 +249,8 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   /// already covered it). Logged-not-thrown so a write failure never blocks
   /// the UI (which already reflects the change).
   Future<void> _save() async {
-    if (!_pendingSave) return;
+    // An empty placeholder is never a valid replacement for an unread box.
+    if (!_pendingSave || state.isLoading || _readFailure != null) return;
     _pendingSave = false;
     try {
       final snapshot = state;
@@ -212,35 +258,61 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       final changed = _library != null && !identical(_persisted, next);
       // A crash between writes must leave at least one recoverable copy.
       if (changed &&
-          next.trash.keys.any((id) => !_persisted.trash.containsKey(id))) {
-        await _library.save(
-          next.copyWith(trash: {..._persisted.trash, ...next.trash}),
-        );
+          ((next.workspacePaused && !_persisted.workspacePaused) ||
+              next.trash.keys.any((id) => !_persisted.trash.containsKey(id)))) {
+        final retained = {..._persisted.trash, ...next.trash};
+        final protected = retained.length == next.trash.length
+            ? next
+            : next.copyWith(trash: retained);
+        await _library.save(protected);
+        _persisted = protected;
       }
       await _saveCollectionsUseCase(snapshot.collections);
-      if (changed) {
+      if (changed && !identical(next, _persisted)) {
         await _library.save(next);
         _persisted = next;
       }
-    } on PersistenceFailure catch (f) {
+      // A successful older snapshot cannot clear an outstanding warning.
+      if (!_pendingSave) _reportSaveFailure(false);
+    } on PersistenceFailure {
       _pendingSave = true;
-      log('Collections save failed: ${f.message}', name: 'CollectionsBloc');
+      _reportSaveFailure(true);
+      log('Collections save failed', name: 'CollectionsBloc');
     }
   }
 
   @override
   Future<void> close() async {
+    // Let already-dispatched edits reach the tree before the last write.
+    await super.close();
     await _flush();
-    return await super.close();
   }
 
   /// Persists a pending debounced tree save NOW. Called by `ExitFlushGuard`
   /// when the app is about to exit (or its window hides): `close()` — the
   /// only other flush — never runs on process exit, so quitting inside the
   /// debounce window silently lost the last tree edits.
-  // Persistence flush, not a state-mutation entry point (emits nothing).
+  /// A failed save stays dirty for a subsequent edit or explicit retry.
+  /// Report it to callers that must stop before an exit, backup or update.
+  // Persistence boundary for callers that must await all outstanding writes.
   // ignore: avoid_public_bloc_methods
-  Future<void> flushPendingSaves() => _flush();
+  Future<void> flushPendingSaves() async {
+    await _checkpoint();
+    if (_readFailure != null && _loadInFlight == null && !isClosed) {
+      add(const LoadCollections());
+      await _checkpoint();
+    }
+    await _loadInFlight;
+    await _flush();
+    await _checkpoint();
+    // More edits can arrive while the disk is busy. Drain those too, but
+    // never spin on a failure, which leaves _pendingSave set with no timer.
+    while (_saveTimer != null || _saveInFlight != null) {
+      await (_saveInFlight ?? _flush());
+      await _checkpoint();
+    }
+    if (_saveFailed) throw const PersistenceFailure('Collections save failed');
+  }
 
   /// Append [newNode] to [parentId]'s children, or to the root when [parentId]
   /// is null or refers to a node that no longer exists.
@@ -296,33 +368,76 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     await _flush();
   }
 
-  Future<void> _onLoadCollections(
-    LoadCollections event,
-    Emitter<CollectionsState> emit,
-  ) async {
-    emit(state.copyWith(isLoading: true));
-    try {
-      final collections = await _getCollectionsUseCase();
-      // A broken local index must not hide a healthy collection tree.
-      try {
-        _persisted = await _library?.load() ?? state.library;
-      } on PersistenceFailure catch (f) {
-        log(
-          'Collection library load failed: ${f.message}',
-          name: 'CollectionsBloc',
-        );
-      }
-      emit(
-        state.copyWith(
-          collections: CollectionsTreeHelper.sort(collections),
-          library: _persisted,
-          isLoading: false,
-        ),
-      );
-    } on PersistenceFailure catch (f) {
-      log('LoadCollections failed: ${f.message}', name: 'CollectionsBloc');
-      emit(state.copyWith(isLoading: false));
+  Future<void> _load(Emitter<CollectionsState> emit) async {
+    // Never replace unsaved work with a second copy of a healthy box.
+    if (_readFailure == null && (_pendingSave || _saveInFlight != null)) {
+      return;
     }
+    emit(state.copyWith(isLoading: true));
+    // If only the index was unreadable the current tree is authoritative.
+    // Re-reading it would resurrect deletions made before the retry.
+    final retryLibrary = _readFailure == _ReadFailure.library;
+    final List<CollectionNodeEntity> stored;
+    try {
+      stored = retryLibrary
+          ? state.collections
+          : await _getCollectionsUseCase();
+    } on PersistenceFailure {
+      _readFailure = _ReadFailure.tree;
+      _saveFailed = true;
+      log('Collections load failed', name: 'CollectionsBloc');
+      emit(state.copyWith(isLoading: false, saveFailed: true));
+      return;
+    }
+    try {
+      _persisted = await _library?.load() ?? state.library;
+      _readFailure = null;
+    } on PersistenceFailure {
+      // Keep a healthy tree visible, but do not overwrite unread annotations.
+      _readFailure = _ReadFailure.library;
+      log('Collection library load failed', name: 'CollectionsBloc');
+    }
+    _saveFailed = _readFailure != null || (_saveFailed && _pendingSave);
+    final local = state.library;
+    final tree = retryLibrary
+        ? state.collections
+        : _pendingSave
+        ? _mergeStartupEdits(stored, state.collections)
+        : stored;
+    final library = !_pendingSave
+        ? _persisted
+        : _persisted.copyWith(
+            tags: {..._persisted.tags, ...local.tags},
+            smart: {..._persisted.smart, ...local.smart},
+            trash: {..._persisted.trash, ...local.trash},
+            operations: {..._persisted.operations, ...local.operations},
+            sourceOrder: {..._persisted.sourceOrder, ...local.sourceOrder},
+            workspacePaused:
+                _persisted.workspacePaused || local.workspacePaused,
+          );
+    emit(
+      state.copyWith(
+        collections: CollectionsTreeHelper.sort(tree),
+        library: library,
+        isLoading: false,
+        saveFailed: _saveFailed,
+      ),
+    );
+    if (_pendingSave && _readFailure == null) _scheduleSave();
+  }
+
+  /// An edit or import can land before the very first read completes.
+  /// Preserve existing roots and app-only data when that read recovers.
+  static List<CollectionNodeEntity> _mergeStartupEdits(
+    List<CollectionNodeEntity> stored,
+    List<CollectionNodeEntity> edits,
+  ) {
+    final changed = {for (final node in edits) node.id};
+    return [
+      for (final node in stored)
+        if (!changed.contains(node.id)) node,
+      ...CollectionsTreeHelper.overlayLocalOnly(edits, stored),
+    ];
   }
 
   Future<void> _onAddFolder(AddFolder event, Emitter<CollectionsState> emit) {

@@ -1,5 +1,6 @@
-// Debounced edits and immediate structural writes. Always resolve panel
-// snapshots after awaiting another write, so a reorder cannot be lost.
+// Debounced edits and immediate structural writes. Retry by identity against
+// live state, never by replaying a stale request, deletion or panel snapshot.
+// Explicit flushes wait for writes and report failure to exit/update/backup.
 import 'dart:async';
 import 'dart:developer';
 
@@ -11,100 +12,181 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_persistence.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 
+enum _Kind { tab, panel, meta }
+
+typedef _Key = (_Kind, String);
+
 class TabWrites {
-  new(this._repository, this._current);
+  new(this._repository, this._current, {this.onFailureChanged});
   final TabsPersistence _repository;
   final TabsState Function() _current;
+  final void Function(bool)? onFailureChanged;
   TabsState get _state => _current();
 
-  /// Tabs edited since the last flush. The debounce timer persists only these
-  /// (via `putTab`), never the whole list — full rewrites serialize every
-  /// cached response body on the UI isolate (see persistence_limits.dart).
-  final Set<String> _dirtyTabIds = {};
+  // Keep no request bodies alive between writes. An old completion is ignored
+  // once another operation has taken responsibility for the same identity.
+  final _latest = <_Key, Object>{};
+  final _failed = <_Key>{};
+  final _active = <Future<void>>{};
+  final _dirtyTabIds = <String>{};
+  Future<void>? _draining;
   Timer? _debounceTimer;
   static const _saveDebounce = Duration(seconds: 10);
 
   void schedule(String id) {
     _dirtyTabIds.add(id);
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(_saveDebounce, flush);
+    _debounceTimer = Timer(_saveDebounce, _backgroundFlush);
+  }
+
+  Future<void> _backgroundFlush() async {
+    try {
+      await flush();
+    } on PersistenceFailure {
+      // The persistent notice already offers retry. Another edit also retries.
+    }
   }
 
   Future<void> deleteTabs(List<String> ids) {
     _dirtyTabIds.removeAll(ids);
-    return _guardWrite(() => _repository.deleteTabs(ids));
+    return _guardWrite([
+      for (final id in ids) (_Kind.tab, id),
+    ], () => _repository.deleteTabs(ids));
   }
 
   Future<void> deletePanel(String id) =>
-      _guardWrite(() => _repository.deletePanels([id]));
-  Future<void> putTab(HttpRequestTabEntity tab) =>
-      _guardWrite(() => _repository.putTab(tab));
+      _guardWrite([(_Kind.panel, id)], () => _repository.deletePanels([id]));
 
-  /// Persist every dirty tab still alive in [_state] via `putTab`. Iterates a
-  /// snapshot and removes each id just before its write: an edit landing
-  /// mid-flush re-dirties the id (instead of being swallowed by a wholesale
-  /// clear), and a failed write re-adds it so the next debounce retries.
-  Future<void> flush() async {
-    if (_dirtyTabIds.isEmpty) return;
-    final pending = _dirtyTabIds.toList(growable: false);
-    for (final id in pending) {
-      _dirtyTabIds.remove(id);
-      final tab = _state.findTab(id);
-      if (tab == null || tab.playground != null) continue;
-      try {
-        await traceAsync('tabs.putTab', () => _repository.putTab(tab));
-      } on PersistenceFailure catch (f) {
-        _dirtyTabIds.add(id);
-        log('Tab save failed: ${f.message}', name: 'TabsBloc');
+  Future<void> putTab(HttpRequestTabEntity tab) => _guardWrite([
+    (_Kind.tab, tab.tabId),
+  ], () => traceAsync('tabs.putTab', () => _repository.putTab(tab)));
+
+  /// A manual retry, backup or exit may overlap a timer or another flush.
+  /// Share that work and observe the same outcome. Do not spin on a bad disk.
+  Future<void> flush() => _draining ??= _drain().whenComplete(() {
+    _draining = null;
+  });
+
+  Future<void> _drain() async {
+    _debounceTimer?.cancel();
+    await _waitForWrites();
+    for (final key in _failed.toList()) {
+      if (!_failed.contains(key) || _latest.containsKey(key)) continue;
+      final (kind, id) = key;
+      switch (kind) {
+        case _Kind.tab:
+          _dirtyTabIds.remove(id);
+          final tab = _state.findTab(id);
+          if (tab == null || tab.playground != null) {
+            await deleteTabs([id]);
+          } else {
+            await putTab(tab);
+          }
+        case _Kind.panel:
+          final panel = _state.panels.byId(id);
+          if (panel == null) {
+            await deletePanel(id);
+          } else {
+            await putPanel(panel);
+          }
+        case _Kind.meta:
+          await saveMeta();
       }
+    }
+    do {
+      // Remove one id just before its write. A mid-write edit re-dirties it
+      // and a concurrent close can still remove another pending id.
+      while (_dirtyTabIds.isNotEmpty) {
+        final id = _dirtyTabIds.first;
+        _dirtyTabIds.remove(id);
+        final tab = _state.findTab(id);
+        if (tab != null && tab.playground == null) await putTab(tab);
+      }
+      await _waitForWrites();
+    } while (_dirtyTabIds.isNotEmpty || _active.isNotEmpty);
+    if (_failed.isNotEmpty) {
+      throw const PersistenceFailure('Could not save the request workspace.');
     }
   }
 
-  /// Run a structural write (putTab/deleteTabs/putPanel/...). UI state is
-  /// already emitted and must never be blocked or reverted by a failed write —
-  /// failures are logged, matching the debounce path.
-  Future<void> _guardWrite(Future<void> Function() write) async {
+  Future<void> _waitForWrites() async {
+    while (_active.isNotEmpty) {
+      await Future.wait(_active.toList());
+    }
+  }
+
+  Future<void> _guardWrite(List<_Key> keys, Future<void> Function() write) {
+    late final Future<void> operation;
+    operation = _attempt(keys, write).whenComplete(() {
+      _active.remove(operation);
+    });
+    _active.add(operation);
+    return operation;
+  }
+
+  Future<void> _attempt(List<_Key> keys, Future<void> Function() write) async {
+    final token = Object();
+    for (final key in keys) {
+      _latest[key] = token;
+    }
+    var failed = false;
     try {
       await write();
-    } on PersistenceFailure catch (f) {
-      log('Tab save failed: ${f.message}', name: 'TabsBloc');
+    } on PersistenceFailure {
+      failed = true;
+      log('Workspace save failed', name: 'TabsBloc');
+    } finally {
+      final hadFailure = _failed.isNotEmpty;
+      for (final key in keys) {
+        if (_latest[key] != token) continue;
+        _latest.remove(key);
+        if (failed) {
+          _failed.add(key);
+        } else {
+          _failed.remove(key);
+        }
+      }
+      if (hadFailure != _failed.isNotEmpty) {
+        onFailureChanged?.call(_failed.isNotEmpty);
+      }
     }
   }
 
   Future<void> close() async {
     _debounceTimer?.cancel();
-    await flush();
+    await _backgroundFlush();
+    // A failed or unfinished initial read must never overwrite the panel list.
+    if (_state.panels.isEmpty) return;
     for (final p in _state.panels) {
-      await putPanel(p);
+      await putLivePanel(p);
     }
     await saveMeta();
   }
 
   Future<void> putPanel(PanelEntity panel) {
+    final key = (_Kind.panel, panel.id);
     if (!panel.tabs.any((t) => t.playground != null)) {
-      return _guardWrite(() => _repository.putPanel(panel));
+      return _guardWrite([key], () => _repository.putPanel(panel));
     }
     final tabs = panel.tabs.where((t) => t.playground == null).toList();
     final active = tabs.byId(panel.activeTabId) ?? tabs.firstOrNull;
     return _guardWrite(
+      [key],
       () => _repository.putPanel(
         panel.copyWith(tabs: tabs, activeTabId: active?.tabId ?? ''),
       ),
     );
   }
 
-  /// Persist the LIVE version of [snapshot]'s panel, resolved from [_state] at
-  /// write time (falling back to [snapshot] if the panel vanished meanwhile).
-  ///
-  /// Required for any panel persist that runs AFTER an await: while the prior
-  /// write was in flight (putTab can be slow — it serializes cached response
-  /// bodies), a concurrent handler such as SetActiveIndex may have emitted AND
-  /// persisted a newer version of the same panel; writing the pre-await
-  /// snapshot afterwards would clobber it on disk.
-  Future<void> putLivePanel(PanelEntity snapshot) =>
-      putPanel(_state.panels.byId(snapshot.id) ?? snapshot);
+  /// A second handler may have reordered or deleted this panel while a
+  /// preceding tab write was in flight. Only the current panel is eligible.
+  Future<void> putLivePanel(PanelEntity snapshot) async {
+    final live = _state.panels.byId(snapshot.id);
+    if (live != null) await putPanel(live);
+  }
 
   Future<void> saveMeta() => _guardWrite(
+    [(_Kind.meta, '')],
     () => _repository.savePanelMeta(
       _state.panels.map((p) => p.id).toList(),
       _state.activePanelId,

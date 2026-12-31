@@ -7,6 +7,7 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/features/collections/data/datasources/collections_local_data_source.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/data/repositories/collections_repository_impl.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -18,6 +19,8 @@ import 'package:getman/features/collections/presentation/bloc/collections_state.
 import 'package:mocktail/mocktail.dart';
 
 class MockCollectionsRepository extends Mock implements CollectionsRepository;
+
+class _Library extends Mock implements CollectionLibraryRepository;
 
 /// In-memory data source whose FIRST putRoots call blocks on [putGate] —
 /// lets a test hold save#1 mid-diff while save#2 is triggered (see the
@@ -59,7 +62,10 @@ class _GatedCollectionsDataSource implements CollectionsLocalDataSource {
 void main() {
   late MockCollectionsRepository repo;
 
-  setUpAll(() => registerFallbackValue(<CollectionNodeEntity>[]));
+  setUpAll(() {
+    registerFallbackValue(<CollectionNodeEntity>[]);
+    registerFallbackValue(const CollectionLibrary());
+  });
 
   setUp(() {
     repo = MockCollectionsRepository();
@@ -425,6 +431,8 @@ void main() {
       );
     });
   });
+
+  _saveRecoveryTests(() => repo, build, folder);
 
   group('save serialization (race regression)', () {
     test('a flush triggered while a save is in flight never runs the '
@@ -1178,5 +1186,199 @@ void main() {
         example('ex-201'),
       ]);
     });
+  });
+}
+
+void _saveRecoveryTests(
+  MockCollectionsRepository Function() source,
+  CollectionsBloc Function({Duration debounce}) build,
+  CollectionNodeEntity Function(String id, String name) folder,
+) {
+  group('save recovery', () {
+    late MockCollectionsRepository repo;
+    setUp(() => repo = source());
+
+    test(
+      'an automatic failure stays visible until the latest edit lands',
+      () async {
+        const cause = PersistenceFailure('private folder name');
+        when(() => repo.saveCollections(any())).thenThrow(cause);
+        final bloc = build();
+        addTearDown(bloc.close);
+        bloc.add(const AddFolder('Original'));
+        final failed = await bloc.stream.firstWhere((s) => s.saveFailed);
+        expect(failed.collections.single.name, 'Original');
+
+        await expectLater(
+          bloc.flushPendingSaves(),
+          throwsA(
+            isA<PersistenceFailure>().having(
+              (f) => f.message,
+              'message',
+              isNot(contains(cause.message)),
+            ),
+          ),
+        );
+        expect(bloc.state.saveFailed, isTrue);
+
+        final gate = Completer<void>();
+        final started = Completer<List<CollectionNodeEntity>>();
+        when(() => repo.saveCollections(any())).thenAnswer((call) {
+          started.complete(
+            call.positionalArguments.first as List<CollectionNodeEntity>,
+          );
+          return gate.future;
+        });
+        bloc.add(const AddFolder('New'));
+        final retry = bloc.flushPendingSaves();
+        expect((await started.future).map((n) => n.name), ['New', 'Original']);
+        expect(bloc.state.saveFailed, isTrue);
+        gate.complete();
+        await retry;
+        expect(bloc.state.saveFailed, isFalse);
+      },
+    );
+
+    test(
+      'an explicit flush includes edits still waiting for event dispatch',
+      () async {
+        final bloc = build(debounce: const Duration(hours: 1));
+        addTearDown(bloc.close);
+        bloc
+          ..add(const AddFolder('First'))
+          ..add(const AddFolder('Second'));
+        await bloc.flushPendingSaves();
+        final saved =
+            verify(() => repo.saveCollections(captureAny())).captured.last
+                as List<CollectionNodeEntity>;
+        expect(saved.map((n) => n.name), ['First', 'Second']);
+      },
+    );
+
+    test(
+      'edits made during an explicit write are drained before it returns',
+      () async {
+        final bloc = build(debounce: const Duration(hours: 1));
+        addTearDown(bloc.close);
+        final gate = Completer<void>();
+        final saves = <List<CollectionNodeEntity>>[];
+        when(() => repo.saveCollections(any())).thenAnswer((call) {
+          saves.add(
+            call.positionalArguments.first as List<CollectionNodeEntity>,
+          );
+          return gate.future;
+        });
+        bloc.add(const AddFolder('Before'));
+        await bloc.stream.first;
+        final flushing = bloc.flushPendingSaves();
+        await untilCalled(() => repo.saveCollections(any()));
+        bloc.add(const AddFolder('During'));
+        await bloc.stream.first;
+        gate.complete();
+        await flushing;
+        expect(saves, hasLength(2));
+        expect(saves.last.map((n) => n.name), ['Before', 'During']);
+      },
+    );
+
+    test('close drains a queued edit even on failure', () async {
+      when(() => repo.saveCollections(any()))
+          .thenThrow(const PersistenceFailure('unavailable'));
+      final bloc = build(debounce: const Duration(hours: 1))
+        ..add(const AddFolder('Pending'));
+      await bloc.close();
+      verify(() => repo.saveCollections(any())).called(1);
+    });
+    test(
+      'an unread box is never replaced by edits before a successful retry',
+      () async {
+        when(repo.getCollections)
+            .thenThrow(const PersistenceFailure('unavailable'));
+        final bloc = build();
+        addTearDown(bloc.close);
+        bloc.add(const LoadCollections());
+        await bloc.stream.firstWhere((s) => !s.isLoading);
+        expect(bloc.state.saveFailed, isTrue);
+
+        bloc.add(const AddFolder('New'));
+        await expectLater(
+          bloc.flushPendingSaves(),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        verifyNever(() => repo.saveCollections(any()));
+        expect(bloc.state.collections.single.name, 'New');
+
+        when(repo.getCollections)
+            .thenAnswer((_) async => [folder('existing', 'Existing')]);
+        await bloc.flushPendingSaves();
+        expect(bloc.state.saveFailed, isFalse);
+        final saved =
+            verify(() => repo.saveCollections(captureAny())).captured.single
+                as List<CollectionNodeEntity>;
+        expect(saved.map((node) => node.name), ['Existing', 'New']);
+      },
+    );
+
+    test(
+      'edits during the first read wait for and preserve existing roots',
+      () async {
+        final gate = Completer<List<CollectionNodeEntity>>();
+        when(repo.getCollections).thenAnswer((_) => gate.future);
+        final bloc = build();
+        addTearDown(bloc.close);
+        bloc.add(const LoadCollections());
+        await bloc.stream.first;
+        bloc.add(const AddFolder('New'));
+        await bloc.stream.first;
+        final saving = bloc.flushPendingSaves();
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        verifyNever(() => repo.saveCollections(any()));
+        gate.complete([folder('existing', 'Existing')]);
+        await saving;
+        final saved =
+            verify(() => repo.saveCollections(captureAny())).captured.single
+                as List<CollectionNodeEntity>;
+        expect(saved.map((node) => node.name), ['Existing', 'New']);
+      },
+    );
+
+    test(
+      'retry of a failed library read preserves both annotations and deletes',
+      () async {
+        final library = _Library();
+        when(library.load).thenThrow(const PersistenceFailure('unreadable'));
+        when(() => library.save(any())).thenAnswer((_) async {});
+        when(repo.getCollections).thenAnswer(
+          (_) async => [folder('keep', 'Keep'), folder('delete', 'Delete')],
+        );
+        final bloc = CollectionsBloc(
+          getCollectionsUseCase: GetCollectionsUseCase(repo),
+          saveCollectionsUseCase: SaveCollectionsUseCase(repo),
+          library: library,
+        );
+        addTearDown(bloc.close);
+        bloc.add(const LoadCollections());
+        await bloc.stream.firstWhere((s) => !s.isLoading);
+        expect(bloc.state.saveFailed, isTrue);
+        expect(bloc.state.collections, hasLength(2));
+        bloc.add(const DeleteNode('delete'));
+        await expectLater(
+          bloc.flushPendingSaves(),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        verifyNever(() => repo.saveCollections(any()));
+        verifyNever(() => library.save(any()));
+
+        when(library.load).thenAnswer(
+          (_) async => const CollectionLibrary().tag('keep', ['existing-tag']),
+        );
+        await bloc.flushPendingSaves();
+        expect(bloc.state.saveFailed, isFalse);
+        expect(bloc.state.collections.single.id, 'keep');
+        expect(bloc.state.library.trash, contains('delete'));
+        expect(bloc.state.library.tags['keep'], {'existing-tag'});
+        verify(repo.getCollections).called(1);
+      },
+    );
   });
 }

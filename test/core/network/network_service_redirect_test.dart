@@ -89,6 +89,41 @@ String? _headerValue(RequestOptions options, String name) {
 }
 
 void main() {
+  test(
+    'HTTP error payloads remain available even if they look like codes',
+    () async {
+      for (final status in [404, 503]) {
+        final h = _harness([_Hop(status, body: 'CONNECTION_REFUSED')]);
+        final result = await h.svc.request(
+          url: 'https://api.dev/',
+          method: 'GET',
+        );
+        expect(result.statusCode, status);
+        expect(result.headers['content-type'], 'text/plain');
+        expect(result.body, 'CONNECTION_REFUSED');
+      }
+    },
+  );
+
+  test(
+    'exhausting redirects reports the cause without the destination',
+    () async {
+      final h = _harness([
+        _Hop(302, location: '/private'),
+      ], config: const NetworkConfig(maxRedirects: 1));
+      await expectLater(
+        h.svc.request(url: 'https://api.dev/', method: 'GET'),
+        throwsA(
+          isA<NetworkFailure>().having(
+            (f) => f.message,
+            'message',
+            'REDIRECT_LIMIT',
+          ),
+        ),
+      );
+    },
+  );
+
   test('large UTF-8 uploads replay on 307, then drop on 303', () async {
     final h = _harness([
       _Hop(307, location: '/repeat'),

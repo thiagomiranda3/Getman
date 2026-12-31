@@ -39,6 +39,22 @@ void main() {
     when(() => bloc.state).thenReturn(const TabsState());
   });
 
+  testWidgets('an unread tab workspace offers retry instead of new work', (
+    tester,
+  ) async {
+    when(() => bloc.state).thenReturn(const TabsState(saveFailed: true));
+    when(() => bloc.canReopenClosedTab).thenReturn(true);
+    await tester.pumpWidget(_host(bloc));
+
+    expect(find.text('Could not open your tabs'), findsOneWidget);
+    expect(find.text('No open tabs'), findsNothing);
+    expect(find.text('Reopen closed tab'), findsNothing);
+    expect(find.byIcon(Icons.add), findsNothing);
+    await tester.tap(find.text('Retry'));
+    verify(() => bloc.add(const LoadTabs())).called(1);
+    verifyNever(() => bloc.add(const AddTab()));
+  });
+
   testWidgets('offers to reopen the last closed tab', (tester) async {
     when(() => bloc.canReopenClosedTab).thenReturn(true);
     await tester.pumpWidget(_host(bloc));

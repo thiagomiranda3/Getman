@@ -26,6 +26,7 @@ import 'package:getman/features/tabs/data/models/request_tab_model.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:hive_ce/hive.dart';
 
 void main() {
@@ -175,6 +176,59 @@ void main() {
       expect(migrated.get('env')!.toEntity(), env);
     },
   );
+
+  test('the worker restores Latest without keeping session labels', () async {
+    var worker = await open();
+    final tabs = BackgroundTabsPersistence(worker);
+    const latest = HttpResponseEntity(
+      statusCode: 200,
+      body: 'latest',
+      headers: {},
+      durationMs: 3,
+    );
+    const older = HttpResponseEntity(
+      statusCode: 404,
+      body: 'earlier',
+      headers: {},
+      durationMs: 2,
+    );
+    const origin = (
+      revision: 2,
+      environmentId: 'id',
+      environmentName: 'Private',
+    );
+    await tabs.putTab(
+      tab.copyWith(
+        response: older,
+        requestRevision: 4,
+        viewedHistoryEntryId: 'old',
+        responseOrigin: origin,
+        responseHistory: const [
+          ResponseHistoryEntry(
+            id: 'new',
+            response: latest,
+            capturedAt: 2,
+            origin: origin,
+          ),
+          ResponseHistoryEntry(
+            id: 'old',
+            response: older,
+            capturedAt: 1,
+            origin: origin,
+          ),
+        ],
+      ),
+    );
+    await worker.close();
+    worker = await open();
+    final reopened = (await BackgroundTabsPersistence(worker).getTabs()).single;
+    expect(reopened.response, latest);
+    expect(reopened.responseHistory.last.response, older);
+    expect(reopened.viewedHistoryEntryId, isNull);
+    expect(reopened.responseOrigin, isNull);
+    expect(reopened.requestRevision, 0);
+    expect(reopened.responseHistory.map((e) => e.origin), everyElement(isNull));
+  });
 
   test(
     'queued writes drain on close, with caps and no transient media data',

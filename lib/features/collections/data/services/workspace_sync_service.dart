@@ -26,6 +26,9 @@ import 'package:getman/features/collections/data/datasources/workspace_collectio
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
 
+/// Public recovery state deliberately omits paths, request data and errors.
+enum WorkspaceMirrorIssue { write, credentials, reload }
+
 /// Coordinates the one-directional, in-session mirror of collections to disk.
 ///
 /// Strategy (pragmatic v1): Hive is the source of truth during a session.
@@ -57,12 +60,57 @@ class WorkspaceSyncService {
   /// here instead of guessing when the debounced write has landed.
   Stream<String> get mirrored => _mirrored.stream;
 
-  /// Whether the most recent mirror write failed. Sticky: it stays `true`
-  /// until a later write succeeds, so a background failure that landed before
-  /// [flushPending] was ever called is still reported to the flushing caller
-  /// (its pending forest was consumed and dropped — the tree on disk is
-  /// stale). Cleared on the first successful write.
-  bool _lastMirrorFailed = false;
+  final _issue = ValueNotifier<WorkspaceMirrorIssue?>(null);
+  String? _failedRoot;
+  int _connection = 0;
+
+  /// Sticky until the next successful write or an explicit folder change.
+  ValueListenable<WorkspaceMirrorIssue?> get issue => _issue;
+
+  void _report(String root, WorkspaceMirrorIssue? issue) {
+    _failedRoot = issue == null ? null : root;
+    _issue.value = issue;
+  }
+
+  /// Cancel work for a disconnected folder. A late completion must not
+  /// resurrect an obsolete failure or clear the new workspace's warning.
+  void workspaceChanged(String? root) {
+    _connection++;
+    // Connecting an empty folder can arm its first export before the
+    // SettingsBloc change reaches WorkspaceSyncListener.
+    if (root != _pendingRoot) _cancelPending();
+    if (root != _failedRoot) {
+      _failedRoot = null;
+      _issue.value = null;
+    }
+  }
+
+  /// A read may inspect the folder, but cannot authorize overwriting either
+  /// copy. Only an accepted import or a deliberate disconnect ends the pause.
+  bool isPaused(String root) =>
+      root == _failedRoot && _issue.value == WorkspaceMirrorIssue.reload;
+
+  void pauseWorkspace(String root) {
+    _cancelPending();
+    _report(root, WorkspaceMirrorIssue.reload);
+  }
+
+  void acceptReload(String root) {
+    if (isPaused(root)) _report(root, null);
+  }
+
+  /// A user retry always uses the current tree of the still-connected
+  /// workspace. Do not retain or replay snapshots across checkouts.
+  void retryMirror(String? root, List<CollectionNodeEntity> forest) {
+    if (root == null ||
+        root != _failedRoot ||
+        _issue.value != WorkspaceMirrorIssue.write ||
+        isMirroringSuspended ||
+        isReloadBlocked(root)) {
+      return;
+    }
+    scheduleMirror(root, forest);
+  }
 
   /// Roots whose last write failed. Used to log a mirror failure only once per
   /// root per session instead of on every debounced mutation (e.g. a sandbox
@@ -99,7 +147,10 @@ class WorkspaceSyncService {
       return forest;
     } on Object {
       _reloadBlockedRoots.add(root);
-      _cancelPending();
+      if (_failedRoot == root || _pendingRoot == root) {
+        _report(root, WorkspaceMirrorIssue.reload);
+      }
+      if (_pendingRoot == root) _cancelPending();
       rethrow;
     }
   }
@@ -159,7 +210,10 @@ class WorkspaceSyncService {
     }
     // A root whose reload failed must not be written to — Hive's forest is
     // stale relative to what git put on disk (see _reloadBlockedRoots).
-    if (isReloadBlocked(root)) return;
+    if (isReloadBlocked(root) || isPaused(root)) {
+      _report(root, WorkspaceMirrorIssue.reload);
+      return;
+    }
     _timer?.cancel();
     _pendingRoot = root;
     _pendingForest = forest;
@@ -198,18 +252,16 @@ class WorkspaceSyncService {
   /// cannot assume the disk matches Hive). Callers that are about to run git
   /// over the workspace MUST abort on `false`.
   Future<bool> flushPending() async {
-    _timer?.cancel();
-    _timer = null;
-    final pending = _takePending();
-    if (pending != null) unawaited(_startMirror(pending.$1, pending.$2));
-    // Drain the WHOLE chain: each iteration re-reads the tail, so a write
-    // chained during a previous iteration's await is awaited too. The loop
-    // ends when the last write's completion clears the field (see
-    // _startMirror).
-    while (_inFlight != null) {
+    // An edit can arrive while a write lands. It may still be waiting for
+    // its debounce when the previous tail finishes, so drain both queues.
+    while (_pendingRoot != null || _inFlight != null) {
+      _timer?.cancel();
+      _timer = null;
+      final pending = _takePending();
+      if (pending != null) unawaited(_startMirror(pending.$1, pending.$2));
       await _inFlight;
     }
-    return !_lastMirrorFailed;
+    return _issue.value == null;
   }
 
   /// Reads and clears the pending write, if any.
@@ -231,9 +283,10 @@ class WorkspaceSyncService {
   /// work. `_mirror` never throws, so the chain can never break.
   Future<void> _startMirror(String root, List<CollectionNodeEntity> forest) {
     final previous = _inFlight;
+    final connection = _connection;
     final future = previous == null
-        ? _mirror(root, forest)
-        : previous.then((_) => _mirror(root, forest));
+        ? _mirror(root, forest, connection)
+        : previous.then((_) => _mirror(root, forest, connection));
     _inFlight = future;
     // Only the *current* tail may clear the field — an older write completing
     // must not wipe the handle on a write queued after it.
@@ -245,44 +298,42 @@ class WorkspaceSyncService {
     return future;
   }
 
-  Future<void> _mirror(String root, List<CollectionNodeEntity> forest) async {
-    // Execution-time re-check of the suspension gate. [scheduleMirror] checks
-    // it at schedule time, but a write chained behind a slow predecessor can
-    // reach its turn *after* a git op has suspended mirroring — the forest it
-    // carries predates the op and is about to be invalidated, so it is
-    // dropped rather than written (same rationale as the schedule-time drop).
-    // Dropping is NOT a failure: the tree on disk now belongs to git, so
-    // `_lastMirrorFailed` must stay untouched — recording a failure here
-    // would make [flushPending] refuse to certify a tree that is not stale.
-    // The reload-blocked-roots gate stays schedule-time only: a failed [read]
-    // runs inside a suspended scope in production wiring (the post-op reload
-    // is what reads), so this check already covers that window.
-    if (isMirroringSuspended) return;
+  Future<void> _mirror(
+    String root,
+    List<CollectionNodeEntity> forest,
+    int connection,
+  ) async {
+    // Re-check at execution time. A queued write could predate checkout,
+    // a failed workspace reload or an explicit disconnect.
+    if (connection != _connection ||
+        isMirroringSuspended ||
+        isReloadBlocked(root) ||
+        isPaused(root)) {
+      return;
+    }
     try {
       if (CredentialReview.scan(forest).isNotEmpty) {
-        _lastMirrorFailed = true;
+        _report(root, WorkspaceMirrorIssue.credentials);
         return;
       }
       await dataSource.write(root, forest);
-      _lastMirrorFailed = false;
-      _quietedRoots.remove(root); // recovered — allow logging again
+      if (connection != _connection || isPaused(root)) return;
+      _report(root, null);
+      _quietedRoots.remove(root);
       if (!_mirrored.isClosed) _mirrored.add(root);
-    } on Object catch (e) {
-      // Best-effort: a failed mirror must never break the in-app session — but
-      // it is recorded so [flushPending] can refuse to certify the tree.
-      _lastMirrorFailed = true;
-      // Log the first failure for a root, then stay quiet until it recovers.
+    } on Object {
+      if (connection != _connection || isPaused(root)) return;
+      _report(root, WorkspaceMirrorIssue.write);
       if (_quietedRoots.add(root)) {
-        debugPrint(
-          'Workspace mirror failed for "$root" '
-          '(further failures silenced this session): $e',
-        );
+        debugPrint('Workspace mirror failed. Further failures silenced.');
       }
     }
   }
 
   void dispose() {
-    _timer?.cancel();
+    _connection++;
+    _cancelPending();
+    _issue.dispose();
     unawaited(_mirrored.close());
   }
 }
