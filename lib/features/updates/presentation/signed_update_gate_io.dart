@@ -107,6 +107,10 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
       )) {
         return;
       }
+      if (!manual && !offer.mandatory) {
+        _controller.announceUpdate(offer.version);
+        return;
+      }
       _prompting = true;
       _controller.startUpdate = () => _install(session, offer);
       try {

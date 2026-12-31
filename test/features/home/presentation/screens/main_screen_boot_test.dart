@@ -31,6 +31,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -1321,6 +1322,61 @@ void _drawerTests() {
 }
 
 void _windowTests() {
+  for (final target in [
+    'palette',
+    'settings_button',
+    'open_tabs_button',
+    'panel_selector_button',
+    'sibling',
+  ]) {
+    testWidgets('return from $target preserves URL focus and selection', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final url = find.byKey(const ValueKey('url_field'));
+      await tester.enterText(url, 'https://example.test/items');
+      await _pumpBounded(tester);
+      final input = tester.widget<EditableText>(
+        find.descendant(of: url, matching: find.byType(EditableText)),
+      );
+      const selection = TextSelection(baseOffset: 8, extentOffset: 15);
+      input.controller.selection = selection;
+      await tester.pump();
+      expect(input.focusNode.hasFocus, isTrue);
+      switch (target) {
+        case 'sibling':
+          await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+        case 'palette':
+          await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+        default:
+          await tester.tap(
+            find.byKey(ValueKey(target)),
+            kind: PointerDeviceKind.mouse,
+          );
+      }
+      await _pumpBounded(tester);
+      expect(input.focusNode.hasFocus, isFalse);
+      if (target == 'sibling') {
+        await _pressCtrl(tester, LogicalKeyboardKey.digit1);
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
+      await _pumpBounded(tester);
+      expect(url.hitTestable(), findsOneWidget);
+      expect(input.focusNode.hasFocus, isTrue);
+      expect(input.controller.selection, selection);
+      await _pressCtrl(tester, LogicalKeyboardKey.keyL);
+      await tester.pump();
+      expect(
+        input.controller.selection,
+        TextSelection(
+          baseOffset: 0,
+          extentOffset: input.controller.text.length,
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
+
   testWidgets('sidebar search survives changes of navigation surface', (
     tester,
   ) async {

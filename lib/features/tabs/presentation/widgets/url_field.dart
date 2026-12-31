@@ -71,7 +71,16 @@ class _UrlFieldState extends State<UrlField> {
     _syncVariables();
     _urlFocusNode = FocusNode(debugLabel: 'url_${widget.tabId}');
     _focusRegistry = context.read<UrlFocusRegistry>()
-      ..register(widget.tabId, _urlFocusNode);
+      ..register(
+        widget.tabId,
+        _urlFocusNode,
+        selectAll: () {
+          _urlController.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _urlController.text.length,
+          );
+        },
+      );
   }
 
   void _syncVariables() {
@@ -208,6 +217,9 @@ class _UrlFieldState extends State<UrlField> {
               ),
           controller: _urlController,
           focusNode: _urlFocusNode,
+          // Desktop focus restoration must preserve the previous selection.
+          // Cmd/Ctrl+L explicitly selects the address via UrlFocusRegistry.
+          selectAllOnFocus: false,
           style: TextStyle(
             fontSize: layout.fontSizeTitle,
             fontWeight: context.appTypography.titleWeight,

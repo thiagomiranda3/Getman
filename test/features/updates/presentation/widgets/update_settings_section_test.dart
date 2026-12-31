@@ -45,6 +45,16 @@ void main() {
     expect(find.byKey(const ValueKey('check_updates_switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('check_updates_button')), findsOneWidget);
 
+    controller.announceUpdate('1.2.3');
+    await t.pump();
+    expect(
+      find.text('Getman 1.2.3 is available (you have 1.0.0).'),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const ValueKey('check_updates_button')));
+    await t.pump();
+    expect(controller.manualInFlight, isTrue);
+    expect(find.text('Getman 1.0.0'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('check_updates_switch')));
     await t.pump();
     expect(bloc.state.settings.checkForUpdatesOnStartup, isFalse);

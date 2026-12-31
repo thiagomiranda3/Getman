@@ -15,6 +15,7 @@ import 'package:getman/features/history/presentation/widgets/history_list.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dart';
+import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class SideMenu extends StatelessWidget {
@@ -50,7 +51,9 @@ class SideMenu extends StatelessWidget {
             const Expanded(
               child: TabBarView(children: [CollectionsList(), HistoryList()]),
             ),
-            const _WorkspaceFooter(),
+            // Opening Settings or the palette should not discard the active
+            // editor's focus history on desktop pointer-down.
+            const TextFieldTapRegion(child: _WorkspaceFooter()),
           ],
         ),
       ),
@@ -165,6 +168,10 @@ class _WorkspaceFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final theme = Theme.of(context);
+    final strings = context.l10n;
+    final update = context.select<UpdateController?, bool>(
+      (controller) => controller?.backgroundVersion != null,
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
@@ -180,8 +187,15 @@ class _WorkspaceFooter extends StatelessWidget {
             context.appDecoration.wrapInteractive(
               child: IconButton(
                 key: const ValueKey('settings_button'),
-                icon: Icon(Icons.settings_outlined, size: layout.iconSize),
-                tooltip: context.l10n.settings,
+                icon: Badge(
+                  isLabelVisible: update,
+                  backgroundColor: theme.colorScheme.primary,
+                  smallSize: layout.smallIconSize / 2,
+                  child: Icon(Icons.settings_outlined, size: layout.iconSize),
+                ),
+                tooltip: update
+                    ? '${strings.settings} · ${strings.updateAvailable}'
+                    : strings.settings,
                 onPressed: () => unawaited(SettingsDialog.show(context)),
               ),
             ),

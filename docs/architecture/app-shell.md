@@ -118,6 +118,14 @@ an inferred tool and stays available when switching tools.
 
 ## Request tools and focus
 
+On desktop, use `TextFieldTapRegion` for the tab strip and the sidebar
+footer. This keeps pointer-down from clearing the route’s focus history
+before an overlay or a dialog opens. Escape lets Flutter return to that
+history. The URL field opts out of selecting all on every focus change.
+Only the explicit Cmd/Ctrl+L action asks `UrlFocusRegistry` to select the
+whole address. Cover both keyboard and mouse with a desktop platform
+variant in `main_screen_boot_test.dart`.
+
 Keep the editors in the same trailing `Expanded` under the workspace row
 when switching between inline navigation and a drawer. Swapping the parent
 disposes editor controllers and closes the tab search during a resize.

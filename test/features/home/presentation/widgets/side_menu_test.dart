@@ -24,7 +24,12 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/updates/domain/repositories/update_repository.dart';
+import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:provider/provider.dart';
+
+class _Updates extends Mock implements UpdateRepository;
 
 class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
@@ -127,6 +132,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.byKey(const ValueKey('new_folder_button')), findsOneWidget);
+  });
+
+  testWidgets('a background update marks Settings without moving it', (
+    tester,
+  ) async {
+    final updates = UpdateController(_Updates());
+    addTearDown(updates.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(value: updates, child: buildHost()),
+    );
+    final settings = find.byKey(const ValueKey('settings_button'));
+    final target = tester.getRect(settings);
+    expect(find.byTooltip('SETTINGS'), findsOneWidget);
+    updates.announceUpdate('1.2.0');
+    await tester.pump();
+    expect(find.byTooltip('SETTINGS · UPDATE AVAILABLE'), findsOneWidget);
+    expect(tester.getRect(settings), target);
+    expect(
+      tester
+          .widget<Badge>(
+            find.descendant(of: settings, matching: find.byType(Badge)),
+          )
+          .isLabelVisible,
+      isTrue,
+    );
+    updates.checkNow();
+    await tester.pump();
+    expect(find.byTooltip('SETTINGS'), findsOneWidget);
   });
 
   testWidgets('settings button is present', (tester) async {

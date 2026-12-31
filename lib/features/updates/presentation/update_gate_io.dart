@@ -320,6 +320,12 @@ class _UpdateGateState extends State<UpdateGate> {
     _startupRetry?.cancel();
     _checking = true;
     try {
+      // updat emits callbacks only for status changes seen by build. Allow
+      // "checking" to render before a fast repeat check gets the same answer.
+      if (controller.manualInFlight) {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return null;
+      }
       final release = await controller.fetchLatestRelease(_platform);
       if (!mounted) return null;
       if (release == null) {
@@ -570,6 +576,10 @@ class _UpdateGateState extends State<UpdateGate> {
       manual: manual,
     );
     if (!prompt || latest == null) return;
+    if (!manual) {
+      controller.announceUpdate(latest);
+      return;
+    }
     unawaited(
       UpdateDialog.show(
         context,
