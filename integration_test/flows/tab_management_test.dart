@@ -6,6 +6,7 @@ import 'package:patrol_finders/patrol_finders.dart';
 
 import '../support/actions.dart';
 import '../support/app_harness.dart';
+import '../support/test_clipboard.dart';
 
 /// Deep tab-strip coverage: the right-click context menu (DUPLICATE / CLOSE
 /// OTHERS / CLOSE TO THE RIGHT / COPY URL) and the dirty-star (`*`) indicator.
@@ -73,6 +74,7 @@ void main() {
   });
 
   patrolWidgetTest('copy URL confirms after the menu has closed', ($) async {
+    final memory = TestClipboard.install();
     await bootGetman($);
     const url = 'https://example.test/copy';
     await enterUrl($, url);
@@ -80,6 +82,7 @@ void main() {
     await openTabMenu($, 0);
     await $('COPY URL').tap(settlePolicy: SettlePolicy.noSettle);
     await $('URL copied').waitUntilVisible();
+    expect(memory.writes.single, url);
     expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, url);
   });
 
