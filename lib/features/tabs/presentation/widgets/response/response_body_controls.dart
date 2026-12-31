@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
@@ -183,7 +184,18 @@ class ResponseBodyControls extends StatelessWidget {
       variables: {...collected.variables, ...env?.variables ?? const {}},
       secretKeys: {...collected.secretKeys, ...env?.secretKeys ?? const {}},
     );
-    await copyAppText(context, report, confirmation: context.l10n.copiedBug);
+    final origin = tab.responseOrigin;
+    final differentContext =
+        tab.viewingOlderResponse ||
+        tab.editedSinceResponse ||
+        (origin != null && origin.environmentId != env?.id);
+    await copyAppText(
+      context,
+      differentContext
+          ? '> ${context.l10n.reportEditorNote}\n\n$report'
+          : report,
+      confirmation: context.l10n.copiedBug,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -282,7 +294,7 @@ class ResponseBodyControls extends StatelessWidget {
     final out = <CompareTarget>[];
     for (final ex in node.examples) {
       final response = responseFromConfig(ex.config);
-      if (response == null) continue;
+      if (response == null || response.statusCode == 0) continue;
       out.add(
         CompareTarget(
           id: ex.id,
@@ -306,7 +318,7 @@ class ResponseBodyControls extends StatelessWidget {
     for (final entry in history) {
       if (entry.method != config.method || entry.url != config.url) continue;
       final response = responseFromConfig(entry);
-      if (response == null) continue;
+      if (response == null || response.statusCode == 0) continue;
       out.add(
         CompareTarget(
           id: entry.id,
@@ -338,7 +350,7 @@ class ResponseBodyControls extends StatelessWidget {
     for (final (index, entry) in tab.responseHistory.indexed) {
       if (entry.id == currentId) continue;
       final r = entry.response;
-      if (isResponseBodyPlaceholder(r.body)) continue;
+      if (r.statusCode == 0 || isResponseBodyPlaceholder(r.body)) continue;
       out.add(
         CompareTarget(
           id: entry.id,
@@ -442,6 +454,7 @@ class ResponseBodyControls extends StatelessWidget {
           (bloc) => ObjectKey(bloc.state.tabs.byId(tabId)?.response),
         )
         .value;
+    // Local diagnostics allow Copy and Save but have no HTTP payload.
     final layout = context.appLayout;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -450,7 +463,7 @@ class ResponseBodyControls extends StatelessWidget {
         if (onToggleWordWrap != null) _wrapToggleButton(context),
         _copyButton(context, response),
         _saveButton(context),
-        if (response != null)
+        if (response is HttpResponseEntity && response.statusCode != 0)
           PopupMenuButton<_ResponseAction>(
             key: const ValueKey('response_more_actions'),
             tooltip: context.l10n.moreActions,

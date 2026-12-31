@@ -58,12 +58,16 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
     _sectionIndex = context.read<RequestSectionIndex>();
     // The shared index only ever holds a section (0–4), never RESPONSE.
     _tabController = _createController(_sectionIndex.value);
-    _sectionIndex.addListener(_onSectionIndexChanged);
+    _sectionIndex
+      ..addListener(_onSectionIndexChanged)
+      ..registerPhone(widget.tabId, _onSectionIndexChanged);
   }
 
   @override
   void dispose() {
-    _sectionIndex.removeListener(_onSectionIndexChanged);
+    _sectionIndex
+      ..unregisterPhone(widget.tabId, _onSectionIndexChanged)
+      ..removeListener(_onSectionIndexChanged);
     _tabController
       ..removeListener(_onTabChanged)
       ..dispose();
@@ -222,7 +226,13 @@ class _StatusRibbon extends StatelessWidget {
       buildWhen: (prev, next) {
         final p = prev.tabs.byId(tabId);
         final n = next.tabs.byId(tabId);
-        return !identical(p?.response, n?.response) ||
+        return p?.editedSinceResponse != n?.editedSinceResponse ||
+            p?.responseOrigin != n?.responseOrigin ||
+            p?.scriptExecutionResult?.cancelled !=
+                n?.scriptExecutionResult?.cancelled ||
+            p?.scriptExecutionResult?.error !=
+                n?.scriptExecutionResult?.error ||
+            !identical(p?.response, n?.response) ||
             p?.inspection != n?.inspection ||
             p?.playground != n?.playground ||
             p?.config.id != n?.config.id ||

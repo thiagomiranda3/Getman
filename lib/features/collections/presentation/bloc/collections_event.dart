@@ -31,6 +31,14 @@ class UpdateFolderDefaults extends CollectionsEvent {
   List<Object> get props => [id, defaults];
 }
 
+class SetWorkspacePaused extends CollectionsEvent {
+  const new(this.paused);
+  final bool paused;
+
+  @override
+  List<Object> get props => [paused];
+}
+
 class LoadCollections extends CollectionsEvent {
   const new();
 }

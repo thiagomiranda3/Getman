@@ -6,9 +6,11 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
@@ -23,6 +25,8 @@ import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
@@ -335,6 +339,95 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final width in [280.0, 800.0]) {
+    testWidgets('response context fits without moving the reader at $width', (
+      tester,
+    ) async {
+      const result = HttpResponseEntity(
+        statusCode: 200,
+        body: 'ok',
+        headers: {},
+        durationMs: 4,
+      );
+      const origin = (
+        revision: 1,
+        environmentId: 'internal-id',
+        environmentName: 'Staging',
+      );
+      const tab = HttpRequestTabEntity(
+        tabId: 't',
+        config: HttpRequestConfigEntity(id: 't'),
+        response: result,
+        requestRevision: 1,
+        responseOrigin: origin,
+        responseHistory: [
+          ResponseHistoryEntry(
+            id: 'last',
+            response: result,
+            capturedAt: 1,
+            origin: origin,
+          ),
+        ],
+      );
+      final settings = _settingsBloc()
+        ..add(const UpdateActiveEnvironmentId('internal-id'));
+      addTearDown(settings.close);
+      await tester.idle();
+      final summary = find.byType(ResponseSummary);
+      final notice = find.byKey(const ValueKey('response_context'));
+      Future<void> show(HttpRequestTabEntity state) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: brutalistTheme(Brightness.light),
+            home: Scaffold(
+              body: BlocProvider.value(
+                value: settings,
+                child: SizedBox(
+                  width: width,
+                  child: ResponseSummary(tab: state),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await show(tab);
+      expect(find.byTooltip('Sent with Staging'), findsOneWidget);
+      expect(notice, findsNothing);
+      final before = tester.getRect(summary);
+      settings.add(const UpdateActiveEnvironmentId('another-id'));
+      await tester.pumpAndSettle();
+      expect(notice, findsOneWidget);
+      expect(find.byIcon(Icons.swap_horiz), findsOneWidget);
+      expect(tester.getRect(summary), before);
+      expect(find.textContaining('internal-id'), findsNothing);
+      settings.add(const UpdateActiveEnvironmentId('internal-id'));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+      await show(tab.copyWith(requestRevision: 2));
+      expect(notice, findsOneWidget);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      expect(tester.getRect(summary), before);
+      await show(
+        tab.copyWith(
+          scriptExecutionResult: const ExecuteRequestResult.cancelled(),
+        ),
+      );
+      expect(notice, findsOneWidget);
+      expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
+      expect(tester.getRect(summary), before);
+      await show(tab.copyWith(responseHistory: const [], requestRevision: 2));
+      expect(notice, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('response_history_button')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final width in [340.0, 800.0]) {
     testWidgets('resend keeps controls, tabs and body in place at $width', (
       tester,
@@ -488,6 +581,171 @@ void main() {
     });
   }
 
+  testWidgets('legacy DNS details stay private on locale change and copy', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'failure',
+      config: HttpRequestConfigEntity(
+        id: 'failure',
+        url: 'https://private.invalid/photo.png',
+      ),
+      networkFailure: NetworkFailureType.sendTimeout,
+      viewedHistoryEntryId: 'older',
+      response: HttpResponseEntity(
+        statusCode: 0,
+        body: 'The connection errored: Failed host lookup: private.invalid',
+        headers: {},
+        durationMs: 0,
+      ),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    String? copied;
+    final messages = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text']! as String;
+        }
+        return null;
+      });
+    addTearDown(
+      () => messages.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    for (final (language, title) in [
+      ('en', 'Host not found'),
+      ('pt', 'Servidor não encontrado'),
+      ('es', 'Servidor no encontrado'),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale(language),
+          home: Scaffold(
+            body: MultiBlocProvider(
+              providers: [
+                BlocProvider<TabsBloc>.value(value: bloc),
+                BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+                BlocProvider<CollectionsBloc>(
+                  create: (_) => _FakeCollectionsBloc(),
+                ),
+                BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+              ],
+              child: SizedBox(
+                width: 340,
+                child: ResponseSection(
+                  tabId: tab.tabId,
+                  responseController: controller,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(title).hitTestable(), findsOneWidget);
+      expect(find.text('DNS_LOOKUP_FAILED').hitTestable(), findsOneWidget);
+      expect(find.byType(CodeEditor), findsNothing);
+      expect(find.textContaining('private.invalid'), findsNothing);
+      expect(find.byKey(const ValueKey('response_more_actions')), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byTooltip('Copiar respuesta'));
+    await tester.pump();
+    expect(copied, contains('Servidor no encontrado'));
+    expect(copied, contains('DNS_LOOKUP_FAILED'));
+    expect(copied, isNot(contains('private.invalid')));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a real HTTP error keeps its matching body and timing', (
+    tester,
+  ) async {
+    const local = HttpRequestTabEntity(
+      tabId: 'failure',
+      config: HttpRequestConfigEntity(id: 'failure'),
+      response: HttpResponseEntity(
+        statusCode: 0,
+        body: 'RECEIVE_TIMEOUT',
+        headers: {},
+        durationMs: 0,
+      ),
+    );
+    final journal = _Journal();
+    when(() => journal.baseline(local.config.id)).thenAnswer((_) async => null);
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, local);
+    addTearDown(bloc.close);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: MultiBlocProvider(
+            providers: [
+              RepositoryProvider<RequestJournal>.value(value: journal),
+              BlocProvider<TabsBloc>.value(value: bloc),
+              BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
+              BlocProvider<CollectionsBloc>(
+                create: (_) => _FakeCollectionsBloc(),
+              ),
+              BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+            ],
+            child: ResponseSection(
+              tabId: local.tabId,
+              responseController: controller,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Response timed out').hitTestable(), findsOneWidget);
+    expect(find.byType(CodeEditor), findsNothing);
+    final flag = find.byKey(const ValueKey('response_baseline'));
+    final pages = find.byIcon(Icons.skip_next);
+    IconButton pageButton() => tester.widget<IconButton>(
+      find.ancestor(of: pages, matching: find.byType(IconButton)),
+    );
+    expect(tester.widget<IconButton>(flag).onPressed, isNull);
+    expect(pageButton().onPressed, isNull);
+    verifyNever(() => journal.baseline(local.config.id));
+    bloc.add(
+      UpdateTab(
+        local.copyWith(
+          response: const HttpResponseEntity(
+            statusCode: 503,
+            // Same bytes as the local result, now received over HTTP.
+            body: 'RECEIVE_TIMEOUT',
+            headers: {},
+            durationMs: 37,
+          ),
+        ),
+      ),
+    );
+    await tester.idle();
+    await tester.pump();
+    expect(find.text('503').hitTestable(), findsOneWidget);
+    expect(find.text('37 ms').hitTestable(), findsOneWidget);
+    expect(find.text('Response timed out'), findsNothing);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CodeEditor), findsOneWidget);
+    expect(controller.text, 'RECEIVE_TIMEOUT');
+    verify(() => journal.baseline(local.config.id)).called(1);
+    expect(tester.widget<IconButton>(flag).onPressed, isNotNull);
+    expect(pageButton().onPressed, isNotNull);
+    expect(
+      find.byKey(const ValueKey('response_more_actions')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   group('ResponseSection metadata row via slots', () {
     testWidgets('STATUS, TIME, SIZE labels all appear in the metadata row', (
       tester,
@@ -556,7 +814,7 @@ void main() {
       );
       await tester.idle(); // Deliver the bloc event before the first frame.
       await tester.pump();
-      expect(find.text('No HTTP response').hitTestable(), findsOneWidget);
+      expect(find.text('Connection refused').hitTestable(), findsOneWidget);
       expect(find.text('STATUS: '), findsNothing);
       expect(find.text('TIME: '), findsNothing);
       expect(find.text('SIZE: '), findsNothing);

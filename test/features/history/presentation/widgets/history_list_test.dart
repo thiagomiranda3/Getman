@@ -76,6 +76,21 @@ void main() {
     when(() => tabsBloc.state).thenReturn(const TabsState());
   });
 
+  testWidgets('a local failure shows a reason instead of HTTP status zero', (
+    tester,
+  ) async {
+    final failed = _config(
+      'local',
+    ).copyWith(statusCode: 0, responseBody: 'CONNECT_TIMEOUT', durationMs: 0);
+    when(() => historyBloc.state).thenReturn(HistoryState(history: [failed]));
+    await tester.pumpWidget(
+      _host(historyBloc: historyBloc, tabsBloc: tabsBloc),
+    );
+    await tester.pump();
+    expect(find.text('Connection timed out').hitTestable(), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+  });
+
   testWidgets('renders history entries from state', (tester) async {
     final c1 = _config('1');
     final c2 = _config('2');

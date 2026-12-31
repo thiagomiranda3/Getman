@@ -58,7 +58,7 @@ class OAuth2RepositoryImpl implements OAuth2Repository {
         config.toMap().values.any((s) => s.contains('{{'))) {
       throw const NetworkFailure(
         'OAuth 2.0: check the client ID, HTTPS endpoints and variables.',
-        type: NetworkFailureType.badResponse,
+        type: NetworkFailureType.oauth,
       );
     }
     if (cancelHandle?.transientInput ?? false) {
@@ -91,7 +91,7 @@ class OAuth2RepositoryImpl implements OAuth2Repository {
       // Do not expose the provider's response, URL or credentials in history.
       throw const NetworkFailure(
         'OAuth 2.0: check client credentials, callback and scope.',
-        type: NetworkFailureType.badResponse,
+        type: NetworkFailureType.oauth,
       );
     } finally {
       if (identical(_pending[key], pending)) {

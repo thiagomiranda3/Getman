@@ -38,6 +38,8 @@ import 'package:getman/core/network/dio_adapter_config.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/network/request_inspection.dart';
+import 'package:getman/core/network/transport_failure_io.dart'
+    if (dart.library.js_interop) 'package:getman/core/network/transport_failure_web.dart';
 import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/core/utils/header_utils.dart';
@@ -199,57 +201,44 @@ class NetworkService {
         _inspect(trace, e.requestOptions, e.response?.statusCode ?? 0);
       }
       throw mapDioException(e);
-    } catch (e) {
+    } on Object catch (cause) {
       stopwatch.stop();
-      throw NetworkFailure(e.toString(), type: NetworkFailureType.unknown);
+      throw NetworkFailure.fromType(_failureCause(cause));
     }
+  }
+
+  // Transport exceptions can include the entire URL, headers or a local
+  // path. Keep the failure category, never the formatted exception.
+  NetworkFailureType _failureCause(Object? error, {bool connecting = false}) {
+    if (error is FormatException) return NetworkFailureType.invalidRequest;
+    return transportFailure(error, connecting: connecting) ??
+        (connecting
+            ? NetworkFailureType.connectionError
+            : NetworkFailureType.unknown);
   }
 
   @visibleForTesting
   NetworkFailure mapDioException(DioException e) {
-    switch (e.type) {
-      case DioExceptionType.cancel:
-        return const NetworkFailure(
-          'Request cancelled',
-          type: NetworkFailureType.cancelled,
-        );
-      case DioExceptionType.connectionTimeout:
-        return NetworkFailure(
-          e.message ?? 'Connection timed out',
-          type: NetworkFailureType.connectionTimeout,
-        );
-      case DioExceptionType.connectionError:
-        return NetworkFailure(
-          e.message ?? 'Connection failed',
-          type: NetworkFailureType.connectionError,
-        );
-      case DioExceptionType.sendTimeout:
-        return NetworkFailure(
-          e.message ?? 'Send timeout',
-          type: NetworkFailureType.sendTimeout,
-        );
-      case DioExceptionType.transformTimeout:
-      case DioExceptionType.receiveTimeout:
-        return NetworkFailure(
-          e.message ?? 'Receive timeout',
-          type: NetworkFailureType.receiveTimeout,
-        );
-      case DioExceptionType.badCertificate:
-        return NetworkFailure(
-          e.message ?? 'Bad certificate',
-          type: NetworkFailureType.badCertificate,
-        );
-      case DioExceptionType.badResponse:
-        return NetworkFailure(
-          e.message ?? 'Bad response',
-          type: NetworkFailureType.badResponse,
-          statusCode: e.response?.statusCode,
-        );
-      case DioExceptionType.unknown:
-        return NetworkFailure(
-          e.message ?? e.toString(),
-          type: NetworkFailureType.unknown,
-        );
-    }
+    final type = switch (e.type) {
+      DioExceptionType.cancel => NetworkFailureType.cancelled,
+      DioExceptionType.connectionTimeout =>
+        NetworkFailureType.connectionTimeout,
+      DioExceptionType.connectionError => _failureCause(
+        e.error,
+        connecting: true,
+      ),
+      DioExceptionType.sendTimeout => NetworkFailureType.sendTimeout,
+      DioExceptionType.transformTimeout ||
+      DioExceptionType.receiveTimeout => NetworkFailureType.receiveTimeout,
+      DioExceptionType.badCertificate => NetworkFailureType.badCertificate,
+      DioExceptionType.badResponse => NetworkFailureType.badResponse,
+      DioExceptionType.unknown => _failureCause(e.error),
+    };
+    return NetworkFailure.fromType(
+      type,
+      statusCode: type == NetworkFailureType.badResponse
+          ? e.response?.statusCode
+          : null,
+    );
   }
 }

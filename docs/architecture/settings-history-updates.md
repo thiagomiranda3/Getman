@@ -5,7 +5,7 @@
 ## Settings
 
 - Settings are loaded synchronously at boot (`settingsBox.get('current')`) and injected as `initialSettings`. There is **no `LoadSettings` event** — do not add one unless you also change boot.
-- Every `Update*` event both saves and emits in the handler — settings (and collections) persist immediately.
+- Every `Update*` event both saves and emits in the handler — settings persist immediately. Ordinary collection edits have their own debounce.
 - `SettingsBloc` has one handler per `Update*` event and holds no cross-feature references (e.g. the response-history limits ride on the `SendRequest` event, computed at dispatch — see docs/architecture/tabs-and-panels.md).
 - `settings_dialog.dart` hosts the five tabs in `settings_tabs.dart`, `settings_network_tab.dart` and `settings_shortcuts_tab.dart`. Each `SettingsNumberField` in `settings_controls.dart` tracks its own value and commits on focus loss, submission or dismissal. It restores the effective value even if clamping produces no state change. `network_settings_listener.dart` applies network changes to the live client.
 - The SHORTCUTS tab and the Cmd/Ctrl+/ cheat-sheet dialog (`ShortcutsHelpDialog`, docs/architecture/app-shell.md) render from one shared `ShortcutReferenceTable` (`lib/core/ui/widgets/shortcut_reference_table.dart`) over `shortcutCatalog()` (`lib/core/navigation/shortcut_catalog.dart`) — the single source of truth for shortcut **labels** (title/description/key caps), so the two surfaces can never drift apart. The **bindings** themselves still live in `main.dart`'s `buildAppShortcuts`; adding a shortcut means updating both. `useMetaShortcuts` (also in `shortcut_catalog.dart`) is the one macOS-vs-everything-else predicate every platform-aware surface — including the E2 tooltip hints on SEND/save/beautify/env-selector/new-tab/new-panel — reads; never re-derive it from `Theme.of(context).platform`.
@@ -104,23 +104,19 @@ the io gate at startup):
   `com.apple.quarantine` flag that Gatekeeper reports as "damaged", and the
   sandbox can't clear it (the v1.4.1 fix; do not re-enable without
   signing/notarization). After `launchUrl` confirms the OS accepted the asset
-  URL, Getman flushes tabs via `TabsBloc.close()` and exits. The browser exposes
-  no signal for actual download progress; OS handoff is the shutdown trigger.
-  Duplicate update commands are ignored during handoff/shutdown. A failed
-  launch leaves tabs usable and permits retry. Opening the fallback release
-  page when no asset is available keeps the app open. A disposed gate ignores
-  a late handoff result. Both update flows share best-effort tab flush/quit.
-- **Windows/Linux** (`installsInApp == true`): a `ConfirmDialog`
-  ("CLOSE AND UPDATE?") warns that Getman will close; on confirm, `updat`
-  downloads the installer to the user's Downloads folder behind the blocking
-  `UpdateDownloadDialog`, then `finishInAppUpdate` runs **launch installer →
-  flush tabs (`TabsBloc.close()`, cancels the 10 s debounce) → `exit(0)`**.
-  Launch comes first deliberately: a failed launch must leave the app fully
-  usable, and an early flush would have closed the TabsBloc. Linux gets a
-  `chmod +x` before the AppImage starts. A failed download pops the dialog and
-  snackbars; a failed launch surfaces the downloaded path. `updat`'s own
-  `openOnDownload`/`closeOnInstall` stay **off** — its `closeOnInstall` calls
-  `exit(0)` without flushing tabs. A 10-minute download-stall watchdog guards
+  URL, Getman calls `ExitFlushGuard.beforeUpdate`. A failed save keeps the
+  editor open. The browser supplies no signal for download completion. A
+  successful handoff and save allow exit. Repeated commands are ignored during
+  handoff. A disposed gate ignores late results.
+- **Windows/Linux compatibility updater** (`installsInApp == true`) asks for
+  confirmation, then downloads the installer through `updat` while
+  `UpdateDownloadDialog` blocks edits. `finishInAppUpdate` drains pending
+  workspace changes before launching the installer. Only a confirmed save
+  and successful launch permit exit. The blocs remain usable after failure.
+  Linux grants execute permission before starting the AppImage. A failed
+  launch surfaces the downloaded path. Keep `openOnDownload` and
+  `closeOnInstall` off so the updater cannot bypass Getman's exit guard.
+  A 10-minute download-stall watchdog guards
   `updat`'s single unbounded `http.get`: on fire the dialog closes and a
   snackbar explains the timeout, with the app staying open.
 

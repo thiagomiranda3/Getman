@@ -51,7 +51,9 @@ class ResponseSection extends StatelessWidget {
         final p = prev.tabs.byId(tabId);
         final n = next.tabs.byId(tabId);
         if (p == null || n == null) return true;
-        return p.scriptExecutionResult != n.scriptExecutionResult ||
+        return p.editedSinceResponse != n.editedSinceResponse ||
+            p.responseOrigin != n.responseOrigin ||
+            p.scriptExecutionResult != n.scriptExecutionResult ||
             p.scriptExecutionPhase != n.scriptExecutionPhase ||
             p.isSending != n.isSending ||
             p.executionId != n.executionId ||
@@ -146,7 +148,13 @@ class _ResponseContent extends StatelessWidget {
             child: TabBarView(
               children: [
                 if (response == null)
-                  Center(child: Text(context.l10n.noHttp))
+                  Center(
+                    child: Text(
+                      tab.scriptExecutionResult?.cancelled == true
+                          ? context.l10n.cancelled
+                          : context.l10n.noHttp,
+                    ),
+                  )
                 else
                   ResponseBodyView(
                     tabId: tab.tabId,
@@ -154,17 +162,34 @@ class _ResponseContent extends StatelessWidget {
                   ),
                 ResponseHeadersView(tabId: tab.tabId),
                 ResponseCookiesView(tabId: tab.tabId),
-                ScriptTestsView(
-                  result:
-                      tab.scriptExecutionResult ?? const ExecuteRequestResult(),
-                  secretValues: tab.scriptSecretValues,
-                ),
-                ScriptConsoleView(
-                  tabId: tab.tabId,
-                  result:
-                      tab.scriptExecutionResult ?? const ExecuteRequestResult(),
-                  secretValues: tab.scriptSecretValues,
-                ),
+                if (tab.viewingOlderResponse) ...[
+                  // Only the latest script output exists. Never put results
+                  // or console logs from a different run beside this body.
+                  for (var i = 0; i < 2; i++)
+                    Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(context.appLayout.pagePadding),
+                        child: Text(
+                          context.l10n.historicalScriptHint,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                ] else ...[
+                  ScriptTestsView(
+                    result:
+                        tab.scriptExecutionResult ??
+                        const ExecuteRequestResult(),
+                    secretValues: tab.scriptSecretValues,
+                  ),
+                  ScriptConsoleView(
+                    tabId: tab.tabId,
+                    result:
+                        tab.scriptExecutionResult ??
+                        const ExecuteRequestResult(),
+                    secretValues: tab.scriptSecretValues,
+                  ),
+                ],
               ],
             ),
           ),

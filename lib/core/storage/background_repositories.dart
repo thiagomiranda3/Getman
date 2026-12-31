@@ -220,15 +220,17 @@ HttpRequestTabEntity _storageTab(HttpRequestTabEntity tab) =>
     HttpRequestTabEntity(
       config: tab.config,
       tabId: tab.tabId,
-      response: _storageResponse(tab.response),
+      response: _storageResponse(tab.responseForStorage),
       isSending: tab.isSending,
       isPinned: tab.isPinned,
       collectionNodeId: tab.collectionNodeId,
       collectionName: tab.collectionName,
       responseHistory: tab.responseHistory
           .map(
-            (entry) =>
-                entry.copyWith(response: _storageResponse(entry.response)),
+            (entry) => entry.copyWith(
+              response: _storageResponse(entry.response),
+              origin: null,
+            ),
           )
           .toList(),
     );

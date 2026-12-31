@@ -59,7 +59,7 @@ PrivateInputs privateInputs(
     throw const NetworkFailure(
       'Restricted secret requires a shared HTTPS destination '
       'and direct HTTP authentication',
-      type: NetworkFailureType.unknown,
+      type: NetworkFailureType.restrictedDestination,
     );
   }
   // Resolve each sensitive transformation once. A nested dynamic variable

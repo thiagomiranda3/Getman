@@ -426,10 +426,14 @@ class _Execution {
       if (f.statusCode == null || f.statusCode == 0) rethrow;
       return HttpResponseEntity(
         statusCode: f.statusCode!,
-        body: f.message,
+        body: f.type.code,
         headers: const {},
         durationMs: 0,
       );
+    } on Object {
+      // A send exception belongs to transport, not script persistence.
+      if (!current()) return null;
+      throw NetworkFailure.fromType(NetworkFailureType.unknown);
     }
   }
 

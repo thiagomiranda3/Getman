@@ -348,6 +348,75 @@ void main() {
       },
     );
 
+    test('failed saves stay visible until retry succeeds', () async {
+      await loadWith([tab('a')]);
+      when(() => repository.putTab(any()))
+          .thenThrow(const PersistenceFailure('private path'));
+      bloc.add(const AddTab());
+      await pumpEventQueue();
+      expect(bloc.state.saveFailed, isTrue);
+      await expectLater(
+        bloc.flushPendingSaves(),
+        throwsA(
+          isA<PersistenceFailure>().having(
+            (f) => f.message,
+            'message',
+            isNot(contains('private path')),
+          ),
+        ),
+      );
+      bloc.add(const SetActiveIndex(0));
+      await pumpEventQueue();
+      expect(bloc.state.saveFailed, isTrue);
+      when(() => repository.putTab(any())).thenAnswer((_) async {});
+      await bloc.flushPendingSaves();
+      await pumpEventQueue();
+      expect(bloc.state.saveFailed, isFalse);
+      expect(bloc.state.tabs, hasLength(2));
+    });
+
+    test(
+      'an unreadable workspace never replaces existing panel metadata',
+      () async {
+        when(() => repository.getPanels())
+            .thenThrow(const PersistenceFailure('unreadable'));
+        bloc.add(const LoadTabs());
+        await pumpEventQueue();
+        expect(bloc.state.saveFailed, isTrue);
+        await expectLater(
+          bloc.flushPendingSaves(),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        bloc.add(const AddPanel(name: 'oops'));
+        await pumpEventQueue();
+        expect(bloc.state.panels, isEmpty);
+        await bloc.close();
+        verifyNever(() => repository.savePanelMeta(any(), any()));
+      },
+    );
+
+    test(
+      'retry can reopen the original workspace after a read failure',
+      () async {
+        when(() => repository.getPanels())
+            .thenThrow(const PersistenceFailure('unreadable'));
+        bloc.add(const LoadTabs());
+        await pumpEventQueue();
+        final panel = PanelEntity(
+          id: 'p',
+          name: 'existing',
+          tabs: [tab('a')],
+          activeTabId: 'a',
+        );
+        when(() => repository.getPanels()).thenAnswer((_) async => [panel]);
+        when(() => repository.getActivePanelId()).thenAnswer((_) async => 'p');
+        await bloc.flushPendingSaves();
+        expect(bloc.state.saveFailed, isFalse);
+        expect(bloc.state.activeTab?.tabId, 'a');
+        verifyNever(() => repository.savePanelMeta(any(), any()));
+      },
+    );
+
     test('a dirty tab closed before the flush is not persisted', () async {
       await loadWith([tab('a'), tab('b')]);
       final updated = bloc.state.tabs.first.copyWith(
@@ -762,7 +831,7 @@ void main() {
         await loadWith([tab('a')]);
         stubSend(
           () async => throw const NetworkFailure(
-            'connection refused',
+            'https://secret.invalid?api-key=private',
             type: NetworkFailureType.connectionError,
           ),
         );
@@ -773,18 +842,19 @@ void main() {
           emitsThrough(
             predicate<TabsState>((s) {
               final r = s.tabs.single.response;
-              return !s.tabs.single.isSending &&
-                  r != null &&
-                  r.statusCode == 0 &&
-                  r.body == 'connection refused';
+              return !s.tabs.single.isSending && r != null && r.statusCode == 0;
             }),
           ),
         );
+        final result = bloc.state.tabs.single;
+        expect(result.networkFailure, NetworkFailureType.connectionError);
+        expect(result.response!.body, 'CONNECTION_ERROR');
+        expect(result.responseHistory.first.response.body, 'CONNECTION_ERROR');
       },
     );
 
     test(
-      'resets isSending when the use case throws a non-NetworkFailure error',
+      'an unexpected send error produces a safe, visible local result',
       () async {
         await loadWith([]);
         final tabId = bloc.state.tabs.single.tabId;
@@ -794,7 +864,7 @@ void main() {
             envVars: any(named: 'envVars'),
             cancelHandle: any(named: 'cancelHandle'),
           ),
-        ).thenThrow(StateError('boom'));
+        ).thenThrow(StateError('https://secret.invalid?api-key=private'));
 
         bloc.add(SendRequest(tabId: tabId));
         await expectLater(
@@ -805,6 +875,10 @@ void main() {
             ),
           ),
         );
+        final result = bloc.state.tabs.single;
+        expect(result.response?.statusCode, 0);
+        expect(result.response?.body, 'REQUEST_FAILED');
+        expect(result.networkFailure, NetworkFailureType.unknown);
       },
     );
   });

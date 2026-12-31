@@ -10,6 +10,7 @@ const _unchanged = Object();
 class ScriptVariableSnapshot extends Equatable {
   new({
     this.environmentId,
+    this.environmentName,
     Map<String, RestrictedSecret> restricted = const {},
     this.folders = const FolderChain(),
     Map<String, String> environmentVariables = const {},
@@ -22,6 +23,7 @@ class ScriptVariableSnapshot extends Equatable {
   final FolderChain folders;
   final Map<String, RestrictedSecret> restricted;
   final String? environmentId;
+  final String? environmentName;
   final Map<String, String> environmentVariables;
   final Map<String, String> collectionVariables;
   final Set<String> secretKeys;
@@ -31,12 +33,16 @@ class ScriptVariableSnapshot extends Equatable {
   };
   ScriptVariableSnapshot copyWith({
     Object? environmentId = _unchanged,
+    Object? environmentName = _unchanged,
     FolderChain? folders,
     Map<String, RestrictedSecret>? restricted,
     Map<String, String>? environmentVariables,
     Map<String, String>? collectionVariables,
     Set<String>? secretKeys,
   }) => ScriptVariableSnapshot(
+    environmentName: identical(environmentName, _unchanged)
+        ? this.environmentName
+        : environmentName as String?,
     folders: folders ?? this.folders,
     restricted: restricted ?? this.restricted,
     environmentId: identical(environmentId, _unchanged)
@@ -49,6 +55,7 @@ class ScriptVariableSnapshot extends Equatable {
   @override
   List<Object?> get props => [
     environmentId,
+    environmentName,
     restricted,
     folders,
     environmentVariables,

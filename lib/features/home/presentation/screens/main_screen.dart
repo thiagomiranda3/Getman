@@ -6,6 +6,7 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/features/home/presentation/widgets/empty_tabs_placeholder.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/home/presentation/widgets/main_screen_actions.dart';
 import 'package:getman/features/home/presentation/widgets/side_menu.dart';
 import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
@@ -71,6 +72,7 @@ class _WorkspaceState extends State<_Workspace> {
       body: Column(
         children: [
           AgentBanner(key: agentShellKey),
+          const SaveFailureNotice(),
           Expanded(
             child: Stack(
               children: [
@@ -146,6 +148,7 @@ class _Editors extends StatelessWidget {
   static bool _shellNeedsRebuild(TabsState prev, TabsState next) {
     if (prev.activePanelId != next.activePanelId) return true;
     if (prev.isLoading != next.isLoading) return true;
+    if (prev.workspaceUnread != next.workspaceUnread) return true;
     if (prev.splitLeftId != next.splitLeftId ||
         prev.splitRightId != next.splitRightId) {
       return true;
@@ -165,7 +168,14 @@ class _Editors extends StatelessWidget {
       children: [
         if (zen)
           const _ExitZen()
-        else
+        else if (state.workspaceUnread) ...[
+          // Creating a panel before recovery could replace the stored layout.
+          if (drawer)
+            const Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: DrawerButton(),
+            ),
+        ] else
           TabStrip(state: state, includeMenuButton: drawer),
         Expanded(child: _TabContent(state)),
       ],

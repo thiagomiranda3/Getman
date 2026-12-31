@@ -102,6 +102,24 @@ its immutable snapshot after the worker acknowledges the write.
 
 `showAppSnackBar` / `showAppSnackBarVia` (`core/ui/widgets/app_snack_bar.dart`) take an optional `actionLabel` + `onAction` pair — pass both together to render a themed `SnackBarAction` (colors ride the theme, never hardcoded), or neither for a plain message. This is what every Wave-2 UNDO flow rides on: collections node/example delete, environment delete, history delete/clear. `showAppSnackBarVia` takes a captured `ScaffoldMessengerState` instead of a `BuildContext`, for callers firing after an `await`/dialog dismissal where the original context may already be deactivated.
 
+## Save recovery and shutdown
+
+`ExitFlushGuard` wraps the app. Its `SaveFailureNotice` lives inside the shell
+so it can use the active theme, navigator and translations. One persistent
+notice exposes Retry for unresolved writes. It remains separate from the
+snackbar queue and Undo actions. A failed initial tab read has its own Retry
+action in the editor. Until a panel can be read, hide the tab strip and new
+request prompt. The notice uses generic messages because
+storage errors may contain paths or request data.
+
+On hide, exit, or update, the guard drains pending tab and collection edits,
+the workspace folder mirror and the storage worker. Independent writes still
+run when a sibling fails. It checks for edits during the drain and repeats
+while time permits. Each operation has an eight-second timeout. Hiding keeps
+the app running. An unconfirmed save at exit prompts the user to stay or quit
+anyway. Updates require a successful drain and leave the live blocs open
+when handoff fails. Only the latest drain may change the recovery notice.
+
 ## Error model (`core/error/`)
 
 - `core/error/exceptions.dart` — `PersistenceException` is thrown by data sources.

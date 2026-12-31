@@ -341,10 +341,9 @@ class _RequestViewState extends State<RequestView> {
                             if (!widget.independentSections) return editor;
                             // Keep the right editor on its own section.
                             return ChangeNotifierProvider<RequestSectionIndex>(
-                              create: (_) => RequestSectionIndex()
-                                ..value = context
-                                    .read<RequestSectionIndex>()
-                                    .value,
+                              create: (_) => context
+                                  .read<RequestSectionIndex>()
+                                  .splitFor(widget.tabId),
                               child: editor,
                             );
                           },

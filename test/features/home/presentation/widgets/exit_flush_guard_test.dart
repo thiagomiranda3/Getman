@@ -4,17 +4,28 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
+import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
+import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
@@ -24,13 +35,253 @@ class _Collections extends MockBloc<CollectionsEvent, CollectionsState>
 
 class _Workspace extends Mock implements WorkspaceSyncService;
 
+class _DataSource extends Mock implements WorkspaceCollectionsDataSource;
+
+class _Settings extends MockBloc<SettingsEvent, SettingsState>
+    implements SettingsBloc;
+
 void main() {
+  group('save recovery', () {
+    late _Tabs tabs;
+    late _Collections collections;
+    late _Settings settings;
+    late _DataSource source;
+    late WorkspaceSyncService workspace;
+    late BuildContext page;
+    late Future<void> Function() drainWorker;
+    late StreamController<TabsState> tabStates;
+
+    setUpAll(() => registerFallbackValue(<CollectionNodeEntity>[]));
+    setUp(() {
+      tabs = _Tabs();
+      collections = _Collections();
+      settings = _Settings();
+      source = _DataSource();
+      workspace = WorkspaceSyncService(source);
+      tabStates = StreamController<TabsState>.broadcast();
+      addTearDown(tabStates.close);
+      addTearDown(workspace.dispose);
+      addTearDown(tabs.close);
+      addTearDown(collections.close);
+      addTearDown(settings.close);
+      whenListen(tabs, tabStates.stream, initialState: const TabsState());
+      when(() => collections.state).thenReturn(CollectionsState());
+      when(() => settings.state).thenReturn(
+        const SettingsState(
+          settings: SettingsEntity(workspacePath: '/private'),
+        ),
+      );
+      when(tabs.flushPendingSaves).thenAnswer((_) async {});
+      when(collections.flushPendingSaves).thenAnswer((_) async {});
+      drainWorker = () async {};
+    });
+
+    Future<void> pump(WidgetTester tester) async {
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<TabsBloc>.value(value: tabs),
+            BlocProvider<CollectionsBloc>.value(value: collections),
+            BlocProvider<SettingsBloc>.value(value: settings),
+          ],
+          child: RepositoryProvider<WorkspaceSyncService>.value(
+            value: workspace,
+            child: ExitFlushGuard(
+              flushStorage: () => drainWorker(),
+              child: MaterialApp(
+                theme: brutalistTheme(Brightness.light),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) {
+                      page = context;
+                      return const SaveFailureNotice();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('the initial tab read has one recovery action in the editor', (
+      tester,
+    ) async {
+      await pump(tester);
+      tabStates.add(const TabsState(saveFailed: true));
+      await tester.pumpAndSettle();
+      expect(find.text(english.persistenceLocal), findsNothing);
+      expect(find.text(english.persistenceRetry), findsNothing);
+    });
+
+    testWidgets('a tab failure stays actionable at narrow widths until retry', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(300, 500));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await pump(tester);
+      expect(find.text(english.persistenceRetry), findsNothing);
+      tabStates.add(
+        const TabsState(
+          saveFailed: true,
+          panels: [
+            PanelEntity(id: 'p', name: 'Work', tabs: [], activeTabId: ''),
+          ],
+          activePanelId: 'p',
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(english.persistenceLocal), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      final retry = Completer<void>();
+      when(tabs.flushPendingSaves).thenAnswer((_) => retry.future);
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pump();
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pump();
+      verify(tabs.flushPendingSaves).called(1);
+      expect(find.text(english.persistenceLocal), findsOneWidget);
+      tabStates.add(const TabsState());
+      retry.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(english.persistenceLocal), findsNothing);
+    });
+
+    testWidgets('installer handoff fails safely and still drains the worker', (
+      tester,
+    ) async {
+      var drains = 0;
+      drainWorker = () async => drains++;
+      when(collections.flushPendingSaves)
+          .thenThrow(const PersistenceFailure('/private/demo'));
+      await pump(tester);
+      await expectLater(
+        ExitFlushGuard.beforeUpdate(page),
+        throwsA(
+          isA<PersistenceFailure>().having(
+            (failure) => failure.message,
+            'message',
+            isNot(contains('/private')),
+          ),
+        ),
+      );
+      expect(drains, 1);
+      verify(tabs.flushPendingSaves).called(1);
+      await tester.pump();
+      expect(find.textContaining('/private'), findsNothing);
+      expect(find.text(english.persistenceLocal), findsOneWidget);
+
+      when(collections.flushPendingSaves).thenAnswer((_) async {});
+      await ExitFlushGuard.beforeUpdate(page);
+      await tester.pump();
+      expect(find.text(english.persistenceLocal), findsNothing);
+    });
+
+    testWidgets(
+      'a worker failure lets the user stay, retry, then quit safely',
+      (tester) async {
+        drainWorker = () async => throw StateError('/private/demo');
+        await pump(tester);
+        final exit = tester.binding.handleRequestAppExit();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('/private'), findsNothing);
+        await tester.tap(find.text(english.persistenceStay));
+        await tester.pumpAndSettle();
+        expect(await exit, AppExitResponse.cancel);
+        expect(find.text(english.persistenceLocal), findsOneWidget);
+        drainWorker = () async {};
+        await tester.tap(find.text(english.persistenceRetry));
+        await tester.pumpAndSettle();
+        expect(find.text(english.persistenceLocal), findsNothing);
+        expect(
+          await tester.binding.handleRequestAppExit(),
+          AppExitResponse.exit,
+        );
+      },
+    );
+
+    testWidgets('background workspace failure retries with current data only', (
+      tester,
+    ) async {
+      await pump(tester);
+      when(() => source.write(any(), any())).thenThrow(Exception('/private'));
+      workspace.scheduleMirror('/private', const []);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.text(english.persistenceFolder), findsOneWidget);
+      expect(find.textContaining('/private'), findsNothing);
+      await expectLater(
+        ExitFlushGuard.beforeUpdate(page),
+        throwsA(isA<PersistenceFailure>()),
+      );
+      const edited = [CollectionNodeEntity(id: 'latest', name: 'Latest')];
+      when(() => collections.state)
+          .thenReturn(CollectionsState(collections: edited));
+      when(() => source.write(any(), any())).thenAnswer((_) async {});
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pumpAndSettle();
+      verify(() => source.write('/private', edited)).called(1);
+      expect(find.text(english.persistenceFolder), findsNothing);
+    });
+
+    testWidgets(
+      'a durable pause allows exit and offers a direct review action',
+      (tester) async {
+        when(() => collections.state).thenReturn(
+          CollectionsState(
+            library: const CollectionLibrary(workspacePaused: true),
+          ),
+        );
+        workspace.pauseWorkspace('/private');
+        await pump(tester);
+        expect(find.text(english.persistenceReload), findsOneWidget);
+        await tester.tap(find.text(english.reloadDisk));
+        await tester.pumpAndSettle();
+        expect(find.text(english.persistenceReplace), findsOneWidget);
+        await tester.tap(find.text(english.cancel));
+        await tester.pumpAndSettle();
+        verifyNever(() => source.read(any()));
+        verifyNever(() => source.write(any(), any()));
+        expect(
+          await tester.binding.handleRequestAppExit(),
+          AppExitResponse.exit,
+        );
+      },
+    );
+
+    testWidgets('a stalled folder cannot trap a user who confirms quitting', (
+      tester,
+    ) async {
+      await pump(tester);
+      final gate = Completer<void>();
+      when(() => source.write(any(), any())).thenAnswer((_) => gate.future);
+      workspace.scheduleMirror('/private', const []);
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text(english.persistenceExitFolder), findsOneWidget);
+      expect(find.textContaining('/private'), findsNothing);
+      await tester.tap(find.text(english.persistenceQuit));
+      await tester.pumpAndSettle();
+      expect(await exit, AppExitResponse.exit);
+      gate.complete();
+      await tester.pump();
+    });
+  });
+
   testWidgets('exit waits for pending saves and then the worker flush', (
     tester,
   ) async {
     final tabs = _Tabs();
     final collections = _Collections();
     final workspace = _Workspace();
+    when(() => tabs.state).thenReturn(const TabsState());
+    when(() => collections.state).thenReturn(CollectionsState());
     final tabSave = Completer<void>();
     final collectionSave = Completer<void>();
     final mirrorSave = Completer<bool>();

@@ -7,6 +7,7 @@ import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_history_timeline.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_origin.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_tools.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/timing_waterfall.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -22,6 +23,7 @@ class ResponseSummary extends StatelessWidget {
     if (tab.response == null) {
       return ResponseFeedback.pending(tab.scriptExecutionPhase);
     }
+    final notice = responseNotice(context, tab);
     final layout = context.appLayout;
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -71,8 +73,11 @@ class ResponseSummary extends StatelessWidget {
               runSpacing: layout.tabSpacing,
               children: [
                 ResponseTools(tab: tab),
-                if (tab.responseHistory.isNotEmpty)
+                if (tab.responseHistory.isNotEmpty ||
+                    tab.responseOrigin != null ||
+                    notice != null)
                   ResponseHistoryTimeline(
+                    notice: notice,
                     tabId: tab.tabId,
                     history: tab.responseHistory,
                     viewedHistoryEntryId: tab.viewedHistoryEntryId,
@@ -96,7 +101,9 @@ class _Measurements extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final response = tab.response!;
-    if (response.statusCode == 0) return const ResponseFeedback.failure();
+    if (tab.displayedFailure case final type?) {
+      return ResponseFeedback.failure(type);
+    }
     final layout = context.appLayout;
     final strings = context.l10n;
     final slots = context.appComponents;
@@ -108,6 +115,16 @@ class _Measurements extends StatelessWidget {
           ? _Pill(label: value, color: secondary)
           : slots.metric(context, label: label, value: value),
     );
+    final environment = sentEnvironmentLabel(strings, tab.responseOrigin);
+    final status = ConstrainedBox(
+      constraints: BoxConstraints(minWidth: widths.status),
+      child: compact
+          ? _Pill(
+              label: response.statusCode.toString(),
+              color: context.appPalette.statusAccent(response.statusCode),
+            )
+          : slots.statusBadge(context, statusCode: response.statusCode),
+    );
     return DefaultTextStyle.merge(
       style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
       child: Wrap(
@@ -115,15 +132,10 @@ class _Measurements extends StatelessWidget {
         spacing: layout.tabSpacing,
         runSpacing: layout.tabSpacing,
         children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(minWidth: widths.status),
-            child: compact
-                ? _Pill(
-                    label: response.statusCode.toString(),
-                    color: context.appPalette.statusAccent(response.statusCode),
-                  )
-                : slots.statusBadge(context, statusCode: response.statusCode),
-          ),
+          if (environment == null)
+            status
+          else
+            Tooltip(message: environment, child: status),
           ConstrainedBox(
             constraints: BoxConstraints(
               minWidth: widths.time + layout.tabSpacing + layout.smallIconSize,

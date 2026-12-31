@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
@@ -28,6 +29,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_failure_view.dart';
 
 import '../../../../../support/test_file_picker.dart';
 
@@ -411,6 +413,44 @@ void main() {
   });
 
   group('save to file', () {
+    testWidgets('a local diagnostic saves only safe plain text', (
+      tester,
+    ) async {
+      final calls = _mockFilePicker(tester);
+      const failed = HttpResponseEntity(
+        statusCode: 0,
+        body: 'Could not read file: /private/upload.bin',
+        headers: {},
+        durationMs: 0,
+      );
+      final tab = _tabWith(response: failed);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: resolveTheme(kClassicThemeId)(
+            Brightness.light,
+            isCompact: false,
+          ),
+          home: Scaffold(
+            body: BlocProvider<TabsBloc>(
+              create: (_) => _FakeTabsBloc(TabsState(tabs: [tab])),
+              child: const ResponseFailureView(
+                tabId: _tabId,
+                type: NetworkFailureType.fileRead,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.save_outlined));
+      await tester.pumpAndSettle();
+      final args = calls.single.arguments as Map<Object?, Object?>;
+      expect(args['fileName'], 'diagnostic.txt');
+      final text = utf8.decode(args['bytes']! as List<int>);
+      expect(text, contains('Could not read the file'));
+      expect(text, contains('UPLOAD_FILE_UNREADABLE'));
+      expect(text, isNot(contains('/private')));
+    });
+
     testWidgets(
       'passes the copyable text as response.json with json/txt extensions',
       (tester) async {

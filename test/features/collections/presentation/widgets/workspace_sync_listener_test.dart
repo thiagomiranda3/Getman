@@ -12,27 +12,46 @@
 //   before connecting) is NOT gated: its changes mirror with no boot read.
 // - no workspace path -> no disk traffic; the child is always rendered.
 
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/storage/backup_codec.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockCollectionsRepository extends Mock implements CollectionsRepository;
+
+class _LocalLibrary implements CollectionLibraryRepository {
+  String? raw;
+
+  @override
+  Future<CollectionLibrary> load() async => BackupCodec.decodeLibrary(raw);
+
+  @override
+  Future<void> save(CollectionLibrary library) async {
+    raw = BackupCodec.encodeLibrary(library);
+  }
+}
 
 class MockWorkspaceDataSource extends Mock
     implements WorkspaceCollectionsDataSource;
@@ -170,6 +189,144 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     return (collectionsBloc, sync);
   }
+
+  test('legacy libraries load without a false pause', () {
+    final library = BackupCodec.decodeLibrary(
+      '{"tags":{},"smart":{},"trash":[]}',
+    );
+    expect(library.workspacePaused, isFalse);
+  });
+
+  testWidgets('failed local load never imports or mirrors an unknown tree', (
+    tester,
+  ) async {
+    when(collectionsRepo.getCollections)
+        .thenThrow(const PersistenceFailure('unknown'));
+    final (bloc, _) = await pumpBoot(tester);
+    expect(bloc.state.saveFailed, isTrue);
+    verifyNever(() => ds.read(any()));
+    verifyNever(() => ds.write(any(), any()));
+    verifyNever(() => collectionsRepo.saveCollections(any()));
+  });
+
+  testWidgets('an edit during boot keeps both versions and pauses the folder', (
+    tester,
+  ) async {
+    final gate = Completer<List<CollectionNodeEntity>>();
+    when(() => ds.read(root)).thenAnswer((_) => gate.future);
+    final (bloc, sync) = await pumpBoot(tester);
+    bloc.add(const AddFolder('New local edit'));
+    await tester.pump();
+    gate.complete(diskForest);
+    await tester.pumpAndSettle();
+    expect(
+      bloc.state.collections.map((n) => n.name),
+      contains('New local edit'),
+    );
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(written, isEmpty);
+  });
+
+  testWidgets('an edit during a failed boot read is protected on restart', (
+    tester,
+  ) async {
+    final gate = Completer<List<CollectionNodeEntity>>();
+    when(() => ds.read(root)).thenAnswer((_) => gate.future);
+    final (bloc, sync) = await pumpBoot(tester);
+    bloc.add(const AddFolder('New local edit'));
+    await tester.pump();
+    gate.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.library.workspacePaused, isTrue);
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(written, isEmpty);
+  });
+
+  testWidgets('a failed mirror survives restart until a confirmed reload', (
+    tester,
+  ) async {
+    final library = _LocalLibrary();
+    var stored = diskForest;
+    when(collectionsRepo.getCollections).thenAnswer((_) async => stored);
+    when(() => collectionsRepo.saveCollections(any())).thenAnswer((call) async {
+      stored = List.of(
+        call.positionalArguments.single as List<CollectionNodeEntity>,
+      );
+    });
+    when(() => ds.write(any(), any())).thenThrow(Exception('offline'));
+
+    Future<(CollectionsBloc, WorkspaceSyncService, SettingsBloc)>
+    start() async {
+      final bloc = CollectionsBloc(
+        getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
+        saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
+        library: library,
+      );
+      final sync = WorkspaceSyncService(
+        ds,
+        debounce: const Duration(milliseconds: 1),
+      );
+      final settings = buildSettingsBloc(
+        const SettingsEntity(workspacePath: root),
+      );
+      addTearDown(bloc.close);
+      addTearDown(settings.close);
+      addTearDown(sync.dispose);
+      await tester.pumpWidget(
+        host(bloc, settings, sync, child: const WorkspaceSettingsTile()),
+      );
+      bloc.add(const LoadCollections());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      return (bloc, sync, settings);
+    }
+
+    final (first, original, _) = await start();
+    first.add(const AddFolder('Local only'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    await first.flushPendingSaves();
+    expect(original.issue.value, WorkspaceMirrorIssue.write);
+    expect((await library.load()).workspacePaused, isTrue);
+    expect(library.raw, isNot(contains(root)));
+    await tester.pumpWidget(const SizedBox.shrink());
+    clearInteractions(ds);
+
+    final (next, sync, settings) = await start();
+    expect(settings.state.settings.workspacePath, root);
+    expect(next.state.collections.map((e) => e.name), contains('Local only'));
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    verifyNever(() => ds.read(any()));
+    verifyNever(() => ds.write(any(), any()));
+    next.add(const AddFolder('Another local edit'));
+    await tester.pump();
+    expect(await sync.flushPending(), isFalse);
+    verifyNever(() => ds.write(any(), any()));
+
+    await tester.tap(find.text(english.reloadDisk));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.cancel));
+    await tester.pumpAndSettle();
+    expect(
+      next.state.collections.map((n) => n.name),
+      contains('Another local edit'),
+    );
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect((await library.load()).workspacePaused, isTrue);
+
+    await tester.tap(find.text(english.reloadDisk));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.importAction));
+    await tester.pumpAndSettle();
+    expect(next.state.collections, isNot(contains(onlyInHive)));
+    expect(
+      next.state.collections.map((e) => e.name),
+      isNot(contains('Local only')),
+    );
+    expect(sync.issue.value, isNull);
+    expect((await library.load()).workspacePaused, isFalse);
+    verifyNever(() => ds.write(any(), any()));
+  });
 
   testWidgets('preserve both copies when a blocked mirror diverges', (
     tester,

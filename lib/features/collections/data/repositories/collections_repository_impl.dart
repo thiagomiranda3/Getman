@@ -33,6 +33,9 @@ class CollectionsRepositoryImpl implements CollectionsRepository {
     List<CollectionNodeEntity> collections,
   ) => guardPersistence(() async {
     final snapshot = _persisted;
+    // putRoots can land before deleteRoots fails. A retry, even an undo to
+    // the original tree, must reconcile against the entire box in that case.
+    _persisted = null;
     if (snapshot == null) {
       // Disk state unknown → full keyed replace (also covers import/replace).
       await localDataSource.saveCollections(

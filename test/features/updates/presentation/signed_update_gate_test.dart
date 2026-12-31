@@ -199,6 +199,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('DOWNLOADING UPDATE…'), findsNothing);
       expect(session.calls, ['check false', 'stage', 'save']);
+      expect(find.textContaining('could not save your work'), findsOneWidget);
+      expect(find.textContaining('busy'), findsNothing);
       controller.checkNow();
       await tester.pumpAndSettle();
       expect(button.hitTestable(), findsOneWidget);

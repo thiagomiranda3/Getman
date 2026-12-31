@@ -10,6 +10,7 @@ import 'package:patrol_finders/patrol_finders.dart';
 import '../support/actions.dart';
 import '../support/app_harness.dart';
 import '../support/mock_server.dart';
+import '../support/test_clipboard.dart';
 
 /// Deep response-pane coverage: empty placeholder, copy-to-clipboard feedback,
 /// empty cookies view, and the compare/diff view.
@@ -25,18 +26,17 @@ void main() {
   });
 
   patrolWidgetTest('copy response confirms on the original control', ($) async {
+    final memory = TestClipboard.install();
     final server = await MockServer.start(json: {'copy': 'me'});
     addTearDown(server.close);
 
     await bootGetman($);
-    await Clipboard.setData(const ClipboardData(text: 'not-the-response'));
     await sendTo($, server.url('/copyable'));
     await waitForStatus($, 200);
 
     await $(find.byTooltip('Copy response'))
         .tap(settlePolicy: SettlePolicy.noSettle);
-    // The native clipboard reply is asynchronous and need not schedule a frame
-    // before pumpAndSettle returns. Wait for the user-visible acknowledgement.
+    // Check the user-visible acknowledgement as well as the actual write.
     final check = find.descendant(
       of: find.byTooltip('Copy response'),
       matching: find.byIcon(Icons.check),
@@ -45,7 +45,7 @@ void main() {
     expect(check, findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
     final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-    expect(clipboard?.text, isNotNull);
+    expect(clipboard?.text, memory.writes.single);
     expect(jsonDecode(clipboard!.text!), {'copy': 'me'});
   });
 

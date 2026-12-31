@@ -18,6 +18,7 @@ class CollectionLibrary extends Equatable {
     this.operations = const {},
     this.sourceOrder = const {},
     this.trash = const {},
+    this.workspacePaused = false,
   });
   final Map<String, Set<String>> tags;
   final Map<String, String> operations;
@@ -25,21 +26,34 @@ class CollectionLibrary extends Equatable {
   final Map<String, String> smart;
   final Map<String, TrashedNode> trash;
 
+  /// A mirror failed or both sides changed. Do not let the next boot
+  /// replace local edits with the folder until an explicit reload.
+  final bool workspacePaused;
+
   CollectionLibrary copyWith({
     Map<String, Set<String>>? tags,
     Map<String, String>? operations,
     Map<String, int>? sourceOrder,
     Map<String, String>? smart,
     Map<String, TrashedNode>? trash,
+    bool? workspacePaused,
   }) => CollectionLibrary(
     tags: tags ?? this.tags,
     smart: smart ?? this.smart,
     operations: operations ?? this.operations,
     sourceOrder: sourceOrder ?? this.sourceOrder,
     trash: trash ?? this.trash,
+    workspacePaused: workspacePaused ?? this.workspacePaused,
   );
   @override
-  List<Object?> get props => [tags, smart, trash, operations, sourceOrder];
+  List<Object?> get props => [
+    tags,
+    smart,
+    trash,
+    operations,
+    sourceOrder,
+    workspacePaused,
+  ];
 
   CollectionLibrary tag(String id, Iterable<String> input) {
     final next = {...tags}..remove(id);

@@ -15,6 +15,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
@@ -102,7 +103,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
                     ),
                     if (path != null)
                       TextButton(
-                        onPressed: () => _reload(context, path),
+                        onPressed: () => reload(context, path),
                         child: Text(context.l10n.reloadDisk),
                       ),
                     if (path != null)
@@ -120,6 +121,50 @@ class WorkspaceSettingsTile extends StatelessWidget {
         );
       },
     );
+  }
+
+  static Future<bool> _saveLocal(
+    CollectionsBloc collections,
+    ScaffoldMessengerState messenger,
+    AppLocalizations strings,
+  ) async {
+    try {
+      await collections.flushPendingSaves();
+      return true;
+    } on PersistenceFailure {
+      if (messenger.mounted) {
+        showAppSnackBarVia(messenger, strings.persistenceLocal);
+      }
+      return false;
+    }
+  }
+
+  /// The dispatch publishes the incoming tree before its first await.
+  /// Capture that tree after the bloc's microtasks. A newer edit made while
+  /// the local save lands was suppressed by the suspension, so keep both
+  /// copies and let the user decide what to import.
+  static Future<bool> _finishImport(
+    String path,
+    WorkspaceSyncService sync,
+    CollectionsBloc collections,
+    SettingsBloc settings,
+    ScaffoldMessengerState messenger,
+    AppLocalizations strings,
+  ) async {
+    await Future<void>.delayed(Duration.zero);
+    final applied = collections.state.collections;
+    final saved = await _saveLocal(collections, messenger, strings);
+    if (!saved || !identical(applied, collections.state.collections)) {
+      if (settings.state.settings.workspacePath == path) {
+        sync.pauseWorkspace(path);
+      }
+      if (saved && messenger.mounted) {
+        showAppSnackBarVia(messenger, strings.persistenceChanged);
+      }
+      return false;
+    }
+    sync.acceptReload(path);
+    return true;
   }
 
   Future<void> _choose(BuildContext context) async {
@@ -141,13 +186,15 @@ class WorkspaceSettingsTile extends StatelessWidget {
     // Vetoing a DIFFERENT folder would wedge the user: the flush failing
     // usually means the old folder is unwritable, which is exactly when
     // they need to switch away from it.
-    final flushed = await sync.flushPending();
     final currentPath = settings.state.settings.workspacePath;
-    if (!flushed && picked.path == currentPath) {
+    final flushed = await sync.flushPending();
+    if (!flushed && picked.path == currentPath && !sync.isPaused(picked.path)) {
       showAppSnackBarVia(messenger, strings.workspaceWriteFailed);
       return;
     }
 
+    if (!await _saveLocal(collections, messenger, strings)) return;
+    final before = collections.state.collections;
     List<CollectionNodeEntity> onDisk;
     try {
       // Suspended so an edit landing while `read` walks the folder cannot
@@ -164,9 +211,19 @@ class WorkspaceSettingsTile extends StatelessWidget {
     }
     if (!context.mounted) return;
 
+    bool isCurrent() {
+      if (!context.mounted ||
+          currentPath != settings.state.settings.workspacePath) {
+        return false;
+      }
+      if (identical(before, collections.state.collections)) return true;
+      if (currentPath != null) sync.pauseWorkspace(currentPath);
+      showAppSnackBarVia(messenger, strings.persistenceChanged);
+      return false;
+    }
+
     void connect() {
       settings.add(UpdateWorkspacePath(picked.path, bookmark: picked.bookmark));
-      showAppSnackBarVia(messenger, strings.connectedWorkspace);
     }
 
     if (onDisk.isNotEmpty) {
@@ -177,6 +234,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
           message: strings.replaceCollections(onDisk.length),
           confirmLabel: strings.importAction,
           onConfirm: () {
+            if (!isCurrent()) return;
             // The import dispatch runs with mirroring suspended, like
             // BranchSyncListener's post-git reload: CollectionsBloc's state
             // change would otherwise be mirrored straight back over the
@@ -196,10 +254,17 @@ class WorkspaceSettingsTile extends StatelessWidget {
                   ),
                 );
                 connect();
-                // Yield one event-loop turn so the suspension covers the
-                // bloc's microtask-delivered state emission — full
-                // rationale on the same yield in _reload.
-                await Future<void>.delayed(Duration.zero);
+                final saved = await _finishImport(
+                  picked.path,
+                  sync,
+                  collections,
+                  settings,
+                  messenger,
+                  strings,
+                );
+                if (saved && messenger.mounted) {
+                  showAppSnackBarVia(messenger, strings.connectedWorkspace);
+                }
               }),
             );
           },
@@ -207,24 +272,50 @@ class WorkspaceSettingsTile extends StatelessWidget {
       );
     } else {
       // Empty folder → export the current collections into it.
-      sync.scheduleMirror(picked.path, collections.state.collections);
+      if (!isCurrent()) return;
+      sync
+        ..acceptReload(picked.path)
+        ..scheduleMirror(picked.path, collections.state.collections);
       connect();
+      // Let the connection update settle before verifying the first export.
+      await Future<void>.delayed(Duration.zero);
+      if (!await sync.flushPending()) return;
+      if (messenger.mounted) {
+        showAppSnackBarVia(messenger, strings.connectedWorkspace);
+      }
     }
   }
 
-  Future<void> _reload(BuildContext context, String path) async {
+  /// Shared by Settings and the workspace pause notice. A paused folder
+  /// always requires explicit consent before replacing the local tree.
+  static Future<void> reload(BuildContext context, String path) async {
     final sync = context.read<WorkspaceSyncService>();
     final collections = context.read<CollectionsBloc>();
     final messenger = ScaffoldMessenger.of(context);
     final strings = context.l10n;
+    final settings = context.read<SettingsBloc>();
+    final before = collections.state.collections;
+    final paused = sync.isPaused(path);
+    if (paused) {
+      var accepted = false;
+      await ConfirmDialog.show(
+        context,
+        title: strings.importWorkspace,
+        message: strings.persistenceReplace,
+        confirmLabel: strings.importAction,
+        onConfirm: () => accepted = true,
+      );
+      if (!accepted || !context.mounted) return;
+    }
     // Land any pending mirror write first, or abort: reading while a
     // debounced/in-flight write is still rewriting the tree would import a
     // mixed old/new forest — which the next mirror would then write back
     // over the user's newest edit.
-    if (!await sync.flushPending()) {
+    if (!await sync.flushPending() && !(paused && sync.isPaused(path))) {
       showAppSnackBarVia(messenger, strings.reloadWriteFailed);
       return;
     }
+    if (!await _saveLocal(collections, messenger, strings)) return;
     // The disk read + ReplaceCollections dispatch run with mirroring gated
     // off, same as BranchSyncListener's post-git reload: an edit landing
     // while `read` walks the workspace would arm a mirror of the pre-reload
@@ -241,10 +332,21 @@ class WorkspaceSettingsTile extends StatelessWidget {
         // as an empty workspace: ReplaceCollections(const []) would wipe the
         // in-app tree, and the next mirror would delete the files on disk
         // too.
+        if (settings.state.settings.workspacePath == path &&
+            !identical(before, collections.state.collections)) {
+          sync.pauseWorkspace(path);
+        }
         showAppSnackBarVia(messenger, strings.reloadReadFailed);
         return null;
       }
-      if (!context.mounted) return null;
+      if (!context.mounted || settings.state.settings.workspacePath != path) {
+        return null;
+      }
+      if (!identical(before, collections.state.collections)) {
+        sync.pauseWorkspace(path);
+        showAppSnackBarVia(messenger, strings.persistenceChanged);
+        return null;
+      }
       collections.add(
         ReplaceCollections(
           CollectionsTreeHelper.overlayLocalOnly(
@@ -253,21 +355,17 @@ class WorkspaceSettingsTile extends StatelessWidget {
           ),
         ),
       );
-      // Yield one event-loop turn: the bloc delivers the event, runs the
-      // handler and notifies its state listeners over microtasks, so they
-      // have all run by the time a zero-duration timer fires. This relies
-      // on CollectionsBloc._commitNow emitting SYNCHRONOUSLY on entry
-      // (before its awaited save) — move that emit after an awaited write,
-      // or give ReplaceCollections a debounce/restartable transformer, and
-      // the yield is no longer enough to cover the emission.
-      // (Resuming a touch early would at worst re-write byte-identical
-      // files; holding the gate open on a state that never arrives would
-      // kill mirroring for the session — so this errs on the safe side
-      // deliberately.)
-      await Future<void>.delayed(Duration.zero);
-      return onDisk.length;
+      final saved = await _finishImport(
+        path,
+        sync,
+        collections,
+        settings,
+        messenger,
+        strings,
+      );
+      return saved ? onDisk.length : null;
     });
-    if (reloaded == null) return;
+    if (reloaded == null || !messenger.mounted) return;
     showAppSnackBarVia(messenger, strings.reloaded(reloaded));
   }
 }

@@ -7,13 +7,15 @@ import 'package:getman/features/tabs/domain/entities/response_history_entry.dart
 
 typedef Sample = ({int time, int bytes, int status, int at});
 List<Sample> responseSamples(List<ResponseHistoryEntry> items) => [
+  // A local diagnostic has no server timing or payload to measure.
   for (final e in items.reversed)
-    (
-      time: e.response.durationMs,
-      bytes: responseSizeBytes(e.response),
-      status: e.response.statusCode,
-      at: e.capturedAt,
-    ),
+    if (e.response.statusCode != 0)
+      (
+        time: e.response.durationMs,
+        bytes: responseSizeBytes(e.response),
+        status: e.response.statusCode,
+        at: e.capturedAt,
+      ),
 ];
 
 enum PageDirection { previous, next }

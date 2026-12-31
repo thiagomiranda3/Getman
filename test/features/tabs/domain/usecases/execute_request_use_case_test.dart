@@ -115,6 +115,22 @@ void main() {
     await expectLater(h.send(post: 'inspect'), throwsA(isA<NetworkFailure>()));
     expect(h.runtime.inputs, isEmpty);
   });
+  test('unexpected transport errors stay out of script diagnostics', () async {
+    h.network.network = () async => throw StateError('private.invalid');
+    await expectLater(
+      h.send(post: 'inspect'),
+      throwsA(
+        isA<NetworkFailure>()
+            .having(
+              (failure) => failure.type,
+              'type',
+              NetworkFailureType.unknown,
+            )
+            .having((failure) => failure.message, 'message', 'REQUEST_FAILED'),
+      ),
+    );
+    expect(h.runtime.inputs, isEmpty);
+  });
   test('untrusted scripts never start runtime or HTTP', () async {
     h.trust.trusted = false;
     expect((await h.send(pre: 'x')).error?.kind, ScriptErrorKind.untrusted);

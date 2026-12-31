@@ -197,7 +197,14 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
           );
       if (!mounted) return;
       _controller.updateFromGate(phase: UpdatePhase.readyToInstall);
-      await widget.flush(context);
+      try {
+        await widget.flush(context);
+      } on Object {
+        if (!mounted) return;
+        _controller.updateFromGate(phase: UpdatePhase.error);
+        showAppSnackBar(context, messages.updateSaveFailed);
+        return;
+      }
       if (!mounted) return;
       await session.install(offer);
       final quit = widget.quit;

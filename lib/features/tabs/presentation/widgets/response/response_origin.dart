@@ -1,0 +1,59 @@
+// Explain the displayed result without retaining URL, credentials, variables
+// or editor text. A saved collection baseline and a send are independent.
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
+import 'package:getman/l10n/l10n.dart';
+
+typedef ResponseNotice = ({IconData icon, String label, String detail});
+
+String? sentEnvironmentLabel(AppLocalizations strings, ResponseOrigin? origin) {
+  if (origin == null) return null;
+  if (origin.environmentId == null) return strings.sentWithoutEnvironment;
+  final name = origin.environmentName?.trim();
+  if (name == null || name.isEmpty) return null;
+  return strings.sentWithEnvironment(name);
+}
+
+/// Update only on an environment switch or when the first edit invalidates
+/// the displayed result. Avoid rebuilding the response on each keystroke.
+ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
+  if (tab.isSending || tab.response == null || tab.viewingOlderResponse) {
+    return null;
+  }
+  final text = context.l10n;
+  final origin = tab.responseOrigin;
+  final execution = tab.scriptExecutionResult;
+  final cancelled = execution?.cancelled ?? false;
+  final blocked = execution?.error != null && execution?.response == null;
+  final edited = tab.editedSinceResponse;
+  final changed =
+      origin != null &&
+      origin.environmentId !=
+          context.select<SettingsBloc?, String?>(
+            (bloc) => bloc?.state.settings.activeEnvironmentId,
+          );
+  if (!cancelled && !blocked && !edited && !changed) return null;
+  final (icon, label) = switch (true) {
+    _ when cancelled => (Icons.cancel_outlined, text.cancelled),
+    _ when blocked => (Icons.history, text.previousResponse),
+    _ when changed => (
+      Icons.swap_horiz,
+      origin.environmentName ?? text.environmentLabel,
+    ),
+    _ => (Icons.edit_outlined, text.responseEdited),
+  };
+  return (
+    icon: icon,
+    label: label,
+    detail: [
+      if (cancelled) text.previousAfterCancel,
+      if (blocked) text.previousAfterScriptError,
+      if (edited) text.editedAfterSend,
+      if (changed) text.differentEnvironment,
+      ?sentEnvironmentLabel(text, origin),
+    ].join('\n'),
+  );
+}

@@ -12,12 +12,14 @@ HttpRequestTabEntity recordResponse(
   HttpResponseEntity response,
   int limit, {
   required bool saveLarge,
+  ResponseOrigin? origin,
 }) {
   final history = <ResponseHistoryEntry>[
     if (limit > 0) ...[
       ResponseHistoryEntry(
         id: const Uuid().v4(),
         response: response,
+        origin: origin,
         capturedAt: DateTime.now().millisecondsSinceEpoch,
       ),
       // Trim before touching bodies or allocating placeholder copies.
@@ -30,6 +32,7 @@ HttpRequestTabEntity recordResponse(
     scriptExecutionPhase: ScriptExecutionPhase.idle,
     response: response,
     responseHistory: history,
+    responseOrigin: origin,
     viewedHistoryEntryId: null,
   );
 }

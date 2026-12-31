@@ -12,6 +12,7 @@ class TabsState extends Equatable {
     this.tabs = const [],
     this.activeIndex = 0,
     this.isLoading = false,
+    this.saveFailed = false,
     this.splitLeftId,
     this.splitRightId,
   });
@@ -30,6 +31,13 @@ class TabsState extends Equatable {
   final int activeIndex;
 
   final bool isLoading;
+
+  /// A local read or write failed. Clear only after a successful retry.
+  final bool saveFailed;
+
+  /// Even an empty workspace has a panel after a successful read.
+  bool get workspaceUnread => panels.isEmpty && saveFailed;
+
   final String? splitLeftId;
   final String? splitRightId;
   bool get isSplit => splitRightId != null;
@@ -46,6 +54,7 @@ class TabsState extends Equatable {
     tabs,
     activeIndex,
     isLoading,
+    saveFailed,
     splitLeftId,
     splitRightId,
   ];
@@ -56,6 +65,7 @@ class TabsState extends Equatable {
     List<HttpRequestTabEntity>? tabs,
     int? activeIndex,
     bool? isLoading,
+    bool? saveFailed,
     String? splitLeftId,
     String? splitRightId,
     bool clearSplit = false,
@@ -68,6 +78,7 @@ class TabsState extends Equatable {
       tabs: tabs ?? this.tabs,
       activeIndex: activeIndex ?? this.activeIndex,
       isLoading: isLoading ?? this.isLoading,
+      saveFailed: saveFailed ?? this.saveFailed,
     );
   }
 }
@@ -92,7 +103,12 @@ extension TabTransitions on TabsState {
       final i = panel.tabs.indexWhere((t) => t.tabId == replacement.tabId);
       if (i < 0) continue;
       final tabs = [...panel.tabs];
-      tabs[i] = replacement;
+      // Resolve against the live revision. Several queued edits can share
+      // the same initial tab snapshot.
+      final before = tabs[i];
+      tabs[i] = before.config == replacement.config
+          ? replacement
+          : replacement.copyWith(requestRevision: before.requestRevision + 1);
       final updated = [...panels];
       updated[panelIndex] = panel.copyWith(tabs: tabs);
       // A content edit cannot change order, active index, or split membership.
@@ -140,6 +156,7 @@ extension TabTransitions on TabsState {
       tabs: tabs,
       activeIndex: idx < 0 ? 0 : idx,
       isLoading: isLoading ?? this.isLoading,
+      saveFailed: saveFailed,
     );
   }
 }

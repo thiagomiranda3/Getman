@@ -265,6 +265,17 @@ void main() {
   });
   test('response samples use UTF-8 size and ascending times', () {
     final list = responseSamples([
+      // A failed send must not lower the HTTP mean with a synthetic 0 ms.
+      const ResponseHistoryEntry(
+        id: 'local',
+        capturedAt: 3,
+        response: HttpResponseEntity(
+          statusCode: 0,
+          durationMs: 0,
+          headers: {},
+          body: 'NETWORK_UNREACHABLE',
+        ),
+      ),
       for (final n in [2, 1])
         ResponseHistoryEntry(
           id: '$n',

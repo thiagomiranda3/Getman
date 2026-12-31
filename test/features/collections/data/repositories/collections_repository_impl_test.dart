@@ -13,6 +13,7 @@ class _FakeCollectionsDataSource implements CollectionsLocalDataSource {
   List<CollectionNode>? putList;
   List<String>? deletedIds;
   bool throwOnGet = false;
+  bool throwOnDelete = false;
 
   @override
   Future<List<CollectionNode>> getCollections() async {
@@ -28,8 +29,10 @@ class _FakeCollectionsDataSource implements CollectionsLocalDataSource {
   Future<void> putRoots(List<CollectionNode> roots) async => putList = roots;
 
   @override
-  Future<void> deleteRoots(Iterable<String> ids) async =>
-      deletedIds = ids.toList();
+  Future<void> deleteRoots(Iterable<String> ids) async {
+    if (throwOnDelete) throw PersistenceException('partial write');
+    deletedIds = ids.toList();
+  }
 }
 
 void main() {
@@ -126,6 +129,29 @@ void main() {
       expect(ds.putList ?? const [], isEmpty);
     },
   );
+
+  test('retry after a partial write reconciles even reverted edits', () async {
+    const original = CollectionNodeEntity(id: 'root', name: 'Original');
+    const added = CollectionNodeEntity(id: 'other', name: 'Temporary');
+    final ds = _FakeCollectionsDataSource([
+      CollectionNode.fromEntity(original),
+    ]);
+    final repo = CollectionsRepositoryImpl(ds);
+    await repo.getCollections();
+
+    ds.throwOnDelete = true;
+    await expectLater(
+      repo.saveCollections([added]),
+      throwsA(isA<PersistenceFailure>()),
+    );
+    expect(ds.putList?.single.id, 'other');
+
+    // Undo restored the old in-memory tree. A diff against the snapshot
+    // before the failed write would miss the already written extra root.
+    ds.throwOnDelete = false;
+    await repo.saveCollections([original]);
+    expect(ds.savedList?.map((node) => node.id), ['root']);
+  });
 
   test('translates a PersistenceException into a PersistenceFailure', () async {
     final ds = _FakeCollectionsDataSource()..throwOnGet = true;

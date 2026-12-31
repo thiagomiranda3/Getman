@@ -749,6 +749,23 @@ void main() {
       // props AND in ResponseSection.buildWhen this badge never flipped.
       expect(find.text('HISTORY: #2'), findsOneWidget);
       await _settleResponseWork(tester);
+      for (final label in ['TESTS', 'CONSOLE']) {
+        await tester.tap(find.text(label));
+        await _settleResponseWork(tester);
+        expect(
+          find.text('Return to Latest to see script results.'),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('response_history_button')));
+      await _settleResponseWork(tester);
+      await tester.tap(find.text('Latest'));
+      await _settleResponseWork(tester);
+      expect(
+        find.text('Return to Latest to see script results.'),
+        findsNothing,
+      );
+      expect(bloc.state.activeTab!.viewedHistoryEntryId, isNull);
 
       // Drain the bloc's 10s debounced-save timer before teardown.
       await tester.pump(const Duration(seconds: 11));

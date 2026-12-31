@@ -98,11 +98,30 @@ require a field choice. The resolver persists the selected source verbatim,
 never concatenating JavaScript. Workspace reload imports source only and cannot
 supply local trust or execution results.
 
+## Paused workspace recovery
+
+`flushPending()` drains both the current write and any newly armed debounce
+before a Git operation. Its result stays false while either copy may be
+stale, including a persisted pause after restart. A folder read alone
+cannot release this pause. `WorkspaceSettingsTile` requires confirmation,
+checks for edits during the read and local save, and calls `acceptReload`
+only after success. `BranchSyncListener` also checks the path and original
+tree before applying a Git reload. A concurrent edit leaves the old branch's
+edited collection in the app and the new branch's files on disk.
+
+Local persistence and Git have distinct completion conditions. The app can
+exit with a confirmed local pause because boot import will skip that
+workspace. Git operations still require an up-to-date mirror. An unavailable
+folder has a bounded wait on exit. The user may stay to retry or explicitly
+quit after reviewing the warning.
+
 ## Credential review
 
 CredentialReview checks structured auth and sensitive headers before a
 workspace mirror or interactive Postman export. A blocked mirror fails the
 flush guard and leaves the previous disk tree intact. ReviewChangesButton
 offers an explicit bulk conversion to randomized secret variable references.
-Root requests require a manual edit or a parent. If an unsynced local tree
-with literals differs from disk at the next boot, disconnect to preserve both versions. Existing Git history is outside the guard.
+Root requests require a manual edit or a parent. A persisted pause keeps
+both versions available on restart. Legacy profiles without the pause marker
+still disconnect when a divergent local tree contains literals. Existing Git
+history is outside the guard.

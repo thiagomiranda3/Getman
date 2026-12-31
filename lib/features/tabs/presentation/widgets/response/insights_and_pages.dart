@@ -24,12 +24,11 @@ Future<void> showInsights(
 ) async {
   final s = context.l10n;
   final history = tab.responseHistory;
-  final list = await compute(
-    responseSamples,
-    history.isEmpty && tab.response != null
-        ? [ResponseHistoryEntry(id: '', response: tab.response!, capturedAt: 0)]
-        : history,
-  );
+  final entries = history.isEmpty && tab.response != null
+      ? [ResponseHistoryEntry(id: '', response: tab.response!, capturedAt: 0)]
+      : history;
+  final list = await compute(responseSamples, entries);
+  final failures = entries.length - list.length;
   if (!context.mounted) return;
   String stamp(int value) => value == 0
       ? ''
@@ -46,9 +45,9 @@ Future<void> showInsights(
   await showResponsiveDialog<void>(
     context,
     builder: (ctx) => ToolDialog(s.workInsights, [
-      if (list.isEmpty)
-        Text(s.workNoData)
-      else ...[
+      if (failures > 0) Text('${s.noHttp} · $failures'),
+      if (entries.isEmpty) Text(s.workNoData),
+      if (list.isNotEmpty) ...[
         Text(
           '${s.workMean} · $mean ms    Max · $peakTime ms',
           style: Theme.of(ctx).textTheme.titleMedium,

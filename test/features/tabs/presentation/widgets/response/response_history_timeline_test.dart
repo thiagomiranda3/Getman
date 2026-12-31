@@ -176,6 +176,39 @@ void main() {
     expect(find.byKey(const ValueKey('response_history_button')), findsNothing);
   });
 
+  testWidgets('timeline labels a failed request without fabricated timing', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'offline',
+      config: HttpRequestConfigEntity(id: 'offline'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    await _pump(
+      tester,
+      bloc,
+      tabId: tab.tabId,
+      history: [
+        _entry1,
+        _entry2.copyWith(
+          response: const HttpResponseEntity(
+            statusCode: 0,
+            body: 'NETWORK_UNREACHABLE',
+            headers: {},
+            durationMs: 0,
+          ),
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const ValueKey('response_history_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Network unreachable').hitTestable(), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    expect(find.textContaining(RegExp('^0 ms')), findsNothing);
+    expect(find.text('200'), findsOneWidget);
+  });
+
   testWidgets('visible with 2 or more entries', (tester) async {
     const tab = HttpRequestTabEntity(
       tabId: 'rh2',

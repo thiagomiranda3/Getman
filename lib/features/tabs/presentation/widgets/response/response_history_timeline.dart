@@ -13,7 +13,9 @@ import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_origin.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:getman/l10n/network_failure_copy.dart';
 
 /// Time-travel control for the response metadata row: a dropdown of recent
 /// responses (newest-first). Selecting one swaps the displayed response via
@@ -23,12 +25,14 @@ class ResponseHistoryTimeline extends StatelessWidget {
     required this.tabId,
     required this.history,
     required this.viewedHistoryEntryId,
+    this.notice,
     this.enabled = true,
     this.compact = false,
     super.key,
   });
 
   final String tabId;
+  final ResponseNotice? notice;
   final bool enabled;
   final bool compact;
   final List<ResponseHistoryEntry> history;
@@ -47,7 +51,6 @@ class ResponseHistoryTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (history.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
@@ -116,22 +119,62 @@ class ResponseHistoryTimeline extends StatelessWidget {
               ],
             ),
           );
-    // The first response already reserves the picker's exact footprint.
-    // Keep a hidden control out of the focus order and the semantics tree.
-    if (history.length == 1) {
-      return Visibility(
-        visible: false,
-        maintainState: true,
-        maintainAnimation: true,
-        maintainSize: true,
-        child: control,
-      );
+    // Let the context marker use the existing reserved space. If there
+    // is a history menu, keep it operable even while the marker is shown.
+    final marker = notice;
+    final hasMenu = history.length >= 2;
+    final slot = Visibility(
+      visible: marker == null && hasMenu,
+      maintainState: true,
+      maintainAnimation: true,
+      maintainSize: true,
+      child: control,
+    );
+    final child = marker == null
+        ? slot
+        : Stack(
+            children: [
+              slot,
+              Positioned.fill(
+                child: Row(
+                  key: const ValueKey('response_context'),
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      marker.icon,
+                      size: layout.smallIconSize,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    if (!compact) ...[
+                      SizedBox(width: layout.tabSpacing),
+                      Flexible(
+                        child: Text(
+                          marker.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textStyle,
+                        ),
+                      ),
+                      if (hasMenu)
+                        Icon(Icons.arrow_drop_down, size: layout.smallIconSize),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+    if (!hasMenu) {
+      return marker == null
+          ? child
+          : Tooltip(message: marker.detail, child: child);
     }
-
+    final historyHint = compact && viewingOld
+        ? label
+        : context.l10n.responseHistory;
     return PopupMenuButton<String>(
       key: const ValueKey('response_history_button'),
       enabled: enabled,
-      tooltip: compact && viewingOld ? label : context.l10n.responseHistory,
+      tooltip: marker == null ? historyHint : '${marker.detail}\n$historyHint',
       onSelected: (id) => context.read<TabsBloc>().add(
         ViewResponseHistoryEntry(tabId: tabId, entryId: id),
       ),
@@ -147,7 +190,7 @@ class ResponseHistoryTimeline extends StatelessWidget {
             ),
           ),
       ],
-      child: control,
+      child: child,
     );
   }
 }
@@ -171,7 +214,10 @@ class _MenuRow extends StatelessWidget {
     final layout = context.appLayout;
     final palette = context.appPalette;
     final r = entry.response;
-    final size = formatBytes(responseSizeBytes(r));
+    final environment = sentEnvironmentLabel(context.l10n, entry.origin);
+    final details = r.statusCode == 0
+        ? clock
+        : '${r.durationMs} ms · ${formatBytes(responseSizeBytes(r))} · $clock';
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: layout.badgePaddingVertical),
@@ -204,7 +250,7 @@ class _MenuRow extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${r.statusCode}',
+                      context.l10n.statusLabel(r.statusCode, r.body),
                       style: TextStyle(
                         color: palette.statusText(r.statusCode),
                         fontSize: layout.fontSizeNormal,
@@ -213,8 +259,15 @@ class _MenuRow extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (environment != null)
+                  Text(
+                    environment,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: layout.fontSizeSmall),
+                  ),
                 Text(
-                  '${r.durationMs} ms · $size · $clock',
+                  details,
                   style: TextStyle(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontSize: layout.fontSizeSmall,

@@ -64,6 +64,54 @@ void main() {
   );
 
   group('response-body persistence cap', () {
+    test(
+      'a historical selection never replaces the latest response on disk',
+      () async {
+        when(() => dataSource.putTab(any())).thenAnswer((_) async {});
+        final older = tabWithBody('older').response!;
+        final latest = tabWithBody('latest').response!;
+        final tab = tabWithBody('older').copyWith(
+          viewedHistoryEntryId: 'a',
+          responseHistory: [
+            ResponseHistoryEntry(id: 'b', response: latest, capturedAt: 2),
+            ResponseHistoryEntry(id: 'a', response: older, capturedAt: 1),
+          ],
+        );
+        await repository.putTab(tab);
+        final stored =
+            verify(() => dataSource.putTab(captureAny())).captured.single
+                as HttpRequestTabModel;
+        expect(tab.response, older);
+        expect(stored.toEntity().response, latest);
+        expect(stored.toEntity().viewedHistoryEntryId, isNull);
+        expect(stored.toEntity().responseHistory.last.response, older);
+      },
+    );
+
+    test('older profiles with a selected historical body reopen on Latest', () {
+      final old = tabWithBody('older');
+      final latest = tabWithBody('last sent');
+      final legacy = HttpRequestTabModel.fromEntity(
+        old.copyWith(
+          responseHistory: [
+            ResponseHistoryEntry(
+              id: 'new',
+              response: latest.response!,
+              capturedAt: 2,
+            ),
+            ResponseHistoryEntry(
+              id: 'old',
+              response: old.response!,
+              capturedAt: 1,
+            ),
+          ],
+        ),
+      );
+      expect(legacy.responseBody, 'older');
+      expect(legacy.toEntity().response, latest.response);
+      expect(legacy.toEntity().responseHistory.last.response, old.response);
+    });
+
     test('putTab replaces an over-limit body with the placeholder', () async {
       when(() => dataSource.putTab(any())).thenAnswer((_) async {});
       final tab = tabWithBody('x' * (kMaxPersistedResponseBodyChars + 1));
@@ -382,7 +430,9 @@ void main() {
       await expectLater(
         () => repository.sendRequest(config),
         throwsA(
-          isA<NetworkFailure>().having((f) => f.statusCode, 'statusCode', 0),
+          isA<NetworkFailure>()
+              .having((f) => f.statusCode, 'statusCode', 0)
+              .having((f) => f.message, 'message', 'UPLOAD_FILE_UNREADABLE'),
         ),
       );
       verifyNever(
@@ -539,7 +589,9 @@ void main() {
       await expectLater(
         () => repository.sendRequest(config),
         throwsA(
-          isA<NetworkFailure>().having((f) => f.statusCode, 'statusCode', 0),
+          isA<NetworkFailure>()
+              .having((f) => f.statusCode, 'statusCode', 0)
+              .having((f) => f.message, 'message', 'GRAPHQL_VARIABLES_INVALID'),
         ),
       );
       verifyNever(

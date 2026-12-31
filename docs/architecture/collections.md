@@ -45,7 +45,30 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 
 ## Git-friendly workspace mirror
 
-`collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive stays the source of truth during a session: opening a workspace imports disk → Hive once (`read`), then every mutation debounces a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
+`collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive holds the live tree during a session. An unpaused workspace imports disk → Hive once (`read`). Later edits debounce a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
+
+## Save failures and workspace recovery
+
+`CollectionsState.saveFailed` drives the shell's `SaveFailureNotice`. An
+unread local box blocks writes and boot import. Retry reads it again, merges
+edits made during startup, and saves the current tree. A library-only read
+failure leaves the healthy tree visible. Retry reads only the library so
+it cannot resurrect a node deleted while the library was unavailable.
+
+`WorkspaceSyncService.issue` carries a reason without a path, error text or
+request data. Retry uses the current tree and checks the connected folder,
+reload block, suspension and credential rules. Changing the folder
+invalidates late completions from the previous connection.
+
+`WorkspaceSyncListener` records a failed mirror in the local collection
+library. Successful writes clear that flag. On restart, a pending pause
+keeps both versions intact and retains the folder in Settings. Edits during
+boot import or a branch reload also pause sync instead of replacing the
+newer local tree. The notice and Settings use the same **RELOAD FROM DISK**
+confirmation. Cancel keeps the pause. To preserve the local version
+separately, choose a different empty folder before importing. An accepted
+reload replaces the local tree, preserving app-only data on matching nodes,
+then resumes sync after the local save succeeds.
 
 ## Folder defaults
 

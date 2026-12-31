@@ -67,6 +67,9 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     this._journal,
   }) : super(const TabsState()) {
     on<LoadTabs>(_onLoadTabs);
+    on<_SaveStatusChanged>((event, emit) {
+      emit(state.copyWith(saveFailed: event.failed));
+    });
     on<AddTab>(_onAddTab);
     on<ToggleTabPin>(_onTogglePin);
     on<ActivateTab>(_onActivateTab);
@@ -101,7 +104,13 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   final RequestManager _requests = RequestManager();
 
   static const Uuid _uuid = Uuid();
-  late final TabWrites _writes = TabWrites(_repository, () => state);
+  late final TabWrites _writes = TabWrites(
+    _repository,
+    () => state,
+    onFailureChanged: (failed) {
+      if (!isClosed) add(_SaveStatusChanged(failed));
+    },
+  );
 
   /// LIFO stack of recently closed tabs (A2 reopen). In-memory ONLY — lost on
   /// quit by design (session restore already preserves open tabs across
@@ -121,9 +130,19 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   /// about to exit (or its window hides): `close()` — the only other flush of
   /// the 10 s debounce — never runs on process exit, so quitting inside the
   /// debounce window silently lost the last edits and responses.
-  // Persistence flush, not a state-mutation entry point (emits nothing).
+  /// A failed initial read needs a reload before writes can safely resume.
+  // The lifecycle API must return a Future so the caller can delay exit.
   // ignore: avoid_public_bloc_methods
-  Future<void> flushPendingSaves() => _writes.flush();
+  Future<void> flushPendingSaves() async {
+    if (state.isLoading || state.panels.isEmpty && state.saveFailed) {
+      final ready = stream.firstWhere((next) => !next.isLoading);
+      if (!state.isLoading) add(const LoadTabs());
+      if ((await ready).panels.isEmpty) {
+        throw const PersistenceFailure('Could not open the request workspace.');
+      }
+    }
+    await _writes.flush();
+  }
 
   PanelEntity get _activePanel =>
       state.panels.byId(state.activePanelId) ?? state.panels.first;
@@ -136,6 +155,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   }
 
   Future<void> _onLoadTabs(LoadTabs event, Emitter<TabsState> emit) async {
+    if (state.isLoading) return;
     emit(state.copyWith(isLoading: true));
     try {
       var panels = await _repository.getPanels();
@@ -159,9 +179,13 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
           ],
           activeTabId: tabId,
         );
-        emit(state.withPanels([seed], panelId, isLoading: false));
+        emit(
+          state
+              .copyWith(saveFailed: false)
+              .withPanels([seed], panelId, isLoading: false),
+        );
         await _writes.putTab(seed.tabs.first);
-        await _writes.putPanel(seed);
+        await _writes.putLivePanel(seed);
         await _writes.saveMeta();
         return;
       }
@@ -188,19 +212,23 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
           (storedActive != null && panels.byId(storedActive) != null)
           ? storedActive
           : panels.first.id;
-      emit(state.withPanels(panels, activeId, isLoading: false));
+      emit(
+        state
+            .copyWith(saveFailed: false)
+            .withPanels(panels, activeId, isLoading: false),
+      );
 
       // If meta was absent, we just migrated from the legacy layout — persist
       // the assembled panels so the next launch reads from the panels box.
       if (storedActive == null) {
         for (final p in panels) {
-          await _writes.putPanel(p);
+          await _writes.putLivePanel(p);
         }
         await _writes.saveMeta();
       }
-    } on PersistenceFailure catch (f) {
-      log('LoadTabs failed: ${f.message}', name: 'TabsBloc');
-      emit(state.copyWith(isLoading: false));
+    } on PersistenceFailure {
+      log('Workspace read failed', name: 'TabsBloc');
+      emit(state.copyWith(isLoading: false, saveFailed: true));
     }
   }
 
@@ -247,14 +275,30 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   Future<void> _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) async {
     final current = state.findTab(event.tab.tabId);
     if (current == null) return;
-    if (current.config != event.tab.config) _capture(current, editing: true);
-    // A delayed editor event must not undo structural changes.
-    final edited = event.tab.copyWith(
+    final changed = current.config != event.tab.config;
+    if (changed) _capture(current, editing: true);
+    // A run owns its result even after completion. A field can echo an
+    // unchanged config (e.g. typing a value before its key) using the very
+    // same execution ID. That stale snapshot must never restart a finished
+    // send, undo a cancel or move the response timeline.
+    final preserveLiveResult =
+        changed ||
+        current.collectionName != event.tab.collectionName ||
+        current.collectionNodeId != event.tab.collectionNodeId ||
+        current.executionId != null ||
+        event.tab.executionId != null ||
+        current.viewedHistoryEntryId != event.tab.viewedHistoryEntryId;
+    final edited = (preserveLiveResult ? current : event.tab).copyWith(
+      config: event.tab.config,
+      collectionNodeId: event.tab.collectionNodeId,
+      collectionName: event.tab.collectionName,
+      requestRevision: current.requestRevision,
       isPinned: current.isPinned,
       playground: event.tab.collectionNodeId == null
           ? current.playground
           : null,
     );
+    if (current == edited) return;
     emit(state.withTab(edited));
     if (current.playground != null && edited.playground == null) {
       // Save as new promotes a transient editor into its owning panel.
@@ -315,17 +359,22 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     Emitter<TabsState> emit,
   ) {
     final tab = state.findTab(event.tabId);
-    if (tab == null) return;
+    if (tab == null || tab.isSending) return;
     final entry = tab.responseHistory.firstWhereOrNull(
       (e) => e.id == event.entryId,
     );
     if (entry == null) return;
     emit(
       state.withTab(
-        tab.copyWith(response: entry.response, viewedHistoryEntryId: entry.id),
+        tab.copyWith(
+          response: entry.response,
+          responseOrigin: entry.origin,
+          viewedHistoryEntryId: entry.id == tab.responseHistory.first.id
+              ? null
+              : entry.id,
+        ),
       ),
     );
-    _writes.schedule(event.tabId);
   }
 
   /// Resolve [tabId] against the latest state and emit a new state with the
@@ -341,6 +390,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   }
 
   void _onCancelRequest(CancelRequest event, Emitter<TabsState> emit) {
+    if (state.findTab(event.tabId)?.isSending != true) return;
     _requests.cancel(event.tabId);
     _applyToTab(
       emit,
@@ -371,4 +421,11 @@ extension RecentTabs on TabsBloc {
       ...byId.values,
     ];
   }
+}
+
+class _SaveStatusChanged extends TabsEvent {
+  const new(this.failed);
+  final bool failed;
+  @override
+  List<Object?> get props => [failed];
 }

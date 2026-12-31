@@ -17,9 +17,11 @@ class CollectionsState extends Equatable {
     this.collections = const [],
     this.library = const CollectionLibrary(),
     this.isLoading = false,
+    this.saveFailed = false,
   });
   final List<CollectionNodeEntity> collections;
   final bool isLoading;
+  final bool saveFailed;
   final CollectionLibrary library;
 
   /// Flat index of every node id → its request config, built lazily and
@@ -47,17 +49,19 @@ class CollectionsState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [collections, isLoading, library];
+  List<Object?> get props => [collections, isLoading, library, saveFailed];
 
   CollectionsState copyWith({
     List<CollectionNodeEntity>? collections,
     bool? isLoading,
+    bool? saveFailed,
     CollectionLibrary? library,
   }) {
     return CollectionsState(
       collections: collections ?? this.collections,
       library: library ?? this.library,
       isLoading: isLoading ?? this.isLoading,
+      saveFailed: saveFailed ?? this.saveFailed,
     );
   }
 }
