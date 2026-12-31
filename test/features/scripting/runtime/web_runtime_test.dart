@@ -75,7 +75,12 @@ void main() {
       addTearDown(runtime.close);
       final result = await runtime.execute(
         input(
-          'const a = []; while(true) a.push(new Array(8192).fill("payload"));',
+          // Keep the guest allocations alive and grow them geometrically.
+          // Filling millions of individual array entries can hit the CPU
+          // deadline before the heap limit on shared browser runners.
+          'const retained = []; '
+          'for (let size = 65536; size <= 4194304; size *= 2) '
+          'retained.push(new ArrayBuffer(size));',
         ),
         cancellation: ScriptCancellation(),
         limits: const ScriptLimits(
