@@ -3,10 +3,13 @@
 // response + time-travel history) into the original panel at the clamped
 // original position — falling back to the active panel when the original
 // panel is gone — and activates it. Harness mirrors tabs_bloc_panels_test.
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
@@ -154,6 +157,48 @@ void main() {
         bloc.add(const ReopenClosedTab());
         await Future<void>.delayed(Duration.zero);
         expect(bloc.state.tabs, hasLength(1));
+      },
+    );
+
+    test(
+      'reopening a pending repeat keeps the result and marks it cancelled',
+      () async {
+        final original = tabWithResponse('t');
+        final bloc = await buildSeededBloc([
+          panel('p', [original]),
+        ]);
+        addTearDown(bloc.close);
+        final pending = Completer<HttpResponseEntity>();
+        when(
+          () => sendRequestUseCase(
+            config: any(named: 'config'),
+            envVars: any(named: 'envVars'),
+            cancelHandle: any(named: 'cancelHandle'),
+          ),
+        ).thenAnswer((_) => pending.future);
+        bloc.add(const SendRequest(tabId: 't'));
+        await pumpEventQueue();
+        expect(bloc.state.activeTab!.isSending, isTrue);
+        bloc.add(const RemoveTab('t'));
+        await pumpEventQueue();
+        expect(bloc.state.tabs, isEmpty);
+        bloc.add(const ReopenClosedTab());
+        await pumpEventQueue();
+        pending.complete(
+          const HttpResponseEntity(
+            statusCode: 202,
+            body: 'late',
+            durationMs: 2,
+            headers: {},
+          ),
+        );
+        await pumpEventQueue();
+        final reopened = bloc.state.activeTab!;
+        expect(reopened.response, original.response);
+        expect(reopened.responseHistory, original.responseHistory);
+        expect(reopened.isSending, isFalse);
+        expect(reopened.scriptExecutionPhase, ScriptExecutionPhase.idle);
+        expect(reopened.scriptExecutionResult?.cancelled, isTrue);
       },
     );
 

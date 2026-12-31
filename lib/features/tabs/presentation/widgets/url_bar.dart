@@ -26,20 +26,35 @@ import 'package:getman/features/tabs/presentation/widgets/url_field.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_overflow_menu.dart';
 import 'package:getman/l10n/l10n.dart';
 
-class UrlBar extends StatelessWidget {
+class UrlBar extends StatefulWidget {
   const new({required this.tabId, required this.onSave, super.key});
   final String tabId;
   final VoidCallback onSave;
+
+  @override
+  State<UrlBar> createState() => _UrlBarState();
+}
+
+class _UrlBarState extends State<UrlBar> {
+  // The field crosses Row and Column parents at the phone breakpoint.
+  // Retain its focus, undo history and connection to the platform IME.
+  GlobalKey _field = GlobalKey();
+
+  @override
+  void didUpdateWidget(UrlBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabId != widget.tabId) _field = GlobalKey();
+  }
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final toolbar = LayoutBuilder(
       builder: (context, constraints) => _Toolbar(
-        tabId: tabId,
-        onSave: onSave,
+        tabId: widget.tabId,
+        onSave: widget.onSave,
         isNarrow: constraints.maxWidth < layout.urlOverflowWidth,
-        field: UrlField(key: ValueKey(tabId), tabId: tabId),
+        field: UrlField(key: _field, tabId: widget.tabId),
       ),
     );
     final frame = context.appDecoration.navigationSurface;

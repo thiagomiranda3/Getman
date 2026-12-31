@@ -273,7 +273,31 @@ void main() {
     expect(find.byType(AurisTerminal), findsOneWidget);
   });
 
-  testWidgets('dataRow → AurisDataRow', (tester) async {
+  testWidgets('a shallow log prioritizes messages over the frame', (
+    tester,
+  ) async {
+    await _pumpSlot(
+      tester,
+      dark,
+      (context) => Align(
+        child: SizedBox(
+          height: 64,
+          child: context.appComponents.logView(
+            context,
+            lines: const [
+              AppLogLine(text: 'ping', kind: AppLogLineKind.incoming),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('ping').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('dataRow keeps the HUD typefaces on selectable text', (
+    tester,
+  ) async {
     await _pumpSlot(
       tester,
       dark,
@@ -284,7 +308,11 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byType(AurisDataRow), findsOneWidget);
+    final texts = tester.widgetList<SelectableText>(
+      find.byType(SelectableText),
+    );
+    expect(texts.first.style?.fontFamily, AurisTokens.fontBody);
+    expect(texts.last.style?.fontFamily, AurisTokens.fontMono);
   });
 
   testWidgets('select → AurisSelect', (tester) async {

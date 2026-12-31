@@ -10,6 +10,7 @@
 // ThemeDescriptor entry here and an id constant in theme_ids.dart — read
 // docs/THEME_AUTHORING.md first, since a theme is motion + components, not
 // just colors.
+import 'package:getman/core/theme/extensions/app_layout.dart';
 import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/themes/auris/auris_theme.dart';
@@ -206,7 +207,7 @@ TextButtonThemeData _readableTextButtons(ThemeData theme) {
   final scheme = theme.colorScheme;
   final background = theme.dialogTheme.backgroundColor ?? scheme.surface;
   final surface = Color.alphaBlend(background, scheme.surface);
-  final color = _readableInk(accent, surface, scheme.onSurface);
+  final color = AppPalette.readableInk(accent, surface, scheme.onSurface);
   if (color == accent) return buttons;
   return TextButtonThemeData(
     style: style.copyWith(
@@ -231,9 +232,16 @@ ThemeData _readableText(ThemeData theme) {
   final input = Color.alphaBlend(field.fillColor ?? surface, surface);
   final code = Color.alphaBlend(palette.codeBackground, surface);
   final hint = field.hintStyle;
+  final focus = field.focusedBorder;
+  final selection = theme.textSelectionTheme;
+  final tiles = theme.listTileTheme;
+  final tile = Color.alphaBlend(
+    tiles.selectedTileColor ?? Colors.transparent,
+    surface,
+  );
   final label = field.labelStyle;
   Color ink(Color color, Color background) =>
-      _readableInk(color, background, scheme.onSurface);
+      AppPalette.readableInk(color, background, scheme.onSurface);
   final error = ink(scheme.error, surface);
   final adjusted = palette.copyWith(
     statusTextColors: (
@@ -258,7 +266,24 @@ ThemeData _readableText(ThemeData theme) {
       onError: palette.onColor(error),
       onSurfaceVariant: ink(scheme.onSurfaceVariant, surface),
     ),
+    listTileTheme: tiles.copyWith(
+      selectedColor: ink(tiles.selectedColor ?? scheme.primary, tile),
+    ),
+    switchTheme: _readableSwitches(theme, surface),
+    checkboxTheme: _readableChecks(theme, surface),
+    textSelectionTheme: selection.copyWith(
+      cursorColor: _controlInk(
+        selection.cursorColor ?? scheme.primary,
+        input,
+        scheme.onSurface,
+      ),
+    ),
     inputDecorationTheme: field.copyWith(
+      focusedBorder: focus?.copyWith(
+        borderSide: focus.borderSide.copyWith(
+          color: _controlInk(focus.borderSide.color, input, scheme.onSurface),
+        ),
+      ),
       hintStyle: hint?.color == null
           ? hint
           : hint!.copyWith(color: ink(hint.color!, input)),
@@ -274,12 +299,89 @@ ThemeData _readableText(ThemeData theme) {
   );
 }
 
-Color _readableInk(Color accent, Color surface, Color fallback) {
-  final base = surface.computeLuminance() + .05;
-  for (var step = 0; step <= 10; step++) {
-    final color = Color.lerp(accent, fallback, step / 10)!;
-    final ink = Color.alphaBlend(color, surface).computeLuminance() + .05;
-    if (ink / base >= 4.5 || base / ink >= 4.5) return color;
-  }
-  return fallback;
+// Keep control silhouettes and accent fills. Correct only the edges or
+// thumb that would blend into the fill. Resolve colors once per cached theme.
+SwitchThemeData _readableSwitches(ThemeData theme, Color panel) {
+  final toggle = theme.switchTheme;
+  final colors = theme.colorScheme;
+  const on = {WidgetState.selected};
+  final track = Color.alphaBlend(
+    toggle.trackColor?.resolve(on) ?? colors.primary,
+    panel,
+  );
+  final resting = Color.alphaBlend(
+    toggle.trackColor?.resolve({}) ?? colors.surfaceContainerHighest,
+    panel,
+  );
+  final active = _controlInk(
+    toggle.thumbColor?.resolve(on) ?? colors.onPrimary,
+    track,
+    theme.extension<AppPalette>()!.onColor(track),
+  );
+  final inactive = _controlInk(
+    toggle.thumbColor?.resolve({}) ?? colors.outline,
+    resting,
+    colors.onSurface,
+  );
+  final edge = _controlInk(
+    toggle.trackOutlineColor?.resolve({}) ?? colors.outline,
+    panel,
+    colors.onSurface,
+  );
+  final activeEdge = _controlInk(track, panel, colors.onSurface);
+
+  return toggle.copyWith(
+    thumbColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return toggle.thumbColor?.resolve(states);
+      }
+      return states.contains(WidgetState.selected) ? active : inactive;
+    }),
+    trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return toggle.trackOutlineColor?.resolve(states);
+      }
+      if (!states.contains(WidgetState.selected)) return edge;
+      return activeEdge == track
+          ? toggle.trackOutlineColor?.resolve(states)
+          : activeEdge;
+    }),
+  );
 }
+
+CheckboxThemeData _readableChecks(ThemeData theme, Color panel) {
+  final checks = theme.checkboxTheme;
+  final colors = theme.colorScheme;
+  final fill =
+      checks.fillColor?.resolve({WidgetState.selected}) ?? colors.primary;
+  final active = _controlInk(fill, panel, colors.onSurface);
+  final side = checks.side;
+  final idle = side is WidgetStateBorderSide ? side.resolve({}) : side;
+  final edge = idle?.copyWith(
+    color: _controlInk(idle.color, panel, colors.onSurface),
+  );
+  if (active == fill && idle == edge) return checks;
+  // Flutter's CheckboxThemeData.lerp resolves the default state after its
+  // null check. Provide Material's idle outline even on themes without one.
+  final width = theme.extension<AppLayout>()!.borderThin;
+  final unselected =
+      edge ??
+      BorderSide(
+        color: _controlInk(colors.onSurfaceVariant, panel, colors.onSurface),
+        width: width,
+      );
+  final outline = BorderSide(color: active, width: width);
+  return checks.copyWith(
+    side: WidgetStateBorderSide.resolveWith((states) {
+      if (states.contains(WidgetState.disabled) ||
+          states.contains(WidgetState.error)) {
+        return side is WidgetStateBorderSide ? side.resolve(states) : null;
+      }
+      if (!states.contains(WidgetState.selected)) return unselected;
+      return active == fill ? null : outline;
+    }),
+  );
+}
+
+Color _controlInk(Color color, Color fill, Color fallback) =>
+    AppPalette.readableInk(color, fill, fallback, minimum: 3);

@@ -789,6 +789,8 @@
   "pasteRequest": "Replace this request with the pasted cURL?",
   "pasteUrl": "Replace the request URL?",
   "pasteUnknown": "Copy a URL, cURL, JSON, headers, query, Bearer token, .env or OpenAPI spec.",
+  "resizeSidebar": "Resize sidebar",
+  "resizeRequestPane": "Resize request pane",
   "resizeSplit": "Drag to resize · Double-click for equal widths",
   "developerToolbox": "Developer Toolbox",
   "toolJwt": "JWT decoder",

@@ -11,6 +11,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/ui/widgets/shortcut_reference_table.dart';
+import 'package:getman/core/ui/widgets/workspace_surface.dart';
 import 'package:getman/features/scripting/presentation/widgets/script_console_view.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -131,8 +132,7 @@ class _ResponseContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final response = tab.response;
-    return context.appComponents.surface(
-      context,
+    return WorkspaceSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -18,7 +18,6 @@ class RequestRows<T extends Object> extends StatefulWidget {
     required this.decode,
     required this.encode,
     required this.equals,
-    required this.rowEnabled,
     required this.onToggleEnabled,
     required this.onChanged,
     required this.onReorder,
@@ -26,16 +25,22 @@ class RequestRows<T extends Object> extends StatefulWidget {
     required this.bulkRows,
     required this.onBulk,
     required this.header,
+    this.rowEnabled,
+    this.disabledKeys,
     this.footer,
     super.key,
-  });
+  }) : assert(
+         (rowEnabled == null) != (disabledKeys == null),
+         'Provide exactly one way to determine whether a row is enabled.',
+       );
   final Widget? footer;
   final String tabId;
   final T items;
   final List<(String, String)> Function(T) decode;
   final T Function(List<(String, String)>) encode;
   final bool Function(T, T) equals;
-  final bool Function(int) rowEnabled;
+  final bool Function(int)? rowEnabled;
+  final Set<String>? disabledKeys;
   final void Function(int, String, {required bool enabled}) onToggleEnabled;
   final ValueChanged<T> onChanged;
   final void Function(int, int) onReorder;
@@ -91,6 +96,7 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
                   encode: widget.encode,
                   equals: widget.equals,
                   rowEnabled: widget.rowEnabled,
+                  disabledKeys: widget.disabledKeys,
                   onToggleEnabled: (index, key, _, enabled) =>
                       widget.onToggleEnabled(index, key, enabled: enabled),
                   onChanged: widget.onChanged,

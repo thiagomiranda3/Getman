@@ -2,9 +2,9 @@
 // beside ResponseSection on wide layouts. The strip's selection is
 // workspace-global (RequestSectionIndex), two-way synced per instance.
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
+import 'package:getman/core/ui/widgets/workspace_surface.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_tab_view.dart';
@@ -107,8 +107,7 @@ class _RequestConfigSectionState extends State<RequestConfigSection>
           tabIds: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
         ),
         Expanded(
-          child: context.appComponents.surface(
-            context,
+          child: WorkspaceSurface(
             child: TabBarView(
               controller: _tabController,
               children: [

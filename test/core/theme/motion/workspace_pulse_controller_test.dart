@@ -1,7 +1,34 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 
 void main() {
+  test('fully idle has no timer until another interaction', () {
+    fakeAsync((clock) {
+      final pulse = WorkspacePulseController();
+      var ticks = 0;
+      void listener() => ticks++;
+      pulse.addListener(listener);
+      clock.elapse(const Duration(seconds: 30));
+      expect(pulse.idleFactor, 1);
+      expect(ticks, 30);
+      expect(clock.periodicTimerCount, 0);
+      pulse
+        ..removeListener(listener)
+        ..addListener(listener);
+      expect(clock.periodicTimerCount, 0);
+      pulse.touch();
+      expect(clock.periodicTimerCount, 1);
+      clock.elapse(const Duration(seconds: 1));
+      expect(pulse.idleFactor, greaterThan(0));
+      pulse.removeListener(listener);
+      expect(clock.periodicTimerCount, 0);
+      pulse.touch();
+      expect(clock.periodicTimerCount, 0);
+      pulse.dispose();
+    });
+  });
+
   test('starts with zero idle', () {
     final c = WorkspacePulseController();
     expect(c.idleFactor, 0);

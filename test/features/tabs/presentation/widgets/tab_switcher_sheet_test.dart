@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -127,6 +131,32 @@ void main() {
   });
 
   group('panel row — chips', () {
+    testWidgets('keyboard reaches the label first and Enter never renames it', (
+      tester,
+    ) async {
+      await _pumpModal(tester, bloc);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+      }
+      verify(() => bloc.add(const SetActivePanel('p1'))).called(2);
+      expect(find.byKey(const ValueKey('name_prompt_field')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('name_prompt_field'));
+      expect(field, findsOneWidget);
+      await tester.enterText(field, 'Uncommitted name');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      verifyNever(() => bloc.add(const RenamePanel('p1', 'Uncommitted name')));
+      expect(find.byType(TabSwitcherSheet), findsOneWidget);
+    });
+
     testWidgets('closing another panel confirms without activating it', (
       tester,
     ) async {
@@ -253,6 +283,35 @@ void main() {
       );
     });
 
+    testWidgets('a vertical wheel reaches the hidden compact panel chips', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(320, 680));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final panels = [
+        for (var i = 0; i < 6; i++) _panel('p$i', 'Workspace $i', ['t$i']),
+      ];
+      await _pumpSheet(
+        tester,
+        bloc,
+        state: TabsState(
+          panels: panels,
+          activePanelId: 'p0',
+          tabs: panels.first.tabs,
+        ),
+      );
+      final label = find.text('Workspace 0');
+      final scroll = Scrollable.of(tester.element(label)).position;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(label),
+          scrollDelta: const Offset(0, 40),
+        ),
+      );
+      await tester.pump();
+      expect(scroll.pixels, 40);
+    });
+
     testWidgets('a visible second panel keeps the first label in reach', (
       tester,
     ) async {
@@ -293,12 +352,92 @@ void main() {
     ) async {
       await _pumpSheet(tester, bloc);
 
-      // Tap the panel name text inside the chip.
-      // Use a 500 ms pump to let the double-tap window expire before verify.
       await tester.tap(find.text('Work'));
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
 
       verify(() => bloc.add(const SetActivePanel('p2'))).called(1);
+    });
+
+    testWidgets('the center selects even a one-character panel name', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(320, 680));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final panel = _panel('short', 'X', ['t1']);
+      await _pumpSheet(
+        tester,
+        bloc,
+        state: TabsState(
+          panels: [
+            panel,
+            _panel('other', 'B', ['t2']),
+          ],
+          activePanelId: 'other',
+        ),
+      );
+      final chip = find.byKey(const ValueKey('panel_chip_short'));
+      final middle = tester.getCenter(chip);
+      await tester.tapAt(middle);
+      await tester.pump();
+      verify(() => bloc.add(const SetActivePanel('short'))).called(1);
+      expect(find.text('RENAME PANEL'), findsNothing);
+      await tester.pump(kDoubleTapTimeout);
+      await tester.tap(
+        find.descendant(of: chip, matching: find.byIcon(Icons.edit)),
+      );
+      await tester.pump();
+      expect(find.text('RENAME PANEL'), findsOneWidget);
+      verifyNever(() => bloc.add(any()));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+      'double tap across activation opens rename for the same panel',
+      (tester) async {
+        final events = StreamController<TabsState>.broadcast();
+        addTearDown(events.close);
+        final state = _twoPanelState();
+        whenListen(bloc, events.stream, initialState: state);
+        await _pumpSheet(tester, bloc, state: state);
+        final point = tester.getCenter(find.text('Work'));
+        await tester.tapAt(point);
+        await tester.pump();
+        verify(() => bloc.add(const SetActivePanel('p2'))).called(1);
+        events.add(
+          state.copyWith(activePanelId: 'p2', tabs: state.panels.last.tabs),
+        );
+        await tester.pump();
+        await tester.pump(kDoubleTapMinTime);
+        expect(tester.getCenter(find.text('Work')), point);
+        await tester.tapAt(point);
+        await tester.pump();
+        expect(find.text('RENAME PANEL'), findsOneWidget);
+        verifyNever(() => bloc.add(any()));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('RENAME PANEL'), findsNothing);
+        verifyNever(() => bloc.add(any()));
+      },
+    );
+
+    testWidgets('quick taps on different chips only change selection', (
+      tester,
+    ) async {
+      await _pumpSheet(tester, bloc);
+      await tester.tap(find.text('Work'));
+      await tester.tap(find.text('Panel 1'));
+      await tester.pump();
+      verifyInOrder([
+        () => bloc.add(const SetActivePanel('p2')),
+        () => bloc.add(const SetActivePanel('p1')),
+      ]);
+      expect(find.text('RENAME PANEL'), findsNothing);
+      await tester.pump(kDoubleTapTimeout);
+      await tester.tap(find.text('Panel 1'));
+      await tester.pump();
+      expect(find.text('RENAME PANEL'), findsNothing);
+      await tester.pump(kDoubleTapTimeout);
     });
 
     testWidgets('tapping + New panel chip dispatches AddPanel', (tester) async {

@@ -9,9 +9,9 @@
 
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
-import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:shimmer/shimmer.dart';
 
@@ -266,45 +266,31 @@ class _LogLineRow extends StatelessWidget {
     final layout = context.appLayout;
     final palette = context.appPalette;
 
-    final (icon, label, color) = switch (line.kind) {
+    final (icon, color) = switch (line.kind) {
       AppLogLineKind.outgoing => (
         Icons.arrow_upward,
-        'OUT',
         theme.colorScheme.secondary,
       ),
       AppLogLineKind.incoming => (
         Icons.arrow_downward,
-        'IN',
         theme.colorScheme.onSurface,
       ),
-      AppLogLineKind.open => (
-        Icons.link,
-        context.l10n.logOpen,
-        palette.statusSuccess,
-      ),
-      AppLogLineKind.close => (
-        Icons.link_off,
-        context.l10n.logClose,
-        theme.colorScheme.onSurface,
-      ),
-      AppLogLineKind.error => (
-        Icons.error_outline,
-        context.l10n.logError,
-        palette.statusError,
-      ),
+      AppLogLineKind.open => (Icons.link, palette.statusInk.success),
+      AppLogLineKind.close => (Icons.link_off, theme.colorScheme.onSurface),
+      AppLogLineKind.error => (Icons.error_outline, palette.statusInk.error),
     };
 
     return Padding(
       padding: EdgeInsets.only(bottom: layout.tabSpacing),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: layout.tabSpacing,
         children: [
           Icon(icon, size: layout.smallIconSize, color: color),
-          const SizedBox(width: 8),
           SizedBox(
-            width: 44,
+            width: layout.logLabelWidth(MediaQuery.textScalerOf(context)),
             child: Text(
-              label,
+              logKindLabel(context, line.kind),
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 fontWeight: context.appTypography.displayWeight,
@@ -312,16 +298,7 @@ class _LogLineRow extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(
-            child: SelectableText(
-              line.text,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
-          ),
+          Expanded(child: LogPayload(line.text)),
         ],
       ),
     );
@@ -329,9 +306,7 @@ class _LogLineRow extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// dataRow  — mirrors response header/cookie row (ListTile pattern); name and
-// value are SelectableText and the row carries the HoverCopyRow copy
-// affordance (C3) — every theme override wraps in the same atom.
+// dataRow — elevated names and selectable, aligned monospace values.
 // ---------------------------------------------------------------------------
 
 Widget _defaultDataRow(
@@ -340,59 +315,19 @@ Widget _defaultDataRow(
   required String value,
   bool highlight = false,
 }) {
-  return _DefaultDataRow(label: label, value: value, highlight: highlight);
-}
-
-class _DefaultDataRow extends StatelessWidget {
-  const new({
-    required this.label,
-    required this.value,
-    required this.highlight,
-  });
-  final String label;
-  final String value;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    // A transparency Material gives the row its own ink/background surface.
-    // The views render these rows inside a themed panel (a colored DecoratedBox
-    // via panelBox); Flutter 3.44 asserts when a ListTile's nearest background
-    // ancestor is that colored box rather than a Material. Transparency paints
-    // nothing, so the panel behind it still shows through.
-    return HoverCopyRow(
-      value: value,
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListTile(
-          dense: true,
-          title: SelectableText(
-            label,
-            style: TextStyle(
-              fontWeight: context.appTypography.titleWeight,
-              fontSize: layout.fontSizeNormal,
-              // Both highlight states use primaryColor — the views always show
-              // the key in primaryColor regardless of highlight state.
-              color: theme.primaryColor,
-            ),
-          ),
-          subtitle: SelectableText(
-            value,
-            contextMenuBuilder: toolboxTextMenu,
-            style: TextStyle(
-              fontSize: layout.fontSizeNormal,
-              fontWeight: highlight ? context.appTypography.titleWeight : null,
-              color: highlight
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface,
-            ),
-          ),
-        ),
+  final colors = Theme.of(context).colorScheme;
+  return ResponseDataRow(
+    value: value,
+    highlight: highlight,
+    label: SelectableText(
+      label,
+      style: TextStyle(
+        fontWeight: context.appTypography.titleWeight,
+        fontSize: context.appLayout.fontSizeNormal,
+        color: colors.primary,
       ),
-    );
-  }
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -476,18 +411,20 @@ class _DefaultPendingIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
-    final still = reduceEffects || MediaQuery.disableAnimationsOf(context);
     return Semantics(
       key: const ValueKey('response_pending_indicator'),
       label: label ?? context.l10n.loadingResponse,
       child: ExcludeSemantics(
-        child: still
-            ? _PendingLines(ink.withValues(alpha: .1))
-            : Shimmer.fromColors(
-                baseColor: ink.withValues(alpha: .08),
-                highlightColor: ink.withValues(alpha: .16),
-                child: _PendingLines(ink),
-              ),
+        child: PendingMotion(
+          animate: !reduceEffects,
+          builder: (active) => active
+              ? Shimmer.fromColors(
+                  baseColor: ink.withValues(alpha: .08),
+                  highlightColor: ink.withValues(alpha: .16),
+                  child: _PendingLines(ink),
+                )
+              : _PendingLines(ink.withValues(alpha: .1)),
+        ),
       ),
     );
   }
@@ -583,12 +520,14 @@ class _DefaultStatusBanner extends StatelessWidget {
         children: [
           Icon(icon, color: on, size: layout.smallIconSize),
           const SizedBox(width: 6),
-          Text(
-            message,
-            style: TextStyle(
-              color: on,
-              fontWeight: context.appTypography.displayWeight,
-              fontSize: layout.fontSizeNormal,
+          Flexible(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: on,
+                fontWeight: context.appTypography.displayWeight,
+                fontSize: layout.fontSizeNormal,
+              ),
             ),
           ),
         ],

@@ -405,7 +405,12 @@ void main() {
         // row controllers ahead of the (no-op) host round-trip. Rendered
         // key order must still match canonical display order: a, z, b.
         String keyTextAt(int index) => tester
-            .widget<TextField>(find.byKey(ValueKey('param_key_$index')))
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(ValueKey('param_key_$index')),
+                matching: find.byType(TextField),
+              ),
+            )
             .controller!
             .text;
         expect(keyTextAt(0), 'a');
@@ -431,7 +436,12 @@ void main() {
       expect(bloc.state.tabs.byId('tp')!.config, tab.config);
       expect(
         tester
-            .widget<TextField>(find.byKey(const ValueKey('param_key_1')))
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('param_key_1')),
+                matching: find.byType(TextField),
+              ),
+            )
             .controller!
             .text,
         'z',
@@ -530,14 +540,24 @@ void main() {
       // — ever being the sole resync signal.
       expect(
         tester
-            .widget<TextField>(find.byKey(const ValueKey('header_key_0')))
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('header_key_0')),
+                matching: find.byType(TextField),
+              ),
+            )
             .controller!
             .text,
         'X-One',
       );
       expect(
         tester
-            .widget<TextField>(find.byKey(const ValueKey('header_key_1')))
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('header_key_1')),
+                matching: find.byType(TextField),
+              ),
+            )
             .controller!
             .text,
         'Accept',
@@ -617,7 +637,12 @@ void main() {
         );
 
         String keyTextAt(int index) => tester
-            .widget<TextField>(find.byKey(ValueKey('header_key_$index')))
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(ValueKey('header_key_$index')),
+                matching: find.byType(TextField),
+              ),
+            )
             .controller!
             .text;
         expect(

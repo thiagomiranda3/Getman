@@ -117,9 +117,12 @@ class _WorkspaceState extends State<_Workspace> {
       ),
       Splitter(
         isVertical: false,
+        semanticLabel: context.l10n.resizeSidebar,
+        onCancel: () => setState(() => _localSideMenuWidth = null),
         onUpdate: (delta) {
           setState(() {
-            _localSideMenuWidth = (currentSideMenuWidth + delta).clamp(
+            final width = _localSideMenuWidth ?? currentSideMenuWidth;
+            _localSideMenuWidth = (width + delta).clamp(
               layout.sidebarMinWidth,
               layout.sidebarMaxWidth,
             );

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:getman/core/theme/themes/shared/scene_art.dart';
 import 'package:getman/core/theme/themes/shared/scene_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 ThemeData pixelQuestTheme(
   Brightness brightness, {
@@ -31,7 +32,12 @@ ThemeData pixelQuestTheme(
     borderRadius: BorderRadius.all(Radius.circular(4)),
   ),
   radius: 0,
-  lettering: const TextStyle(fontFamily: 'QuestGrid'),
+  // QuestGrid lacks Latin accents. Use the bundled monospace face for
+  // these characters so labels keep a steady width on every platform.
+  lettering: TextStyle(
+    fontFamily: 'QuestGrid',
+    fontFamilyFallback: [GoogleFonts.jetBrainsMono().fontFamily!],
+  ),
 );
 
 class _PixelQuest extends SceneArt {

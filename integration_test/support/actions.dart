@@ -2,7 +2,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' show Finder, find;
-import 'package:getman/core/ui/material.dart' show Icons;
+import 'package:getman/core/ui/material.dart' show DropdownMenuItem, Icons;
 import 'package:patrol_finders/patrol_finders.dart';
 
 /// Reusable interactions for driving Getman in E2E flows. These wrap the stable
@@ -283,9 +283,24 @@ Future<void> setTheme(PatrolTester $, String displayName) async {
   await $(const ValueKey('theme_dropdown'))
       .tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);
-  // The theme list is taller than the desktop dropdown.
-  final item = find.text(displayName).last;
-  await $.tester.ensureVisible(item);
+  // Only part of the popup is mounted. Starting on a later theme can
+  // leave even the first row outside the cache. Search from the top of
+  // the popup, not the settings pane behind it.
+  final rows = find.byType(DropdownMenuItem<String>);
+  final item = find.descendant(of: rows, matching: find.text(displayName));
+  final menu = find
+      .ancestor(of: rows.last, matching: find.byType(Scrollable))
+      .first;
+  final position = $.tester.state<ScrollableState>(menu).position;
+  if (item.evaluate().isEmpty) {
+    position.jumpTo(position.minScrollExtent);
+    await $.tester.pump();
+  }
+  await $.tester.scrollUntilVisible(
+    item,
+    position.viewportDimension / 2,
+    scrollable: menu,
+  );
   await $.tester.pump();
   await $(item.hitTestable()).tap(settlePolicy: SettlePolicy.noSettle);
   await pumpFrames($);

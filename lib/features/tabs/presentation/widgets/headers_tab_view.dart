@@ -96,9 +96,7 @@ class HeadersTabView extends StatelessWidget {
           decode: decode,
           encode: encode,
           equals: _orderedHeadersEqual,
-          rowEnabled: (index) =>
-              index >= headerKeys.length ||
-              !disabledKeys.contains(headerKeys[index]),
+          disabledKeys: disabledKeys,
           onToggleEnabled: (index, key, {required enabled}) =>
               edits.toggle(key, enabled: enabled),
           onChanged: edits.emit,
@@ -228,12 +226,11 @@ class _HeaderEdits {
   void toggle(String key, {required bool enabled}) {
     final current = bloc.state.tabs.byId(tabId);
     if (current == null) return;
-    final trimmed = key.trim();
-    if (trimmed.isEmpty || !current.config.headers.containsKey(trimmed)) {
-      return;
-    }
+    // Match enabledHeaders exactly, including whitespace on an unfinished
+    // key. Trimming can accidentally toggle a different row.
+    if (key.isEmpty || !current.config.headers.containsKey(key)) return;
     final next = Set<String>.of(current.config.disabledHeaderKeys);
-    enabled ? next.remove(trimmed) : next.add(trimmed);
+    enabled ? next.remove(key) : next.add(key);
     _write(current, current.config.headers, next);
   }
 

@@ -1,6 +1,9 @@
 // Common typography and animation ownership for themed component slots.
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/extensions/app_components.dart';
+import 'package:getman/core/theme/motion/motion_state.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/l10n/l10n.dart';
 
 String metricText(String value, String? unit, String? delta) =>
     [if (unit != null) '$value $unit' else value, ?delta].join('  ');
@@ -30,6 +33,16 @@ class ToggleLabel extends StatelessWidget {
   }
 }
 
+// Use the log's localized directions as labels for icon-only themes.
+String logKindLabel(BuildContext context, AppLogLineKind kind) =>
+    switch (kind) {
+      AppLogLineKind.outgoing => 'OUT',
+      AppLogLineKind.incoming => 'IN',
+      AppLogLineKind.open => context.l10n.logOpen,
+      AppLogLineKind.close => context.l10n.logClose,
+      AppLogLineKind.error => context.l10n.logError,
+    };
+
 class LogPayload extends StatelessWidget {
   const new(this.text, {super.key});
   final String text;
@@ -44,34 +57,66 @@ class LogPayload extends StatelessWidget {
   );
 }
 
+/// External indicators own their ticker. Pass their animation switch through
+/// the same window and accessibility gates as the custom painters below.
+class PendingMotion extends StatefulWidget {
+  const new({required this.animate, required this.builder, super.key});
+  final bool animate;
+  final Widget Function(bool active) builder;
+
+  @override
+  State<PendingMotion> createState() => _PendingMotionState();
+}
+
+class _PendingMotionState extends MotionState<PendingMotion> {
+  bool _active = false;
+  @override
+  bool get animate => widget.animate;
+  @override
+  void syncMotion() {
+    if (_active != motionActive) setState(() => _active = motionActive);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_active);
+}
+
 /// One ticker per mounted indicator, shared across mode changes. A static
 /// indicator starts without a controller. Themes retain their own painters.
-abstract class PendingIndicatorState<W extends StatefulWidget> extends State<W>
-    with SingleTickerProviderStateMixin {
-  bool get animate;
+abstract class PendingIndicatorState<W extends StatefulWidget>
+    extends MotionState<W> {
   Duration get period;
   AnimationController? _clock;
-  AnimationController? get animation => animate ? _clock : null;
+  AnimationController? get animation => motionEnabled ? _clock : null;
 
-  @override
-  void initState() {
-    super.initState();
-    _sync();
+  /// Dim only the decorative mark. FadeTransition changes the render layer
+  /// without rebuilding the label or the rest of the pending response.
+  Widget pulse({required double minimum, required Widget child}) {
+    final clock = animation;
+    if (clock == null) return child;
+    final fade = Tween<double>(begin: 1, end: minimum);
+    final ease = CurveTween(curve: Curves.easeInOut);
+    return FadeTransition(
+      opacity: clock.drive(
+        TweenSequence<double>([
+          TweenSequenceItem(tween: fade.chain(ease), weight: 1),
+          TweenSequenceItem(tween: ReverseTween(fade).chain(ease), weight: 1),
+        ]),
+      ),
+      child: child,
+    );
   }
 
   @override
-  void didUpdateWidget(W oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  void _sync() {
-    if (!animate) {
-      _clock?.stop();
-      return;
+  void syncMotion() {
+    if (motionEnabled) {
+      _clock ??= AnimationController(vsync: this, duration: period);
     }
-    final clock = _clock ??= AnimationController(vsync: this, duration: period);
-    if (!clock.isAnimating) clock.repeat();
+    if (motionActive) {
+      if (!_clock!.isAnimating) _clock!.repeat();
+    } else {
+      _clock?.stop();
+    }
   }
 
   @override

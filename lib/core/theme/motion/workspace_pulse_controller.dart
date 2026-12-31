@@ -1,9 +1,8 @@
 // WorkspacePulseController: app-wide idle/presence rhythm signal for
 // ambient backgrounds. idleFactor ramps 0 (active) -> 1 (fully idle) via a
 // 1s timer that only runs while something is listening (started in
-// addListener, cancelled when the last listener leaves), so it never wakes
-// the app when no animated ambient is mounted (reduceEffects or a calm
-// theme). touch() resets idle on user interaction.
+// addListener, cancelled when fully idle or the last listener leaves).
+// touch() resets idle on user interaction.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -23,11 +22,10 @@ class WorkspacePulseController extends ChangeNotifier {
   Timer? _timer;
 
   // 0..1 idle ramp; rises one step per tick, resets on touch.
-  double _idle = 0;
+  int _idleTicks = 0;
+  static const _fullIdle = 30;
 
-  static const double _idleStep = 1 / 30; // ~30 ticks (≈30s) to fully idle
-
-  double get idleFactor => _idle;
+  double get idleFactor => _idleTicks / _fullIdle;
 
   /// Whether any listener is currently subscribed. Exposed for tests that need
   /// to verify ambient painters subscribe (and unsubscribe) to the controller.
@@ -36,31 +34,39 @@ class WorkspacePulseController extends ChangeNotifier {
 
   /// User interacted (pointer/click) — clear idle.
   void touch() {
-    if (_idle == 0) return;
-    _idle = 0;
+    if (_idleTicks == 0) return;
+    _idleTicks = 0;
+    _syncTimer();
     notifyListeners();
   }
 
   /// One idle step. Driven by the internal timer; exposed for tests.
   @visibleForTesting
   void tick() {
-    final beforeIdle = _idle;
-    _idle = (_idle + _idleStep).clamp(0.0, 1.0);
-    if (_idle != beforeIdle) notifyListeners();
+    if (_idleTicks >= _fullIdle) return;
+    _idleTicks++;
+    _syncTimer();
+    notifyListeners();
   }
 
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    _timer ??= Timer.periodic(_tickInterval, (_) => tick());
+    _syncTimer();
   }
 
   @override
   void removeListener(VoidCallback listener) {
     super.removeListener(listener);
-    if (!hasListeners) {
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    if (!hasListeners || _idleTicks == _fullIdle) {
       _timer?.cancel();
       _timer = null;
+    } else {
+      _timer ??= Timer.periodic(_tickInterval, (_) => tick());
     }
   }
 

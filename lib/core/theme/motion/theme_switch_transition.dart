@@ -7,6 +7,7 @@
 // AURIS's kit leaves primaryColor at the framework default (near-black in
 // dark mode, stock blue in light), the documented AURIS primaryColor gotcha.
 
+import 'package:getman/core/theme/motion/motion_state.dart';
 import 'package:getman/core/ui/material.dart';
 
 /// Resolves the sweep's accent color for the current theme.
@@ -40,37 +41,40 @@ class ThemeSwitchTransition extends StatefulWidget {
   State<ThemeSwitchTransition> createState() => _ThemeSwitchTransitionState();
 }
 
-class _ThemeSwitchTransitionState extends State<ThemeSwitchTransition>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 450),
-  );
-
-  // Built once per theme change (didChangeDependencies re-fires when Theme
-  // changes), not per frame: the painter reads progress straight from the
-  // controller and repaints via super(repaint:), so no per-frame painter or
-  // Paint allocation (the build-painter-once pattern, see glass_components'
-  // _RipplePainter).
-  late _SweepPainter _painter;
+class _ThemeSwitchTransitionState extends MotionState<ThemeSwitchTransition> {
+  AnimationController? _sweep;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _painter = _SweepPainter(t: _c, color: themeSwitchSweepAccent(context));
+  bool get animate => !widget.reduceEffects;
+
+  @override
+  void syncMotion() {
+    if (!motionActive && (_sweep?.isAnimating ?? false)) _sweep!.reset();
   }
 
   @override
   void didUpdateWidget(ThemeSwitchTransition old) {
     super.didUpdateWidget(old);
-    if (old.themeId != widget.themeId && !widget.reduceEffects) {
-      _c.forward(from: 0);
+    if (old.themeId == widget.themeId || !motionActive) return;
+    final sweep = _sweep ??=
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 300),
+        )..addStatusListener((status) {
+          // Only mount and remove the overlay. Its painter handles every frame.
+          if (!status.isAnimating) setState(() {});
+        });
+    if (sweep.isAnimating) {
+      // Browsing the picker quickly should not chain flashes over the editor.
+      sweep.reset();
+    } else {
+      sweep.forward(from: 0);
     }
   }
 
   @override
   void dispose() {
-    _c.dispose();
+    _sweep?.dispose();
     super.dispose();
   }
 
@@ -79,16 +83,20 @@ class _ThemeSwitchTransitionState extends State<ThemeSwitchTransition>
     return Stack(
       children: [
         widget.child,
-        AnimatedBuilder(
-          animation: _c,
-          builder: (_, child) {
-            if (_c.value == 0 || _c.value == 1) return const SizedBox.shrink();
-            return Positioned.fill(
-              key: const ValueKey('theme_switch_overlay'),
-              child: IgnorePointer(child: CustomPaint(painter: _painter)),
-            );
-          },
-        ),
+        if (_sweep case final sweep? when sweep.isAnimating)
+          Positioned.fill(
+            key: const ValueKey('theme_switch_overlay'),
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _SweepPainter(
+                    t: sweep,
+                    color: themeSwitchSweepAccent(context),
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -111,7 +119,7 @@ class _SweepPainter extends CustomPainter {
     final v = t.value;
     final x =
         Curves.easeInOut.transform(v) * (size.width * 1.6) - size.width * 0.3;
-    final alpha = (v < 0.5 ? v * 2 : (1 - v) * 2).clamp(0.0, 1.0) * 0.85;
+    final alpha = 4 * v * (1 - v) * .14;
     // Zero-alpha edges keep the ACCENT's RGB — not Color(0x00000000)
     // (transparent BLACK), whose fade drags the band through a muddy dark
     // mid-stop (the documented transparent-lerp gotcha).

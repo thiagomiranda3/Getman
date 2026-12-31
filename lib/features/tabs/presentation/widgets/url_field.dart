@@ -40,10 +40,26 @@ void _setControllerPreservingEnd(
   TextEditingController controller,
   String text,
 ) {
-  if (controller.text == text) return;
+  final before = controller.value;
+  if (before.text == text) return;
+  final selection = before.selection;
+  final composing = before.composing;
+  // A query table edit need not move the user's selection in the host
+  // or path. Retain composing text only inside an unchanged prefix.
+  bool unchanged(int end) =>
+      end <= before.text.length &&
+      end <= text.length &&
+      text.startsWith(before.text.substring(0, end));
+  final keep =
+      selection.isValid &&
+      (!selection.isCollapsed || selection.end != before.text.length) &&
+      unchanged(selection.end);
   controller.value = TextEditingValue(
     text: text,
-    selection: TextSelection.collapsed(offset: text.length),
+    selection: keep ? selection : TextSelection.collapsed(offset: text.length),
+    composing: keep && composing.isValid && unchanged(composing.end)
+        ? composing
+        : TextRange.empty,
   );
 }
 
@@ -61,6 +77,7 @@ class _UrlFieldState extends State<UrlField> {
   late final FocusNode _urlFocusNode;
   late final UrlFocusRegistry _focusRegistry;
   late final TabsBloc _tabs;
+  Object? _queuedSubmit;
 
   @override
   void initState() {
@@ -72,7 +89,7 @@ class _UrlFieldState extends State<UrlField> {
       ..onVariableExit = _hoverController.scheduleHide;
     // Register this tab's URL field so the Cmd/Ctrl+L shortcut can focus it.
     _tabs = context.read<TabsBloc>();
-    final tab = _tabs.state.tabs.byId(widget.tabId);
+    final tab = _tabs.state.findTab(widget.tabId);
     if (tab != null) {
       final saved = RequestEditorPositions.of(tab).url;
       if (saved != null &&
@@ -141,7 +158,7 @@ class _UrlFieldState extends State<UrlField> {
 
   @override
   void dispose() {
-    final tab = _tabs.state.tabs.byId(widget.tabId);
+    final tab = _tabs.state.findTab(widget.tabId);
     if (tab != null && tab.config.url == _urlController.text) {
       RequestEditorPositions.of(tab).url = _urlController.selection;
     }
@@ -154,6 +171,15 @@ class _UrlFieldState extends State<UrlField> {
 
   @override
   Widget build(BuildContext context) {
+    // Local input already lives in the controller. Only subscribe to a
+    // mismatch, and let didChangeDependencies apply the latest state once
+    // per frame. Immediate listeners would restore intermediate echoes
+    // over a newer selection or an in-progress IME composition.
+    context.select<TabsBloc, bool>((bloc) {
+      final tab = bloc.state.tabs.byId(widget.tabId);
+      return tab != null && tab.config.url != _urlController.text;
+    });
+
     final layout = context.appLayout;
     final theme = Theme.of(context);
     return MultiBlocListener(
@@ -176,17 +202,6 @@ class _UrlFieldState extends State<UrlField> {
               p.tabs.byId(widget.tabId)?.variableNodeId !=
               n.tabs.byId(widget.tabId)?.variableNodeId,
           listener: (_, _) => _syncVariables(),
-        ),
-        BlocListener<TabsBloc, TabsState>(
-          listenWhen: (p, n) =>
-              p.tabs.byId(widget.tabId)?.config.url !=
-              n.tabs.byId(widget.tabId)?.config.url,
-          listener: (_, state) {
-            final tab = state.tabs.byId(widget.tabId);
-            if (tab != null) {
-              _setControllerPreservingEnd(_urlController, tab.config.url);
-            }
-          },
         ),
       ],
       child: _editor(context, layout, theme),
@@ -268,6 +283,13 @@ class _UrlFieldState extends State<UrlField> {
           enableSuggestions: false,
 
           onChanged: _handleUrlChanged,
+          // The default completion unfocuses the field, including a second
+          // Enter while waiting for a response. Commit the IME range in place.
+          onEditingComplete:
+              _tabs.state.tabs.byId(widget.tabId)?.config.kind ==
+                  RequestKind.http
+              ? _urlController.clearComposing
+              : null,
           // Autocomplete consumes Enter first when accepting a suggestion.
           onSubmitted: (_) => _handleUrlSubmitted(context),
         ),
@@ -278,9 +300,7 @@ class _UrlFieldState extends State<UrlField> {
   /// Enter pressed while the URL field is focused: send the request — same
   /// dispatch as the SEND button. HTTP only (WS/SSE/MCP go through their
   /// connect buttons) and a no-op mid-send (Enter must not cancel like the
-  /// button's CANCEL face would). Re-requests focus because submitting
-  /// unfocuses the field on desktop — repeated Enter re-sends must keep
-  /// working.
+  /// button's CANCEL face would).
   void _handleUrlSubmitted(BuildContext context) {
     final tabsBloc = context.read<TabsBloc>();
     final current = tabsBloc.state.tabs.byId(widget.tabId);
@@ -289,8 +309,37 @@ class _UrlFieldState extends State<UrlField> {
         current.config.kind != RequestKind.http) {
       return;
     }
-    dispatchPreflight(context, current.tabId);
-    _urlFocusNode.requestFocus();
+    _queuedSubmit = null;
+    final text = _urlController.text;
+    if (current.config.url == text) {
+      dispatchPreflight(context, current.tabId);
+      return;
+    }
+
+    // The platform can submit in the same turn as the last change. Let the
+    // queued edit land before checking the request. A new edit, a menu, or
+    // a different target cancels this pending Enter.
+    final attempt = _queuedSubmit = Object();
+    final expected = current.config.copyWith(url: text);
+    final settings = context.read<SettingsBloc>();
+    final environment = settings.state.settings.activeEnvironmentId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !context.mounted || attempt != _queuedSubmit) return;
+      _queuedSubmit = null;
+      final active = tabsBloc.state.activeTab;
+      if (active == null ||
+          active.tabId != current.tabId ||
+          active.config != expected ||
+          active.isSending ||
+          !_urlFocusNode.hasFocus ||
+          _urlController.text != text ||
+          settings.state.settings.activeEnvironmentId != environment ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      dispatchPreflight(context, active.tabId);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _paste() {
@@ -322,10 +371,11 @@ class _UrlFieldState extends State<UrlField> {
   }
 
   void _handleUrlChanged(String val) {
+    _queuedSubmit = null;
     final tabsBloc = context.read<TabsBloc>();
     // Read live edits made since the last build (including headers and body).
     final current = tabsBloc.state.tabs.byId(widget.tabId);
-    if (current == null || current.config.url == val) return;
+    if (current == null) return;
 
     if (val.trim().toLowerCase().startsWith('curl ')) {
       final parsedConfig = CurlUtils.parse(val, id: current.config.id);
@@ -338,9 +388,7 @@ class _UrlFieldState extends State<UrlField> {
       }
     }
 
-    tabsBloc.add(
-      UpdateTab(current.copyWith(config: current.config.copyWith(url: val))),
-    );
+    tabsBloc.add(EditTabUrl(current.tabId, val));
   }
 
   Future<void> _prettifyAndUpdateBody(

@@ -80,6 +80,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<StartPlayground>(_onStartPlayground);
     on<ApplyPlayground>(_onApplyPlayground);
     on<RestoreRevision>(_onRestoreRevision);
+    on<EditTabUrl>(_onEditTabUrl);
     on<UpdateTab>(_onUpdateTab);
     on<RevertTab>(_onRevertTab);
     on<CloseRelatedTabs>(_onCloseRelated);
@@ -272,6 +273,17 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     );
   }
 
+  Future<void> _onEditTabUrl(EditTabUrl event, Emitter<TabsState> emit) async {
+    final current = state.findTab(event.tabId);
+    if (current == null || current.config.url == event.url) return;
+    await _onUpdateTab(
+      UpdateTab(
+        current.copyWith(config: current.config.copyWith(url: event.url)),
+      ),
+      emit,
+    );
+  }
+
   Future<void> _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) async {
     final current = state.findTab(event.tab.tabId);
     if (current == null) return;
@@ -392,23 +404,24 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   void _onCancelRequest(CancelRequest event, Emitter<TabsState> emit) {
     if (state.findTab(event.tabId)?.isSending != true) return;
     _requests.cancel(event.tabId);
-    _applyToTab(
-      emit,
-      event.tabId,
-      (live) => live.copyWith(
-        isSending: false,
-        scriptExecutionPhase: ScriptExecutionPhase.idle,
-        scriptExecutionResult: ExecuteRequestResult(
-          cancelled: true,
-          response: live.scriptExecutionResult?.response,
-          preRequest: live.scriptExecutionResult?.preRequest,
-          postResponse: live.scriptExecutionResult?.postResponse,
-          secretValues: live.scriptSecretValues,
-        ),
-      ),
-    );
+    _applyToTab(emit, event.tabId, _cancelledSnapshot);
   }
 }
+
+// Reopening a tab closed during a send has the same visible outcome as
+// cancelling in place. Keep the last completed result and partial logs.
+HttpRequestTabEntity _cancelledSnapshot(HttpRequestTabEntity live) =>
+    live.copyWith(
+      isSending: false,
+      scriptExecutionPhase: ScriptExecutionPhase.idle,
+      scriptExecutionResult: ExecuteRequestResult(
+        cancelled: true,
+        response: live.scriptExecutionResult?.response,
+        preRequest: live.scriptExecutionResult?.preRequest,
+        postResponse: live.scriptExecutionResult?.postResponse,
+        secretValues: live.scriptSecretValues,
+      ),
+    );
 
 // Ordered snapshot for the keyboard switcher.
 extension RecentTabs on TabsBloc {

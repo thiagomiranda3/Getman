@@ -15,8 +15,9 @@ import 'package:auris/auris_widgets.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// True when an [AurisScheme] is present on the active theme. Every `Auris*`
@@ -35,8 +36,8 @@ bool _hasAurisScheme(BuildContext context) =>
 /// overridden by its `Auris*` counterpart — but only while [AurisScheme] is
 /// attached; otherwise each slot delegates to the default
 /// (see [_hasAurisScheme]).
-AppComponents aurisComponents() {
-  final fallback = defaultAppComponents();
+AppComponents aurisComponents({bool reduceEffects = false}) {
+  final fallback = defaultAppComponents(reduceEffects: reduceEffects);
   return fallback.copyWith(
     surface: (context, {required child, title, code, accent = false}) =>
         _hasAurisScheme(context)
@@ -98,6 +99,7 @@ AppComponents aurisComponents() {
             lines: lines,
             title: title,
             controller: controller,
+            fallback: fallback.logView,
           )
         : fallback.logView(
             context,
@@ -127,7 +129,10 @@ AppComponents aurisComponents() {
         ? _aurisStatusBanner(context, state: state, message: message)
         : fallback.statusBanner(context, state: state, message: message),
     pendingIndicator: (context, {label}) => _hasAurisScheme(context)
-        ? _aurisPendingIndicator(context, label: label)
+        ? _AurisPendingScan(
+            label: label ?? context.l10n.awaitSignal,
+            animate: !reduceEffects,
+          )
         : fallback.pendingIndicator(context, label: label),
   );
 }
@@ -307,19 +312,9 @@ Widget _aurisToggle(
 // ---------------------------------------------------------------------------
 // logView  →  AurisTerminal
 //
-// RISK handled: `AurisTerminal` has a fixed `height` (default 200) — but per
-// its API that height is the SCROLLING LOG AREA only; the wrapping `AurisPanel`
-// adds its header strip + divider on top, so the widget's TOTAL height is
-// `height + chrome`. The realtime log lives in an `Expanded` and should fill,
-// so a `LayoutBuilder` passes `height: maxHeight - chrome` (floored) when the
-// height is bounded; an unbounded parent keeps the 200 default. Subtracting the
-// chrome is what prevents a `RenderFlex` overflow (the panel header would
-// otherwise push the total past the available height).
+// AurisTerminal sizes the log area independently from its header. On
+// shallow splits, preserve the scrollable log and drop the outer frame.
 // ---------------------------------------------------------------------------
-
-/// Vertical space the [AurisPanel] header strip + divider add above the
-/// terminal log area (header padding 2×11 + ~20px title line + 1px ≈ 44).
-const double _kTerminalChrome = 44;
 
 AurisTerminalLineType _lineType(AppLogLineKind kind) {
   switch (kind) {
@@ -339,32 +334,41 @@ AurisTerminalLineType _lineType(AppLogLineKind kind) {
 Widget _aurisLogView(
   BuildContext context, {
   required List<AppLogLine> lines,
+  required LogViewBuilder fallback,
   String? title,
   ScrollController? controller,
 }) {
-  final terminalLines = <AurisTerminalLine>[
-    for (final l in lines) AurisTerminalLine(l.text, type: _lineType(l.kind)),
+  final layout = context.appLayout;
+  final header = layout.terminalHeaderHeight(MediaQuery.textScalerOf(context));
+  final terminalLines = [
+    for (final line in lines)
+      AurisTerminalLine(line.text, type: _lineType(line.kind)),
   ];
   return LayoutBuilder(
     builder: (context, constraints) {
-      final bounded = constraints.hasBoundedHeight;
-      // The terminal's `height` sizes only its log area; the panel chrome sits
-      // above it. Subtract the chrome from the available height (floored) so
-      // the total widget fills its bounded slot without overflowing.
-      final logHeight = bounded
-          ? (constraints.maxHeight - _kTerminalChrome).clamp(48.0, 100000.0)
-          : 200.0;
+      final available = constraints.maxHeight - header;
+      if (available < layout.controlHeight) {
+        return fallback(
+          context,
+          lines: lines,
+          title: title,
+          controller: controller,
+        );
+      }
       return AurisTerminal(
         lines: terminalLines,
         title: title ?? 'LOG',
-        height: logHeight,
+        height: constraints.hasBoundedHeight
+            ? available
+            : layout.terminalDefaultHeight,
       );
     },
   );
 }
 
 // ---------------------------------------------------------------------------
-// dataRow  →  AurisDataRow (wrapped in HoverCopyRow for C3 copy)
+// Keep AURIS lettering and separators. The kit's fixed-height AurisDataRow
+// clips long HTTP names and unbroken cookie values.
 // ---------------------------------------------------------------------------
 
 Widget _aurisDataRow(
@@ -373,11 +377,26 @@ Widget _aurisDataRow(
   required String value,
   bool highlight = false,
 }) {
-  // AurisDataRow is an external kit widget — the C3 copy affordance wraps it
-  // (fallback path already carries it via the default slot).
-  return HoverCopyRow(
+  final scheme = Theme.of(context).extension<AurisScheme>()!;
+  return ResponseDataRow(
     value: value,
-    child: AurisDataRow(label: label, value: value, highlight: highlight),
+    highlight: highlight,
+    divider: scheme.borderResting,
+    label: SelectableText(
+      label,
+      style: TextStyle(
+        fontFamily: AurisTokens.fontBody,
+        fontFamilyFallback: AurisTokens.fontBodyFallback,
+        fontSize: context.appLayout.fontSizeNormal,
+        letterSpacing: AurisTokens.trackingLabel,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+    valueStyle: TextStyle(
+      fontFamily: AurisTokens.fontMono,
+      fontFamilyFallback: AurisTokens.fontMonoFallback,
+      color: highlight ? scheme.primaryActive : scheme.textBright,
+    ),
   );
 }
 
@@ -426,41 +445,36 @@ Widget _aurisStatusBanner(
 // ---------------------------------------------------------------------------
 // pendingIndicator  →  a centered, indeterminate AURIS scan
 //
-// A single looping AnimationController feeds `AurisProgressBar.animated`; the
-// fill sweeps 0→1 and resets, reading as an indeterminate "awaiting signal"
-// scan. Centered + padded so it sits in the empty response pane.
+// Move back and forth without reaching a misleading 100%. The kit's
+// .animated constructor would restart another tween for every clock tick.
 // ---------------------------------------------------------------------------
 
-Widget _aurisPendingIndicator(BuildContext context, {String? label}) {
-  return _AurisPendingScan(label: label ?? context.l10n.awaitSignal);
-}
-
 class _AurisPendingScan extends StatefulWidget {
-  const new({required this.label});
+  const new({required this.label, required this.animate});
   final String label;
+  final bool animate;
 
   @override
   State<_AurisPendingScan> createState() => _AurisPendingScanState();
 }
 
-class _AurisPendingScanState extends State<_AurisPendingScan>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
+class _AurisPendingScanState extends PendingIndicatorState<_AurisPendingScan> {
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1100),
-    );
-    _controller.repeat();
-  }
-
+  bool get animate => widget.animate;
   @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+  Duration get period => const Duration(milliseconds: 2600);
+  AurisProgressBar? _bar;
+
+  Widget _scan() {
+    const segments = 20;
+    final phase = 1 - (2 * animation!.value - 1).abs();
+    final value =
+        (2 + 15 * Curves.easeInOut.transform(phase)).round() / segments;
+    // Only rebuild the segments when the number of lit cells changes.
+    if (_bar?.value != value || _bar?.label != widget.label) {
+      _bar = AurisProgressBar(value: value, label: widget.label);
+    }
+    return _bar!;
   }
 
   @override
@@ -468,13 +482,12 @@ class _AurisPendingScanState extends State<_AurisPendingScan>
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) => AurisProgressBar.animated(
-            value: _controller.value,
-            label: widget.label,
-          ),
-        ),
+        child: animation == null
+            ? AurisProgressBar(value: .4, label: widget.label)
+            : AnimatedBuilder(
+                animation: animation!,
+                builder: (_, _) => _scan(),
+              ),
       ),
     );
   }

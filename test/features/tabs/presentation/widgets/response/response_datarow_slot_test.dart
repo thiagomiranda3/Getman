@@ -235,9 +235,7 @@ void main() {
       });
     }
 
-    // AURIS delegates to the external AurisDataRow kit widget, so the
-    // selectability contract is only asserted for the in-repo bespoke rows.
-    for (final themeId in overridingThemes.where((id) => id != kAurisThemeId)) {
+    for (final themeId in overridingThemes) {
       testWidgets('label and value are selectable under $themeId', (
         tester,
       ) async {

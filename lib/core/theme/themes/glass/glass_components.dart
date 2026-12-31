@@ -6,8 +6,7 @@ import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/cupertino.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
-import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents glassComponents({bool reduceEffects = false}) {
@@ -202,6 +201,8 @@ class LiquidSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motion = animate && !MediaQuery.disableAnimationsOf(context);
+    final palette = context.appPalette;
+    final ink = Theme.of(context).colorScheme.onSurface;
     return ToggleLabel(
       label: label,
       track: CupertinoSwitch(
@@ -209,8 +210,10 @@ class LiquidSwitch extends StatelessWidget {
         key: motion ? null : ValueKey(value),
         value: value,
         onChanged: onChanged,
-        inactiveTrackColor: Theme.of(context).colorScheme.onSurface
-            .withValues(alpha: .21),
+        activeTrackColor: palette.statusSuccess,
+        thumbColor: palette.onColor(palette.statusSuccess),
+        inactiveTrackColor: ink.withValues(alpha: .21),
+        inactiveThumbColor: ink,
       ),
     );
   }
@@ -298,48 +301,16 @@ class GlassDataRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final layout = context.appLayout;
-    return HoverCopyRow(
+    return ResponseDataRow(
       value: value,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SelectableText(
-              label,
-              style: TextStyle(
-                color: theme.primaryColor,
-                fontWeight: context.appTypography.titleWeight,
-                fontSize: layout.fontSizeNormal,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: SelectableText(
-                value,
-                contextMenuBuilder: toolboxTextMenu,
-                style: TextStyle(
-                  fontFamily: context.appTypography.codeFontFamily,
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: highlight
-                      ? context.appTypography.titleWeight
-                      : null,
-                  color: highlight
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
+      highlight: highlight,
+      divider: theme.dividerColor,
+      label: SelectableText(
+        label,
+        style: TextStyle(
+          color: theme.colorScheme.primary,
+          fontWeight: context.appTypography.titleWeight,
+          fontSize: context.appLayout.fontSizeNormal,
         ),
       ),
     );
@@ -360,10 +331,13 @@ class GlassActivity extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CupertinoActivityIndicator(
-              animating: animate && !MediaQuery.disableAnimationsOf(context),
-              color: theme.colorScheme.onSurfaceVariant,
-              radius: 12,
+            PendingMotion(
+              animate: animate,
+              builder: (active) => CupertinoActivityIndicator(
+                animating: active,
+                color: theme.colorScheme.onSurfaceVariant,
+                radius: 12,
+              ),
             ),
             SizedBox(height: context.appLayout.controlSpacing),
             Text(label, style: theme.textTheme.bodyMedium),

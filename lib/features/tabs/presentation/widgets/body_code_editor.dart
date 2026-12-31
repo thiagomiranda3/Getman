@@ -14,12 +14,12 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
-import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/body_completion.dart';
 import 'package:getman/features/tabs/domain/logic/graphql_completion.dart';
 import 'package:getman/features/tabs/domain/logic/json_field_extractor.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_editor_positions.dart';
@@ -60,7 +60,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
 
   RequestEditorPositions? get _positions {
     final id = widget.tabId;
-    final tab = id == null ? null : _tabs?.state.tabs.byId(id);
+    final tab = id == null ? null : _tabs?.state.findTab(id);
     if (tab == null) return null;
     final text = widget.graphqlVariables
         ? tab.config.graphqlVariables

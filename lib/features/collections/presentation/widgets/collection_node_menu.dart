@@ -42,12 +42,7 @@ Future<void> showCollectionNodeMenuAt(
   final theme = Theme.of(context);
   final selected = await showMenu<String>(
     context: context,
-    position: RelativeRect.fromLTRB(
-      globalPosition.dx,
-      globalPosition.dy,
-      globalPosition.dx + 1,
-      globalPosition.dy + 1,
-    ),
+    position: actionMenuPosition(context, globalPosition),
     color: theme.colorScheme.surface,
     elevation: 0,
     shape: _menuShape(context),
@@ -167,9 +162,10 @@ List<PopupMenuEntry<String>> _menuItems(
 
 void _handleSelection(
   BuildContext context,
-  CollectionNodeEntity node,
+  CollectionNodeEntity target,
   String value,
 ) {
+  final node = _liveNode(context, target);
   switch (value) {
     case 'sharedTags':
       unawaited(editTags(context, node.id, shared: true));
@@ -197,9 +193,9 @@ void _handleSelection(
     case 'add_subfolder':
       _showAddSubfolderDialog(context, node);
     case 'export':
-      unawaited(_exportNode(context, _liveNode(context, node)));
+      unawaited(_exportNode(context, node));
     case 'export_docs':
-      unawaited(ExportApiDocsDialog.show(context, _liveNode(context, node)));
+      unawaited(ExportApiDocsDialog.show(context, node));
   }
 }
 

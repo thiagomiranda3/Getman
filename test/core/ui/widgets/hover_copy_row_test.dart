@@ -73,6 +73,48 @@ void main() {
     expect(find.byIcon(Icons.copy_outlined), findsOneWidget);
   });
 
+  testWidgets('copy has its own space without shifting the value on hover', (
+    tester,
+  ) async {
+    await pump(tester);
+    final before = tester.getRect(find.text('copy-me'));
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await gesture.moveTo(before.center);
+    await tester.pump();
+    final icon = find.byKey(const ValueKey('row_copy_value_button'));
+    expect(icon.hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.text('copy-me')), before);
+    expect(before.right, lessThanOrEqualTo(tester.getTopLeft(icon).dx));
+  });
+
+  testWidgets('keyboard focus can reach Copy without hovering', (tester) async {
+    await pump(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: resolveTheme(kClassicThemeId)(Brightness.light),
+        home: const Scaffold(
+          body: HoverCopyRow(
+            value: 'copy-me',
+            child: SelectableText('copy-me'),
+          ),
+        ),
+      ),
+    );
+    final button = find.byKey(const ValueKey('row_copy_value_button'));
+    expect(button, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(button.hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(clips, ['copy-me']);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(button, findsNothing);
+  });
+
   testWidgets('icon hides again when the pointer leaves', (tester) async {
     await pump(tester);
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);

@@ -177,6 +177,70 @@ void main() {
   HttpRequestConfigEntity configOf(TabsBloc bloc) =>
       bloc.state.tabs.first.config;
 
+  for (final disabled in [true, false]) {
+    testWidgets(
+      'restore syncs a header toggle without editing (disabled=$disabled)',
+      (tester) async {
+        final bloc = await pumpHeadersTab(
+          tester,
+          disabled: disabled ? {'X-Auth'} : const {},
+        );
+        final checkbox = find
+            .byKey(const ValueKey('header_enabled_1'))
+            .hitTestable();
+        final saved = configOf(bloc);
+        final draft = find.byKey(const ValueKey('header_val_2'));
+        await tester.enterText(draft, 'unfinished');
+        await tester.pump();
+        await tester.tap(checkbox);
+        await tester.pump();
+        expect(configOf(bloc).enabledHeaders.containsKey('X-Auth'), disabled);
+        expect(tester.widget<Checkbox>(checkbox).value, disabled);
+        bloc.add(RestoreRevision('t', saved));
+        await tester.pump();
+        final firstFrame = tester.widget<Checkbox>(checkbox).value;
+        await tester.pump(const Duration(milliseconds: 500));
+        final enabled = configOf(bloc).enabledHeaders.containsKey('X-Auth');
+        expect(enabled, !disabled);
+        expect(firstFrame, enabled);
+        expect(tester.widget<Checkbox>(checkbox).value, enabled);
+        expect(find.text('unfinished'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+  }
+
+  testWidgets('a header toggle matches the stored key including spaces', (
+    tester,
+  ) async {
+    final bloc = await pumpHeadersTab(tester);
+    const name = ' X-Auth ';
+    await tester.enterText(find.byKey(const ValueKey('header_key_1')), name);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('header_enabled_1')));
+    await tester.pump();
+    expect(configOf(bloc).enabledHeaders, isNot(contains(name)));
+    expect(configOf(bloc).disabledHeaderKeys, {name});
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets(
+    'clearing a disabled key and naming a new header resyncs its checkbox',
+    (tester) async {
+      final bloc = await pumpHeadersTab(tester, disabled: {'X-Auth'});
+      final key = find.byKey(const ValueKey('header_key_1'));
+      final checkbox = find.byKey(const ValueKey('header_enabled_1'));
+      await tester.enterText(key, '');
+      await tester.pump();
+      expect(configOf(bloc).headers, isNot(contains('X-Auth')));
+      await tester.enterText(key, 'X-Other');
+      await tester.pump();
+      expect(configOf(bloc).enabledHeaders, contains('X-Other'));
+      expect(tester.widget<Checkbox>(checkbox).value, isTrue);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
   testWidgets('unchecking parks the key; the header stays in the map', (
     tester,
   ) async {

@@ -221,6 +221,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
               onKeyEvent: _handleKeyEvent,
               child: TextField(
                 key: const ValueKey('large_find_field'),
+                selectAllOnFocus: false,
                 controller: _query,
                 autofocus: true,
                 decoration: InputDecoration(

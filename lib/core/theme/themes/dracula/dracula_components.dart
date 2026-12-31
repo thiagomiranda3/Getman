@@ -12,7 +12,7 @@ import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_palette.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents draculaComponents({bool reduceEffects = false}) {
@@ -346,54 +346,38 @@ class _ConsoleRow extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final layout = context.appLayout;
 
-    // Dracula accent colors per direction
+    final palette = context.appPalette;
     final (glyph, color) = switch (line.kind) {
       AppLogLineKind.outgoing => (
-        '→',
+        Icons.arrow_forward,
         isDark
             ? DraculaPalette.methodColorsDark['POST']!
             : DraculaPalette.methodColorsLight['POST']!,
       ),
-      AppLogLineKind.incoming => (
-        '←',
-        isDark ? DraculaPalette.primaryDark : DraculaPalette.primaryLight,
-      ),
+      AppLogLineKind.incoming => (Icons.arrow_back, theme.colorScheme.primary),
       AppLogLineKind.open => (
-        '⊕',
-        isDark
-            ? DraculaPalette.statusSuccessDark
-            : DraculaPalette.statusSuccessLight,
+        Icons.add_circle_outline,
+        palette.statusInk.success,
       ),
       AppLogLineKind.close => (
-        '⊗',
-        isDark ? DraculaPalette.textSoftDark : DraculaPalette.textSoftLight,
+        Icons.cancel_outlined,
+        theme.colorScheme.onSurfaceVariant,
       ),
-      AppLogLineKind.error => (
-        '✗',
-        isDark
-            ? DraculaPalette.statusErrorDark
-            : DraculaPalette.statusErrorLight,
-      ),
+      AppLogLineKind.error => (Icons.close, palette.statusInk.error),
     };
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: layout.tabSpacing,
         children: [
-          SizedBox(
-            width: 18,
-            child: Text(
-              glyph,
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeCode,
-                color: color,
-                fontWeight: context.appTypography.titleWeight,
-              ),
-            ),
+          Icon(
+            glyph,
+            color: color,
+            size: layout.smallIconSize,
+            semanticLabel: logKindLabel(context, line.kind),
           ),
-          const SizedBox(width: 6),
           Expanded(child: LogPayload(line.text)),
         ],
       ),
@@ -402,7 +386,7 @@ class _ConsoleRow extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// ConsoleKvRow — dataRow (wrapped in HoverCopyRow for C3 copy)
+// ConsoleKvRow — dataRow
 // ---------------------------------------------------------------------------
 
 /// `key:` in accent color + mono value, separated by a thin divider.
@@ -420,50 +404,17 @@ class ConsoleKvRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final layout = context.appLayout;
-    final keyColor = isDark
-        ? DraculaPalette.primaryDark
-        : DraculaPalette.primaryLight;
-
-    return HoverCopyRow(
+    return ResponseDataRow(
       value: value,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SelectableText(
-              '$label: ',
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                fontSize: layout.fontSizeNormal,
-                color: keyColor,
-                fontWeight: context.appTypography.titleWeight,
-              ),
-            ),
-            Expanded(
-              child: SelectableText(
-                value,
-                style: TextStyle(
-                  fontFamily: context.appTypography.codeFontFamily,
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: highlight
-                      ? context.appTypography.titleWeight
-                      : context.appTypography.bodyWeight,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
+      highlight: highlight,
+      divider: theme.dividerColor,
+      label: SelectableText(
+        '$label:',
+        style: TextStyle(
+          fontFamily: context.appTypography.codeFontFamily,
+          fontSize: context.appLayout.fontSizeNormal,
+          color: theme.colorScheme.primary,
+          fontWeight: context.appTypography.titleWeight,
         ),
       ),
     );
@@ -474,10 +425,7 @@ class ConsoleKvRow extends StatelessWidget {
 // BlinkingCursor — pendingIndicator
 // ---------------------------------------------------------------------------
 
-/// "awaiting response…" line with a block cursor `▋` blinking via a single
-/// [AnimationController].  Period is **700ms (≈1.43 Hz)**, well under the 3 Hz
-/// WCAG 2.3.1 flash cap.  Under [animate]=false the cursor is rendered steady
-/// (no controller created).
+/// A terminal cursor dimming gently beside a steady status label.
 class BlinkingCursor extends StatefulWidget {
   const new({required this.label, this.animate = true, super.key});
   final String label;
@@ -491,7 +439,7 @@ class _BlinkingCursorState extends PendingIndicatorState<BlinkingCursor> {
   @override
   bool get animate => widget.animate;
   @override
-  Duration get period => const Duration(milliseconds: 700);
+  Duration get period => const Duration(milliseconds: 1200);
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -518,17 +466,7 @@ class _BlinkingCursorState extends PendingIndicatorState<BlinkingCursor> {
         color: accent,
       ),
     );
-    final cursorBlock = animation == null
-        ? cursorText
-        : AnimatedBuilder(
-            animation: animation!,
-            child: cursorText,
-            builder: (context, child) {
-              // Toggle opacity 1↔0 once per period.
-              final opacity = animation!.value < 0.5 ? 1.0 : 0.0;
-              return Opacity(opacity: opacity, child: child);
-            },
-          );
+    final cursorBlock = pulse(minimum: .28, child: cursorText);
 
     return Semantics(
       label: widget.label,
@@ -585,13 +523,19 @@ class ConsoleStatusLine extends StatelessWidget {
       AppBannerState.info => '[i]',
     };
 
+    final tint = color.withValues(alpha: .12);
+    final ink = AppPalette.readableInk(
+      color,
+      Color.alphaBlend(tint, theme.colorScheme.surface),
+      theme.colorScheme.onSurface,
+    );
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: 10,
         vertical: layout.isCompact ? 4 : 6,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: tint,
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),
         border: Border.all(
           color: color.withValues(alpha: 0.5),
@@ -606,7 +550,7 @@ class ConsoleStatusLine extends StatelessWidget {
             style: TextStyle(
               fontFamily: context.appTypography.codeFontFamily,
               fontSize: layout.fontSizeNormal,
-              color: color,
+              color: ink,
               fontWeight: context.appTypography.displayWeight,
             ),
           ),

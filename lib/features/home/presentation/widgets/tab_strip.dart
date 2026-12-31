@@ -1,10 +1,11 @@
 // Desktop tab strip and compact switcher. Group membership changes rebuild
 // this strip only. Tab identity stays on each direct reorderable child.
-import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/escape_drag_region.dart';
+import 'package:getman/core/ui/widgets/horizontal_wheel_scroll.dart';
 import 'package:getman/features/environments/presentation/widgets/environment_selector.dart';
 import 'package:getman/features/home/presentation/widgets/add_tab_button.dart';
 import 'package:getman/features/home/presentation/widgets/main_screen_actions.dart';
@@ -93,30 +94,20 @@ class _TabStripState extends State<TabStrip> {
       }
       if (dest == null) return;
 
+      final offset = dest.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _tabScrollController.jumpTo(offset);
+        return;
+      }
       _tabScrollController.animateTo(
-        dest.clamp(position.minScrollExtent, position.maxScrollExtent),
+        offset,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
     });
-  }
-
-  void _handleTabBarPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
-    if (!mounted || !_tabScrollController.hasClients) return;
-    // Mouse-wheel delta is usually purely vertical on desktop; trackpads
-    // already emit horizontal components. Combine both so a plain wheel
-    // also scrolls the horizontal tab strip.
-    final delta = event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs()
-        ? event.scrollDelta.dx
-        : event.scrollDelta.dy;
-    if (delta == 0) return;
-    final position = _tabScrollController.position;
-    final target = (position.pixels + delta).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
-    _tabScrollController.jumpTo(target);
   }
 
   @override
@@ -236,35 +227,35 @@ class _TabStripState extends State<TabStrip> {
     final panelId = widget.state.activePanelId;
     return TabStripDoubleClickDetector(
       onNewTab: () => context.read<TabsBloc>().add(const AddTab()),
-      child: Listener(
-        onPointerSignal: _handleTabBarPointerSignal,
-        child: Scrollbar(
+      child: EscapeDragRegion(
+        key: ValueKey(panelId),
+        child: HorizontalWheelScroll(
           controller: _tabScrollController,
-          thumbVisibility: true,
-          // Pin the scrollbar to the bottom of
-          // the strip so it never paints over the tabs' top.
-          scrollbarOrientation: ScrollbarOrientation.bottom,
-          thickness: context.appLayout.tabScrollThickness,
-          radius: Radius.circular(context.appLayout.tabScrollThickness / 2),
-          child: ReorderableListView.builder(
-            scrollController: _tabScrollController,
-            scrollDirection: Axis.horizontal,
-            itemCount: tabs.length,
-            buildDefaultDragHandles: false,
-            // panelId pins the reorder to the strip actually
-            // dragged (the builder snapshot's panel — it IS
-            // this strip): a mid-drag panel switch,
-            // reopen-tab) must not apply these indices to
-            // whichever panel is active at drop time.
-            onReorderItem: (oldIndex, newIndex) => context.read<TabsBloc>().add(
-              ReorderTabs(oldIndex, newIndex, panelId: panelId),
+          child: Scrollbar(
+            controller: _tabScrollController,
+            thumbVisibility: true,
+            // Pin the scrollbar to the bottom of
+            // the strip so it never paints over the tabs' top.
+            scrollbarOrientation: ScrollbarOrientation.bottom,
+            thickness: context.appLayout.tabScrollThickness,
+            radius: Radius.circular(context.appLayout.tabScrollThickness / 2),
+            child: ReorderableListView.builder(
+              scrollController: _tabScrollController,
+              scrollDirection: Axis.horizontal,
+              itemCount: tabs.length,
+              buildDefaultDragHandles: false,
+              // Reorder indices belong to the source panel even if a
+              // switch or reopen changes the selection during a drag.
+              onReorderItem: (oldIndex, newIndex) => context
+                  .read<TabsBloc>()
+                  .add(ReorderTabs(oldIndex, newIndex, panelId: panelId)),
+              proxyDecorator: (child, index, animation) => Material(
+                color: theme.scaffoldBackgroundColor,
+                elevation: context.appLayout.tabDragElevation,
+                child: child,
+              ),
+              itemBuilder: (context, index) => _chip(context, index, data),
             ),
-            proxyDecorator: (child, index, animation) => Material(
-              color: theme.scaffoldBackgroundColor,
-              elevation: context.appLayout.tabDragElevation,
-              child: child,
-            ),
-            itemBuilder: (context, index) => _chip(context, index, data),
           ),
         ),
       ),
@@ -300,7 +291,7 @@ class _TabStripState extends State<TabStrip> {
           tabId: tab.tabId,
           index: index,
           isActive: activeIndex == index,
-          onTap: () => context.read<TabsBloc>().add(SetActiveIndex(index)),
+          onTap: () => context.read<TabsBloc>().add(ActivateTab(tab.tabId)),
           onClose: () => confirmTabClose(context, tab.tabId),
         ),
       ),

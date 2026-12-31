@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -79,20 +80,22 @@ class HttpSendButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             key: sending ? const ValueKey('cancel') : const ValueKey('send'),
             children: [
-              if (sending && !MediaQuery.disableAnimationsOf(context))
+              if (sending)
                 SizedBox.square(
                   dimension: layout.smallIconSize,
-                  child: CircularProgressIndicator(
-                    strokeWidth: layout.sendSpinnerStroke,
-                    color: theme.colorScheme.onError,
-                    backgroundColor: Colors.transparent,
+                  child: PendingMotion(
+                    animate: true,
+                    builder: (active) => active
+                        ? CircularProgressIndicator(
+                            strokeWidth: layout.sendSpinnerStroke,
+                            color: theme.colorScheme.onError,
+                            backgroundColor: Colors.transparent,
+                          )
+                        : Icon(Icons.stop_rounded, size: layout.smallIconSize),
                   ),
                 )
               else
-                Icon(
-                  sending ? Icons.stop_rounded : Icons.send_rounded,
-                  size: layout.smallIconSize,
-                ),
+                Icon(Icons.send_rounded, size: layout.smallIconSize),
               SizedBox(width: gap),
               Text(sending ? cancel : strings.send, style: style),
             ],

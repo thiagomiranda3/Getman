@@ -135,7 +135,10 @@ class AxiomInstrument extends StatelessWidget {
       math.min<double>(462, available.shortestSide),
     );
     if (extent < 72) return const SizedBox.shrink();
-    final timeline = reduced || MediaQuery.disableAnimationsOf(context)
+    final timeline =
+        reduced ||
+            MediaQuery.disableAnimationsOf(context) ||
+            !TickerMode.valuesOf(context).enabled
         ? null
         : context.dependOnInheritedWidgetOfExactType<SceneTimeline>();
     return RepaintBoundary(

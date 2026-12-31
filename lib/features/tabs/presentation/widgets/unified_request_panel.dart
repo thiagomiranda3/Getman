@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
+import 'package:getman/core/ui/widgets/workspace_surface.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -181,8 +182,7 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
               isScrollable: true,
             ),
             Expanded(
-              child: context.appComponents.surface(
-                context,
+              child: WorkspaceSurface(
                 child: TabBarView(
                   controller: _tabController,
                   children: [

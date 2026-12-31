@@ -7,6 +7,7 @@ import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/workspace_surface.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
@@ -92,8 +93,7 @@ class _RealtimePanelState extends State<RealtimePanel> {
         SizedBox(height: layout.tabSpacing),
         Expanded(
           child: RepaintBoundary(
-            child: context.appComponents.surface(
-              context,
+            child: WorkspaceSurface(
               child: BlocBuilder<RealtimeBloc, RealtimeState>(
                 buildWhen: _framesChanged,
                 builder: (context, state) {

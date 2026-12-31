@@ -208,12 +208,31 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+Future<void> _expectSpinnerToPause(WidgetTester tester, TabsBloc bloc) async {
+  final spinner = tester.widget<CircularProgressIndicator>(
+    find.byType(CircularProgressIndicator),
+  );
+  expect(spinner.backgroundColor, Colors.transparent);
+  final button = find.byType(ElevatedButton);
+  final bounds = tester.getRect(button);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  await tester.pump(const Duration(milliseconds: 300));
+  expect(find.byType(CircularProgressIndicator), findsNothing);
+  expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+  expect(bloc.state.tabs.single.isSending, isTrue);
+  expect(tester.getRect(button), bounds);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pump();
+  expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  expect(tester.getRect(button), bounds);
+}
+
 // ── tests ────────────────────────────────────────────────────────────────
 
-void main() {
-  late MockTabsRepository repository;
-  late MockSendRequestUseCase sendRequestUseCase;
+late MockTabsRepository _repository;
+late MockSendRequestUseCase _sendRequestUseCase;
 
+void main() {
   setUpAll(() {
     registerFallbackValue(_FakeConfig());
     registerFallbackValue(_FakePanel());
@@ -235,17 +254,25 @@ void main() {
   });
 
   setUp(() {
-    repository = MockTabsRepository();
-    sendRequestUseCase = MockSendRequestUseCase();
-    when(() => repository.saveTabs(any())).thenAnswer((_) async {});
-    when(() => repository.putTab(any())).thenAnswer((_) async {});
-    when(() => repository.deleteTabs(any())).thenAnswer((_) async {});
-    when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
-    when(() => repository.putPanel(any())).thenAnswer((_) async {});
-    when(() => repository.deletePanels(any())).thenAnswer((_) async {});
-    when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
+    _repository = MockTabsRepository();
+    _sendRequestUseCase = MockSendRequestUseCase();
+    when(() => _repository.saveTabs(any())).thenAnswer((_) async {});
+    when(() => _repository.putTab(any())).thenAnswer((_) async {});
+    when(() => _repository.deleteTabs(any())).thenAnswer((_) async {});
+    when(() => _repository.saveTabOrder(any())).thenAnswer((_) async {});
+    when(() => _repository.putPanel(any())).thenAnswer((_) async {});
+    when(() => _repository.deletePanels(any())).thenAnswer((_) async {});
+    when(() => _repository.savePanelMeta(any(), any()))
+        .thenAnswer((_) async {});
   });
 
+  _methodAndSendTests();
+  _urlEditingTests();
+  _layoutAndAutocompleteTests();
+  _actionsAndPasteTests();
+}
+
+void _methodAndSendTests() {
   testWidgets('renders url field and SEND button for HTTP kind', (
     tester,
   ) async {
@@ -253,7 +280,7 @@ void main() {
       tabId: 'u1',
       config: HttpRequestConfigEntity(id: 'u1', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'u1');
@@ -271,7 +298,7 @@ void main() {
         tabId: 'u2',
         config: HttpRequestConfigEntity(id: 'u2'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       await _pump(tester, bloc, 'u2');
@@ -303,7 +330,7 @@ void main() {
         tabId: 'u8',
         config: HttpRequestConfigEntity(id: 'u8', url: 'https://a.dev'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       await _pump(tester, bloc, 'u8');
@@ -339,7 +366,7 @@ void main() {
       tabId: 'u9',
       config: HttpRequestConfigEntity(id: 'u9'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'u9');
@@ -376,7 +403,7 @@ void main() {
           url: 'https://example.com',
         ),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
       await _pump(tester, bloc, tab.tabId);
       final url = find.byKey(const ValueKey('url_field'));
@@ -398,14 +425,14 @@ void main() {
       tabId: 'u3',
       config: HttpRequestConfigEntity(id: 'u3', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     // Completer that we'll complete after checking isSending — keeps the
     // request alive long enough to assert, then resolves cleanly.
     final completer = Completer<HttpResponseEntity>();
     when(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -427,6 +454,152 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await tester.pump(const Duration(seconds: 11));
   });
+}
+
+void _urlEditingTests() {
+  group('URL text input continuity', () {
+    const tab = HttpRequestTabEntity(
+      tabId: 'ime',
+      config: HttpRequestConfigEntity(id: 'ime', url: 'https://example.test/x'),
+    );
+    final url = find.byKey(const ValueKey('url_field'));
+
+    Future<TabsBloc> start(WidgetTester tester) async {
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc, tab.tabId);
+      await tester.showKeyboard(url);
+      return bloc;
+    }
+
+    testWidgets('rapid edits keep the last selection and IME range', (
+      tester,
+    ) async {
+      final bloc = await start(tester);
+      const last = TextEditingValue(
+        text: 'https://example.test/edição/x',
+        selection: TextSelection.collapsed(offset: 27),
+        composing: TextRange(start: 24, end: 27),
+      );
+      tester.testTextInput
+        ..enterText('https://example.test/edi/x')
+        ..updateEditingValue(last);
+      await tester.pump();
+      expect(bloc.state.activeTab!.config.url, last.text);
+      expect(tester.widget<TextField>(url).controller!.value, last);
+    });
+
+    testWidgets('delete and retype in one turn keeps the original URL', (
+      tester,
+    ) async {
+      final bloc = await start(tester);
+      tester.testTextInput
+        ..enterText('https://example.test/')
+        ..enterText(tab.config.url);
+      await tester.pump();
+      expect(bloc.state.activeTab!.config.url, tab.config.url);
+      expect(tester.widget<TextField>(url).controller!.text, tab.config.url);
+    });
+
+    testWidgets('Enter immediately after input sends the visible URL once', (
+      tester,
+    ) async {
+      final bloc = await start(tester);
+      const edited = 'https://example.test/new-destination';
+      final sent = <String>[];
+      when(
+        () => _sendRequestUseCase.call(
+          config: any(named: 'config'),
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).thenAnswer((call) async {
+        final config = call.namedArguments[#config]! as HttpRequestConfigEntity;
+        sent.add(config.url);
+        return const HttpResponseEntity(
+          statusCode: 204,
+          body: '',
+          headers: {},
+          durationMs: 2,
+        );
+      });
+      final field = tester.widget<TextField>(url);
+      // A completion followed by Enter in the same input turn.
+      field.controller!.text = edited;
+      field.onChanged!(edited);
+      field.onSubmitted!(edited);
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.config.url, edited);
+      expect(sent, [edited]);
+    });
+
+    testWidgets('a later edit invalidates a pending Enter', (tester) async {
+      final bloc = await start(tester);
+      final field = tester.widget<TextField>(url);
+      const first = 'https://example.test/first';
+      const second = 'https://example.test/second';
+      field.controller!.text = first;
+      field.onChanged!(first);
+      field.onSubmitted!(first);
+      field.controller!.text = second;
+      field.onChanged!(second);
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.config.url, second);
+      verifyNever(
+        () => _sendRequestUseCase.call(
+          config: any(named: 'config'),
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      );
+    });
+
+    testWidgets('a queued body change survives a same-turn URL edit', (
+      tester,
+    ) async {
+      final bloc = await start(tester);
+      final field = tester.widget<TextField>(url);
+      final config = tab.config.copyWith(body: 'latest body');
+      bloc.add(UpdateTab(tab.copyWith(config: config)));
+      const edited = 'https://example.test/new-destination';
+      field.controller!.text = edited;
+      field.onChanged!(edited);
+      await tester.pump();
+      expect(bloc.state.activeTab!.config, config.copyWith(url: edited));
+      expect(field.controller!.text, edited);
+    });
+
+    testWidgets('a query edit preserves a selection in the untouched host', (
+      tester,
+    ) async {
+      final bloc = await start(tester);
+      const selection = TextSelection(baseOffset: 15, extentOffset: 8);
+      final controller = tester.widget<TextField>(url).controller!
+        ..selection = selection;
+      final updated = tab.config.copyWith(url: 'https://example.test/x?q=1');
+      bloc.add(UpdateTab(tab.copyWith(config: updated)));
+      await tester.pump();
+      expect(controller.text, updated.url);
+      expect(controller.selection, selection);
+    });
+
+    testWidgets('an external replacement clears stale composing text', (
+      tester,
+    ) async {
+      final bloc = await start(tester);
+      final controller = tester.widget<TextField>(url).controller!;
+      controller.value = controller.value.copyWith(
+        composing: const TextRange(start: 8, end: 15),
+        selection: const TextSelection.collapsed(offset: 11),
+      );
+      final updated = tab.config.copyWith(url: 'https://other.test/y');
+      bloc.add(UpdateTab(tab.copyWith(config: updated)));
+      await tester.pump();
+      expect(controller.text, updated.url);
+      expect(controller.value.composing, TextRange.empty);
+      expect(controller.selection.extentOffset, updated.url.length);
+    });
+  });
 
   testWidgets('pressing Enter in the focused URL field sends the request', (
     tester,
@@ -435,12 +608,12 @@ void main() {
       tabId: 'u10',
       config: HttpRequestConfigEntity(id: 'u10', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     final completer = Completer<HttpResponseEntity>();
     when(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -475,12 +648,12 @@ void main() {
       tabId: 'u11',
       config: HttpRequestConfigEntity(id: 'u11', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     final completer = Completer<HttpResponseEntity>();
     when(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -495,14 +668,19 @@ void main() {
     await tester.pump();
     expect(bloc.state.tabs.byId('u11')!.isSending, isTrue);
 
-    // A second Enter mid-send must be a no-op (not a cancel, not a re-send).
-    await tester.tap(find.byKey(const ValueKey('url_field')));
-    await tester.pump();
+    // Repeated Enter should keep a live keyboard connection without
+    // requiring another tap or dispatching an additional request.
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('url_field')),
+    );
+    final keptFocus = field.focusNode!.hasPrimaryFocus;
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
+    final stillEditing =
+        field.focusNode!.hasPrimaryFocus && tester.testTextInput.isVisible;
 
     verify(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -514,6 +692,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await tester.pump(const Duration(seconds: 11));
+    expect(keptFocus, isTrue);
+    expect(stillEditing, isTrue);
   });
 
   testWidgets('Enter in the URL field of a WS tab does not send', (
@@ -527,7 +707,7 @@ void main() {
         kind: RequestKind.webSocket,
       ),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'u12');
@@ -538,7 +718,7 @@ void main() {
     await tester.pump();
 
     verifyNever(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -560,12 +740,12 @@ void main() {
       tabId: 'u9',
       config: HttpRequestConfigEntity(id: 'u9', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     final completer = Completer<HttpResponseEntity>();
     when(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -576,17 +756,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('send')));
     await tester.pump();
 
-    final spinner = tester.widget<CircularProgressIndicator>(
-      find.byType(CircularProgressIndicator),
-    );
-    expect(spinner.backgroundColor, Colors.transparent);
-
-    completer.completeError(Exception('test-cancel'), StackTrace.current);
-    await tester.pumpAndSettle();
-    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
-    await tester.pump(const Duration(seconds: 11));
+    try {
+      await _expectSpinnerToPause(tester, bloc);
+    } finally {
+      // A failed lifecycle assertion must not leave bloc.close awaiting a send.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      completer.completeError(Exception('test-cancel'), StackTrace.current);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump(const Duration(seconds: 11));
+    }
   });
+}
 
+void _layoutAndAutocompleteTests() {
   testWidgets('WS kind shows RealtimeButton (CONNECT) instead of SEND', (
     tester,
   ) async {
@@ -598,7 +781,7 @@ void main() {
         kind: RequestKind.webSocket,
       ),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'u4');
@@ -623,7 +806,7 @@ void main() {
           url: 'https://{{base}}/path',
         ),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       const folder = CollectionNodeEntity(
@@ -686,7 +869,7 @@ void main() {
       collectionNodeId: 'linked',
       config: saved,
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
     final collections = _defaultCollectionsBloc();
     when(() => collections.state).thenReturn(
@@ -742,7 +925,7 @@ void main() {
       tabId: 'phone',
       config: HttpRequestConfigEntity(id: 'phone'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 800);
@@ -760,7 +943,10 @@ void main() {
     await tester.pump();
     tester.view.physicalSize = const Size(1200, 800);
     await tester.pump();
-    expect(tester.widget<TextField>(url).controller!.text, address);
+    final resized = tester.widget<TextField>(url);
+    expect(resized.controller!.text, address);
+    expect(resized.focusNode!.hasPrimaryFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
     expect(tester.getTopLeft(send).dx, greaterThan(tester.getTopRight(url).dx));
     await tester.pumpAndSettle();
   });
@@ -770,7 +956,7 @@ void main() {
       tabId: 'u5',
       config: HttpRequestConfigEntity(id: 'u5', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'u5');
@@ -787,7 +973,7 @@ void main() {
         tabId: 'b4a',
         config: HttpRequestConfigEntity(id: 'b4a'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       final historyBloc = _defaultHistoryBloc(const [
@@ -826,7 +1012,7 @@ void main() {
         tabId: 'b4b',
         config: HttpRequestConfigEntity(id: 'b4b'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       const folder = CollectionNodeEntity(
@@ -865,7 +1051,7 @@ void main() {
         tabId: 'b4c',
         config: HttpRequestConfigEntity(id: 'b4c'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       final historyBloc = _defaultHistoryBloc(const [
@@ -894,7 +1080,7 @@ void main() {
         tabId: 'b4d',
         config: HttpRequestConfigEntity(id: 'b4d'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       final historyBloc = _defaultHistoryBloc(const [
@@ -911,7 +1097,9 @@ void main() {
       await tester.pump(const Duration(seconds: 11));
     });
   });
+}
 
+void _actionsAndPasteTests() {
   testWidgets('SEND and save tooltips carry platform shortcut hints (macOS)', (
     tester,
   ) async {
@@ -922,7 +1110,7 @@ void main() {
       collectionNodeId: 'node-1', // linked → "Update Request" face
       config: HttpRequestConfigEntity(id: 'tt1', url: 'https://x.dev'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'tt1');
@@ -956,7 +1144,7 @@ void main() {
         tabId: 'tt2',
         config: HttpRequestConfigEntity(id: 'tt2', url: 'https://x.dev'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       await _pump(tester, bloc, 'tt2');
@@ -989,7 +1177,7 @@ void main() {
         tabId: 'uv1',
         config: HttpRequestConfigEntity(id: 'uv1', url: '{{nope}}/x'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       await _pump(tester, bloc, 'uv1');
@@ -1023,13 +1211,13 @@ void main() {
       tabId: 'c1',
       config: HttpRequestConfigEntity(id: 'c1', url: 'https://example.com'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     final completer = Completer<HttpResponseEntity>();
     NetworkCancelHandle? capturedHandle;
     when(
-      () => sendRequestUseCase.call(
+      () => _sendRequestUseCase.call(
         config: any(named: 'config'),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
@@ -1084,7 +1272,7 @@ void main() {
         tabId: 'ce1',
         config: HttpRequestConfigEntity(id: 'ce1', url: 'https://old.dev'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       await _pump(tester, bloc, 'ce1');
@@ -1124,7 +1312,7 @@ void main() {
         tabId: 'lt1',
         config: HttpRequestConfigEntity(id: 'lt1', url: 'https://x.dev'),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       final settingsBloc = _defaultSettingsBloc(); // isVerticalLayout: false
@@ -1154,7 +1342,7 @@ void main() {
         kind: RequestKind.mcp,
       ),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'm1');
@@ -1174,7 +1362,7 @@ void main() {
           tabId: 'n1',
           config: HttpRequestConfigEntity(id: 'n1', url: 'https://x.dev'),
         );
-        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+        final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
         addTearDown(bloc.close);
 
         var saved = false;
@@ -1204,7 +1392,7 @@ void main() {
           tabId: 'n2',
           config: HttpRequestConfigEntity(id: 'n2', url: 'https://nrw.dev'),
         );
-        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+        final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
         addTearDown(bloc.close);
 
         final settingsBloc = _defaultSettingsBloc(); // isVerticalLayout: false
@@ -1247,7 +1435,7 @@ void main() {
       collectionNodeId: 'req1',
       config: HttpRequestConfigEntity(id: 'hp1', url: 'https://{{base}}/path'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     const folder = CollectionNodeEntity(
@@ -1293,7 +1481,7 @@ void main() {
       tabId: 'cb1',
       config: HttpRequestConfigEntity(id: 'cb1'),
     );
-    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
     await _pump(tester, bloc, 'cb1');
@@ -1335,7 +1523,7 @@ void main() {
           url: 'https://{{base}}/path',
         ),
       );
-      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
 
       final envController = StreamController<EnvironmentsState>.broadcast();

@@ -85,3 +85,15 @@ adversarial pass per feature that attacks lifecycle instead of confirming
 intent: rapid switching, dispose-mid-async, state mutation while offstage,
 resize, theme switch, ESC-dismissed dialogs. `integration_test/BACKLOG.md`
 tracks the e2e side of this.
+
+## Desktop integration isolation
+
+Run through `integration_test/run_macos.sh`. The runner marks the window as
+a test session before AppKit starts. The resize channel also detaches frame
+autosaving when a single test runs directly. This keeps synthetic phone,
+tablet and desktop sizes out of the user's saved window position.
+
+Flows that read or write clipboard text must install `TestClipboard` before
+booting Getman. It scopes the text to the current test, records writes and
+forwards unrelated platform messages. Assert the displayed confirmation and
+the exact text in memory. Never save or restore the user's clipboard.

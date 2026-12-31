@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/theme/theme_registry.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 
@@ -7,36 +8,9 @@ import '../support/actions.dart';
 import '../support/app_harness.dart';
 import '../support/mock_server.dart';
 
-/// Motion-during-send across the "loud" themes. Recent work added per-theme
-/// reactive motion that mounts WHILE a request is in flight — the in-flight
-/// panel frame (marching bar / circuit trace / breathe / HUD scan), the
-/// content-swap transition, and the SEND-affordance. This flow drives a real
-/// send under each loud theme and asserts the app survives the in-flight motion
-/// (no crash / no overflow — patrolWidgetTest fails on any unhandled exception)
-/// AND the response renders (the 200 STATUS chip). It is the E2E guard for the
-/// in-flight-frame dispose fix + the per-status reaction work.
-///
-/// Themes animate forever, so this never uses pumpAndSettle (the helpers use
-/// bounded pumps). The URL is entered on the boot-default (calm CLASSIC) theme
-/// first, because enterText settles and would hang under an animated theme.
-const _loudThemes = [
-  'ARCANE QUEST',
-  'LIQUID GLASS',
-  'AURIS',
-  'MATRIX',
-  'OUTRUN',
-  'SAKURA',
-  'PIXEL QUEST',
-  'INTERSTELLAR',
-  'PIP-BOY',
-  'WINDOWS 95',
-  'VHS',
-  'OCEAN',
-  'LOFI',
-  'CIRCUIT BOARD',
-  'DRACULA',
-];
-
+/// Exercise the same HTTP request with every registered theme. This catches
+/// in-flight mount, disposal and overflow errors on both quiet and animated
+/// surfaces. Enter the URL on the boot theme before any continuous animation.
 void _expectAppAlive(PatrolTester $) {
   expect(
     $(find.byKey(const ValueKey('url_field')).hitTestable()),
@@ -48,7 +22,8 @@ void _expectAppAlive(PatrolTester $) {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final theme in _loudThemes) {
+  for (final descriptor in appThemes.values) {
+    final theme = descriptor.displayName;
     patrolWidgetTest('$theme: send under in-flight motion renders 200', (
       $,
     ) async {
@@ -56,10 +31,8 @@ void main() {
       addTearDown(server.close);
 
       await bootGetman($);
-      // Enter the URL on the calm default theme (enterText settles), THEN
-      // switch to the animated loud theme and send.
       await enterUrl($, server.url('/motion'));
-      await setTheme($, theme);
+      if (descriptor.id != defaultThemeId) await setTheme($, theme);
 
       await tapSend($);
       await waitForStatus($, 200);

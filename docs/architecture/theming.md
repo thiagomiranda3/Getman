@@ -14,13 +14,19 @@ diff text against their painted backgrounds. Use `appPalette.statusText(code)`
 for a status printed directly on a panel. Badge fills use `statusColor(code)`
 with their corresponding foreground. Use the input theme's hint
 style for search fields and `onSurfaceVariant` for secondary panel text.
-The contrast tests cover both densities and composite translucent fills.
+Selected list labels, text cursors, focus outlines and enabled switches and
+checkboxes use the actual control fills. The cached theme targets a contrast
+ratio of 4.5 for labels and 3 for control marks. Keep badge fills independent
+of plain log labels, which read `appPalette.statusInk`. The contrast tests
+cover both densities and composite translucent fills.
 
 Matrix and the illustrated scene themes set
 `AppDecoration.hasIllustratedBackground`. This gives section tabs and
 empty messages a solid surface above the background art. Scrollable
 section tabs measure both label weights and reduce horizontal padding
-before requiring scrolling. A shallow empty pane hides the decorative
+before requiring scrolling. `AppLayout.sectionTabHeight` accounts for text
+scaling and the minimum touch target, including inset Glass segments.
+A shallow empty pane hides the decorative
 icon first so its message stays in view.
 
 ## The theme extensions
@@ -38,11 +44,24 @@ Every theme builder attaches these base `ThemeExtension`s:
 
 ## Component slots (`AppComponents`)
 
+`WorkspaceSurface` wraps stateful request, response and realtime content
+passed to the theme's `surface` builder. It owns a per-instance content key.
+Changing the decoration or the number of wrappers can reparent the subtree
+without resetting a draft, JSON tree, editor selection or filter. Keep this
+boundary around the content, inside the themed surface.
+
+
 `core/theme/extensions/component_parts.dart` shares toggle labels, selectable
 log text and metric formatting. Animated pending indicators that extend
 `PendingIndicatorState` retain their theme painters. A static indicator
 starts without a controller. Switching motion off stops the ticker and
 switching it back on reuses the controller until disposal.
+
+Header and cookie `dataRow` slots use `ResponseDataRow` with a theme-specific
+name widget. Values share a selectable monospace column and move below the
+name in narrow panes or at larger text sizes. Keep the same selectable
+children mounted during resize so text selection survives. `HoverCopyRow`
+reserves space for Copy and reveals it on hover or keyboard focus.
 
 A shared `defaultAppComponents()` (`app_components_defaults.dart`) reproduces the standard rendering. **Each theme customizes its own `<name>Components()` = `defaultAppComponents().copyWith(...)`** — it overrides the high-personality slots and inherits the rest (`select` is inherited everywhere, per VM-F2):
 
@@ -171,9 +190,32 @@ where an explicit close control lets users dismiss it in their own time.
 
 ## Motion
 
-A theme also has a personality in motion. `AppMotion` carries the three collections-tree drag/drop hooks, plus an optional animated `scaffoldBackground` ambient and a theme-switch transition. There are **no** status-code reactions, send ritual, click ripple, tab/content transitions, or sound effects.
+`AppMotion` owns the collections tree drag, drop and expansion hooks.
+`AppDecoration.scaffoldBackground` provides the workspace scene.
+`ThemeSwitchTransition` paints a short accent overlay. A second change
+during the sweep clears it. There are no sound effects or automatic
+status-code reactions.
 
-Surviving helpers in `lib/core/theme/motion/`: `ambient_signals.dart`, `theme_switch_transition.dart`, `workspace_pulse_controller.dart` (cursor parallax/idle breathing). Shared helpers in `lib/core/theme/themes/shared/`: `calm_motion.dart` + `subtle_press.dart`.
+The common helpers live in `lib/core/theme/motion/`.
+
+- `MotionState` separates the system's reduced motion preference from
+  temporary inactivity. It observes the current view, app lifecycle and
+  `TickerMode` while animation is enabled. Pause hidden clocks at the
+  current phase. A disabled animation uses the static design.
+- `AmbientMotion` owns the wallpaper clock. A painter listens to an
+  `AmbientFrame` with integer frame indices, normalized pointer position,
+  press contact and idle progress. Periodic scenes paint at 20 or 30 Hz.
+  A zero period supports reactive lighting and stops when it settles.
+- Keyboard input, focused text changes, selection, rapid pointer presses,
+  dragging and scrolling stop the wallpaper. After two quiet seconds its
+  speed ramps back over 400 ms. The observer only subscribes to the focused
+  controller and skips color notifications during build. It reads no text.
+- `WorkspacePulseController` counts quiet seconds up to 30. Its timer stops
+  at full idle or when the last listener detaches. The ambient clock owns
+  the subscription and passes `AmbientSignals` to painters.
+- The pending artwork and HTTP progress indicator have separate clocks.
+  They continue during editing and pause when their view loses focus.
+  Request processing is independent of every animation.
 
 ## Adding a theme
 

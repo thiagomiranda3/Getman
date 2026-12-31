@@ -4,6 +4,82 @@ import 'package:getman/core/theme/motion/theme_switch_transition.dart';
 import 'package:getman/core/ui/material.dart';
 
 void main() {
+  testWidgets('rapid theme changes cut the sweep and keep actions live', (
+    tester,
+  ) async {
+    var taps = 0;
+    Future<void> mount(String id) => tester.pumpWidget(
+      MaterialApp(
+        home: ThemeSwitchTransition(
+          themeId: id,
+          reduceEffects: false,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => taps++,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    await mount('a');
+    await mount('b');
+    await tester.pump(const Duration(milliseconds: 100));
+    final sweep = find.byKey(const ValueKey('theme_switch_overlay'));
+    expect(sweep, findsOneWidget);
+    await tester.tapAt(const Offset(400, 300));
+    await mount('c');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sweep, findsNothing);
+    await tester.tapAt(const Offset(400, 300));
+    expect(taps, 2);
+  });
+
+  for (final interruption in ['system', 'settings', 'inactive', 'muted']) {
+    testWidgets('a $interruption change cancels the in-flight sweep', (
+      tester,
+    ) async {
+      Future<void> mount(String id, {bool stop = false}) => tester.pumpWidget(
+        MaterialApp(
+          home: TickerMode(
+            enabled: !stop || interruption != 'muted',
+            child: MediaQuery(
+              data: MediaQueryData(
+                disableAnimations: stop && interruption == 'system',
+              ),
+              child: ThemeSwitchTransition(
+                themeId: id,
+                reduceEffects: stop && interruption == 'settings',
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      );
+      final sweep = find.byKey(const ValueKey('theme_switch_overlay'));
+      await mount('a');
+      await mount('b');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sweep, findsOneWidget);
+      final binding = tester.binding;
+      if (interruption == 'inactive') {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        addTearDown(
+          () =>
+              binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed),
+        );
+      }
+      await mount('b', stop: true);
+      expect(sweep, findsNothing);
+      await mount('c', stop: true);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sweep, findsNothing);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await mount('c');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sweep, findsNothing, reason: 'never replay an interrupted change');
+    });
+  }
+
   testWidgets('plays an overlay on themeId change, then settles', (
     tester,
   ) async {

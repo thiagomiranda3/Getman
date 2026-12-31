@@ -4,10 +4,9 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
+import 'package:getman/core/theme/motion/ambient_motion.dart';
 import 'package:getman/core/theme/themes/glass/glass_palette.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:provider/provider.dart';
 
 @visibleForTesting
 double debugGlassLastIdleFactor = 0;
@@ -21,12 +20,7 @@ class GlassWallpaper extends StatefulWidget {
   State<GlassWallpaper> createState() => _GlassWallpaperState();
 }
 
-class _GlassWallpaperState extends State<GlassWallpaper>
-    with SingleTickerProviderStateMixin {
-  // A local highlight blooms under the contact and then recedes. Only the
-  // lens painters listen to this animation, never the workspace widgets.
-  AnimationController? _press;
-  final _pointer = ValueNotifier<Offset>(Offset.zero);
+class _GlassWallpaperState extends State<GlassWallpaper> {
   ui.FragmentProgram? _program;
 
   @override
@@ -47,71 +41,31 @@ class _GlassWallpaperState extends State<GlassWallpaper>
   }
 
   @override
-  void dispose() {
-    _press?.dispose();
-    _pointer.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final interactive =
-        widget.animate &&
-        !MediaQuery.disableAnimationsOf(context) &&
-        !MediaQuery.highContrastOf(context);
-    if (interactive) {
-      _press ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 110),
-        reverseDuration: const Duration(milliseconds: 320),
-      );
-    } else {
-      _press?.reset();
-    }
-    final pulse = interactive
-        ? context.read<WorkspacePulseController?>()
-        : null;
+    final highContrast = MediaQuery.highContrastOf(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return _Optics(
-      program: MediaQuery.highContrastOf(context) ? null : _program,
-      viewport: MediaQuery.sizeOf(context),
-      press: interactive ? _press : null,
-      pointer: interactive ? _pointer : null,
-      pulse: pulse,
-      child: Listener(
-        onPointerDown: !interactive
-            ? null
-            : (event) {
-                _pointer.value = event.position;
-                pulse?.touch();
-                _press?.forward();
-              },
-        onPointerUp: interactive ? (_) => _press?.reverse() : null,
-        onPointerCancel: interactive ? (_) => _press?.reverse() : null,
-        onPointerMove: interactive
-            ? (event) => _pointer.value = event.position
-            : null,
-        child: MouseRegion(
-          onHover: !interactive
-              ? null
-              : (event) {
-                  _pointer.value = event.position;
-                  pulse?.touch();
-                },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(
-                color: dark
-                    ? GlassPalette.wallpaperBaseDark
-                    : GlassPalette.wallpaperBaseLight,
-                child: const _OpticalLayer(role: _Layer.desktop, radius: 0),
-              ),
-              widget.child,
-            ],
-          ),
+    final viewport = MediaQuery.sizeOf(context);
+    return AmbientMotion(
+      animate: widget.animate && !highContrast,
+      period: Duration.zero,
+      builder: (frame, child) => _Optics(
+        program: highContrast ? null : _program,
+        viewport: viewport,
+        frame: frame,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(
+              color: dark
+                  ? GlassPalette.wallpaperBaseDark
+                  : GlassPalette.wallpaperBaseLight,
+              child: const _OpticalLayer(role: _Layer.desktop, radius: 0),
+            ),
+            child,
+          ],
         ),
       ),
+      child: widget.child,
     );
   }
 }
@@ -120,23 +74,17 @@ class _Optics extends InheritedWidget {
   const new({
     required this.program,
     required this.viewport,
-    required this.press,
-    required this.pointer,
-    required this.pulse,
+    required this.frame,
     required super.child,
   });
   final ui.FragmentProgram? program;
   final Size viewport;
-  final Animation<double>? press;
-  final ValueNotifier<Offset>? pointer;
-  final WorkspacePulseController? pulse;
+  final AmbientFrame? frame;
   @override
   bool updateShouldNotify(_Optics oldWidget) =>
       oldWidget.program != program ||
       oldWidget.viewport != viewport ||
-      oldWidget.press != press ||
-      oldWidget.pointer != pointer ||
-      oldWidget.pulse != pulse;
+      oldWidget.frame != frame;
 }
 
 // Keep these indexes in sync with the layer uniform in liquid_glass.frag.
@@ -264,7 +212,6 @@ class _OpticalLayerState extends State<_OpticalLayer> {
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_Optics>();
     _shader ??= scope?.program?.fragmentShader();
-    final desktop = widget.role == _Layer.desktop;
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
@@ -273,12 +220,10 @@ class _OpticalLayerState extends State<_OpticalLayer> {
             role: widget.role,
             radius: widget.radius,
             bottomRadius: widget.bottomRadius,
-            press: desktop ? null : scope?.press,
+            frame: TickerMode.valuesOf(context).enabled ? scope?.frame : null,
             dark: Theme.of(context).brightness == Brightness.dark,
             viewport: scope?.viewport ?? MediaQuery.sizeOf(context),
             origin: _origin,
-            pointer: desktop ? null : scope?.pointer,
-            pulse: scope?.pulse,
           ),
         ),
       ),
@@ -290,34 +235,31 @@ class _LensPainter extends CustomPainter {
   new({
     required this.shader,
     required this.bottomRadius,
-    required this.press,
+    required this.frame,
     required this.role,
     required this.radius,
     required this.dark,
     required this.viewport,
     required this.origin,
-    required this.pointer,
-    required this.pulse,
-  }) : super(repaint: Listenable.merge([pointer, pulse, press]));
+  }) : super(repaint: role == _Layer.desktop ? frame?.idle : frame);
   final ui.FragmentShader? shader;
-  final Animation<double>? press;
+  final AmbientFrame? frame;
   final _Layer role;
   final double radius;
   final double bottomRadius;
   final bool dark;
   final Size viewport;
   final Offset Function() origin;
-  final ValueNotifier<Offset>? pointer;
-  final WorkspacePulseController? pulse;
   final _paint = Paint();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final idle = pulse?.idleFactor ?? 0;
+    final idle = frame?.idle.value ?? 0;
     debugGlassLastIdleFactor = idle;
     final effect = shader;
     if (effect == null || size.isEmpty || viewport.isEmpty) return;
-    final light = pointer?.value ?? Offset.zero;
+    final pointer = role == _Layer.desktop ? null : frame?.light;
+    final light = pointer ?? Offset.zero;
     final offset = origin();
     effect
       ..setFloat(0, size.width)
@@ -326,13 +268,13 @@ class _LensPainter extends CustomPainter {
       ..setFloat(3, offset.dy)
       ..setFloat(4, viewport.width)
       ..setFloat(5, viewport.height)
-      ..setFloat(6, light.dx)
-      ..setFloat(7, light.dy)
+      ..setFloat(6, light.dx * viewport.width)
+      ..setFloat(7, light.dy * viewport.height)
       ..setFloat(8, radius)
       ..setFloat(9, dark ? 1 : 0)
       ..setFloat(10, role.index.toDouble())
       ..setFloat(11, pointer == null ? 0 : 1 - idle * .6)
-      ..setFloat(12, press?.value ?? 0)
+      ..setFloat(12, pointer == null ? 0 : frame!.contact)
       ..setFloat(13, bottomRadius);
     canvas.drawRect(Offset.zero & size, _paint..shader = effect);
   }
@@ -343,9 +285,7 @@ class _LensPainter extends CustomPainter {
       oldDelegate.role != role ||
       oldDelegate.radius != radius ||
       oldDelegate.bottomRadius != bottomRadius ||
-      oldDelegate.press != press ||
+      oldDelegate.frame != frame ||
       oldDelegate.dark != dark ||
-      oldDelegate.viewport != viewport ||
-      oldDelegate.pointer != pointer ||
-      oldDelegate.pulse != pulse;
+      oldDelegate.viewport != viewport;
 }

@@ -21,6 +21,20 @@ Always replace the ancestor chain when changing children.
 
 Implemented with **typed** `Draggable<NodeDragData>` and `DragTarget<NodeDragData>` (the payload type lives in `node_drag_data.dart`), **not** a bare `Draggable<String>`. Drop on root goes via the outer `DragTarget` at the list level (`collections_list.dart`); per-row targets and the drag handle live in `collection_node_row.dart`.
 
+The tree owns one `EscapeDragRegion` so the gesture remains cancelable if the
+viewport recycles its source row. Escape cancels the press before release.
+A row consumes a drop even when the destination is invalid, preventing an
+accidental move to the root. Recheck the destination by id on release and
+skip moves to the existing parent. Only the list's empty space accepts
+intentional moves to root outside a row.
+
+`AppLayout.treeIndent` bounds indentation in deep folders so the request,
+saved-example disclosure and menu remain reachable in a narrow sidebar.
+Selection reserves a constant border inset. On desktop, a completed
+right-click opens actions at the pointer. The context menu key or Shift+F10
+opens the focused row's actions. Menu actions refresh the node from the
+live tree by id to preserve current names and unfiltered children.
+
 ## Descriptions
 
 Nodes carry an optional free-text `description` (folders and requests). Edited via "EDIT DESCRIPTION" in both the phone `NodeActionSheet` and the desktop popup menu → `UpdateNodeDescription` → `CollectionsTreeHelper.describeInTree`. An empty string clears it. The prompt uses `NamePromptDialog.show(..., allowEmpty: true, multiline: true)`.

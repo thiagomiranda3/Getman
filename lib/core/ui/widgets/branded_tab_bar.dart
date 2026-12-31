@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 
 /// Shared navigation with theme-defined selection and stable tab IDs.
@@ -96,6 +97,11 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
           fontWeight: context.appTypography.displayWeight,
           overflow: TextOverflow.fade,
         );
+    final tabHeight = layout.sectionTabHeight(
+      scaledFontSize: MediaQuery.textScalerOf(context)
+          .scale(style.fontSize ?? layout.fontSizeNormal),
+      minTarget: context.touchTargetMin,
+    );
     Widget buildBar(EdgeInsetsGeometry? insets) => TabBar(
       controller: controller,
       dividerColor: Colors.transparent,
@@ -111,6 +117,7 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
       tabs: [
         for (final (index, label) in labels.indexed)
           Tab(
+            height: tabHeight,
             key: tabKeyPrefix == null
                 ? null
                 : ValueKey('${tabKeyPrefix}_tab_${tabIds?[index] ?? label}'),

@@ -2,6 +2,8 @@
 // extents that widgets pull via context.appLayout instead of hardcoded
 // literals. Ships two presets, `normal` and `compact`, selected by
 // SettingsEntity.isCompactMode.
+import 'dart:math' as math;
+
 import 'package:getman/core/ui/material.dart';
 
 class AppLayout extends ThemeExtension<AppLayout> {
@@ -122,6 +124,35 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// Below this width the response table keeps COPY ALL as an icon.
   double get responseFilterMinWidth => 400;
 
+  /// Reserve the copy action even while hidden. For two-column rows allow
+  /// the value at least as much space as the name after text scaling.
+  double get responseRowActionExtent => isCompact ? 32 : 36;
+  double responseRowLabelWidth(double available, double scale) =>
+      (available / 3).clamp(
+        (isCompact ? 156 : 180) * scale,
+        (isCompact ? 216 : 240) * scale,
+      );
+  double get responseRowRuleWidth => 1;
+  EdgeInsetsDirectional get responseRowInsets => EdgeInsetsDirectional.only(
+    start: inputPadding,
+    top: inputPaddingVertical,
+    bottom: inputPaddingVertical,
+  );
+
+  /// The longest PT/ES log direction is seven characters. Leave room for
+  /// the payload at high magnification or in a narrow split.
+  double get logLabelTracking => 1.5;
+  double logLabelWidth(TextScaler scaler, {bool spaced = false}) {
+    final tracking = spaced ? logLabelTracking : 0;
+    return math.min(112, (scaler.scale(fontSizeSmall) + tracking) * 7);
+  }
+
+  /// AurisPanel wraps its scrollable terminal with a heading in 15 pt
+  /// display type, 11 px per inset and a single divider.
+  double terminalHeaderHeight(TextScaler scaler) => 23 + scaler.scale(15) * 1.5;
+
+  double get terminalDefaultHeight => 200;
+
   double panelLabelWidth({required bool narrow}) => narrow ? 64 : 120;
   double get tabMenuMinHeight => 136;
   double get openTabsMenuWidth => 320;
@@ -140,6 +171,17 @@ class AppLayout extends ThemeExtension<AppLayout> {
   double get tabActionSize => 24;
   double get toggleLabelGap => 8;
   double get treeLabelGap => 8;
+
+  /// Deep rows still need room for a method, name, tags and actions. Keep
+  /// one level of indentation even at the minimum supported sidebar width.
+  double treeIndent({required double width, required int depth}) {
+    final limit = (width - sidebarMinWidth + depthPaddingMultiplier).clamp(
+      0.0,
+      width,
+    );
+    return (depth * depthPaddingMultiplier).clamp(0.0, limit);
+  }
+
   double get dirtyStarGap => 6;
   double get tabTooltipWidth => 360;
   double get tabTooltipGap => 4;
@@ -158,6 +200,20 @@ class AppLayout extends ThemeExtension<AppLayout> {
 
   /// Room between related controls, including floating field labels.
   double get controlSpacing => isCompact ? 8 : 12;
+
+  /// Keep compact section tabs short on desktop without constraining larger
+  /// type or reducing touch targets. Glass segments have an inset track.
+  double sectionTabHeight({
+    required double scaledFontSize,
+    required double minTarget,
+    bool segmented = false,
+  }) {
+    final base = segmented
+        ? (isCompact ? 29.0 : 34.0)
+        : (isCompact ? 38.0 : kTextTabBarHeight);
+    final label = scaledFontSize * 1.5 + 2 * badgePaddingVertical;
+    return math.max(base, math.max(minTarget, label));
+  }
 
   /// Baseline height for menu entries and primary toolbar actions.
   double get controlHeight => iconSize + 2 * inputPaddingVertical;

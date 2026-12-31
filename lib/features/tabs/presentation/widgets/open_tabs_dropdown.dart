@@ -208,6 +208,7 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
               padding: EdgeInsets.all(layout.tabSpacing),
               child: TextField(
                 key: const ValueKey('open_tabs_search_field'),
+                selectAllOnFocus: false,
                 onChanged: (value) => setState(() => _query = value),
                 textInputAction: TextInputAction.search,
                 // With no matches leave the field focused for corrections.

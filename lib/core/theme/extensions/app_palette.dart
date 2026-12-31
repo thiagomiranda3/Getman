@@ -83,13 +83,32 @@ class AppPalette extends ThemeExtension<AppPalette> {
   Color statusColor(int code) => _status(code, _fills);
 
   /// Plain text on a panel. Badge fills retain their original colors.
-  Color statusText(int code) => _status(code, statusTextColors ?? _fills);
+  StatusColors get statusInk => statusTextColors ?? _fills;
+
+  Color statusText(int code) => _status(code, statusInk);
 
   Color statusAccent(int code) => _status(code, (
     success: statusAccentSuccess,
     warning: statusAccentWarning,
     error: statusAccentError,
   ));
+
+  /// Retain the accent hue, mixing just enough panel ink to distinguish it
+  /// from the actual background. Resolve repeated roles in the theme cache.
+  static Color readableInk(
+    Color accent,
+    Color surface,
+    Color fallback, {
+    double minimum = 4.5,
+  }) {
+    final base = surface.computeLuminance() + .05;
+    for (var step = 0; step <= 10; step++) {
+      final color = Color.lerp(accent, fallback, step / 10)!;
+      final ink = Color.alphaBlend(color, surface).computeLuminance() + .05;
+      if (ink / base >= minimum || base / ink >= minimum) return color;
+    }
+    return fallback;
+  }
 
   /// Non-text focus indicators need contrast against the actual panel.
   /// Light accents (e.g. yellow on white) fall back to the surface ink.

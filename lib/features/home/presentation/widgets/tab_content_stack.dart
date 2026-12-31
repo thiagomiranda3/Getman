@@ -398,6 +398,7 @@ class _SplitHandle extends StatelessWidget {
       value: percent(ratio),
       increasedValue: percent(larger),
       decreasedValue: percent(smaller),
+      onTap: () => commit(0.5),
       onIncrease: () => commit(larger),
       onDecrease: () => commit(smaller),
       child: Tooltip(
@@ -410,6 +411,7 @@ class _SplitHandle extends StatelessWidget {
               key: const ValueKey('tab_splitter'),
               isVertical: false,
               onUpdate: resize,
+              onCancel: () => drag.value = null,
               onEnd: () {
                 final value = drag.value;
                 if (value != null) commit(value);

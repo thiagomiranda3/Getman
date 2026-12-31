@@ -307,6 +307,10 @@ class _RequestViewState extends State<RequestView> {
                                       );
                                       final splitter = Splitter(
                                         isVertical: settings.isVerticalLayout,
+                                        semanticLabel:
+                                            context.l10n.resizeRequestPane,
+                                        onCancel: () =>
+                                            _localSplitRatio.value = null,
                                         onUpdate: (delta) {
                                           final base =
                                               _localSplitRatio.value ??
