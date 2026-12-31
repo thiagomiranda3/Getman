@@ -50,22 +50,6 @@ Future<void> _letLoadFail(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 20));
 }
 
-/// Like [_letLoadFail], but for the faked-path_provider harness where the
-/// temp-file write does real dart:io work before the Player() failure. Under
-/// the FakeAsync test binding each real-IO hop (create dir, write bytes,
-/// delete on failure) completes only inside a runAsync window and its
-/// continuation only runs on the next pump — so this alternates the two for a
-/// bounded number of rounds instead of a single window.
-Future<void> _letIoLoadFail(WidgetTester tester) async {
-  for (var i = 0; i < 8; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
-    await tester.pump();
-  }
-  await tester.pump(const Duration(milliseconds: 20));
-}
-
 void main() {
   testWidgets('constructs and shows controls/fallback', (tester) async {
     await _pump(tester, bytes: Uint8List.fromList([0, 1, 2, 3]));
@@ -175,9 +159,26 @@ void main() {
       return dir.existsSync() ? dir.listSync() : const [];
     }
 
+    // The IO callbacks need real event-loop turns and their continuations
+    // need fake-time pumps. The fallback renders before the asynchronous
+    // file deletion finishes, so observe both before starting a new load.
+    Future<void> waitForCleanup(WidgetTester tester) async {
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump();
+        if (find.byType(BinaryResponseView).evaluate().isNotEmpty &&
+            mediaFiles().isEmpty) {
+          return;
+        }
+      }
+      fail('Media did not fall back and clean up its temporary files');
+    }
+
     testWidgets('a failed load deletes the temp file it wrote', (tester) async {
       await _pump(tester, bytes: Uint8List.fromList([0, 1, 2, 3]));
-      await _letIoLoadFail(tester);
+      await waitForCleanup(tester);
 
       expect(find.byType(BinaryResponseView), findsOneWidget);
       expect(
@@ -192,10 +193,10 @@ void main() {
 
     testWidgets('re-sends do not accumulate temp files', (tester) async {
       await _pump(tester, bytes: Uint8List.fromList([0, 1, 2, 3]));
-      await _letIoLoadFail(tester);
+      await waitForCleanup(tester);
 
       await _pump(tester, bytes: Uint8List.fromList([3, 2, 1, 0]));
-      await _letIoLoadFail(tester);
+      await waitForCleanup(tester);
 
       expect(find.byType(BinaryResponseView), findsOneWidget);
       expect(mediaFiles(), isEmpty);

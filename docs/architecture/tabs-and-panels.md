@@ -386,7 +386,9 @@ response diff renderer over request documents. Restoration changes editor
 state only. Both features are available from the tab menu and command palette.
 
 ResponseTools loads a per-config reference for the displayed response.
-Ignore stale asynchronous results on a new send. The automatic report
+The flag opens the dialog immediately. It awaits the in-flight read before
+enabling changes and lets the user close at any time. A failed or stale
+comparison cannot offer to overwrite an unseen reference. The automatic report
 compares status and text, walks JSON objects without regard to key order,
 compares arrays by index and limits output to 100 paths. A slowdown needs
 both 100 ms and 20 percent. The full diff also includes headers.

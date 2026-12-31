@@ -810,7 +810,14 @@ void main() {
         find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
       );
       await _pumpBounded(tester);
-      final after = await _awaitWithPumps(tester, repository.getPanels());
+      // Promotion writes the tab first and queues the panel only after the
+      // worker acknowledges it. A read between those two writes still sees
+      // the original layout. Wait for the on-disk panel, not a frame count.
+      var after = await _awaitWithPumps(tester, repository.getPanels());
+      for (var i = 0; i < 50 && after.single.tabs.length == 1; i++) {
+        await _pumpBounded(tester, rounds: 1);
+        after = await _awaitWithPumps(tester, repository.getPanels());
+      }
       expect(after.single.tabs, hasLength(2));
       expect(after.single.tabs.last.tabId, scratch.tabId);
       expect(after.single.tabs.last.collectionName, 'A copy');
