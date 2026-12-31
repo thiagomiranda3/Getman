@@ -5,6 +5,25 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.1] - 2026-12-31
+
+### Fixed
+
+- A secret variable keeps its lock when you rename it in an environment
+  or collection, even through a blank or temporarily duplicated name.
+  Renaming hides a revealed value again. Two quick lock clicks on
+  different rows now apply to both.
+- A replacement typed into a masked field stays masked if a script
+  removes the old value during editing. Reopening the workspace and
+  exporting to Postman respect the updated lock.
+
+### Check previously renamed variables
+
+- Earlier edits may have cleared a lock without deleting the value.
+  This update cannot infer which variables previously had a lock.
+  Review the flags before sharing exports and mark those variables
+  secret again if needed.
+
 ## [1.19.0] - 2026-12-31
 
 ### Changed

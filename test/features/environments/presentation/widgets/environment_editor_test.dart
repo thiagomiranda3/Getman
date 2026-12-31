@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
+import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
@@ -204,6 +205,184 @@ void main() {
     },
   );
 
+  group('renaming a secret variable', () {
+    const secret = 'private-sample-84';
+    Finder field(String role, int index) => find
+        .descendant(
+          of: find.byKey(ValueKey('env_var_${role}_$index')),
+          matching: find.byType(TextField),
+        )
+        .hitTestable();
+
+    void expectMasked(WidgetTester tester, int index) {
+      final value = field('val', index);
+      final input = tester.widget<TextField>(value);
+      expect(input.controller!.text, secret);
+      expect(input.obscureText, isTrue);
+      final editable = find.descendant(
+        of: value,
+        matching: find.byType(EditableText),
+      );
+      expect(tester.getSemantics(editable).value, isNot(contains(secret)));
+    }
+
+    Future<EnvironmentsBloc> openEditor(
+      WidgetTester tester, {
+      bool secretLast = false,
+    }) async {
+      final env = EnvironmentEntity(
+        name: 'Dev',
+        variables: secretLast
+            ? const {'HOST': 'example.invalid', 'TOKEN': secret}
+            : const {'TOKEN': secret, 'HOST': 'example.invalid'},
+        secretKeys: const {'TOKEN'},
+      );
+      final bloc = _makeBloc(repo, [env]);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc: bloc, environment: env);
+      expectMasked(tester, secretLast ? 1 : 0);
+      return bloc;
+    }
+
+    Future<void> editNamesBeforeFrame(
+      WidgetTester tester,
+      List<String> names,
+    ) async {
+      final key = field('key', 0);
+      await tester.showKeyboard(key);
+      final input = tester.widget<TextField>(key);
+      for (final name in names) {
+        input.controller!.text = name;
+        input.onChanged!(name);
+      }
+      await tester.pump();
+    }
+
+    // Inspect every write. A second event to restore a lost lock would
+    // leave a public value in the first snapshot, even if the UI recovered.
+    List<EnvironmentEntity> protectedWrites(EnvironmentsBloc bloc) {
+      final writes = verify(
+        () => repo.updateEnvironment(
+          captureAny(),
+          previous: any(named: 'previous'),
+        ),
+      ).captured.cast<EnvironmentEntity>();
+      for (final update in writes) {
+        for (final entry in update.variables.entries) {
+          if (entry.value == secret) {
+            expect(update.secretKeys, contains(entry.key));
+          }
+        }
+        expect(
+          PostmanEnvironmentMapper.toJson(update),
+          isNot(contains(secret)),
+        );
+      }
+      expect(bloc.state.environments.single, writes.last);
+      return writes;
+    }
+
+    testWidgets('moves the flag and value in a single update', (tester) async {
+      final bloc = await openEditor(tester);
+      await tester.enterText(field('key', 0), '  ACCESS_TOKEN  ');
+      await tester.pump();
+
+      final updated = protectedWrites(bloc).single;
+      expect(updated.variables, {
+        'ACCESS_TOKEN': secret,
+        'HOST': 'example.invalid',
+      });
+      expect(updated.secretKeys, {'ACCESS_TOKEN'});
+      expectMasked(tester, 0);
+      final exported = PostmanEnvironmentMapper.toJson(updated);
+      final imported = PostmanEnvironmentMapper.fromJson(exported).single;
+      expect(imported.variables, {
+        'ACCESS_TOKEN': '',
+        'HOST': 'example.invalid',
+      });
+      expect(imported.secretKeys, {'ACCESS_TOKEN'});
+    });
+
+    testWidgets('keeps the unnamed value masked until it gets a new name', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final key = field('key', 0);
+      for (final name in ['', '   ']) {
+        await tester.enterText(key, name);
+        await tester.pump();
+        expectMasked(tester, 0);
+      }
+      await tester.enterText(key, 'SESSION');
+      await tester.pump();
+      expectMasked(tester, 0);
+      final updated = protectedWrites(bloc).last;
+      expect(updated.variables['SESSION'], secret);
+      expect(updated.secretKeys, {'SESSION'});
+    });
+
+    testWidgets('keeps all edits before the next frame protected', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      await editNamesBeforeFrame(tester, ['', 'A', 'AB', 'ABC']);
+      final updated = protectedWrites(bloc).last;
+      expect(updated.variables['ABC'], secret);
+      expect(updated.secretKeys, {'ABC'});
+      expectMasked(tester, 0);
+    });
+
+    testWidgets('retyping the original name uses the previous draft', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final original = bloc.state.environments.single;
+      final bases = <EnvironmentEntity>[];
+      when(
+        () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
+      ).thenAnswer((invocation) async {
+        bases.add(invocation.namedArguments[#previous]! as EnvironmentEntity);
+      });
+
+      // The repository merges changes relative to previous. Using the
+      // original for both writes would leave the variable deleted on disk.
+      await editNamesBeforeFrame(tester, ['', 'TOKEN']);
+      expect(bases, hasLength(2));
+      expect(bases.first, original);
+      expect(bases.last.variables, {'HOST': 'example.invalid'});
+      expect(bases.last.secretKeys, isEmpty);
+      final writes = protectedWrites(bloc);
+      expect(writes.first, bases.last);
+      expect(writes.last, original);
+      expectMasked(tester, 0);
+    });
+
+    for (final index in [0, 1]) {
+      testWidgets(
+        'keeps row $index masked through a temporary name collision',
+        (tester) async {
+          // Exercise both orders: the encoded map only contains the last
+          // value, but the masked row is still editable even if shadowed.
+          final bloc = await openEditor(tester, secretLast: index == 1);
+          final key = field('key', index);
+          await tester.enterText(key, ' HOST ');
+          await tester.pump();
+          expectMasked(tester, index);
+          await tester.enterText(key, 'HOST_TOKEN');
+          await tester.pump();
+          expectMasked(tester, index);
+          final updated = protectedWrites(bloc).last;
+          expect(updated.variables['HOST_TOKEN'], secret);
+          expect(updated.secretKeys, {'HOST_TOKEN'});
+          expect(
+            tester.widget<TextField>(field('val', 1 - index)).obscureText,
+            isFalse,
+          );
+        },
+      );
+    }
+  });
+
   testWidgets(
     'removing a variable prunes its key from secretKeys in UpdateEnvironment',
     (tester) async {
@@ -368,6 +547,38 @@ void main() {
     expect(find.widgetWithText(TextField, 'draft'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'new'), findsOneWidget);
   });
+
+  testWidgets(
+    'a local masked edit stays masked if a script removes the old key',
+    (tester) async {
+      final env = EnvironmentEntity(
+        id: 'e1',
+        name: 'Sample',
+        variables: const {'access': 'before'},
+        secretKeys: const {'access'},
+      );
+      final bloc = _makeBloc(repo, [env]);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc: bloc, environment: env);
+      await tester.enterText(
+        find.byKey(const ValueKey('env_var_val_0')),
+        'edited',
+      );
+      await _pump(
+        tester,
+        bloc: bloc,
+        environment: env.copyWith(
+          variables: {'script': 'captured'},
+          secretKeys: {},
+        ),
+      );
+      final input = tester
+          .widgetList<TextField>(find.byType(TextField))
+          .singleWhere((f) => f.controller?.text == 'edited');
+      expect(input.obscureText, isTrue);
+      expect(find.widgetWithText(TextField, 'captured'), findsOneWidget);
+    },
+  );
 
   testWidgets('external rename refreshes a clean name field', (tester) async {
     final env = EnvironmentEntity(id: 'e1', name: 'Production');

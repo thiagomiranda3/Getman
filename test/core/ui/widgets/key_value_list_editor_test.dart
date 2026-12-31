@@ -471,6 +471,29 @@ void _rowEditingTests() {
       },
     );
 
+    testWidgets('two locks before the next frame both stay set', (
+      tester,
+    ) async {
+      final updates = <Set<String>>[];
+      await _pump(
+        tester,
+        _SecretHarness(
+          initialVars: const {'A': 'a', 'B': 'b'},
+          initialSecrets: const {},
+          onSecrets: updates.add,
+        ),
+      );
+      final buttons = find.byIcon(Icons.lock_open_outlined);
+      await tester.tap(buttons.at(0));
+      await tester.tap(buttons.at(1));
+      await tester.pump();
+      expect(updates, [
+        {'A'},
+        {'A', 'B'},
+      ]);
+      expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
+    });
+
     testWidgets('tapping the lock reports the new secret set', (tester) async {
       Set<String>? reported;
       await _pump(
@@ -1474,10 +1497,12 @@ class _SecretHarnessState extends State<_SecretHarness> {
       },
       equals: _mapEquality.equals,
       secretKeys: secrets,
-      onChanged: (map) => setState(() => vars = map),
-      onSecretKeysChanged: (s) {
+      onVariablesChanged: (map, s) {
         widget.onSecrets?.call(s);
-        setState(() => secrets = s);
+        setState(() {
+          vars = map;
+          secrets = s;
+        });
       },
     );
   }

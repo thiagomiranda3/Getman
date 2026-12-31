@@ -85,10 +85,9 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
             },
             equals: stringMapEquality.equals,
             secretKeys: _secretKeys,
-            onSecretKeysChanged: (keys) => setState(() => _secretKeys = keys),
-            onChanged: (variables) => setState(() {
+            onVariablesChanged: (variables, secrets) => setState(() {
               _variables = variables;
-              _secretKeys = _secretKeys.intersection(variables.keys.toSet());
+              _secretKeys = secrets;
             }),
           ),
         ),

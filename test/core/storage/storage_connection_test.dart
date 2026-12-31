@@ -15,6 +15,7 @@ import 'package:getman/core/storage/background_repositories.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
+import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -262,6 +263,41 @@ void main() {
       expect(response.bodyBytes, hasLength(2 * 1024 * 1024));
       expect((await reopened.getPanels()).single.activeTabId, 'tab');
       expect(await reopened.getActivePanelId(), 'panel');
+    },
+  );
+
+  test(
+    'a masked replacement survives an intervening unset and a restart',
+    () async {
+      final worker = await open();
+      final repo = BackgroundEnvironmentsRepository(worker);
+      final before = EnvironmentEntity(
+        id: 'fixture',
+        name: 'Sample',
+        variables: const {'access': 'old'},
+        secretKeys: const {'access'},
+      );
+      await repo.putEnvironment(before);
+      await repo.applyVariablePatch(
+        before.id,
+        ScriptPatch(
+          unsets: const {'access'},
+          sets: const {'other': 'captured'},
+        ),
+      );
+      await repo.updateEnvironment(
+        before.copyWith(variables: {'access': 'replacement'}),
+        previous: before,
+      );
+      await worker.close();
+      final reopened = BackgroundEnvironmentsRepository(await open());
+      final saved = (await reopened.getEnvironments()).single;
+      expect(saved.variables, {'access': 'replacement', 'other': 'captured'});
+      expect(saved.secretKeys, {'access'});
+      expect(
+        PostmanEnvironmentMapper.toJson(saved),
+        isNot(contains('replacement')),
+      );
     },
   );
 

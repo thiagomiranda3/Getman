@@ -131,7 +131,7 @@ class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
     }
     final secrets = {...current.secretKeys}
       ..removeAll(previous.secretKeys.difference(environment.secretKeys))
-      ..addAll(environment.secretKeys.difference(previous.secretKeys));
+      ..addAll(environment.secretEditsSince(previous));
     await localDataSource.putEnvironment(
       EnvironmentModel.fromEntity(
         current.copyWith(

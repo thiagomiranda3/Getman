@@ -95,7 +95,25 @@ on Web). A generation counter discards late results after subsequent edits.
 
 ### Secret variables
 
-`EnvironmentEntity.secretKeys` (a `Set<String>` of variable names; `EnvironmentModel` stores it as a `List<String>` at `HiveField(3)`). `KeyValueListEditor` takes an optional `secretKeys` + `onSecretKeysChanged` — when non-null, each row shows a lock toggle and secret rows obscure their value with a reveal toggle. Params/headers pass neither, so their behavior is unchanged. The env editor prunes stale secret flags on rename/delete (intersect with the live keys). Postman export masks secret values (empty value, `type: 'secret'`); **send-time resolution is unaffected** (secrets resolve like any other variable). The C5 bug-report bundle (`BugReportComposer`, docs/architecture/tabs-and-panels.md) applies the same masking to both env and collection-scoped secret keys before resolving `{{var}}` into the copied markdown.
+`EnvironmentEntity.secretKeys` is a set of names. `EnvironmentModel`
+stores it as a list at `HiveField(3)`. `KeyValueListEditor` holds the
+lock on the row controller while a user edits the name. A blank name
+keeps the lock locally. If names temporarily coincide, mask both
+values, disable ambiguous toggles and keep the lock on its original
+row when the names diverge. Reveals end on a name change.
+
+Variable hosts use `onVariablesChanged` for both text and lock edits.
+The callback receives the encoded map and its matching set of trimmed
+names together. Deleted rows contribute neither. Collection variables
+stay local until Save. The environment editor diffs against its latest
+draft, even across several inputs in one frame. In both the editor and
+the repository, `secretEditsSince` carries the lock with a changed value
+if a script has removed the earlier row. Leave unchanged values alone.
+
+Postman export emits an empty value with type `secret`. The bug report
+composer masks both environment and collection secrets before variable
+resolution. HTTP sends and the ordinary code preview use resolved values.
+These flags are separate from secret destinations.
 
 ### Confirmed script variable patches and external edits
 
