@@ -8,10 +8,11 @@
 // BLoC round-trip (a matching echo does NOT reset the row controllers).
 // Optional secretKeys/onSecretKeysChanged adds the per-row lock+reveal
 // affordance; wired only by the env editor, left null for params/headers.
-// Optional rowEnabled/onToggleEnabled adds a leading enable/disable checkbox
-// column (B1, params/headers); flags are seeded from rowEnabled on every
+// The optional checkbox column reads rowEnabled for ordered parameters
+// or disabledKeys for headers. Flags are seeded on every
 // controller rebuild and tracked internally between rebuilds so they follow
-// rows through deletes. The trailing draft keeps its controls disabled.
+// rows through deletes. Header flags can change without a text edit and
+// are refreshed by key. The trailing draft keeps its controls disabled.
 // Optional onReorder/onDuplicate (B2) add a drag handle + duplicate button.
 // On a parked row only the checkbox and delete stay live.
 //
@@ -124,12 +125,16 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.variableContext,
     this.fieldPrefix,
     this.rowEnabled,
+    this.disabledKeys,
     this.onToggleEnabled,
     this.disabledRowsReadOnly = false,
     this.onReorder,
     this.onDuplicate,
     this.hostIndexing = KeyValueHostIndexing.auto,
-  });
+  }) : assert(
+         rowEnabled == null || disabledKeys == null,
+         'Use either row positions or disabled keys to toggle entries.',
+       );
 
   /// Size the editor to the visible rows in a bounded dialog.
   final bool shrinkWrap;
@@ -170,6 +175,10 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// between rebuilds the editor tracks them itself (toggle flips, delete
   /// removes, new rows default to enabled) so they stay aligned with rows.
   final bool Function(int index)? rowEnabled;
+
+  /// A keyed mask for map editors such as HTTP headers. The host can
+  /// change this independently of [items]. A keyless row stays local.
+  final Set<String>? disabledKeys;
 
   /// Called after a checkbox toggle with the row's display index, its current
   /// key/value text, and the new enabled state. The host owns canonical state
@@ -235,6 +244,10 @@ class _KeyValueListEditorState<T extends Object>
         : TextEditingController(text: value);
   }
 
+  bool _enabled(int index, String key) =>
+      widget.rowEnabled?.call(index) ??
+      !(widget.disabledKeys?.contains(key) ?? false);
+
   void _initControllers(List<(String, String)> rows) {
     _keyControllers = [
       for (final (key, _) in rows) TextEditingController(text: key),
@@ -243,7 +256,7 @@ class _KeyValueListEditorState<T extends Object>
       for (final (_, value) in rows) _newValueController(value),
     ];
     _rowEnabledFlags = [
-      for (var i = 0; i < rows.length; i++) widget.rowEnabled?.call(i) ?? true,
+      for (var i = 0; i < rows.length; i++) _enabled(i, rows[i].$1),
     ];
     _addEmptyRow();
   }
@@ -258,11 +271,19 @@ class _KeyValueListEditorState<T extends Object>
   void didUpdateWidget(KeyValueListEditor<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     final lastEmitted = _lastEmitted;
-    if (lastEmitted != null && widget.equals(widget.items, lastEmitted)) {
-      return;
-    }
-    if (widget.equals(widget.items, oldWidget.items) &&
-        _sameDecodedOrder(widget.items, oldWidget.items)) {
+    if ((lastEmitted != null && widget.equals(widget.items, lastEmitted)) ||
+        (widget.equals(widget.items, oldWidget.items) &&
+            _sameDecodedOrder(widget.items, oldWidget.items))) {
+      // A restore can change the header mask without changing any text.
+      // Also resync a newly named draft whose old key was disabled. Never
+      // use the display index here: empty and duplicate rows are local.
+      final disabled = widget.disabledKeys;
+      if (disabled != null) {
+        for (var i = 0; i < _keyControllers.length - 1; i++) {
+          final key = _keyControllers[i].text;
+          if (key.isNotEmpty) _rowEnabledFlags[i] = !disabled.contains(key);
+        }
+      }
       return;
     }
     _reconcile(widget.decode(widget.items));
@@ -308,7 +329,7 @@ class _KeyValueListEditorState<T extends Object>
         continue;
       }
       final row = rows[next];
-      final active = widget.rowEnabled?.call(next) ?? true;
+      final active = _enabled(next, row.$1);
       final matches = available[row];
       if (matches != null && matches.isNotEmpty) {
         reuse(matches.removeLast(), active);
@@ -560,7 +581,8 @@ class _KeyValueListEditorState<T extends Object>
         final isTrailingBlankRow = index == _keyControllers.length - 1;
 
         final showToggles =
-            widget.rowEnabled != null && widget.onToggleEnabled != null;
+            (widget.rowEnabled != null || widget.disabledKeys != null) &&
+            widget.onToggleEnabled != null;
 
         return KeyValueEditorRow(
           key: ValueKey(_keyControllers[index]),

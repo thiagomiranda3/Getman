@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sends the latest text.
 - A pending tab close follows the tab across panels and keeps it open if
   you edit it before the close animation finishes.
+- Switching panels preserves URL selections, body cursors and scroll
+  positions. Reopening a tab closed during a send shows the last result
+  without restarting the request.
+- Disabled headers stay attached to the right key while editing nearby
+  rows or restoring an earlier revision.
 
 ## [1.18.0] - 2026-12-31
 

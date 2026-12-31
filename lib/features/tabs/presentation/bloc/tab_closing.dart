@@ -8,7 +8,7 @@ extension _TabClosing on TabsBloc {
 
   /// Push a just-closed tab (with its stored strip position). Dirty tabs
   /// closed via DISCARD arrive with their dirty content — pushed as-is; that
-  /// is the point. isSending is sanitized: no request survives the close.
+  /// is the point. An in-flight send becomes a cancellation on reopen.
   void _pushClosedTab(
     HttpRequestTabEntity tab,
     String panelId,
@@ -18,7 +18,7 @@ extension _TabClosing on TabsBloc {
     _recent.remove(tab.tabId);
     if (tab.playground != null) return;
     _closedTabs.add((
-      tab: tab.isSending ? tab.copyWith(isSending: false) : tab,
+      tab: tab.isSending ? _cancelledSnapshot(tab) : tab,
       panelId: panelId,
       stripIndex: stripIndex,
     ));

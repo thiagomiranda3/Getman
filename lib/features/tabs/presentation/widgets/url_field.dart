@@ -89,7 +89,7 @@ class _UrlFieldState extends State<UrlField> {
       ..onVariableExit = _hoverController.scheduleHide;
     // Register this tab's URL field so the Cmd/Ctrl+L shortcut can focus it.
     _tabs = context.read<TabsBloc>();
-    final tab = _tabs.state.tabs.byId(widget.tabId);
+    final tab = _tabs.state.findTab(widget.tabId);
     if (tab != null) {
       final saved = RequestEditorPositions.of(tab).url;
       if (saved != null &&
@@ -158,7 +158,7 @@ class _UrlFieldState extends State<UrlField> {
 
   @override
   void dispose() {
-    final tab = _tabs.state.tabs.byId(widget.tabId);
+    final tab = _tabs.state.findTab(widget.tabId);
     if (tab != null && tab.config.url == _urlController.text) {
       RequestEditorPositions.of(tab).url = _urlController.selection;
     }

@@ -182,6 +182,17 @@ across layout and index changes with a per-field global key. The numbered
 keys such as `param_key_0` identify cells. Tests can enter text through a
 cell and look up its descendant `TextField` to inspect the controller.
 
+Header flags follow the exact map key, including whitespace during an edit.
+A local draft without a key has no map entry and cannot shift a checkbox to
+a different header. A disabled-key change still updates the row controls
+when the ordered header values have not changed.
+
+The URL and body editors use `TabsState.findTab` when parking their positions.
+The active panel projection may already point to another panel on disposal.
+Reopening a tab closed during a send uses the same cancellation snapshot
+as explicit cancellation, so it can show the previous result without
+retaining a running request or the wrong execution metadata.
+
 ## JSON code editor
 
 `JsonCodeEditor` (`json_code_editor.dart`) must never set `CodeEditorStyle.codeTheme` — re_editor's built-in highlighter runs in an `isolate_manager` worker whose colored results never reach the paint path in this app, so setting `codeTheme` silently reverts everything to a single color. Highlighting instead comes from a synchronous per-line `jsonHighlightSpanBuilder` wired via the controller's `spanBuilder`. Always build controllers fed to `JsonCodeEditor` with `createJsonCodeController()` — it backs both the request body and response body editors in `request_view.dart`.

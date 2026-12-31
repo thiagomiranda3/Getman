@@ -1395,6 +1395,23 @@ void _windowTests() {
     await _pumpBounded(tester);
     expect(position().pixels, closeTo(top, 1));
 
+    // A panel change disposes this view after its panel has stopped
+    // being the active projection. Record the latest positions there too.
+    final panel = tabs.state.activePanelId;
+    const changed = TextSelection(baseOffset: 18, extentOffset: 8);
+    const otherLine = CodeLineSelection.collapsed(index: 19, offset: 2);
+    tester.widget<TextField>(url).controller!.selection = changed;
+    editor().controller!.selection = otherLine;
+    await tester.pump();
+    tabs.add(const AddPanel());
+    await _pumpBounded(tester);
+    expect(url, findsNothing);
+    tabs.add(SetActivePanel(panel));
+    await _pumpBounded(tester);
+    expect(tester.widget<TextField>(url).controller!.selection, changed);
+    expect(editor().controller!.selection, otherLine);
+    expect(position().pixels, closeTo(top, 1));
+
     // Evict again, this time changing the request before revisiting it.
     final ids = tabs.state.tabs
         .map((t) => t.tabId)

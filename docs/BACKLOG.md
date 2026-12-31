@@ -43,6 +43,7 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q15 | Make a failed preference or environment change recoverable, including a failure followed by another edit or script update. Keep successful changes quiet. Prevent raw storage details in notices. | SettingsBloc, EnvironmentsBloc, ExitFlushGuard | L |
 | Q16 | Reconcile history after failed delete, clear, restore or watch. Preserve newer entries. Never claim a change was saved after failure. | HistoryBloc and history list | M |
+| Q17 | Recover an interrupted tab move even if only one panel write succeeds. After reopening the workspace, keep each tab reachable from exactly one panel. Verify both failure orders, retry, an entirely new panel and exit with a storage failure. | Tab moves, queued writes and panel loading | L |
 
 ## 🪶 Lightweight & Privacy
 
