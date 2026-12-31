@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A draft row without a key can no longer hide a completed response or
+  make a cancelled request look active again.
 - Viewing an older result no longer mixes it with the latest script output
   or changes which response opens after a restart.
 - Failed saves keep your latest tab and collection edits available to retry.
