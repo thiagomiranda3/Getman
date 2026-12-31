@@ -63,6 +63,8 @@ void main() {
     // before the 5 s server delay. The timeout must have fired and released the
     // tab; if the setting were ignored the request would still be in flight.
     await pumpFrames($, frames: 60, ms: 45);
+    expect($('Response timed out'), findsOneWidget);
+    expect(find.text('RECEIVE_TIMEOUT'), findsOneWidget);
     expect($('SEND'), findsWidgets);
     expect($('CANCEL'), findsNothing);
   });

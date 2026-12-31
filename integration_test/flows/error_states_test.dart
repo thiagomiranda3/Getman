@@ -65,13 +65,12 @@ void main() {
     await bootGetman($);
     await sendTo($, deadUrl);
 
-    // The send fails fast; the button must return to SEND (catch-all releases
-    // the tab — it must never be stuck on SENDING). Pump past the SEND/CANCEL
-    // AnimatedSwitcher transition before asserting CANCEL is gone, and let the
-    // error response pane finish building.
-    await $('SEND').waitUntilVisible(timeout: const Duration(seconds: 25));
-    await pumpFrames($, frames: 16);
-    expect($('No HTTP response'), findsOneWidget);
+    // Check the actual local diagnostic, including the stable code, so a
+    // stale SEND button or a generic HTTP error cannot satisfy this test.
+    await $('Connection refused')
+        .waitUntilVisible(timeout: const Duration(seconds: 25));
+    expect(find.text('CONNECTION_REFUSED'), findsOneWidget);
+    expect($('No HTTP response'), findsNothing);
     expect($('SEND'), findsWidgets);
     expect($('CANCEL'), findsNothing);
   });
