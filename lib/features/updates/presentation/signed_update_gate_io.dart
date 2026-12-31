@@ -93,7 +93,9 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
           phase: offer == null ? UpdatePhase.upToDate : UpdatePhase.available,
         );
       if (offer == null) {
-        if (manual) showAppSnackBar(context, context.l10n.upToDate);
+        if (manual) {
+          showAppSnackBar(context, context.l10n.upToDate, routine: true);
+        }
         return;
       }
       final settings = context.read<SettingsBloc>();

@@ -22,6 +22,173 @@ Finder _row(String text) =>
     find.descendant(of: find.byType(ListView), matching: find.text(text));
 
 void main() {
+  group('TREE reading position across new responses', () {
+    testWidgets('preserves deep expansions and explicit top-level collapses', (
+      tester,
+    ) async {
+      Widget data(int version) => _host({
+        'account': {
+          'billing': [
+            {'last paid': version},
+          ],
+        },
+        'ignored': {'hidden': version},
+        if (version == 2) 'new': {'added': true},
+      });
+
+      await tester.pumpWidget(data(1));
+      await tester.tap(_row('billing'));
+      await tester.pump();
+      await tester.tap(_row('[0]'));
+      await tester.pump();
+      await tester.tap(_row('ignored'));
+      await tester.pump();
+      expect(_row('last paid').hitTestable(), findsOneWidget);
+      expect(_row('hidden'), findsNothing);
+
+      await tester.pumpWidget(data(2));
+      expect(_row('last paid').hitTestable(), findsOneWidget);
+      expect(_row('2').hitTestable(), findsOneWidget);
+      expect(_row('hidden'), findsNothing);
+      expect(_row('added').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('forgets vanished branches even when they return later', (
+      tester,
+    ) async {
+      Widget tree() => _host({
+        'user': {
+          'details': {'leaf': 42},
+        },
+      });
+      await tester.pumpWidget(tree());
+      await tester.tap(_row('details'));
+      await tester.pump();
+      expect(_row('leaf'), findsOneWidget);
+      await tester.pumpWidget(
+        _host({
+          'user': {'details': null},
+        }),
+      );
+      expect(_row('leaf'), findsNothing);
+      await tester.pumpWidget(tree());
+      expect(_row('details').hitTestable(), findsOneWidget);
+      expect(_row('leaf'), findsNothing);
+    });
+
+    testWidgets('a collapse under a filter survives the refresh only', (
+      tester,
+    ) async {
+      Widget data(int version) => _host({
+        'user': {
+          'details': {'name': 'match$version', 'other': version},
+        },
+      });
+      final field = find.byKey(const ValueKey('tree_filter_field'));
+      await tester.pumpWidget(data(1));
+      await tester.enterText(field, 'match');
+      await tester.pump();
+      await tester.tap(_row('details'));
+      await tester.pump();
+      expect(_row('name'), findsNothing);
+      await tester.pumpWidget(data(2));
+      expect(_row('details').hitTestable(), findsOneWidget);
+      expect(_row('name'), findsNothing);
+      await tester.enterText(field, 'other');
+      await tester.pump();
+      expect(_row('other').hitTestable(), findsOneWidget);
+      await tester.enterText(field, '');
+      await tester.pump();
+      expect(_row('other'), findsNothing);
+    });
+
+    testWidgets('keeps a scrolled path in place on the first visible frame', (
+      tester,
+    ) async {
+      Widget data({
+        required bool hidden,
+        int inserted = 0,
+        bool dropFirst = false,
+      }) => MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Scaffold(
+          body: Offstage(
+            offstage: hidden,
+            child: TickerMode(
+              enabled: !hidden,
+              child: JsonTreeView(
+                data: {
+                  for (var i = 0; i < inserted; i++) 'extra$i': i,
+                  for (var i = 0; i < 150; i++)
+                    if (!dropFirst || i != 60) 'item$i': i + inserted,
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(data(hidden: false));
+      final list = find.byType(ListView);
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .position;
+      final extent = tester.getSize(_row('item1')).height;
+      final step =
+          tester.getTopLeft(_row('item1')).dy -
+          tester.getTopLeft(_row('item0')).dy;
+      position.jumpTo(step * 60 + extent / 2);
+      await tester.pump();
+      final item = _row('item63').hitTestable();
+      expect(item, findsOneWidget);
+      final before = tester.getTopLeft(item);
+
+      await tester.pumpWidget(data(hidden: true));
+      await tester.pumpWidget(data(hidden: true, inserted: 20));
+      await tester.pumpWidget(data(hidden: false, inserted: 20));
+      expect(item, findsOneWidget);
+      expect(tester.getTopLeft(item), before);
+      await tester.pumpWidget(data(hidden: false));
+      expect(item, findsOneWidget);
+      expect(tester.getTopLeft(item), before);
+      await tester.pumpWidget(data(hidden: false, dropFirst: true));
+      expect(tester.getTopLeft(item), before);
+    });
+
+    testWidgets('a long key on a deep path stays readable in a narrow pane', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(275, 620));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final longKey = 'name_' * 50;
+      await tester.pumpWidget(
+        _host({
+          'a': {
+            'b': {
+              'c': {
+                'd': {
+                  'e': {
+                    'f': {longKey: 'value'},
+                  },
+                },
+              },
+            },
+          },
+        }),
+      );
+      await tester.tap(find.byKey(const ValueKey('tree_expand_all')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(_row(longKey).hitTestable(), findsOneWidget);
+      expect(_row('"value"').hitTestable(), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(125, 620));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(_row(longKey).hitTestable(), findsOneWidget);
+    });
+  });
+
   group('JsonTreeView', () {
     testWidgets('renders top-level keys with nested objects expanded', (
       tester,
@@ -95,6 +262,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(clips, contains(r'$.user.id'));
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.pumpWidget(_host({'other': 10}));
+      expect(find.byIcon(Icons.check), findsNothing);
     });
 
     testWidgets('extract action reports the node JSONPath', (tester) async {
@@ -450,7 +621,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(clips, ['7']);
-      expect(find.text('Value copied'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 

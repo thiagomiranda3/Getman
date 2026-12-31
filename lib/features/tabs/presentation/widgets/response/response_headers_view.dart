@@ -6,14 +6,10 @@
 // line in original wire casing. Gates its BlocBuilder on response identity,
 // not a headers map compare, since the response is replaced wholesale on
 // every send; the filter is local widget state and never widens that gate.
-import 'dart:async';
-
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -26,20 +22,6 @@ import 'package:getman/l10n/l10n.dart';
 class ResponseHeadersView extends StatelessWidget {
   const new({required this.tabId, super.key});
   final String tabId;
-
-  /// Copies every header as a `Key: value` line (original wire casing,
-  /// `\n`-joined, ALL rows regardless of the active filter) — the C3 COPY
-  /// ALL payload contract.
-  static Future<void> _copyAll(
-    BuildContext context,
-    List<MapEntry<String, String>> entries,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final strings = context.l10n;
-    final text = [for (final e in entries) '${e.key}: ${e.value}'].join('\n');
-    await Clipboard.setData(ClipboardData(text: text));
-    if (messenger.mounted) showAppSnackBarVia(messenger, strings.headersCopied);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +49,8 @@ class ResponseHeadersView extends StatelessWidget {
           key: ValueKey(tabId),
           rows: allEntries,
           copyKey: const ValueKey('headers_copy_all_button'),
-          onCopyAll: () => unawaited(_copyAll(context, allEntries)),
+          copiedLabel: context.l10n.headersCopied,
+          copyLine: (entry) => '${entry.key}: ${entry.value}',
           matches: (e, query) =>
               e.key.toLowerCase().contains(query) ||
               e.value.toLowerCase().contains(query),

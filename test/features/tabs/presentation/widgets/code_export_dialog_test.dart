@@ -2,6 +2,7 @@
 // all targets appear in dropdown, and CLOSE dismisses the dialog.
 // Pure StatefulWidget with no bloc dependency.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -67,6 +68,34 @@ void main() {
     ) as SelectableText).data!;
 
     expect(updatedText, isNot(equals(initialText)));
+  });
+
+  testWidgets('copy acknowledges the exact displayed snippet in place', (
+    tester,
+  ) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(_buildDirect());
+    final snippet = tester.widget<SelectableText>(
+      find.byKey(const ValueKey('generated_code_text')),
+    );
+    final copy = find.text('COPY');
+    final position = tester.getRect(copy);
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied, snippet.data);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(tester.getRect(copy), position);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('CLOSE button dismisses the dialog', (tester) async {

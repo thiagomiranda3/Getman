@@ -575,12 +575,16 @@ void main() {
     );
 
     await tester.tap(find.byTooltip('Copy response'));
-    await tester.pump(); // run the async copy
-    await tester.pump(); // surface the snackbar
+    await tester.pump();
 
     expect(copied, isNotNull);
     expect(copied, contains('"ok"'));
-    expect(find.text('Response copied'), findsOneWidget);
+    final check = find.descendant(
+      of: find.byTooltip('Copy response'),
+      matching: find.byIcon(Icons.check),
+    );
+    expect(check.hitTestable(), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('save-to-file button is shown next to copy', (tester) async {
@@ -1018,10 +1022,16 @@ void main() {
     'shows the pending indicator while sending with no previous response',
     (tester) async {
       await pumpResponseSection(tester, isSending: true, response: null);
-      expect(
-        find.byKey(const ValueKey('response_pending_indicator')),
-        findsOneWidget,
+      final placeholder = find.byKey(
+        const ValueKey('response_pending_indicator'),
       );
+      expect(
+        placeholder,
+        findsNothing,
+        reason: 'A quick send should not flash a skeleton',
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(placeholder, findsOneWidget);
     },
   );
 }

@@ -451,7 +451,8 @@ void main() {
       await tester.tap(find.byTooltip('Copy response'));
       await tester.pumpAndSettle();
       expect(clips, isEmpty);
-      expect(find.text('Response copied'), findsNothing);
+      expect(find.byIcon(Icons.check), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     });
   });
 }

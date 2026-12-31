@@ -528,7 +528,7 @@ class _UpdateGateState extends State<UpdateGate> {
         case UpdatePhase.upToDate:
           if (controller.manualInFlight) {
             controller.manualInFlight = false;
-            showAppSnackBar(context, context.l10n.upToDate);
+            showAppSnackBar(context, context.l10n.upToDate, routine: true);
           }
         case UpdatePhase.error:
           if (inAppTerminal) {

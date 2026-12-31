@@ -309,7 +309,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Sidebar search, clear and Escape | `lib/core/ui/widgets/sidebar_search_field.dart`, `lib/features/history/domain/logic/history_search.dart`, `lib/features/collections/presentation/widgets/collection_filter.dart` |
 | History day grouping (TODAY/YESTERDAY headers) | `lib/features/history/domain/logic/history_day_grouper.dart`, `lib/features/history/presentation/widgets/history_list.dart` |
 | Hive boxes / storage | `lib/core/storage/storage_connection.dart`, `lib/core/storage/storage_backend.dart`, `lib/core/storage/background_repositories.dart`, `lib/core/storage/hive_boxes.dart`, `lib/core/storage/hive_helpers.dart` |
-| Hover copy (data rows) | `lib/core/ui/widgets/hover_copy_row.dart` |
+| Copy feedback, hover copy (data rows) | `lib/core/ui/widgets/copy_feedback.dart`, `hover_copy_row.dart` |
 | HTTP methods list | `lib/core/network/http_methods.dart` |
 | HTTP send / network client | `lib/core/network/network_service.dart` |
 | JSONPath | `lib/core/utils/json_path.dart`, `lib/core/utils/json_path_builder.dart` |

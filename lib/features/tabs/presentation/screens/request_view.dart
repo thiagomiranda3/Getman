@@ -10,7 +10,6 @@ import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
@@ -408,11 +407,8 @@ class _RequestViewState extends State<RequestView> {
       collectionsBloc.add(
         UpdateNodeRequest(tab.collectionNodeId!, tab.config.copyWith()),
       );
-      showAppSnackBar(
-        context,
-        context.l10n.requestUpdated,
-        duration: const Duration(seconds: 1),
-      );
+      // The dirty indicator follows the collection state. Dispatching
+      // the event alone does not guarantee the disk write succeeded.
       return;
     }
 

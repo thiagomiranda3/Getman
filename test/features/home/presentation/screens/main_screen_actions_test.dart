@@ -27,7 +27,6 @@ import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -205,47 +204,15 @@ Future<void> _pump(
                       return null;
                     },
                   ),
-                  // Verbatim copy of MainScreen._saveActiveTabFromShell (K2):
-                  // the shell-level Cmd/Ctrl+S fallback for focus outside the
-                  // RequestView subtree.
+                  // Exercise the real save coordinator with focus outside
+                  // the request editor.
                   SaveRequestIntent: CallbackAction<SaveRequestIntent>(
                     onInvoke: (_) {
                       final s = ctx.read<TabsBloc>().state;
                       if (s.activeIndex < 0 || s.activeIndex >= s.tabs.length) {
                         return null;
                       }
-                      final tab = s.tabs[s.activeIndex];
-                      final collectionsBloc = ctx.read<CollectionsBloc>();
-                      final savedConfigs = collectionsBloc.state.configById;
-                      final isDirty = ctx.read<TabDirtyChecker>()(
-                        tab: tab,
-                        savedConfigs: savedConfigs,
-                      );
-                      if (!isDirty) {
-                        showAppSnackBar(
-                          ctx,
-                          saveAllSnackBarMessage(
-                            savedCount: 0,
-                            skippedCount: 0,
-                          ),
-                        );
-                        return null;
-                      }
-                      final nodeId = tab.collectionNodeId;
-                      if (nodeId == null || !savedConfigs.containsKey(nodeId)) {
-                        showAppSnackBar(
-                          ctx,
-                          'Focus the request to save it to a collection',
-                        );
-                        return null;
-                      }
-                      collectionsBloc.add(
-                        UpdateNodeRequest(nodeId, tab.config.copyWith()),
-                      );
-                      showAppSnackBar(
-                        ctx,
-                        saveAllSnackBarMessage(savedCount: 1, skippedCount: 0),
-                      );
+                      saveFromShell(ctx, s.tabs[s.activeIndex]);
                       return null;
                     },
                   ),
@@ -545,8 +512,7 @@ void main() {
             .thenReturn(CollectionsState(collections: [?savedNode]));
       }
 
-      testWidgets('dirty LINKED tab: dispatches UpdateNodeRequest and shows '
-          "'Saved 1 request'", (tester) async {
+      testWidgets('dirty linked tab saves without a banner', (tester) async {
         stubTab(
           const HttpRequestTabEntity(
             tabId: 'ms-tab-1',
@@ -571,8 +537,7 @@ void main() {
             const UpdateNodeRequest('node-1', dirtyConfig),
           ),
         ).called(1);
-        expect(find.text('Saved 1 request'), findsOneWidget);
-        await tester.pumpAndSettle(); // drain the snackbar timer
+        expect(find.byType(SnackBar), findsNothing);
       });
 
       testWidgets(

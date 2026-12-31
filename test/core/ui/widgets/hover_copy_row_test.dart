@@ -1,6 +1,6 @@
 // Tests for HoverCopyRow: the copy icon must stay hidden until mouse hover,
-// tapping it must copy `value` to the clipboard and show the 'Value copied'
-// snackbar, and the icon must hide again once the pointer leaves.
+// tapping it copies the value and confirms on the same icon. The control
+// hides when the pointer leaves.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,9 +51,7 @@ void main() {
     expect(find.byKey(const ValueKey('row_copy_value_button')), findsNothing);
   });
 
-  testWidgets('hover reveals icon; tap copies value + snackbar', (
-    tester,
-  ) async {
+  testWidgets('hover reveals copy and confirms at the source', (tester) async {
     await pump(tester);
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
@@ -68,9 +66,11 @@ void main() {
     await tester.tap(button);
     await tester.pump();
     expect(clips, ['copy-me']);
-    expect(find.text('Value copied'), findsOneWidget);
-    // Flush the snackbar timer so the test ends with no pending timers.
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.bySemanticsLabel('Value copied'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
+    expect(find.byIcon(Icons.copy_outlined), findsOneWidget);
   });
 
   testWidgets('icon hides again when the pointer leaves', (tester) async {

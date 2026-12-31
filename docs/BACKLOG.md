@@ -29,16 +29,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M1 — Feedback, stable sends and continuity
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q01 | Confirm copies at the source, coalesce routine notices, keep undo and failures reachable. Make routine save, format and preferences quiet. Copy ten values without a queue. | App snackbars, copy controls, save actions | M |
-| Q02 | Defer automatic update interruptions during editing. Keep explicit checks responsive and installation decisions visible. | Update gates and settings | M |
-| Q03 | Stabilize URL actions, status, metrics and baseline comparisons. Keep the previous response readable during repeats. Show immediate button feedback and avoid flashing loading UI for quick sends. | URL bar, response summary and tools | M |
-| Q04 | Preserve valid JSON expansions, filter and reading position across changed results. Keep active searches useful after resends, including large bodies. | Response body, JSON tree and find views | L |
-| Q05 | Respect edits during phone sends, preserve tab context, caret and selection, and return focus after menus, dialogs and palette. Evaluate the trade-off of shared request sections. | Unified panel, tab stack and focus scopes | L |
-
 ### M2 — Trust and recovery
 
 | ID | Work and acceptance check | Main seam | Effort |

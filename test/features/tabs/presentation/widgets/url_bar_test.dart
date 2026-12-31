@@ -674,6 +674,67 @@ void main() {
     },
   );
 
+  testWidgets('linked URL and actions stay put through edits and warnings', (
+    tester,
+  ) async {
+    const saved = HttpRequestConfigEntity(
+      id: 'url',
+      url: 'https://example.org',
+    );
+    const tab = HttpRequestTabEntity(
+      tabId: 'stable',
+      collectionNodeId: 'linked',
+      config: saved,
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    final collections = _defaultCollectionsBloc();
+    when(() => collections.state).thenReturn(
+      CollectionsState(
+        collections: const [
+          CollectionNodeEntity(
+            id: 'linked',
+            name: 'Sample',
+            isFolder: false,
+            config: saved,
+          ),
+        ],
+      ),
+    );
+    await _pump(tester, bloc, tab.tabId, collectionsBloc: collections);
+    final url = find.byKey(const ValueKey('url_field'));
+    final revert = find
+        .byKey(const ValueKey('revert_tab_button'))
+        .hitTestable();
+    final export = find.byKey(const ValueKey('code_export_button'));
+    final save = find.byKey(const ValueKey('save_request_button'));
+    final before = [
+      for (final f in [url, export, save]) tester.getRect(f),
+    ];
+    void checkStable() {
+      expect([
+        for (final f in [url, export, save]) tester.getRect(f),
+      ], before);
+    }
+
+    expect(revert, findsNothing);
+    await tester.enterText(url, 'https://example.org/{{missing}}');
+    await tester.idle();
+    await tester.pump();
+    expect(revert, findsOneWidget);
+    checkStable();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('unresolved_vars_chip')), findsOneWidget);
+    checkStable();
+    await tester.enterText(url, saved.url);
+    await tester.idle();
+    await tester.pump();
+    expect(revert, findsNothing);
+    checkStable();
+    await tester.pump(const Duration(seconds: 11));
+    checkStable();
+  });
+
   testWidgets('phone URL has its own line and survives a desktop resize', (
     tester,
   ) async {
@@ -944,6 +1005,12 @@ void main() {
         ),
       );
       expect(send.onPressed, isNotNull, reason: 'chip must never block SEND');
+      await tester.tap(find.byKey(const ValueKey('unresolved_vars_chip')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Open environment editor…').hitTestable(),
+        findsOneWidget,
+      );
 
       await tester.pump(const Duration(seconds: 11));
     },

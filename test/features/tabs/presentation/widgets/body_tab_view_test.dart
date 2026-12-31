@@ -637,7 +637,9 @@ void main() {
   });
 
   group('RAW beautify button', () {
-    testWidgets('formats valid JSON and confirms via snackbar', (tester) async {
+    testWidgets('valid JSON formatting speaks for itself in the editor', (
+      tester,
+    ) async {
       const ugly = '{"a":1,"b":[2,3]}';
       final bloc = await _loadedBloc(
         repository,
@@ -665,7 +667,7 @@ void main() {
 
       expect(expected, isNot(ugly));
       expect(controller.text, expected);
-      expect(find.text('JSON formatted'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
 
       await tester.pump(const Duration(seconds: 11));
     });

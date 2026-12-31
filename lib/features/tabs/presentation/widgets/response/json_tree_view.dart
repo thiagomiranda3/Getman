@@ -1,8 +1,8 @@
 // The TREE body mode: a collapsible, virtualized row list over already-
 // decoded JSON, with per-node Copy value / Copy path (JSONPath) / Extract to
 // {{var}}. flattenVisibleJsonTree is a pure, unit-testable flatten pass; the
-// widget only caches the expanded-paths set, so callers that want expansion
-// to survive rebuilds must keep passing the same `data` instance.
+// widget reconciles expanded paths and the visible rows when data changes.
+// Keep it mounted with pending=true while a replacement is decoding.
 // The C2 toolbar (filter + expand/collapse-all) lives in _buildToolbar;
 // filtering unions filter.ancestorPaths into the effective expansion without
 // mutating the user's own _expanded set.
@@ -11,15 +11,18 @@
 // as a single "[nested too deep — N more levels]" leaf.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_path_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_filter.dart';
@@ -36,6 +39,7 @@ class JsonTreeView extends StatefulWidget {
     this.onExtract,
     this.source,
     this.filterFocusNode,
+    this.pending = false,
     @visibleForTesting this.maxDepth = kTreeMaxDepth,
     super.key,
   });
@@ -43,6 +47,10 @@ class JsonTreeView extends StatefulWidget {
   /// Already-decoded JSON (object / array / scalar).
   final Object? data;
   final String? source;
+
+  /// Keep the filter and reading position while waiting for a new document.
+  /// The outgoing rows and their copy actions are unavailable in this state.
+  final bool pending;
 
   /// Called with a node's JSONPath when the user picks "Extract to {{var}}".
   final void Function(String jsonPath)? onExtract;
@@ -243,8 +251,53 @@ List<JsonTreeNode> flattenVisibleJsonTree({
   return out;
 }
 
+/// Keying the list to its document creates a fresh position. Seed that
+/// position before layout so inserted rows never cause a one-frame jump,
+/// even in an offstage tab. A removed top row can fall back to its neighbor.
+class _TreeScrollController extends ScrollController {
+  new() : super(keepScrollOffset: false);
+
+  final _visible = <String, double>{};
+  double _start = 0;
+  double _extent = 0;
+  double _padding = 0;
+
+  @override
+  double get initialScrollOffset => _start;
+
+  void resetAnchor() {
+    _start = 0;
+    _visible.clear();
+  }
+
+  void remember(List<JsonTreeNode>? rows) {
+    if (rows == null || !hasClients || _extent == 0) return;
+    resetAnchor();
+    if (offset <= _padding || !position.hasViewportDimension) return;
+    final start = ((offset - _padding) / _extent).floor();
+    final end = start + (position.viewportDimension / _extent).ceil();
+    for (var i = start; i < end && i < rows.length; i++) {
+      _visible[rows[i].path] = offset - i * _extent;
+    }
+  }
+
+  void prepare(List<JsonTreeNode> rows, double extent, double padding) {
+    _extent = extent;
+    _padding = padding;
+    if (_visible.isEmpty) return;
+    for (var i = 0; i < rows.length; i++) {
+      final displacement = _visible[rows[i].path];
+      if (displacement == null) continue;
+      _start = math.max(0, i * extent + displacement);
+      break;
+    }
+    _visible.clear();
+  }
+}
+
 class _JsonTreeViewState extends State<JsonTreeView> {
-  final Set<String> _expanded = {};
+  final _scroll = _TreeScrollController();
+  Set<String> _expanded = {};
 
   @override
   void didChangeDependencies() {
@@ -274,8 +327,8 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   // shouldn't be. Overrides are cleared whenever the filter clears, the
   // query text changes to a different value (a changed query IS a new
   // filter — a collapse recorded under the old query must not suppress
-  // auto-expansion under the new one), or the data changes, so "clear filter
-  // restores exactly the pre-filter expansion" holds.
+  // auto-expansion under the new one). A refresh keeps overrides only for
+  // paths that are still ancestors of matches.
   final TextEditingController _filterQuery = TextEditingController();
   JsonTreeFilterResult? _filter;
   final Set<String> _filterCollapsedOverrides = {};
@@ -290,27 +343,40 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   @override
   void dispose() {
     _filterQuery.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(JsonTreeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.data, widget.data) ||
+    if (widget.pending != oldWidget.pending ||
+        !identical(oldWidget.data, widget.data) ||
         oldWidget.maxDepth != widget.maxDepth) {
-      _expanded.clear();
-      _filterCollapsedOverrides.clear();
+      _scroll.remember(_flat);
       _flat = null;
-      _seedExpansion();
-      // Re-run the live filter against the new data instance.
       _filter = null;
+      if (widget.pending) {
+        _generation++;
+        return;
+      }
+      if (oldWidget.maxDepth != widget.maxDepth) {
+        _expanded.clear();
+        _filterCollapsedOverrides.clear();
+        _seedExpansion();
+      } else {
+        _seedExpansion(oldWidget.data);
+      }
       _filter = _requestFilter(_lastFilterText);
+      if (_filter != null) {
+        _filterCollapsedOverrides.retainAll(_filter!.ancestorPaths);
+      }
     }
   }
 
   JsonTreeFilterResult? _requestFilter(String query) {
     final generation = ++_generation;
-    if (query.isEmpty) return null;
+    if (query.isEmpty || widget.pending) return null;
     final source = widget.source;
     if (source != null && source.length > kTreeInlineDecodeLimit) {
       unawaited(_loadMatches(source, query, generation));
@@ -349,7 +415,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     ), debugLabel: 'tree.filter');
     if (!mounted || generation != _generation) return;
     setState(() {
-      _filterCollapsedOverrides.clear();
+      _filterCollapsedOverrides.retainAll(result!.ancestorPaths);
       _filter = result;
       _flat = null;
     });
@@ -365,6 +431,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     final query = _filterQuery.text.trim().toLowerCase();
     if (query == _lastFilterText) return;
     _lastFilterText = query;
+    _scroll.resetAnchor();
     setState(() {
       final next = _requestFilter(query);
       // The override layer is scoped to "the currently active filter" — ANY
@@ -401,28 +468,42 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     });
   }
 
-  /// Expand the root's direct container children so the first level is open.
-  void _seedExpansion() {
+  /// New top-level containers start open. Preserve the user's choices for
+  /// surviving branches. Resolve only previously open nested paths instead
+  /// of walking all descendants of every refreshed document.
+  void _seedExpansion([Object? previous]) {
     final root = widget.data;
-    void addIfContainer(Object? v, String path) {
-      if (v is Map || v is List) _expanded.add(path);
+    final next = <String>{};
+    void seed(Object? value, Object? old, String path) {
+      if (value is! Map && value is! List) return;
+      if (old is! Map && old is! List || _expanded.contains(path)) {
+        next.add(path);
+      }
     }
 
     if (root is Map) {
       for (final e in root.entries) {
-        addIfContainer(
+        seed(
           e.value,
+          previous is Map ? previous[e.key] : null,
           JsonPathBuilder.appendKey(JsonPathBuilder.root, e.key.toString()),
         );
       }
     } else if (root is List) {
       for (var i = 0; i < root.length; i++) {
-        addIfContainer(
+        seed(
           root[i],
+          previous is List && i < previous.length ? previous[i] : null,
           JsonPathBuilder.appendIndex(JsonPathBuilder.root, i),
         );
       }
     }
+    for (final path in _expanded) {
+      if (next.contains(path)) continue;
+      final value = JsonPath.read(root, path);
+      if (value is Map || value is List) next.add(path);
+    }
+    _expanded = next;
   }
 
   void _toggle(String path) {
@@ -442,24 +523,22 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     });
   }
 
-  void _copyValue(JsonTreeNode node) {
+  void _copyValue(JsonTreeNode node, CopyText copy) {
     final text = node.value is Map || node.value is List
         ? const JsonEncoder.withIndent('  ').convert(node.value)
         : node.value?.toString() ?? 'null';
-    unawaited(Clipboard.setData(ClipboardData(text: text)));
-    showAppSnackBar(context, context.l10n.valueCopied);
+    copy(text, context.l10n.valueCopied);
   }
 
-  void _copyPath(JsonTreeNode node) {
+  void _copyPath(JsonTreeNode node, CopyText copy) {
     // Same guard as the extract action: a key the builder can't represent
     // (e.g. containing `]`) yields a path JsonPath will never parse — copying
-    // it with a success snackbar would hand the user a broken rule input.
+    // it as a usable path would give the user a broken query.
     if (!JsonPath.isValid(node.path)) {
       showAppSnackBar(context, context.l10n.invalidPath);
       return;
     }
-    unawaited(Clipboard.setData(ClipboardData(text: node.path)));
-    showAppSnackBar(context, context.l10n.pathCopied(node.path));
+    copy(node.path, context.l10n.pathCopied(node.path));
   }
 
   @override
@@ -468,24 +547,15 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     final layout = context.appLayout;
     final theme = Theme.of(context);
     final filter = _filter;
-    final effectiveExpanded = filter == null
-        ? _expanded
-        : ({..._expanded, ...filter.ancestorPaths}
-            ..removeAll(_filterCollapsedOverrides));
-    final nodes = _flat ??= flattenVisibleJsonTree(
-      localizations: context.l10n,
-      data: widget.data,
-      expanded: effectiveExpanded,
-      filter: filter,
-      maxDepth: widget.maxDepth,
-    );
+    final loading =
+        widget.pending || (_lastFilterText.isNotEmpty && filter == null);
 
     return ColoredBox(
       color: palette.codeBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildToolbar(context),
+          LayoutBuilder(builder: _buildToolbar),
           if (filter != null && filter.truncated)
             Padding(
               padding: EdgeInsets.symmetric(horizontal: layout.pagePadding),
@@ -499,74 +569,121 @@ class _JsonTreeViewState extends State<JsonTreeView> {
               ),
             ),
           Expanded(
-            child: ListView.builder(
-              primary: false,
-              padding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
-              itemCount: nodes.length,
-              itemBuilder: (context, i) => _TreeRow(
-                node: nodes[i],
-                expanded: effectiveExpanded.contains(nodes[i].path),
-                onToggle: () => _toggle(nodes[i].path),
-                onCopyValue: () => _copyValue(nodes[i]),
-                onCopyPath: () => _copyPath(nodes[i]),
-                onExtract: widget.onExtract == null
-                    ? null
-                    : () => widget.onExtract!(nodes[i].path),
-              ),
-            ),
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : LayoutBuilder(builder: _buildRows),
           ),
         ],
       ),
     );
   }
 
-  /// C2 toolbar: filter field (+ match count suffix) and expand/collapse-all.
-  Widget _buildToolbar(BuildContext context) {
+  Widget _buildRows(BuildContext context, BoxConstraints constraints) {
     final layout = context.appLayout;
     final filter = _filter;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        layout.pagePadding,
-        layout.tabSpacing,
-        layout.pagePadding,
-        0,
+    final effectiveExpanded = filter == null
+        ? _expanded
+        : ({..._expanded, ...filter.ancestorPaths}
+            ..removeAll(_filterCollapsedOverrides));
+    final nodes = _flat ??= flattenVisibleJsonTree(
+      localizations: context.l10n,
+      data: widget.data,
+      expanded: effectiveExpanded,
+      filter: filter,
+      maxDepth: widget.maxDepth,
+    );
+    final extent = math.max(
+      math.max(context.touchTargetMin, layout.treeRowExtent),
+      MediaQuery.textScalerOf(context).scale(layout.fontSizeCode) * 2,
+    );
+    _scroll.prepare(nodes, extent, layout.tabSpacing);
+    return ListView.builder(
+      key: ObjectKey(widget.data),
+      controller: _scroll,
+      itemExtent: extent,
+      padding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
+      itemCount: nodes.length,
+      itemBuilder: (context, i) => _TreeRow(
+        node: nodes[i],
+        width: constraints.maxWidth,
+        expanded: effectiveExpanded.contains(nodes[i].path),
+        onToggle: () => _toggle(nodes[i].path),
+        onCopyValue: (copy) => _copyValue(nodes[i], copy),
+        onCopyPath: (copy) => _copyPath(nodes[i], copy),
+        onExtract: widget.onExtract == null
+            ? null
+            : () => widget.onExtract!(nodes[i].path),
       ),
-      child: Row(
+    );
+  }
+
+  /// C2 toolbar: filter field (+ match count suffix) and expand/collapse-all.
+  Widget _buildToolbar(BuildContext context, BoxConstraints bounds) {
+    final layout = context.appLayout;
+    final filter = _filter;
+    final gap = bounds.maxWidth < layout.responseFilterMinWidth
+        ? layout.tabSpacing
+        : layout.pagePadding;
+    final width = math.max<double>(0, bounds.maxWidth - 2 * gap);
+    final action = math.max(layout.treeRowExtent, context.touchTargetMin);
+    final stacked = width < 5 * action;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gap, layout.tabSpacing, gap, 0),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.end,
         children: [
-          Expanded(
-            child: TextField(
-              key: const ValueKey('tree_filter_field'),
-              controller: _filterQuery,
-              focusNode: widget.filterFocusNode,
-              decoration: InputDecoration(
-                hintText: context.l10n.filter,
-                isDense: true,
-                prefixIcon: Icon(Icons.search, size: layout.iconSize),
-                suffixText: filter == null
-                    ? null
-                    : (filter.matchCount == 1
-                          ? context.l10n.match
-                          : context.l10n.matches(filter.matchCount)),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: layout.inputPadding,
-                  vertical: layout.inputPaddingVertical,
+          SizedBox(
+            width: stacked ? width : width - 2 * action,
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    _filterQuery.clear,
+              },
+              child: TextField(
+                key: const ValueKey('tree_filter_field'),
+                controller: _filterQuery,
+                focusNode: widget.filterFocusNode,
+                decoration: InputDecoration(
+                  hintText: context.l10n.filter,
+                  isDense: true,
+                  prefixIcon: stacked
+                      ? null
+                      : Icon(Icons.search, size: layout.iconSize),
+                  suffixText: filter == null
+                      ? null
+                      : stacked
+                      ? filter.matchCount.toString()
+                      : (filter.matchCount == 1
+                            ? context.l10n.match
+                            : context.l10n.matches(filter.matchCount)),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: stacked ? gap : layout.inputPadding,
+                    vertical: layout.inputPaddingVertical,
+                  ),
                 ),
               ),
             ),
           ),
-          IconButton(
-            key: const ValueKey('tree_expand_all'),
-            tooltip: context.l10n.expandAll,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.unfold_more, size: layout.iconSize),
-            onPressed: _expandAll,
+          SizedBox.square(
+            dimension: action,
+            child: IconButton(
+              key: const ValueKey('tree_expand_all'),
+              tooltip: context.l10n.expandAll,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.unfold_more, size: layout.iconSize),
+              onPressed: widget.pending ? null : _expandAll,
+            ),
           ),
-          IconButton(
-            key: const ValueKey('tree_collapse_all'),
-            tooltip: context.l10n.collapseAll,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.unfold_less, size: layout.iconSize),
-            onPressed: _collapseAll,
+          SizedBox.square(
+            dimension: action,
+            child: IconButton(
+              key: const ValueKey('tree_collapse_all'),
+              tooltip: context.l10n.collapseAll,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.unfold_less, size: layout.iconSize),
+              onPressed: widget.pending ? null : _collapseAll,
+            ),
           ),
         ],
       ),
@@ -577,6 +694,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
 class _TreeRow extends StatefulWidget {
   const new({
     required this.node,
+    required this.width,
     required this.expanded,
     required this.onToggle,
     required this.onCopyValue,
@@ -585,10 +703,11 @@ class _TreeRow extends StatefulWidget {
   });
 
   final JsonTreeNode node;
+  final double width;
   final bool expanded;
   final VoidCallback onToggle;
-  final VoidCallback onCopyValue;
-  final VoidCallback onCopyPath;
+  final ValueChanged<CopyText> onCopyValue;
+  final ValueChanged<CopyText> onCopyPath;
   final VoidCallback? onExtract;
 
   @override
@@ -605,7 +724,17 @@ class _TreeRowState extends State<_TreeRow> {
     final palette = context.appPalette;
     final typography = context.appTypography;
     final node = widget.node;
-    final indent = layout.pagePadding + node.depth * (layout.pagePadding * 1.2);
+    // Reserve the menu target and at least 40% of the rest for key + value.
+    // Deep paths grow their indentation only while the pane can afford it.
+    final space = math.max<double>(0, widget.width - kMinInteractiveDimension);
+    final gap = math.min(layout.tabSpacing, space / 20);
+    final inset = math.min(layout.pagePadding, space / 10);
+    final arrow = math.min(layout.iconSize, space / 5);
+    final indent = math.min(
+      inset + node.depth * layout.depthPaddingMultiplier,
+      space / 5,
+    );
+    final labelWidth = space - indent - inset - arrow - 2 * gap;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -613,35 +742,45 @@ class _TreeRowState extends State<_TreeRow> {
       child: InkWell(
         onTap: node.isContainer ? widget.onToggle : null,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(indent, 2, layout.pagePadding, 2),
+          padding: EdgeInsets.only(left: indent, right: inset),
           child: Row(
             children: [
               SizedBox(
-                width: layout.iconSize,
+                width: arrow,
                 child: node.isContainer
                     ? Icon(
                         widget.expanded
                             ? Icons.arrow_drop_down
                             : Icons.arrow_right,
-                        size: layout.iconSize,
+                        size: arrow,
                         color: theme.colorScheme.onSurface,
                       )
                     : null,
               ),
-              SizedBox(width: layout.tabSpacing),
-              Text(
-                node.label,
-                style: TextStyle(
-                  fontFamily: typography.codeFontFamily,
-                  fontSize: layout.fontSizeCode,
-                  color: theme.colorScheme.primary,
-                  fontWeight: typography.titleWeight,
+              SizedBox(width: gap),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: node.isDepthTruncation
+                      ? labelWidth
+                      : labelWidth / 2,
+                ),
+                child: Text(
+                  node.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: typography.codeFontFamily,
+                    fontSize: layout.fontSizeCode,
+                    color: theme.colorScheme.primary,
+                    fontWeight: typography.titleWeight,
+                  ),
                 ),
               ),
-              SizedBox(width: layout.tabSpacing),
+              SizedBox(width: gap),
               Flexible(
                 child: Text(
                   node.preview,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: typography.codeFontFamily,
@@ -655,49 +794,52 @@ class _TreeRowState extends State<_TreeRow> {
               // The depth-truncation marker is informational only: it has no
               // value to copy and no JSONPath, so it gets no actions menu.
               if (!node.isDepthTruncation)
-                AnimatedOpacity(
-                  opacity: _hovered ? 1 : 0.25,
-                  duration: const Duration(milliseconds: 120),
-                  child: PopupMenuButton<String>(
-                    key: ValueKey('tree_menu_${node.path}'),
-                    tooltip: context.l10n.nodeActions,
-                    icon: Icon(
-                      Icons.more_vert,
-                      size: layout.iconSize,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                    padding: EdgeInsets.zero,
-                    onSelected: (action) {
-                      switch (action) {
-                        case 'value':
-                          widget.onCopyValue();
-                        case 'path':
-                          widget.onCopyPath();
-                        case 'extract':
-                          widget.onExtract?.call();
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      actionMenuItem(
-                        context,
-                        'value',
-                        context.l10n.copyValue,
-                        Icons.copy,
+                CopyFeedback(
+                  source: node,
+                  builder: (copy, status) => AnimatedOpacity(
+                    opacity: _hovered || status != null ? 1 : 0.25,
+                    duration: const Duration(milliseconds: 120),
+                    child: PopupMenuButton<String>(
+                      key: ValueKey('tree_menu_${node.path}'),
+                      tooltip: context.l10n.nodeActions,
+                      icon: Icon(
+                        status ?? Icons.more_vert,
+                        size: layout.iconSize,
+                        color: theme.colorScheme.onSurface,
                       ),
-                      actionMenuItem(
-                        context,
-                        'path',
-                        context.l10n.copyPath,
-                        Icons.account_tree_outlined,
-                      ),
-                      if (widget.onExtract != null)
+                      padding: EdgeInsets.zero,
+                      onSelected: (action) {
+                        switch (action) {
+                          case 'value':
+                            widget.onCopyValue(copy);
+                          case 'path':
+                            widget.onCopyPath(copy);
+                          case 'extract':
+                            widget.onExtract?.call();
+                        }
+                      },
+                      itemBuilder: (context) => [
                         actionMenuItem(
                           context,
-                          'extract',
-                          context.l10n.extractVar,
-                          Icons.data_object,
+                          'value',
+                          context.l10n.copyValue,
+                          Icons.copy,
                         ),
-                    ],
+                        actionMenuItem(
+                          context,
+                          'path',
+                          context.l10n.copyPath,
+                          Icons.account_tree_outlined,
+                        ),
+                        if (widget.onExtract != null)
+                          actionMenuItem(
+                            context,
+                            'extract',
+                            context.l10n.extractVar,
+                            Icons.data_object,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
             ],

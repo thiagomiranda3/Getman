@@ -24,7 +24,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
-    show kFindDebounce;
+    show findMatchStep, kFindDebounce;
 import 'package:getman/l10n/l10n.dart';
 
 /// Find bar + windowed snippet view over a large plain-text [body].
@@ -101,11 +101,9 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
       // out of the new text (bounds-clamped, so no crash — just wrong
       // highlighted content until the fresh offsets land).
       _debounce?.cancel();
-      setState(() {
-        _offsets = const [];
-        _current = 0;
-        _matchLength = 0;
-      });
+      // Keep only the user's ordinal. No offset survives a body replacement.
+      _offsets = const [];
+      _matchLength = 0;
       unawaited(_scan());
     }
   }
@@ -120,8 +118,15 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
     if (_query.text == _lastScheduledText) return;
     _lastScheduledText = _query.text;
     _debounce?.cancel();
-    _debounce = Timer(kFindDebounce, () => unawaited(_scan()));
-    setState(() {}); // reflect the pending state immediately
+    // A previous isolate can finish inside this debounce interval.
+    _scanGen++;
+    setState(() {
+      _offsets = const [];
+      _current = 0;
+      _matchLength = 0;
+      _scanning = _query.text.isNotEmpty;
+    });
+    if (_scanning) _debounce = Timer(kFindDebounce, () => unawaited(_scan()));
   }
 
   Future<void> _scan() async {
@@ -148,7 +153,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
     if (!mounted || gen != _scanGen) return;
     setState(() {
       _offsets = offsets;
-      _current = 0;
+      _current = offsets.isEmpty ? 0 : _current.clamp(0, offsets.length - 1);
       _matchLength = q.length;
       _scanning = false;
     });
@@ -162,13 +167,14 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
 
   /// Enter → next, Shift+Enter → previous (raw key handler; see header).
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key != LogicalKeyboardKey.enter &&
-        key != LogicalKeyboardKey.numpadEnter) {
-      return KeyEventResult.ignored;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      widget.onClose();
+      return KeyEventResult.handled;
     }
-    _step(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
+    final step = findMatchStep(event);
+    if (step == null) return KeyEventResult.ignored;
+    _step(step);
     return KeyEventResult.handled;
   }
 

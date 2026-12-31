@@ -34,6 +34,13 @@ class _ResponseToolsState extends State<ResponseTools> {
   int _generation = 0;
   late final RequestJournal? _journal;
   bool _failed = false;
+  bool _loading = false;
+  bool _reserveInspector = false;
+
+  bool _hasInspector(HttpRequestTabEntity tab) =>
+      tab.viewedHistoryEntryId == null &&
+      (tab.inspection?.hops.isNotEmpty ?? false);
+
   @override
   void initState() {
     super.initState();
@@ -44,10 +51,18 @@ class _ResponseToolsState extends State<ResponseTools> {
   @override
   void didUpdateWidget(ResponseTools oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // TabRequestRun clears the trace as the next send starts. Keep only
+    // the visibility bit here, never the trace or its headers.
+    if (!widget.tab.isSending) {
+      _reserveInspector = false;
+    } else if (!oldWidget.tab.isSending) {
+      _reserveInspector = _hasInspector(oldWidget.tab);
+    }
     if (oldWidget.tab.config.id != widget.tab.config.id ||
         oldWidget.tab.playground != widget.tab.playground ||
         !identical(oldWidget.tab.response, widget.tab.response) ||
         oldWidget.tab.isSending != widget.tab.isSending) {
+      _failed = false;
       _reference = null;
       _report = null;
       unawaited(_load());
@@ -64,6 +79,7 @@ class _ResponseToolsState extends State<ResponseTools> {
         current == null) {
       return;
     }
+    _loading = true;
     try {
       final before = await _journal.baseline(tab.config.id);
       if (!mounted || generation != _generation) return;
@@ -72,13 +88,19 @@ class _ResponseToolsState extends State<ResponseTools> {
           : await compute(compareBaseline, (before: before, after: current));
       if (mounted && generation == _generation) {
         setState(() {
+          _loading = false;
           _failed = false;
           _reference = before;
           _report = report;
         });
       }
     } on Object {
-      if (mounted && generation == _generation) setState(() => _failed = true);
+      if (mounted && generation == _generation) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
     }
   }
 
@@ -270,7 +292,7 @@ class _ResponseToolsState extends State<ResponseTools> {
   @override
   Widget build(BuildContext context) {
     final tab = widget.tab;
-    if (tab.isSending || tab.response == null) return const SizedBox.shrink();
+    if (tab.response == null) return const SizedBox.shrink();
     final s = context.l10n;
     final operation = context.select<CollectionsBloc?, String?>(
       (bloc) => bloc?.state.library.operations[tab.collectionNodeId],
@@ -287,32 +309,39 @@ class _ResponseToolsState extends State<ResponseTools> {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.migrationCheck,
-            onPressed: () => unawaited(_contract(operation, tab.response!)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(_contract(operation, tab.response!)),
             icon: Icon(
               Icons.fact_check_outlined,
               size: context.appLayout.iconSize,
             ),
           ),
-        if (tab.viewedHistoryEntryId == null &&
-            (tab.inspection?.hops.isNotEmpty ?? false))
+        if (_hasInspector(tab) || _reserveInspector)
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.inspectorTitle,
-            onPressed: () => unawaited(showRequestInspector(context, tab)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(showRequestInspector(context, tab)),
             icon: Icon(Icons.manage_search, size: context.appLayout.iconSize),
           ),
         if (_journal != null && tab.responseHistory.isNotEmpty)
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.workInsights,
-            onPressed: () => unawaited(showInsights(context, tab)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(showInsights(context, tab)),
             icon: Icon(Icons.insights, size: context.appLayout.iconSize),
           ),
         if (_journal != null && tab.config.method == 'GET')
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: s.workPages,
-            onPressed: () => unawaited(showPages(context, tab)),
+            onPressed: tab.isSending
+                ? null
+                : () => unawaited(showPages(context, tab)),
             icon: Icon(Icons.skip_next, size: context.appLayout.iconSize),
           ),
         if (_journal != null && tab.playground == null)
@@ -320,7 +349,7 @@ class _ResponseToolsState extends State<ResponseTools> {
             key: const ValueKey('response_baseline'),
             visualDensity: VisualDensity.compact,
             tooltip: hint,
-            onPressed: _details,
+            onPressed: tab.isSending || _loading ? null : _details,
             icon: Icon(
               _failed
                   ? Icons.error_outline

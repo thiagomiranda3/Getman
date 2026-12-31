@@ -22,6 +22,42 @@ Future<void> _index(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('copying all reports a blocked clipboard without leaking data', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          throw PlatformException(code: 'blocked', message: 'private reason');
+        }
+        return null;
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: classicTheme(Brightness.light),
+        home: Scaffold(body: LargeResponseTextView(text: 'sensitive' * 1500)),
+      ),
+    );
+    await _index(tester);
+    final chunk = find.byKey(const ValueKey('large_response_chunk_0'));
+    await tester.tapAt(tester.getTopLeft(chunk) + const Offset(5, 5));
+    await tester.pump();
+    final element = tester.element(chunk);
+    Actions.invoke(
+      element,
+      const SelectAllTextIntent(SelectionChangedCause.keyboard),
+    );
+    await tester.pump();
+    Actions.invoke(element, CopySelectionTextIntent.copy);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Could not copy to the clipboard'), findsOneWidget);
+    expect(find.textContaining('private reason'), findsNothing);
+  });
+
   testWidgets('select all copies the complete document beyond mounted chunks', (
     tester,
   ) async {

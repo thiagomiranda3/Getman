@@ -3,10 +3,11 @@
 // viewedHistoryEntryId (null = the newest). Tracks the viewed entry BY ID,
 // never by response value — two entries can hold value-equal responses.
 // Selecting one dispatches ViewResponseHistoryEntry, which swaps the
-// displayed response without mutating the history itself. Hidden entirely
-// below two history entries.
+// displayed response without mutating the history. The first entry reserves
+// space. The menu becomes available at two entries.
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
@@ -22,10 +23,14 @@ class ResponseHistoryTimeline extends StatelessWidget {
     required this.tabId,
     required this.history,
     required this.viewedHistoryEntryId,
+    this.enabled = true,
+    this.compact = false,
     super.key,
   });
 
   final String tabId;
+  final bool enabled;
+  final bool compact;
   final List<ResponseHistoryEntry> history;
 
   /// The tab's `viewedHistoryEntryId`: the id of the history entry currently
@@ -42,7 +47,7 @@ class ResponseHistoryTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (history.length < 2) return const SizedBox.shrink();
+    if (history.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
@@ -55,10 +60,78 @@ class ResponseHistoryTimeline extends StatelessWidget {
         ? 0
         : history.indexWhere((e) => e.id == viewedHistoryEntryId);
     final viewingOld = currentIndex > 0;
+    final historyIcon = Icon(
+      Icons.history,
+      size: layout.iconSize,
+      color: enabled ? theme.colorScheme.secondary : theme.disabledColor,
+    );
+    final textStyle = TextStyle(
+      color: enabled ? theme.colorScheme.onSurface : theme.disabledColor,
+      fontSize: layout.fontSizeSmall,
+      fontWeight: context.appTypography.titleWeight,
+    );
+    final label = viewingOld
+        ? context.l10n.historyIndex(currentIndex + 1)
+        : context.l10n.history;
+
+    final control = compact
+        ? ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: context.touchTargetMin,
+              minHeight: context.touchTargetMin,
+            ),
+            child: Center(
+              heightFactor: 1,
+              widthFactor: 1,
+              child: viewingOld
+                  ? Text('#${currentIndex + 1}', style: textStyle)
+                  : historyIcon,
+            ),
+          )
+        : Container(
+            padding: EdgeInsets.all(layout.tabSpacing),
+            decoration: BoxDecoration(
+              color: viewingOld
+                  ? theme.colorScheme.secondary.withValues(alpha: 0.2)
+                  : Colors.transparent,
+              border: Border.all(
+                color: theme.dividerColor,
+                width: layout.borderThin,
+              ),
+              borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                historyIcon,
+                SizedBox(width: layout.tabSpacing),
+                Flexible(child: Text(label, style: textStyle)),
+                Icon(
+                  Icons.arrow_drop_down,
+                  size: layout.iconSize,
+                  color: enabled
+                      ? theme.colorScheme.onSurface
+                      : theme.disabledColor,
+                ),
+              ],
+            ),
+          );
+    // The first response already reserves the picker's exact footprint.
+    // Keep a hidden control out of the focus order and the semantics tree.
+    if (history.length == 1) {
+      return Visibility(
+        visible: false,
+        maintainState: true,
+        maintainAnimation: true,
+        maintainSize: true,
+        child: control,
+      );
+    }
 
     return PopupMenuButton<String>(
       key: const ValueKey('response_history_button'),
-      tooltip: context.l10n.responseHistory,
+      enabled: enabled,
+      tooltip: compact && viewingOld ? label : context.l10n.responseHistory,
       onSelected: (id) => context.read<TabsBloc>().add(
         ViewResponseHistoryEntry(tabId: tabId, entryId: id),
       ),
@@ -74,49 +147,7 @@ class ResponseHistoryTimeline extends StatelessWidget {
             ),
           ),
       ],
-      child: Container(
-        margin: EdgeInsets.only(right: layout.controlSpacing),
-        padding: EdgeInsets.symmetric(
-          horizontal: layout.controlSpacing,
-          vertical: layout.tabSpacing,
-        ),
-        decoration: BoxDecoration(
-          color: viewingOld
-              ? theme.colorScheme.secondary.withValues(alpha: 0.2)
-              : Colors.transparent,
-          border: Border.all(
-            color: theme.dividerColor,
-            width: layout.borderThin,
-          ),
-          borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.history,
-              size: layout.iconSize,
-              color: theme.colorScheme.secondary,
-            ),
-            SizedBox(width: layout.tabSpacing),
-            Text(
-              viewingOld
-                  ? context.l10n.historyIndex(currentIndex + 1)
-                  : context.l10n.history,
-              style: TextStyle(
-                color: theme.colorScheme.onSurface,
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.titleWeight,
-              ),
-            ),
-            Icon(
-              Icons.arrow_drop_down,
-              size: layout.iconSize,
-              color: theme.colorScheme.onSurface,
-            ),
-          ],
-        ),
-      ),
+      child: control,
     );
   }
 }

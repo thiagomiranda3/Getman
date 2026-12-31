@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/ui/material.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 
@@ -24,7 +24,7 @@ void main() {
     expect($('No response yet.'), findsWidgets);
   });
 
-  patrolWidgetTest('copy response reports via snackbar', ($) async {
+  patrolWidgetTest('copy response confirms on the original control', ($) async {
     final server = await MockServer.start(json: {'copy': 'me'});
     addTearDown(server.close);
 
@@ -37,8 +37,13 @@ void main() {
         .tap(settlePolicy: SettlePolicy.noSettle);
     // The native clipboard reply is asynchronous and need not schedule a frame
     // before pumpAndSettle returns. Wait for the user-visible acknowledgement.
-    await $('Response copied').waitUntilVisible();
-    expect(find.text('Response copied').hitTestable(), findsOneWidget);
+    final check = find.descendant(
+      of: find.byTooltip('Copy response'),
+      matching: find.byIcon(Icons.check),
+    );
+    await $(check).waitUntilVisible();
+    expect(check, findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
     final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
     expect(clipboard?.text, isNotNull);
     expect(jsonDecode(clipboard!.text!), {'copy': 'me'});

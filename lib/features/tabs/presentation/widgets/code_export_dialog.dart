@@ -3,12 +3,11 @@
 // snippet is runnable outside Getman.
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
 import 'package:getman/core/utils/request_conversion.dart';
@@ -152,20 +151,20 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: code == null
-              ? null
-              : () {
-                  unawaited(Clipboard.setData(ClipboardData(text: code)));
-                  showAppSnackBar(
-                    context,
-                    context.l10n.codeCopied,
-                    backgroundColor: theme.colorScheme.secondary,
-                  );
-                },
-          child: Text(
-            context.l10n.copy,
-            style: TextStyle(fontWeight: context.appTypography.titleWeight),
+        CopyFeedback(
+          source: code,
+          builder: (copy, status) => TextButton.icon(
+            onPressed: code == null
+                ? null
+                : () => copy(code, context.l10n.codeCopied),
+            icon: Icon(
+              status ?? Icons.copy_outlined,
+              size: layout.smallIconSize,
+            ),
+            label: Text(
+              context.l10n.copy,
+              style: TextStyle(fontWeight: context.appTypography.titleWeight),
+            ),
           ),
         ),
         TextButton(

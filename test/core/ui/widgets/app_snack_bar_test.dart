@@ -214,4 +214,119 @@ void main() {
     await tester.pumpAndSettle();
     expect(undone, isTrue);
   });
+
+  Future<BuildContext> host(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: const Scaffold(body: Text('workspace')),
+      ),
+    );
+    return tester.element(find.text('workspace'));
+  }
+
+  void undo(BuildContext context) {
+    showAppSnackBar(
+      context,
+      'Deleted',
+      duration: const Duration(seconds: 5),
+      actionLabel: 'UNDO',
+      onAction: () {},
+    );
+  }
+
+  testWidgets('undo honors its five-second window', (tester) async {
+    final context = await host(tester);
+    undo(context);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('UNDO').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('accessible navigation keeps undo until dismissed', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(accessibleNavigation: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+    final context = await host(tester);
+    undo(context);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.text('UNDO').hitTestable(), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('an error interrupted by undo resurfaces after dismissal', (
+    tester,
+  ) async {
+    final context = await host(tester);
+    showAppSnackBar(context, 'Save failed');
+    await tester.pump();
+    undo(context);
+    await tester.pump();
+    expect(find.text('UNDO'), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save failed'), findsOneWidget);
+  });
+
+  testWidgets('only the latest routine confirmation is visible', (
+    tester,
+  ) async {
+    final context = await host(tester);
+    final messenger = ScaffoldMessenger.of(context);
+    for (var i = 0; i < 10; i++) {
+      showAppSnackBarVia(messenger, 'copied $i', routine: true);
+    }
+    await tester.pump();
+    expect(find.text('copied 9'), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('routine confirmations cannot displace undo or failures', (
+    tester,
+  ) async {
+    final context = await host(tester);
+    showAppSnackBar(context, 'copy', routine: true);
+    undo(context);
+    for (var i = 0; i < 10; i++) {
+      showAppSnackBar(context, 'copied $i', routine: true);
+      showAppSnackBar(context, 'Save failed');
+    }
+    showAppSnackBar(context, 'Import failed');
+    await tester.pump();
+    expect(find.text('UNDO'), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    showAppSnackBar(context, 'copied', routine: true);
+    await tester.pump();
+    expect(find.text('Save failed'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Import failed'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a completed task may outlive its messenger', (tester) async {
+    final context = await host(tester);
+    final messenger = ScaffoldMessenger.of(context);
+    await tester.pumpWidget(const SizedBox.shrink());
+    showAppSnackBarVia(messenger, 'finished');
+    expect(tester.takeException(), isNull);
+  });
 }

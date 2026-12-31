@@ -133,6 +133,7 @@ void main() {
           ),
         ),
       );
+      await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('awaiting response…'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.binding.hasScheduledFrame, !reduced);

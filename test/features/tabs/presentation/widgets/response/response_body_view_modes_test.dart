@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
@@ -25,6 +26,7 @@ import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
+import 'package:getman/main.dart' show buildAppShortcuts;
 import 'package:re_editor/re_editor.dart';
 
 // Lightweight fake blocs that only expose `state`. The pushable ones let a
@@ -88,6 +90,7 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
   required CodeLineEditingController controller,
   SettingsEntity settings = const SettingsEntity(),
   bool settle = true,
+  VoidCallback? onSend,
 }) async {
   final tabsBloc = _FakeTabsBloc(TabsState(tabs: [_tabWith(body)]));
   final settingsBloc = _FakeSettingsBloc(SettingsState(settings: settings));
@@ -105,13 +108,35 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
         ),
         BlocProvider<SettingsBloc>.value(value: settingsBloc),
       ],
-      child: MaterialApp(
-        theme: resolveTheme(kClassicThemeId)(
-          Brightness.light,
-          isCompact: false,
-        ),
-        home: Scaffold(
-          body: ResponseBodyView(tabId: _tabId, responseController: controller),
+      child: Shortcuts(
+        shortcuts: {
+          if (onSend != null) ...{
+            ...buildAppShortcuts(useMeta: true),
+            ...buildAppShortcuts(useMeta: false),
+          },
+        },
+        child: MaterialApp(
+          theme: resolveTheme(kClassicThemeId)(
+            Brightness.light,
+            isCompact: false,
+          ),
+          home: Actions(
+            actions: {
+              if (onSend != null)
+                SendRequestIntent: CallbackAction<SendRequestIntent>(
+                  onInvoke: (_) {
+                    onSend();
+                    return null;
+                  },
+                ),
+            },
+            child: Scaffold(
+              body: ResponseBodyView(
+                tabId: _tabId,
+                responseController: controller,
+              ),
+            ),
+          ),
         ),
       ),
     ),
@@ -167,6 +192,242 @@ Future<void> _settleResponseWork(WidgetTester tester) async {
 }
 
 void main() {
+  group('Reading the next response in the same tab', () {
+    final treeFilter = find.byKey(const ValueKey('tree_filter_field'));
+    final findButton = find.byKey(const ValueKey('response_find_button'));
+
+    for (final large in [false, true]) {
+      testWidgets(
+        '${large ? 'Large' : 'Editor'} find forwards each send shortcut once',
+        (tester) async {
+          final controller = CodeLineEditingController();
+          addTearDown(controller.dispose);
+          var sends = 0;
+          final filler = large ? 'x' * kLargeResponseViewerChars : '';
+          await _pump(
+            tester,
+            controller: controller,
+            body: 'needle\nneedle\n$filler',
+            onSend: () => sends++,
+          );
+          await tester.tap(findButton);
+          await tester.pump();
+          final field = large
+              ? find.byKey(const ValueKey('large_find_field'))
+              : find.descendant(
+                  of: find.byType(CodeFindPanel),
+                  matching: find.byType(TextField),
+                );
+          await tester.enterText(field, 'needle');
+          await tester.pump(const Duration(milliseconds: 200));
+          await _settleResponseWork(tester);
+          expect(find.text('1/2'), findsOneWidget);
+          var expected = 0;
+          for (final modifier in [
+            LogicalKeyboardKey.metaLeft,
+            LogicalKeyboardKey.controlLeft,
+          ]) {
+            await tester.sendKeyDownEvent(modifier);
+            for (final key in [
+              LogicalKeyboardKey.enter,
+              LogicalKeyboardKey.numpadEnter,
+            ]) {
+              await tester.sendKeyEvent(key);
+              await tester.pump();
+              expected++;
+              expect(sends, expected);
+              expect(find.text('1/2'), findsOneWidget);
+            }
+            await tester.sendKeyUpEvent(modifier);
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(find.text('2/2'), findsOneWidget);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.pump();
+          expect(find.text('1/2'), findsOneWidget);
+          expect(sends, expected);
+        },
+      );
+    }
+
+    testWidgets('small TREE refresh skips a pending frame while formatting', (
+      tester,
+    ) async {
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: '{"user":{"details":{"id":1}}}',
+      );
+      await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+      await tester.pump();
+      await tester.tap(find.text('details'));
+      await tester.pump();
+      expect(find.text('1').hitTestable(), findsOneWidget);
+
+      harness.tabs.push(
+        TabsState(tabs: [_tabWith('{"user":{"details":{"id":2}}}')]),
+      );
+      await tester.pump(Duration.zero);
+      expect(find.text('2').hitTestable(), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await _settle(tester);
+      expect(find.text('2').hitTestable(), findsOneWidget);
+      expect(controller.text, contains('"id": 2'));
+    });
+
+    testWidgets('TREE keeps filter selection through asynchronous re-decode', (
+      tester,
+    ) async {
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: '{"account":{"extra":{"name":"old"}}}',
+      );
+      await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+      await tester.pump();
+      await tester.tap(find.text('extra'));
+      await tester.pump();
+      expect(find.text('"old"').hitTestable(), findsOneWidget);
+      await tester.enterText(treeFilter, 'nam');
+      const selection = TextSelection(baseOffset: 0, extentOffset: 2);
+      final filter = tester.widget<TextField>(treeFilter).controller!
+        ..selection = selection;
+      await tester.pump();
+      final next =
+          '{"account":{"extra":{"name":"new"}},'
+          '"pad":"${'x' * kTreeInlineDecodeLimit}"}';
+      harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
+      await tester.pump(Duration.zero);
+      expect(find.text('"old"').hitTestable(), findsNothing);
+      expect(tester.widget<TextField>(treeFilter).controller, same(filter));
+      for (var i = 0; i < 200 && find.text('"new"').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('"new"').hitTestable(), findsOneWidget);
+      expect(find.text('pad'), findsNothing);
+      expect(filter.text, 'nam');
+      expect(filter.selection, selection);
+      expect(tester.widget<TextField>(treeFilter).focusNode!.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(filter.text, isEmpty);
+      expect(find.text('pad').hitTestable(), findsOneWidget);
+      expect(find.text('"new"').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets(
+      'TREE discards an older pending decode when a newer send wins',
+      (tester) async {
+        final controller = CodeLineEditingController();
+        addTearDown(controller.dispose);
+        final harness = await _pump(
+          tester,
+          controller: controller,
+          body: '{"user":{"details":{"id":1}}}',
+        );
+        await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+        await tester.pump();
+        await tester.tap(find.text('details'));
+        await tester.pump();
+        expect(find.text('id').hitTestable(), findsOneWidget);
+        final stale = '{"large":"${'x' * kTreeInlineDecodeLimit}"}';
+        harness.tabs.push(TabsState(tabs: [_tabWith(stale)]));
+        await tester.pump();
+        harness.tabs.push(
+          TabsState(tabs: [_tabWith('{"user":{"details":{"id":3}}}')]),
+        );
+        await _settle(tester);
+        expect(find.text('3').hitTestable(), findsOneWidget);
+        expect(find.text('large'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('large find stays open, rescans and keeps its match ordinal', (
+      tester,
+    ) async {
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      final filler = 'x' * (kLargeResponseViewerChars + 1);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'needle${filler}needle old',
+      );
+      await tester.tap(findButton);
+      await tester.pump();
+      final field = find.byKey(const ValueKey('large_find_field'));
+      await tester.enterText(field, 'needle');
+      await tester.pump(const Duration(milliseconds: 200));
+      await _settleResponseWork(tester);
+      await tester.tap(find.byKey(const ValueKey('large_find_next')));
+      await tester.pump();
+      expect(find.text('2/2'), findsOneWidget);
+      harness.tabs.push(
+        TabsState(tabs: [_tabWith('needle${filler}needle new needle')]),
+      );
+      await tester.pump();
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'needle');
+      final window = find.byKey(const ValueKey('large_find_window_text'));
+      expect(window, findsNothing);
+      await _settleResponseWork(tester);
+      expect(find.text('2/3'), findsOneWidget);
+      expect(
+        tester.widget<SelectableText>(window).textSpan!.toPlainText(),
+        contains('new needle'),
+      );
+      await tester.tap(field);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(field, findsNothing);
+      await _settleResponseWork(tester);
+      expect(find.byType(LargeResponseTextView), findsOneWidget);
+    });
+
+    testWidgets('an editor find stays open while an updated body is searched', (
+      tester,
+    ) async {
+      final controller = CodeLineEditingController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'old\nneedle\nneedle',
+      );
+      await tester.tap(findButton);
+      await tester.pump();
+      final field = find.descendant(
+        of: find.byType(CodeFindPanel),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, 'needle');
+      await tester.pump(const Duration(milliseconds: 200));
+      await _settleResponseWork(tester);
+      expect(find.text('1/2'), findsOneWidget);
+      harness.tabs.push(TabsState(tabs: [_tabWith('needle')]));
+      // Deliver the bloc event before drawing the first frame.
+      await tester.pump(Duration.zero);
+      expect(controller.text, 'needle');
+      expect(find.text('1/2'), findsNothing);
+      expect(tester.widget<TextField>(field).controller!.text, 'needle');
+      await _settleResponseWork(tester);
+      expect(find.text('1/1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('a newer response wins during large line preparation', (
     tester,
   ) async {
@@ -202,9 +463,8 @@ void main() {
         await tester.tap(find.byTooltip('Copy response'));
         await tester.pump();
         expect(clips, ['{"current":1}']);
-        // Assert clipboard contents before settling the snackbar entrance.
-        await tester.pumpAndSettle();
-        expect(find.text('Response copied').hitTestable(), findsOneWidget);
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
 
         await _settle(tester);
         await tester.tap(find.byTooltip('Copy response'));
@@ -524,7 +784,8 @@ void main() {
 
       expect(clips, hasLength(1));
       expect(clips.single.length, big.length);
-      expect(find.text('Response copied'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 

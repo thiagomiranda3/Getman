@@ -105,6 +105,7 @@ void _save(BuildContext context, SaveAllPlan plan, {bool single = false}) {
   for (final entry in plan.toSave) {
     collectionsBloc.add(UpdateNodeRequest(entry.nodeId, entry.config));
   }
+  if (single && plan.toSave.isNotEmpty) return;
   showAppSnackBar(
     context,
     saveAllSnackBarMessage(
@@ -112,5 +113,6 @@ void _save(BuildContext context, SaveAllPlan plan, {bool single = false}) {
       savedCount: plan.toSave.length,
       skippedCount: plan.skippedCount,
     ),
+    routine: plan.skippedCount == 0,
   );
 }

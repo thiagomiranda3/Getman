@@ -192,6 +192,7 @@ void _handleSelection(
         node.isFavorite
             ? context.l10n.removedFavorite
             : context.l10n.addedFavorite,
+        routine: true,
       );
     case 'add_subfolder':
       _showAddSubfolderDialog(context, node);
@@ -229,7 +230,7 @@ void _showRenameDialog(BuildContext context, CollectionNodeEntity node) {
       onConfirm: (name) {
         bloc.add(RenameNode(node.id, name));
         renameOpenTabsForNode(tabsBloc, node.id, name);
-        showAppSnackBarVia(messenger, strings.renamed(name));
+        showAppSnackBarVia(messenger, strings.renamed(name), routine: true);
       },
     ),
   );
@@ -266,7 +267,11 @@ void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
       multiline: true,
       onConfirm: (text) {
         bloc.add(UpdateNodeDescription(node.id, text.trim()));
-        showAppSnackBarVia(messenger, strings.descriptionUpdated);
+        showAppSnackBarVia(
+          messenger,
+          strings.descriptionUpdated,
+          routine: true,
+        );
       },
     ),
   );
@@ -283,7 +288,11 @@ void _showAddSubfolderDialog(BuildContext context, CollectionNodeEntity node) {
       confirmLabel: context.l10n.add,
       onConfirm: (name) {
         bloc.add(AddFolder(name, parentId: node.id));
-        showAppSnackBarVia(messenger, strings.folderCreated(name));
+        showAppSnackBarVia(
+          messenger,
+          strings.folderCreated(name),
+          routine: true,
+        );
       },
     ),
   );

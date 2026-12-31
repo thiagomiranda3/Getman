@@ -1,4 +1,4 @@
-// Pre-send unresolved-{{var}} warning chip (left of SEND in UrlBar): counts
+// Pre-send unresolved-{{var}} warning chip (in the URL field): counts
 // the variables the request references that resolve to NOTHING in the
 // active env+collection chain (UnresolvedVariableCollector over
 // TabVariableContextBuilder's LayeredVariableContext). Click opens a popup

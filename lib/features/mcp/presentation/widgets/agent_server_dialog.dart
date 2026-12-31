@@ -1,13 +1,12 @@
 // Desktop MCP sharing controls, local approval workflow and persistent banner.
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -237,10 +236,17 @@ Future<void> showAgentServer(BuildContext context) async {
             ],
           );
         }
-        Future<void> copy(String text) async {
-          await Clipboard.setData(ClipboardData(text: text));
-          if (ctx.mounted) showAppSnackBar(ctx, s.valueCopied);
-        }
+        Widget copyButton(String label, String Function() read) => CopyFeedback(
+          source: state.url,
+          builder: (copy, status) => TextButton.icon(
+            onPressed: () => copy(read(), s.valueCopied),
+            icon: Icon(
+              status ?? Icons.copy_outlined,
+              size: ctx.appLayout.smallIconSize,
+            ),
+            label: Text(label),
+          ),
+        );
 
         final pending = state.pending;
         return ToolDialog(
@@ -296,20 +302,11 @@ Future<void> showAgentServer(BuildContext context) async {
               spacing: ctx.appLayout.tabSpacing,
               runSpacing: ctx.appLayout.tabSpacing,
               children: [
-                TextButton(
-                  onPressed: () => copy(state.url),
-                  child: Text(s.copyUrl),
-                ),
-                if (server.connectionToken().isNotEmpty)
-                  TextButton(
-                    onPressed: () => copy(server.connectionToken()),
-                    child: Text(s.workMcpToken),
-                  ),
-                if (server.connectionToken().isNotEmpty)
-                  TextButton(
-                    onPressed: () => copy(server.configuration()),
-                    child: Text(s.workMcpConfig),
-                  ),
+                copyButton(s.copyUrl, () => state.url),
+                if (server.connectionToken().isNotEmpty) ...[
+                  copyButton(s.workMcpToken, server.connectionToken),
+                  copyButton(s.workMcpConfig, server.configuration),
+                ],
               ],
             ),
             const Divider(),

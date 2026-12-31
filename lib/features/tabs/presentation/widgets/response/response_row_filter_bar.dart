@@ -4,6 +4,7 @@
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -13,7 +14,8 @@ class ResponseRowFilterBar<T> extends StatefulWidget {
     required this.matches,
     required this.rowBuilder,
     required this.copyKey,
-    required this.onCopyAll,
+    required this.copyLine,
+    required this.copiedLabel,
     super.key,
   });
 
@@ -21,7 +23,8 @@ class ResponseRowFilterBar<T> extends StatefulWidget {
   final bool Function(T row, String query) matches;
   final Widget Function(BuildContext context, T row) rowBuilder;
   final Key copyKey;
-  final VoidCallback onCopyAll;
+  final String Function(T row) copyLine;
+  final String copiedLabel;
 
   @override
   State<ResponseRowFilterBar<T>> createState() =>
@@ -74,7 +77,6 @@ class _ResponseRowFilterBarState<T> extends State<ResponseRowFilterBar<T>> {
     final open = _query != null;
     final narrow = width < layout.responseFilterMinWidth;
     final gap = narrow ? layout.tabSpacing : layout.inputPadding;
-    final copyIcon = Icon(Icons.copy_all_outlined, size: layout.smallIconSize);
     final style = TextStyle(
       fontSize: layout.fontSizeSmall,
       fontWeight: context.appTypography.titleWeight,
@@ -124,20 +126,33 @@ class _ResponseRowFilterBarState<T> extends State<ResponseRowFilterBar<T>> {
             Text('$count / ${widget.rows.length}', style: style),
           ],
           SizedBox(width: gap),
-          if (narrow)
-            IconButton(
-              key: widget.copyKey,
-              tooltip: context.l10n.copyAll,
-              onPressed: widget.onCopyAll,
-              icon: copyIcon,
-            )
-          else
-            TextButton.icon(
-              key: widget.copyKey,
-              onPressed: widget.onCopyAll,
-              icon: copyIcon,
-              label: Text(context.l10n.copyAll, style: style),
-            ),
+          CopyFeedback(
+            source: widget.rows,
+            builder: (copy, status) {
+              final icon = Icon(
+                status ?? Icons.copy_all_outlined,
+                size: layout.smallIconSize,
+              );
+              void copyAll() => copy(
+                widget.rows.map(widget.copyLine).join('\n'),
+                widget.copiedLabel,
+              );
+              if (narrow) {
+                return IconButton(
+                  key: widget.copyKey,
+                  tooltip: context.l10n.copyAll,
+                  onPressed: copyAll,
+                  icon: icon,
+                );
+              }
+              return TextButton.icon(
+                key: widget.copyKey,
+                onPressed: copyAll,
+                icon: icon,
+                label: Text(context.l10n.copyAll, style: style),
+              );
+            },
+          ),
         ],
       ),
     );

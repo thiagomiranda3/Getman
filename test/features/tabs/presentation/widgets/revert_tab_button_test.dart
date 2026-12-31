@@ -150,12 +150,18 @@ void main() {
     );
     addTearDown(clean.tabs.close);
     addTearDown(clean.collections.close);
-    expect(find.byKey(const ValueKey('revert_tab_button')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('revert_tab_button')).hitTestable(),
+      findsNothing,
+    );
 
     final unlinked = await pumpButton(tester, _tab(_dirty));
     addTearDown(unlinked.tabs.close);
     addTearDown(unlinked.collections.close);
-    expect(find.byKey(const ValueKey('revert_tab_button')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('revert_tab_button')).hitTestable(),
+      findsNothing,
+    );
   });
 
   testWidgets('tap → confirm → RevertTab restores baseline and the icon '
@@ -179,7 +185,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(blocs.tabs.state.tabs.first.config, _saved);
-    expect(find.byKey(const ValueKey('revert_tab_button')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('revert_tab_button')).hitTestable(),
+      findsNothing,
+    );
 
     // RevertTab schedules TabsBloc's debounced save (10s); flush it so no
     // pending timer leaks past this test (url_bar_test precedent).

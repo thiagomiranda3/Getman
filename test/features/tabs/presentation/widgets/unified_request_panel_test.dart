@@ -289,6 +289,80 @@ void main() {
     },
   );
 
+  testWidgets('a section chosen during a send wins over completion', (
+    tester,
+  ) async {
+    final tab = tabWith(isSending: false);
+    final tabsBloc = _FakeTabsBloc(TabsState(tabs: [tab]));
+    addTearDown(tabsBloc.close);
+    await pumpPanel(tester, tabsBloc);
+    tabsBloc.push(TabsState(tabs: [tab.copyWith(isSending: true)]));
+    await tester.idle();
+    await tester.pump();
+    await tester.tap(find.text('HEADERS'));
+    await tester.pumpAndSettle();
+    expect(tabControllerIndex(tester), 2);
+    tabsBloc.push(TabsState(tabs: [tab.copyWith(response: respA)]));
+    await tester.idle();
+    await tester.pump();
+    expect(tabControllerIndex(tester), 2);
+
+    // The next send gets its own decision.
+    tabsBloc.push(
+      TabsState(tabs: [tab.copyWith(isSending: true, response: respA)]),
+    );
+    await tester.idle();
+    await tester.pump();
+    tabsBloc.push(
+      TabsState(tabs: [tab.copyWith(response: respA.copyWithBody('next'))]),
+    );
+    await tester.idle();
+    await tester.pump();
+    expect(tabControllerIndex(tester), 5);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('interacting without editing also keeps the current section', (
+    tester,
+  ) async {
+    final tab = tabWith(isSending: true);
+    final tabsBloc = _FakeTabsBloc(TabsState(tabs: [tab]));
+    addTearDown(tabsBloc.close);
+    await pumpPanel(tester, tabsBloc);
+    await tester.tap(find.text('PARAMS'));
+    await tester.pump();
+    tabsBloc.push(
+      TabsState(tabs: [tab.copyWith(isSending: false, response: respA)]),
+    );
+    await tester.idle();
+    await tester.pump();
+    expect(tabControllerIndex(tester), 0);
+    expect(find.text('200').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('editing a URL mid-flight keeps the current request section', (
+    tester,
+  ) async {
+    final tab = tabWith(isSending: true);
+    final tabsBloc = _FakeTabsBloc(TabsState(tabs: [tab]));
+    addTearDown(tabsBloc.close);
+    await pumpPanel(tester, tabsBloc);
+    final edited = tab.copyWith(
+      config: tab.config.copyWith(url: 'https://other.test'),
+    );
+    tabsBloc.push(TabsState(tabs: [edited]));
+    await tester.idle();
+    await tester.pump();
+    tabsBloc.push(
+      TabsState(tabs: [edited.copyWith(isSending: false, response: respA)]),
+    );
+    await tester.idle();
+    await tester.pump();
+    expect(tabControllerIndex(tester), 0);
+    expect(find.text('200').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'send completing while the panel is OFFSTAGE still lands on RESPONSE, '
     'correct on the first frame back on stage',

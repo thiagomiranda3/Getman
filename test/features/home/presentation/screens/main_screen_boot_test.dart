@@ -65,6 +65,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
 import 'package:getman/main.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:re_editor/re_editor.dart';
 
 /// Desktop-sized test surface (mirrors integration_test's kE2eWindowSize):
 /// inline side menu + full tab strip.
@@ -1322,6 +1323,90 @@ void _drawerTests() {
 }
 
 void _windowTests() {
+  testWidgets('evicted request restores URL selection, body caret and scroll', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>()
+      ..add(
+        AddTab(
+          config: HttpRequestConfigEntity(
+            id: 'long',
+            url: 'https://example.test/long',
+            body: List.generate(300, (i) => 'line $i').join('\n'),
+          ),
+        ),
+      );
+    await _pumpBounded(tester);
+    final tab = tabs.state.activeTab!;
+    await tester.tap(find.byKey(const ValueKey('reqtab_tab_BODY')));
+    await _pumpBounded(tester);
+    final url = find.byKey(const ValueKey('url_field'));
+    const address = TextSelection(baseOffset: 8, extentOffset: 15);
+    tester.widget<TextField>(url).controller!.selection = address;
+    CodeEditor editor() =>
+        tester.widget<CodeEditor>(find.byType(CodeEditor).first);
+    final original = editor().controller!;
+    const caret = CodeLineSelection(
+      baseIndex: 25,
+      baseOffset: 5,
+      extentIndex: 26,
+      extentOffset: 3,
+    );
+    original.selection = caret;
+    await tester.pump();
+    final vertical = find.descendant(
+      of: find.byType(CodeEditor).first,
+      matching: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
+    );
+    ScrollPosition position() =>
+        tester.state<ScrollableState>(vertical.first).position;
+    position().jumpTo(320);
+    await tester.pump();
+    final top = position().pixels;
+    expect(top, greaterThan(0));
+    for (var index = 0; index < kMaxLiveTabViews; index++) {
+      tabs.add(const AddTab());
+      await tester.pump();
+      await tester.pump();
+    }
+    expect(
+      find.byKey(ValueKey('view_${tab.tabId}'), skipOffstage: false),
+      findsNothing,
+    );
+    tabs.add(ActivateTab(tab.tabId));
+    await tester.pump();
+    await tester.pump();
+    expect(editor().controller, isNot(same(original)));
+    expect(editor().controller!.selection, caret);
+    expect(tester.widget<TextField>(url).controller!.selection, address);
+    expect(position().pixels, closeTo(top, 1));
+    await _pumpBounded(tester);
+    expect(position().pixels, closeTo(top, 1));
+
+    // Evict again, this time changing the request before revisiting it.
+    final ids = tabs.state.tabs
+        .map((t) => t.tabId)
+        .where((id) => id != tab.tabId);
+    for (final id in ids) {
+      tabs.add(ActivateTab(id));
+      await tester.pump();
+      await tester.pump();
+    }
+    final shorter = tab.config.copyWith(url: 'x', body: '{}');
+    tabs.add(UpdateTab(tab.copyWith(config: shorter)));
+    await tester.pump();
+    tabs.add(ActivateTab(tab.tabId));
+    await tester.pump();
+    await tester.pump();
+    expect(editor().controller!.text, '{}');
+    expect(editor().controller!.selection.extentIndex, 0);
+    expect(tester.widget<TextField>(url).controller!.selection.end, 1);
+    expect(position().pixels, 0);
+  });
+
   for (final target in [
     'palette',
     'settings_button',

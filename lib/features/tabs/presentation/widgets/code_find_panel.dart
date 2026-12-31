@@ -26,6 +26,24 @@ import 'package:re_editor/re_editor.dart';
 /// collapsing a burst of typing into one search.
 const Duration kFindDebounce = Duration(milliseconds: 180);
 
+/// Enter and Shift+Enter navigate search results. Modified Enter must still
+/// reach the workspace send shortcut, including on the numeric keypad.
+int? findMatchStep(KeyEvent event) {
+  final key = event.logicalKey;
+  if (event is! KeyDownEvent ||
+      (key != LogicalKeyboardKey.enter &&
+          key != LogicalKeyboardKey.numpadEnter)) {
+    return null;
+  }
+  final keyboard = HardwareKeyboard.instance;
+  if (keyboard.isMetaPressed ||
+      keyboard.isControlPressed ||
+      keyboard.isAltPressed) {
+    return null;
+  }
+  return keyboard.isShiftPressed ? -1 : 1;
+}
+
 /// Height of the open find panel. re_editor overlays the panel on the
 /// editor's top edge (padding the content down by this amount), so any
 /// control floated over that corner (e.g. the body editor's Beautify button)
@@ -135,18 +153,14 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
   /// once and then unfocuses the field, so the second Enter was silently
   /// dropped. Intercepting here keeps focus, so the keys repeat.
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key != LogicalKeyboardKey.enter &&
-        key != LogicalKeyboardKey.numpadEnter) {
-      return KeyEventResult.ignored;
-    }
+    final step = findMatchStep(event);
+    if (step == null) return KeyEventResult.ignored;
     // A still-pending query has to run before navigation means anything.
     if (_debounce?.isActive ?? false) {
       _flush();
       return KeyEventResult.handled;
     }
-    if (HardwareKeyboard.instance.isShiftPressed) {
+    if (step < 0) {
       widget.controller.previousMatch();
     } else {
       widget.controller.nextMatch();
