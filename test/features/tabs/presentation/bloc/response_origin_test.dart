@@ -164,7 +164,10 @@ void main() {
       final latest = live().responseHistory.first;
       expect(live().editedSinceResponse, isFalse);
       expect(live().responseOrigin?.environmentName, 'Second');
-      bloc.add(ViewResponseHistoryEntry(tabId: 't', entryId: first.id));
+      final beforeSelection = live();
+      bloc
+        ..add(ViewResponseHistoryEntry(tabId: 't', entryId: first.id))
+        ..add(UpdateTab(beforeSelection));
       await pumpEventQueue();
       expect(live().viewingOlderResponse, isTrue);
       expect(live().responseOrigin?.environmentName, 'First');
@@ -176,6 +179,42 @@ void main() {
       expect(live().editedSinceResponse, isFalse);
     },
   );
+
+  for (final cancel in [true, false]) {
+    test(
+      'a blank header key cannot revive a stopped send, cancel=$cancel',
+      () async {
+        bloc.add(const SendRequest(tabId: 't'));
+        await pumpEventQueue();
+        final inFlight = live();
+        expect(inFlight.isSending, isTrue);
+        // A value-only draft in the trailing blank row emits the unchanged
+        // header map. _HeaderEdits._write snapshots the tab before BLoC drains.
+        final draft = inFlight.copyWith(
+          config: inFlight.config.copyWith(
+            headers: {...inFlight.config.headers},
+          ),
+        );
+        if (cancel) {
+          bloc.add(const CancelRequest('t'));
+        } else {
+          pending.complete(_response);
+        }
+        bloc.add(UpdateTab(draft));
+        await pumpEventQueue();
+        if (cancel) pending.complete(_response);
+        await pumpEventQueue();
+        final done = live();
+        expect(done.isSending, isFalse);
+        if (cancel) {
+          expect(done.scriptExecutionResult?.cancelled, isTrue);
+          expect(done.response, isNull);
+        } else {
+          expect(done.response, _response);
+        }
+      },
+    );
+  }
 
   test('a cancelled repeat preserves the selected result and origin', () async {
     bloc.add(const SendRequest(tabId: 't'));

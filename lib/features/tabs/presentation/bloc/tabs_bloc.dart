@@ -289,14 +289,18 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     if (current == null) return;
     final changed = current.config != event.tab.config;
     if (changed) _capture(current, editing: true);
-    // Apply request and link edits to the live tab. A response, history
-    // selection or cancellation may have landed since the editor built.
-    final editing =
+    // A run owns its result even after completion. A field can echo an
+    // unchanged config (e.g. typing a value before its key) using the very
+    // same execution ID. That stale snapshot must never restart a finished
+    // send, undo a cancel or move the response timeline.
+    final preserveLiveResult =
         changed ||
         current.collectionName != event.tab.collectionName ||
         current.collectionNodeId != event.tab.collectionNodeId ||
-        current.executionId != event.tab.executionId;
-    final edited = (editing ? current : event.tab).copyWith(
+        current.executionId != null ||
+        event.tab.executionId != null ||
+        current.viewedHistoryEntryId != event.tab.viewedHistoryEntryId;
+    final edited = (preserveLiveResult ? current : event.tab).copyWith(
       config: event.tab.config,
       collectionNodeId: event.tab.collectionNodeId,
       collectionName: event.tab.collectionName,
@@ -306,6 +310,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
           ? current.playground
           : null,
     );
+    if (current == edited) return;
     emit(state.withTab(edited));
     if (current.playground != null && edited.playground == null) {
       // Save as new promotes a transient editor into its owning panel.

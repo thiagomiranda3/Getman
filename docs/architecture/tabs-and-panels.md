@@ -114,6 +114,11 @@ Two independent size treatments apply — do not conflate them:
 
 The metadata-row timeline is `ResponseHistoryTimeline` (enabled from two entries); earlier responses also appear in the Compare picker (`CompareTargetSource.timeline`).
 
+A live HTTP execution owns its result, including the final cancelled state.
+An `UpdateTab` echo with equal request fields and the same execution ID can
+still be stale. Preserve the current response, progress and selected history
+entry on such edits, and skip writing an unchanged tab to storage.
+
 ## URL bar, Smart Paste, request editor tabs
 
 `HttpSendButton` reserves space for both localized labels so that cancellation
