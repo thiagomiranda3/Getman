@@ -18,6 +18,7 @@ import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -64,6 +65,7 @@ class CollectionNodeRow extends StatelessWidget {
     final child = _NodeInteraction(row: this, child: _NodeLabel(this));
     if (context.isPhone) return child;
     return Draggable<NodeDragData>(
+      maxSimultaneousDrags: 1,
       data: NodeDragData(node.id),
       feedback: context.appMotion.treeDragFeedback(
         context,
@@ -129,9 +131,8 @@ class _NodeInteractionState extends State<_NodeInteraction> {
         : null;
     // Right-click anywhere on the row opens the same menu as the trailing
     // "⋮" button, at the cursor.
-    void onSecondaryTapDown(TapDownDetails details) => unawaited(
-      showCollectionNodeMenuAt(context, node, details.globalPosition),
-    );
+    void showMenuAt(Offset position) =>
+        unawaited(showCollectionNodeMenuAt(context, node, position));
 
     final inner = SizedBox(
       width: row.rowWidth,
@@ -140,13 +141,14 @@ class _NodeInteractionState extends State<_NodeInteraction> {
         child: InkWell(
           onTap: node.isFolder ? row.onToggle : _open,
           onLongPress: onLongPress,
-          onSecondaryTapDown: onSecondaryTapDown,
+          onSecondaryTapUp: (details) => showMenuAt(details.globalPosition),
           child: MouseRegion(
             onEnter: (_) => setState(() => _isHovered = true),
             onExit: (_) => setState(() => _isHovered = false),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
               decoration: _decoration(context),
               child: widget.child,
             ),
@@ -180,13 +182,26 @@ class _NodeInteractionState extends State<_NodeInteraction> {
         if (details.data.nodeId == node.id) return; // self: swallow
 
         final bloc = context.read<CollectionsBloc>();
-        final target = node.isFolder
-            ? node.id
-            : CollectionsTreeHelper.parentIdOf(bloc.state.collections, node.id);
-        bloc.add(MoveNode(details.data.nodeId, target));
+        // A sync can remove the destination during a drag. Never confuse
+        // this with an intentional release in the root's empty space.
+        final tree = bloc.state.collections;
+        final live = CollectionsTreeHelper.findNode(tree, node.id);
+        if (live == null || live.isFolder != node.isFolder) return;
+        final parent = live.isFolder
+            ? live.id
+            : CollectionsTreeHelper.parentIdOf(tree, live.id);
+        final id = details.data.nodeId;
+        if (CollectionsTreeHelper.parentIdOf(tree, id) == parent) return;
+        bloc.add(MoveNode(id, parent));
       },
-      builder: (context, candidateData, rejectedData) => context.appMotion
-          .treeDropHighlight(context, active: _isDragOver, child: inner),
+      builder: (context, candidateData, rejectedData) => ActionMenuShortcuts(
+        onOpen: showMenuAt,
+        child: context.appMotion.treeDropHighlight(
+          context,
+          active: _isDragOver,
+          child: inner,
+        ),
+      ),
     );
   }
 
@@ -209,14 +224,16 @@ class _NodeInteractionState extends State<_NodeInteraction> {
       color: widget.row.isSelected
           ? theme.colorScheme.primary.withValues(alpha: 0.12)
           : base,
-      border: widget.row.isSelected
-          ? Border(
-              left: BorderSide(
-                color: theme.colorScheme.primary,
-                width: layout.borderThick,
-              ),
-            )
-          : null,
+      // Keep the same inset during hover and selection. Animating a
+      // border from zero width shifts the label under the pointer.
+      border: Border(
+        left: BorderSide(
+          color: widget.row.isSelected
+              ? theme.colorScheme.primary
+              : Colors.transparent,
+          width: layout.borderThick,
+        ),
+      ),
     );
   }
 }
@@ -252,36 +269,13 @@ class _NodeLabel extends StatelessWidget {
           );
 
     return Padding(
-      padding: EdgeInsets.only(left: row.depth * layout.depthPaddingMultiplier),
+      padding: EdgeInsets.only(
+        left: layout.treeIndent(width: row.rowWidth, depth: row.depth),
+      ),
       child: Row(
         children: [
           _expander(context),
-          if (node.isFolder)
-            Icon(
-              node.isFavorite ? Icons.star : Icons.folder,
-              size: layout.iconSize,
-              // `colorScheme.primary` (the brand accent), not
-              // `primaryColor`: AURIS leaves `primaryColor` unset, so
-              // Material defaults it to `colorScheme.surface`
-              // (near-black) in dark mode — the star vanished into
-              // the background. Other themes set the two the same.
-              color: node.isFavorite
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.secondary,
-            )
-          else
-            MethodBadge(
-              // Non-HTTP kinds (WS/SSE/MCP) have no method — show the
-              // protocol label instead of a misleading "GET".
-              method: switch (node.config?.kind ?? RequestKind.http) {
-                RequestKind.http => node.config?.method ?? 'GET',
-                final kind => kind.label,
-              },
-              small: true,
-            ),
-
-          SizedBox(width: layout.treeLabelGap),
-          Expanded(child: _name(context)),
+          Expanded(child: LayoutBuilder(builder: _title)),
           if (!node.isFolder && node.examples.isNotEmpty)
             Text(
               '${node.examples.length}',
@@ -295,6 +289,45 @@ class _NodeLabel extends StatelessWidget {
           CollectionNodeMenu(node: node),
         ],
       ),
+    );
+  }
+
+  Widget _title(BuildContext context, BoxConstraints constraints) {
+    final layout = context.appLayout;
+    final theme = Theme.of(context);
+    final node = row.node;
+    final gap = layout.treeLabelGap;
+    // Reserve at least half the remaining space for the clickable name
+    // when a long method badge shares a narrow row with counts and tags.
+    final badgeWidth =
+        (constraints.maxWidth - gap).clamp(0.0, constraints.maxWidth) / 2;
+    return Row(
+      children: [
+        if (node.isFolder)
+          Icon(
+            node.isFavorite ? Icons.star : Icons.folder,
+            size: layout.iconSize,
+            color: node.isFavorite
+                ? theme.colorScheme.primary
+                : theme.colorScheme.secondary,
+          )
+        else
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: badgeWidth),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: MethodBadge(
+                method: switch (node.config?.kind ?? RequestKind.http) {
+                  RequestKind.http => node.config?.method ?? 'GET',
+                  final kind => kind.label,
+                },
+                small: true,
+              ),
+            ),
+          ),
+        SizedBox(width: gap),
+        Expanded(child: _name(context)),
+      ],
     );
   }
 
@@ -324,7 +357,7 @@ class _NodeLabel extends StatelessWidget {
     final node = row.node;
     final layout = context.appLayout;
     if (node.isFolder ? node.children.isEmpty : node.examples.isEmpty) {
-      return SizedBox(width: layout.smallIconSize);
+      return SizedBox(width: layout.tabActionSize);
     }
     final icon = context.appMotion.treeExpandFlourish(
       context,
@@ -335,6 +368,16 @@ class _NodeLabel extends StatelessWidget {
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
       ),
     );
-    return node.isFolder ? icon : InkWell(onTap: row.onToggle, child: icon);
+    final target = SizedBox(
+      width: layout.tabActionSize,
+      height: row.rowHeight,
+      child: Center(child: icon),
+    );
+    if (node.isFolder) return target;
+    return Semantics(
+      label: context.l10n.savedExamples,
+      expanded: row.isExpanded,
+      child: InkWell(onTap: row.onToggle, child: target),
+    );
   }
 }

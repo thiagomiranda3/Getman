@@ -642,6 +642,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
               },
               child: TextField(
                 key: const ValueKey('tree_filter_field'),
+                selectAllOnFocus: false,
                 controller: _filterQuery,
                 focusNode: widget.filterFocusNode,
                 decoration: InputDecoration(

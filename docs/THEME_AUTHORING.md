@@ -67,7 +67,7 @@ theme's personality:
 - [ ] **Interactive ambient** — cursor parallax + idle breathing?
   Via `AmbientSignals` (`lib/core/theme/motion/ambient_signals.dart`):
   `signals.pointer` is a normalized `Offset` listenable; `signals.pulse`
-  (`WorkspacePulseController`) spikes on each send and decays over ~6 s.
+  (`WorkspacePulseController`) tracks quiet time up to 30 seconds.
   Pass `null` in the static (`reduceEffects`) path so nothing subscribes or
   repaints. Loud themes only.
 - [ ] **Tree juice** — drag feedback, drop-absorb highlight, expand flourish?
@@ -156,9 +156,14 @@ subscribes nor repaints in the static path (see the `interactive` gate in
 
 ## 6. Performance discipline (reuse the proven patterns)
 
-- **One** `AnimationController` per always-on ambient layer; `RepaintBoundary`
-  around painters; pause on `AppLifecycleState` (`WidgetsBindingObserver`);
-  frame-quantize long loops (see `_RpgAnimatedBackground`'s 30-step quantizer).
+- Use `AmbientMotion` for the wallpaper. Pass the nullable `AmbientFrame`
+  to the painter as its repaint signal and keep the content subtree stable.
+  A static theme receives a null frame. For a loop, select the integer
+  frame rate (20 or 30 Hz) and period. For reactive light only use
+  `Duration.zero`. Keep a `RepaintBoundary` around the artwork.
+- Other repeating effects derive from `MotionState`. Reserve the animated
+  variant for `motionEnabled`, run the clock only while `motionActive` and
+  preserve phase when resuming. See the [motion guide](architecture/theming.md#motion).
 - **Reuse `Paint` objects** across draws (mutate `.color`/`.shader`), build any
   reusable `Path` once. Avoid per-element-per-frame allocation in `paint`.
 - **Transient effects** (a success burst, a crack) spawn a short-lived

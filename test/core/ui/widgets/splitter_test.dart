@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -9,6 +11,8 @@ void main() {
     required bool isVertical,
     required ValueChanged<double> onUpdate,
     VoidCallback? onEnd,
+    VoidCallback? onCancel,
+    VoidCallback? onDoubleTap,
   }) {
     return tester.pumpWidget(
       MaterialApp(
@@ -22,6 +26,8 @@ void main() {
                 isVertical: isVertical,
                 onUpdate: onUpdate,
                 onEnd: onEnd,
+                onCancel: onCancel,
+                onDoubleTap: onDoubleTap,
               ),
             ),
           ),
@@ -29,6 +35,113 @@ void main() {
       ),
     );
   }
+
+  for (final vertical in [false, true]) {
+    testWidgets('Escape rolls back a drag once (vertical=$vertical)', (
+      tester,
+    ) async {
+      var updates = 0;
+      var commits = 0;
+      var canceled = 0;
+      await pumpSplitter(
+        tester,
+        isVertical: vertical,
+        onUpdate: (_) => updates++,
+        onEnd: () => commits++,
+        onCancel: () => canceled++,
+      );
+      final origin = tester.getCenter(find.byType(Splitter));
+      final movement = vertical ? const Offset(0, 23) : const Offset(23, 0);
+      final drag = await tester.startGesture(
+        origin,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(movement);
+      await tester.pump();
+      expect(updates, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(canceled, 1);
+      final count = updates;
+      await drag.moveBy(movement);
+      await drag.up();
+      await tester.pump();
+      expect(updates, count);
+      expect(commits, 0);
+      await tester.drag(find.byType(Splitter), movement);
+      await tester.pump();
+      expect(commits, 1);
+    });
+
+    testWidgets('keyboard adjusts only the resize axis (vertical=$vertical)', (
+      tester,
+    ) async {
+      var delta = 0.0;
+      var commits = 0;
+      await pumpSplitter(
+        tester,
+        isVertical: vertical,
+        onUpdate: (d) => delta += d,
+        onEnd: () => commits++,
+      );
+      final key = vertical
+          ? LogicalKeyboardKey.arrowDown
+          : LogicalKeyboardKey.arrowRight;
+      final other = vertical
+          ? LogicalKeyboardKey.arrowRight
+          : LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(key);
+      expect(delta, greaterThan(0));
+      expect(commits, 1);
+      await tester.sendKeyEvent(other);
+      expect(commits, 1);
+    });
+  }
+
+  testWidgets('Enter invokes the focused divider reset without modifiers', (
+    tester,
+  ) async {
+    var resets = 0;
+    await pumpSplitter(
+      tester,
+      isVertical: false,
+      onUpdate: (_) {},
+      onDoubleTap: () => resets++,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(resets, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(resets, 1);
+  });
+
+  testWidgets('a pointer cancel rolls back an already moving drag', (
+    tester,
+  ) async {
+    var canceled = 0;
+    var committed = 0;
+    await pumpSplitter(
+      tester,
+      isVertical: false,
+      onUpdate: (_) {},
+      onEnd: () => committed++,
+      onCancel: () => canceled++,
+    );
+    final drag = await tester.startGesture(
+      tester.getCenter(find.byType(Splitter)),
+    );
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await drag.cancel();
+    await tester.pump();
+    expect(canceled, 1);
+    expect(committed, 0);
+  });
 
   testWidgets('horizontal: onUpdate fires with non-zero dx on drag', (
     tester,

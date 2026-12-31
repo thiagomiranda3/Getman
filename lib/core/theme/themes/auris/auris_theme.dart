@@ -126,7 +126,7 @@ ThemeData aurisTheme(
       aurisMotion(reduceEffects: reduceEffects),
       AppCopy(emptyResponse: (strings) => strings.noSignal),
       // AURIS component slots: each surface maps to its Auris* widget.
-      aurisComponents(),
+      aurisComponents(reduceEffects: reduceEffects),
     ],
   );
 }

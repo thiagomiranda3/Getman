@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/theme/theme_registry.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 
@@ -7,30 +8,12 @@ import '../support/actions.dart';
 import '../support/app_harness.dart';
 import '../support/mock_server.dart';
 
-/// Theme display order starting from a value OTHER than the boot default
-/// (CLASSIC) so the first selection is never the already-selected theme
-/// (re-selecting the current value makes the dropdown label ambiguous). Every
-/// registered theme appears; CLASSIC is placed mid-list so it's never selected
-/// while already active.
-const _themeOrder = [
-  'EDITORIAL',
-  'ARCANE QUEST',
-  'AURIS',
-  'MATRIX',
-  'OUTRUN',
-  'SAKURA',
-  'PIXEL QUEST',
-  'INTERSTELLAR',
-  'PIP-BOY',
-  'WINDOWS 95',
-  'VHS',
-  'OCEAN',
-  'LOFI',
-  'CIRCUIT BOARD',
-  'DRACULA',
-  'CLASSIC',
-  'LIQUID GLASS',
-  'BRUTALIST',
+/// Select the boot theme last so a pass never starts with the selected
+/// dropdown label. Derive both passes from the full registry.
+final List<String> _themeOrder = [
+  for (final theme in appThemes.values)
+    if (theme.id != defaultThemeId) theme.displayName,
+  appThemes[defaultThemeId]!.displayName,
 ];
 
 void _expectAppAlive(PatrolTester $) {

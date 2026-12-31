@@ -14,7 +14,7 @@ import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents rpgComponents({bool reduceEffects = false}) {
@@ -173,7 +173,7 @@ class _EngravedHeader extends StatelessWidget {
       child: Text(
         title,
         style: TextStyle(
-          color: RpgPalette.gold,
+          color: isDark ? RpgPalette.gold : RpgPalette.goldInkLight,
           fontWeight: context.appTypography.displayWeight,
           fontSize: layout.fontSizeSmall,
           letterSpacing: 1.2,
@@ -351,7 +351,7 @@ class RunestoneChip extends StatelessWidget {
             style: TextStyle(
               fontSize: layout.fontSizeSmall,
               fontWeight: context.appTypography.titleWeight,
-              color: RpgPalette.gold,
+              color: isDark ? RpgPalette.gold : RpgPalette.goldInkLight,
               letterSpacing: 0.8,
             ),
           ),
@@ -391,6 +391,8 @@ class EnchantedLever extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final borderColor = isDark ? RpgPalette.borderDark : RpgPalette.borderLight;
 
+    final gold = isDark ? RpgPalette.gold : RpgPalette.goldInkLight;
+    final thumb = value ? gold : borderColor;
     final track = GestureDetector(
       onTap: () => onChanged(!value),
       child: Container(
@@ -422,7 +424,7 @@ class EnchantedLever extends StatelessWidget {
             height: 22,
             margin: const EdgeInsets.all(2),
             decoration: BoxDecoration(
-              color: value ? RpgPalette.gold : borderColor,
+              color: thumb,
               shape: BoxShape.circle,
               boxShadow: value
                   ? [
@@ -433,13 +435,11 @@ class EnchantedLever extends StatelessWidget {
                     ]
                   : null,
             ),
-            child: const Center(
-              child: Text(
-                '᛭',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: RpgPalette.backgroundDark,
-                ),
+            child: Center(
+              child: Icon(
+                Icons.auto_awesome,
+                size: layout.fontSizeSmall,
+                color: context.appPalette.onColor(thumb),
               ),
             ),
           ),
@@ -479,12 +479,20 @@ class _GrimoireRow extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final parchment = isDark ? RpgPalette.surfaceDark : RpgPalette.surfaceLight;
 
+    final status = context.appPalette.statusInk;
+    // Draw distinct sigils even on platforms without runic glyphs.
     final (rune, color) = switch (line.kind) {
-      AppLogLineKind.outgoing => ('᛫', RpgPalette.azure),
-      AppLogLineKind.incoming => ('᛬', RpgPalette.emerald),
-      AppLogLineKind.open => ('᚛', RpgPalette.gold),
-      AppLogLineKind.close => ('᚜', theme.colorScheme.onSurface),
-      AppLogLineKind.error => ('᛭', RpgPalette.ruby),
+      AppLogLineKind.outgoing => (
+        Icons.north_east,
+        isDark ? RpgPalette.azure : theme.colorScheme.onSurfaceVariant,
+      ),
+      AppLogLineKind.incoming => (Icons.south_west, status.success),
+      AppLogLineKind.open => (
+        Icons.auto_awesome,
+        isDark ? RpgPalette.gold : RpgPalette.goldInkLight,
+      ),
+      AppLogLineKind.close => (Icons.link_off, theme.colorScheme.onSurface),
+      AppLogLineKind.error => (Icons.error_outline, status.error),
     };
 
     return Container(
@@ -493,9 +501,11 @@ class _GrimoireRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          Icon(
             rune,
-            style: TextStyle(fontSize: layout.fontSizeNormal + 2, color: color),
+            semanticLabel: logKindLabel(context, line.kind),
+            color: color,
+            size: layout.smallIconSize,
           ),
           const SizedBox(width: 8),
           Expanded(child: LogPayload(line.text)),
@@ -505,7 +515,7 @@ class _GrimoireRow extends StatelessWidget {
   }
 }
 
-// --- dataRow: quest ledger row (wrapped in HoverCopyRow for C3 copy) -------
+// --- dataRow: quest ledger row -------
 
 class QuestLedgerRow extends StatelessWidget {
   const new({
@@ -522,55 +532,31 @@ class QuestLedgerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final isDark = theme.brightness == Brightness.dark;
-    final borderColor = isDark ? RpgPalette.borderDark : RpgPalette.borderLight;
-    return HoverCopyRow(
+    final dark = theme.brightness == Brightness.dark;
+    final ink = dark ? RpgPalette.gold : RpgPalette.goldInkLight;
+    final line = dark ? RpgPalette.borderDark : RpgPalette.borderLight;
+    return ResponseDataRow(
       value: value,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: borderColor, width: layout.borderThin),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '᛫',
+      highlight: highlight,
+      divider: line.withValues(alpha: .55),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: layout.tabSpacing,
+        children: [
+          Icon(Icons.diamond_outlined, color: ink, size: layout.smallIconSize),
+          Flexible(
+            child: SelectableText(
+              label,
               style: TextStyle(
-                color: RpgPalette.gold,
-                fontSize: layout.fontSizeNormal,
-              ),
-            ),
-            const SizedBox(width: 6),
-            SelectableText(
-              label.toUpperCase(),
-              style: TextStyle(
-                color: RpgPalette.gold,
+                color: ink,
                 fontWeight: context.appTypography.titleWeight,
                 fontSize: layout.fontSizeSmall,
                 letterSpacing: 0.8,
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: SelectableText(
-                value,
-                style: TextStyle(
-                  fontFamily: context.appTypography.codeFontFamily,
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: highlight
-                      ? context.appTypography.titleWeight
-                      : null,
-                  color: highlight
-                      ? RpgPalette.gold
-                      : theme.colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -735,10 +721,10 @@ class HeraldicBanner extends StatelessWidget {
     };
 
     final sigil = switch (state) {
-      AppBannerState.success => '⚔',
-      AppBannerState.error => '☠',
-      AppBannerState.warning => '⚠',
-      AppBannerState.info => '᛭',
+      AppBannerState.success => Icons.shield_outlined,
+      AppBannerState.error => Icons.gpp_bad_outlined,
+      AppBannerState.warning => Icons.warning_amber,
+      AppBannerState.info => Icons.auto_awesome,
     };
 
     // Use luminance to pick text color: light ribbon backgrounds (parchment
@@ -758,10 +744,7 @@ class HeraldicBanner extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              sigil,
-              style: TextStyle(color: on, fontSize: layout.fontSizeNormal + 2),
-            ),
+            Icon(sigil, color: on, size: layout.smallIconSize),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
@@ -775,10 +758,7 @@ class HeraldicBanner extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              sigil,
-              style: TextStyle(color: on, fontSize: layout.fontSizeNormal + 2),
-            ),
+            Icon(sigil, color: on, size: layout.smallIconSize),
           ],
         ),
       ),

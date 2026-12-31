@@ -237,12 +237,7 @@ void _showMenu(
   unawaited(
     showMenu<void>(
       context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx + 1,
-        position.dy + 1,
-      ),
+      position: actionMenuPosition(context, position),
       color: theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),

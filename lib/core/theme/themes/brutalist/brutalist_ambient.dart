@@ -7,211 +7,57 @@
 // frame with no controller/pointer/signals. Wired into brutalist_theme.dart's
 // AppDecoration.scaffoldBackground.
 //
-// Gotchas: mirrors auris_ambient.dart's lifecycle discipline — the
-// AnimationController is created once and start/stopped (never
-// disposed+recreated, since SingleTickerProviderState allows only one
-// ticker), and pulse is resolved unconditionally in didChangeDependencies so
-// a false->true animate toggle picks up the real provider. The dot grid is
+// The shared workspace clock drives the 48 s drift. The dot grid is
 // bounded (40×28) but coverage-preserving: past the base 26px pitch the cell
 // scales UP (brutalistHalftoneGridFor) so the grid always spans the window —
 // a hard pixel cap left a drifting seam on windows over 1040×728px.
 
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
-import 'package:getman/core/theme/motion/ambient_signals.dart';
-import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
+import 'package:getman/core/theme/motion/ambient_motion.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_palette.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:provider/provider.dart';
 
 /// @visibleForTesting C2 sentinel — last idle value read by the painter's
 /// paint() on the most recent frame. 0.0 when no pulse is plumbed.
 @visibleForTesting
 double debugBrutalistLastIdleFactor = 0;
 
-/// Full-effects Brutalist wallpaper: a slowly drifting risograph/halftone dot
-/// grid with a faint accent registration "ghost" offset. This is the C1/C2
-/// foundation — [AmbientSignals] (pointer + session pulse) is plumbed through
-/// the painter so parallax and rhythm-dimming remain live.
 Widget brutalistScaffoldBackgroundAnimated(
   BuildContext context, {
   required Widget child,
 }) => _BrutalistAmbient(animate: true, child: child);
 
-/// Reduced-effects Brutalist wallpaper: a single static halftone-dot frame.
-/// No controller, no pointer/MouseRegion, no signals — zero per-frame cost.
 Widget brutalistStaticScaffoldBackground(
   BuildContext context, {
   required Widget child,
 }) => _BrutalistAmbient(animate: false, child: child);
 
-/// Risograph halftone dot-grid wallpaper behind the whole app. When [animate]
-/// is true a slow 48 s controller drifts the grid and a faint accent ghost; the
-/// widget owns the [AmbientSignals] (normalized 0..1 pointer and a null-safe
-/// [WorkspacePulseController]) and threads them into [_HalftonePainter] ONCE.
-/// When [animate] is false it renders one static frame (no controller, no
-/// pointer, no signals).
-class _BrutalistAmbient extends StatefulWidget {
+class _BrutalistAmbient extends StatelessWidget {
   const new({required this.child, required this.animate});
   final Widget child;
   final bool animate;
 
   @override
-  State<_BrutalistAmbient> createState() => _BrutalistAmbientState();
-}
-
-class _BrutalistAmbientState extends State<_BrutalistAmbient>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  // Created once in initState for the State's lifetime (a SingleTickerProvider
-  // permits one ticker ever — disposing + recreating on an animate toggle would
-  // throw "multiple tickers"). We start/stop instead of recreating. Stopped, it
-  // never notifies, so the painter paints exactly one static frame.
-  late final AnimationController _controller;
-
-  // Normalized (0..1) pointer position. Convention: top-left = (0,0),
-  // bottom-right = (1,1). Only wired to a MouseRegion in animated mode.
-  final ValueNotifier<Offset> _pointer = ValueNotifier<Offset>(
-    const Offset(0.5, 0.5),
-  );
-
-  // Null-safe in animated mode: read from the provider once dependencies are
-  // available; null when no provider is registered (e.g. standalone tests).
-  WorkspacePulseController? _pulse;
-
-  // Inert stand-in for [AmbientSignals.pulse] (non-nullable) when no provider
-  // is registered. We never add a listener to it, so its internal timer never
-  // starts — it stays idle and we own it (disposed below). Built once, lazily.
-  WorkspacePulseController? _ownedIdlePulse;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 48),
-    );
-    if (widget.animate) {
-      WidgetsBinding.instance.addObserver(this);
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Resolve pulse unconditionally so a false→true animate flip (via
-    // didUpdateWidget) picks up the real provider. didChangeDependencies does
-    // NOT re-fire on prop changes — gating on widget.animate would silently
-    // miss the re-enable round-trip (C2 regression fix).
-    //
-    // Null-safe: Provider.of throws when no provider is absent; swallow and
-    // leave _pulse null. Standalone tests (no provider) MUST NOT throw.
-    // The static path (!widget.animate) never reads _pulse, so unconditional
-    // caching is harmless.
-    try {
-      _pulse = Provider.of<WorkspacePulseController>(context, listen: false);
-    } on ProviderNotFoundException {
-      _pulse = null;
-    }
-  }
-
-  @override
-  void didUpdateWidget(_BrutalistAmbient old) {
-    super.didUpdateWidget(old);
-    if (old.animate == widget.animate) return;
-    if (widget.animate) {
-      WidgetsBinding.instance.addObserver(this);
-      _controller.repeat();
-    } else {
-      WidgetsBinding.instance.removeObserver(this);
-      _controller.stop();
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!widget.animate) return;
-    if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) _controller.repeat();
-    } else {
-      _controller.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    if (widget.animate) WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
-    _pointer.dispose();
-    // Only dispose the fallback we created; the provider's controller is owned
-    // by the DI/provider layer, never by us.
-    _ownedIdlePulse?.dispose();
-    super.dispose();
-  }
-
-  /// The pulse to bundle into [AmbientSignals]: the real provider controller
-  /// when present, otherwise an inert idle stand-in we own. Built once.
-  WorkspacePulseController get _effectivePulse =>
-      _pulse ?? (_ownedIdlePulse ??= WorkspacePulseController());
-
-  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    // Built only in animated mode; static passes null so nothing subscribes.
-    final signals = widget.animate
-        ? AmbientSignals(
-            pointer: _pointer,
-            // Non-nullable; falls back to an inert idle controller when no
-            // provider is registered (see [_effectivePulse]).
-            pulse: _effectivePulse,
-            isDark: isDark,
-          )
-        : null;
-
-    final stack = Stack(
-      children: [
-        Positioned.fill(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _HalftonePainter(
-                t: _controller,
-                isDark: isDark,
-                // Pass the real pulse listenable into repaint: only when one is
-                // registered (signals carries the idle fallback for type
-                // safety, but we don't want to subscribe to a dead controller).
-                hasPulse: _pulse != null,
-                signals: signals,
+    return AmbientMotion(
+      animate: animate,
+      period: const Duration(seconds: 48),
+      fps: 30,
+      builder: (frame, content) => Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _HalftonePainter(isDark: isDark, frame: frame),
               ),
             ),
           ),
-        ),
-        widget.child,
-      ],
-    );
-
-    if (!widget.animate) return stack;
-    return Listener(
-      onPointerDown: (e) {
-        // Keep the pulse awake on pointer-down (touch() is activity).
-        if (e.kind != PointerDeviceKind.mouse &&
-            e.kind != PointerDeviceKind.stylus) {
-          return;
-        }
-        _pulse?.touch();
-      },
-      child: MouseRegion(
-        onHover: (e) {
-          final size = context.size;
-          if (size == null || size.isEmpty) return;
-          _pointer.value = Offset(
-            (e.localPosition.dx / size.width).clamp(0.0, 1.0),
-            (e.localPosition.dy / size.height).clamp(0.0, 1.0),
-          );
-        },
-        child: stack,
+          content,
+        ],
       ),
+      child: child,
     );
   }
 }
@@ -225,19 +71,10 @@ class _BrutalistAmbientState extends State<_BrutalistAmbient>
 /// for dots, no `Paint()`/`Path()`/`Random()` allocation inside `paint()`, and
 /// the dot loop is bounded by [_kMaxCols] × [_kMaxRows].
 class _HalftonePainter extends CustomPainter {
-  new({
-    required this.t,
-    required this.isDark,
-    required this.hasPulse,
-    required this.signals,
-  }) : super(repaint: _repaintFor(t, signals, hasPulse));
+  new({required this.isDark, required this.frame}) : super(repaint: frame);
 
-  final Animation<double> t;
   final bool isDark;
-  final bool hasPulse;
-
-  /// Non-null only in animated mode (C1/C2 inputs).
-  final AmbientSignals? signals;
+  final AmbientFrame? frame;
 
   // Reused across dots/frames — only `.color` mutates per draw.
   final Paint _paint = Paint();
@@ -253,26 +90,14 @@ class _HalftonePainter extends CustomPainter {
   static const double _kCell = 26; // px between dot centres
   static const double _kMaxRadius = 4.2;
 
-  // Merge only the live listenables: the controller always; pointer when
-  // present; the pulse only when a real controller is registered (the idle
-  // fallback is never subscribed to, so it never ticks).
-  static Listenable _repaintFor(
-    Animation<double> t,
-    AmbientSignals? signals,
-    bool hasPulse,
-  ) {
-    if (signals == null) return t;
-    return Listenable.merge([t, signals.pointer, if (hasPulse) signals.pulse]);
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
-    final v = t.value; // 0..1 over the loop
+    final v = frame?.progress ?? 0.0; // 0..1 over the loop
     final rect = Offset.zero & size;
 
     // C2 session rhythm: read idle factor defensively (null-safe).
     // idleFactor (0..1) → lighter, calmer halftone grid when idle.
-    final idleFactor = signals?.pulse.idleFactor ?? 0.0;
+    final idleFactor = frame?.idle.value ?? 0.0;
     // Write sentinel for tests.
     debugBrutalistLastIdleFactor = idleFactor;
 
@@ -318,7 +143,7 @@ class _HalftonePainter extends CustomPainter {
     // C1 cursor force: pointer 0..1 → pixel coords. Dots near the cursor are
     // pushed radially outward, creating a "parting" effect. Applied per-dot
     // before adding to the path (no allocation — just adjust cx/cy locals).
-    final ptr = signals?.pointer.value;
+    final ptr = frame?.signals.pointer.value;
     final ptrPx = ptr != null
         ? Offset(ptr.dx * size.width, ptr.dy * size.height)
         : null;
@@ -389,9 +214,7 @@ class _HalftonePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _HalftonePainter old) =>
-      old.isDark != isDark ||
-      old.hasPulse != hasPulse ||
-      old.signals != signals;
+      old.isDark != isDark || old.frame != frame;
 }
 
 /// @visibleForTesting seam-coverage geometry — the halftone grid for a

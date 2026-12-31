@@ -10,9 +10,11 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
@@ -54,6 +56,7 @@ class _RequestTabChipState extends State<RequestTabChip>
   late final Animation<double> _sizeAnimation;
   bool _isClosing = false;
   bool _isHovered = false;
+  bool _isFocused = false;
   Timer? _tooltipTimer;
   OverlayEntry? _tooltipEntry;
 
@@ -87,25 +90,58 @@ class _RequestTabChipState extends State<RequestTabChip>
     // showing) onClose await, so a double-click would otherwise pass the
     // guard twice and stack two confirm dialogs.
     if (_isClosing || _closeRequestInFlight) return;
+    final tabs = context.read<TabsBloc>();
+    final id = widget.tabId;
+    final original = tabs.state.tabs.byId(id);
+    if (original == null) return;
+    final animate = !MediaQuery.disableAnimationsOf(context);
+    _hideTooltip();
     _closeRequestInFlight = true;
     try {
       final confirmed = await widget.onClose();
-      if (!confirmed || !mounted) return;
+      if (!confirmed) return;
       _isClosing = true;
     } finally {
       _closeRequestInFlight = false;
     }
-    await _sizeController.reverse();
-    if (!mounted) return;
-    context.read<TabsBloc>().add(RemoveTab(widget.tabId));
+    if (animate && mounted) {
+      try {
+        await _sizeController.reverse().orCancel;
+      } on TickerCanceled {
+        // A scroll or panel switch recycled the chip after confirmation.
+        // The close still belongs to this tab, independent of its position.
+      }
+    }
+    if (tabs.isClosed) return;
+    // Never discard edits that arrived after the user agreed to close.
+    if (tabs.state.findTab(id)?.config != original.config) {
+      if (mounted) {
+        _isClosing = false;
+        _sizeController.value = 1;
+      }
+      return;
+    }
+    tabs.add(RemoveTab(id));
+  }
+
+  KeyEventResult _dismissTooltip(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _hideTooltip();
+    }
+    // Escape can still dismiss a popup above the tab.
+    return KeyEventResult.ignored;
   }
 
   void _scheduleTooltip(HttpRequestTabEntity tab) {
-    _tooltipTimer?.cancel();
+    if (_isClosing || _closeRequestInFlight) return;
+    _hideTooltip();
+    FocusManager.instance.addEarlyKeyEventHandler(_dismissTooltip);
     _tooltipTimer = Timer(_tabTooltipDelay, () => _showTooltip(tab));
   }
 
   void _hideTooltip() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_dismissTooltip);
     _tooltipTimer?.cancel();
     _tooltipTimer = null;
     _tooltipEntry?.remove();
@@ -138,9 +174,11 @@ class _RequestTabChipState extends State<RequestTabChip>
         // context, which sits outside this chip's providers) so the card can
         // read the LIVE tab — the 500ms timer's `tab` is a builder-time
         // snapshot that goes stale if the URL is edited while hovering.
-        child: _TabTooltipCard(
-          tabsBloc: context.read<TabsBloc>(),
-          snapshot: tab,
+        child: IgnorePointer(
+          child: _TabTooltipCard(
+            tabsBloc: context.read<TabsBloc>(),
+            snapshot: tab,
+          ),
         ),
       ),
     );
@@ -195,32 +233,44 @@ class _RequestTabChipState extends State<RequestTabChip>
         ? '${title.substring(0, layout.tabTitleMaxLength)}...'
         : title;
 
-    final face = GestureDetector(
-      onTap: () {
-        _hideTooltip();
-        widget.onTap();
-      },
-      onTertiaryTapUp: (_) => _handleClose(),
-      onSecondaryTapDown: (details) {
-        _hideTooltip();
-        showRequestTabMenu(
-          context,
-          details.globalPosition,
-          tab.tabId,
-          _handleClose,
-        );
-      },
-      child: Semantics(
-        tooltip: tab.config.url.isEmpty ? title : '$title\n${tab.config.url}',
-        child: _TabFace(
-          title: displayTitle,
-          tabId: tab.tabId,
-          pinned: tab.isPinned,
-          active: widget.isActive,
-          first: widget.index == 0,
-          dirty: isDirty,
-          hovered: _isHovered,
-          onClose: _handleClose,
+    void showMenuAt(Offset position) {
+      _hideTooltip();
+      showRequestTabMenu(context, position, tab.tabId, _handleClose);
+    }
+
+    final face = ActionMenuShortcuts(
+      onOpen: showMenuAt,
+      child: Listener(
+        onPointerDown: (_) => _hideTooltip(),
+        onPointerSignal: (_) => _hideTooltip(),
+        onPointerPanZoomStart: (_) => _hideTooltip(),
+        child: GestureDetector(
+          onTertiaryTapUp: (_) => _handleClose(),
+          child: InkWell(
+            onFocusChange: (focused) => setState(() => _isFocused = focused),
+            onTap: () {
+              _hideTooltip();
+              widget.onTap();
+            },
+            onSecondaryTapUp: (details) => showMenuAt(details.globalPosition),
+            child: Semantics(
+              selected: widget.isActive,
+              button: true,
+              tooltip: tab.config.url.isEmpty
+                  ? title
+                  : '$title\n${tab.config.url}',
+              child: _TabFace(
+                title: displayTitle,
+                tabId: tab.tabId,
+                pinned: tab.isPinned,
+                active: widget.isActive,
+                first: widget.index == 0,
+                dirty: isDirty,
+                hovered: _isHovered || _isFocused,
+                onClose: _handleClose,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -243,9 +293,9 @@ class _RequestTabChipState extends State<RequestTabChip>
           ),
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
-            onEnter: (_) {
+            onEnter: (event) {
               setState(() => _isHovered = true);
-              _scheduleTooltip(tab);
+              if (event.buttons == 0) _scheduleTooltip(tab);
             },
             onExit: (_) {
               setState(() => _isHovered = false);
@@ -289,7 +339,9 @@ class _TabFace extends StatelessWidget {
     return AnimatedContainer(
       // Avoid tweening a rounded shape into an asymmetric border.
       key: ValueKey(context.appDecoration.tabShape),
-      duration: const Duration(milliseconds: 200),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
       height: layout.tabBarHeight,
       constraints: BoxConstraints(
         minWidth: layout.tabMinWidth,

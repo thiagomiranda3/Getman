@@ -15,12 +15,10 @@ import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
 class AmbientSignals {
   const new({required this.pointer, required this.pulse, required this.isDark});
 
-  /// Normalized pointer position. Each painter owns its convention, e.g.
-  /// Arcane Quest uses -1..1 from the center.
+  /// Normalized workspace position, from (0, 0) to (1, 1).
   final ValueListenable<Offset> pointer;
 
-  /// Session idle/presence rhythm. Also a `Listenable`, so merge it into the
-  /// painter's `repaint:`.
+  /// Session idle/presence rhythm. The workspace clock owns the subscription.
   final WorkspacePulseController pulse;
 
   final bool isDark;

@@ -80,6 +80,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<StartPlayground>(_onStartPlayground);
     on<ApplyPlayground>(_onApplyPlayground);
     on<RestoreRevision>(_onRestoreRevision);
+    on<EditTabUrl>(_onEditTabUrl);
     on<UpdateTab>(_onUpdateTab);
     on<RevertTab>(_onRevertTab);
     on<CloseRelatedTabs>(_onCloseRelated);
@@ -269,6 +270,17 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       repo.checkpoint(tab.config).catchError((Object error) {
         log('Could not save request checkpoint', name: 'TabsBloc');
       }),
+    );
+  }
+
+  Future<void> _onEditTabUrl(EditTabUrl event, Emitter<TabsState> emit) async {
+    final current = state.findTab(event.tabId);
+    if (current == null || current.config.url == event.url) return;
+    await _onUpdateTab(
+      UpdateTab(
+        current.copyWith(config: current.config.copyWith(url: event.url)),
+      ),
+      emit,
     );
   }
 

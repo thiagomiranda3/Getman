@@ -23,6 +23,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
+import 'package:getman/core/ui/widgets/escape_drag_region.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
@@ -400,12 +401,27 @@ class _CollectionsListState extends State<CollectionsList> {
               // Typed to NodeDragData (not a bare String) so a dragged
               // TAB neither highlights nor gets accepted by the
               // root-of-tree drop target (D4).
-              return DragTarget<NodeDragData>(
-                onWillAcceptWithDetails: (_) => allowDrop,
-                onAcceptWithDetails: (details) => context
-                    .read<CollectionsBloc>()
-                    .add(MoveNode(details.data.nodeId, null)),
-                builder: (context, candidateData, rejectedData) => tree,
+              // Keep cancellation on the tree. A source row may be
+              // recycled by the viewport before the drag finishes.
+              return EscapeDragRegion(
+                enabled: allowDrop,
+                child: TextFieldTapRegion(
+                  enabled: allowDrop,
+                  child: DragTarget<NodeDragData>(
+                    onWillAcceptWithDetails: (_) => allowDrop,
+                    onAcceptWithDetails: (details) {
+                      if (!allowDrop) return;
+                      final bloc = context.read<CollectionsBloc>();
+                      final id = details.data.nodeId;
+                      final parent = CollectionsTreeHelper.parentIdOf(
+                        bloc.state.collections,
+                        id,
+                      );
+                      if (parent != null) bloc.add(MoveNode(id, null));
+                    },
+                    builder: (context, candidateData, rejectedData) => tree,
+                  ),
+                ),
               );
             },
           );

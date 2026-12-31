@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -202,6 +203,182 @@ void main() {
       await tester.pump(const Duration(seconds: 11));
     },
   );
+  testWidgets('context menu key targets the focused inactive tab', (
+    tester,
+  ) async {
+    var activated = false;
+    final tabs = await pumpTab(
+      tester,
+      _linkedTab(),
+      isActive: false,
+      onTap: () => activated = true,
+    );
+    tabs.add(const AddTab());
+    await tester.pump();
+    final other = tabs.state.activeTab!.tabId;
+    expect(other, isNot('tab1'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    expect(find.text('Pin tab'), findsOneWidget);
+    await tester.tap(find.text('Pin tab'));
+    await tester.pumpAndSettle();
+    expect(tabs.state.tabs.byId('tab1')!.isPinned, isTrue);
+    expect(tabs.state.activeTab!.tabId, other);
+    expect(activated, isFalse);
+  });
+
+  testWidgets('reduced motion closes immediately without a hover tween', (
+    tester,
+  ) async {
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearAccessibilityFeaturesTestValue);
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    final tabs = await pumpTab(tester, _linkedTab());
+    final animated = find.ancestor(
+      of: find.text('GetUsers'),
+      matching: find.byType(AnimatedContainer),
+    );
+    expect(
+      tester.widget<AnimatedContainer>(animated.first).duration,
+      Duration.zero,
+    );
+    await tester.tap(find.byKey(const ValueKey('tab_close_tab1')));
+    await tester.pump();
+    expect(tabs.state.tabs, isEmpty);
+  });
+
+  testWidgets('a confirmed close survives its chip scrolling offscreen', (
+    tester,
+  ) async {
+    final tabs = await pumpTab(tester, _linkedTab());
+    await tester.tap(find.byKey(const ValueKey('tab_close_tab1')));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(tabs.state.tabs, isEmpty);
+    expect(tabs.canReopenClosedTab, isTrue);
+  });
+
+  testWidgets('editing while a tab closes keeps the new changes open', (
+    tester,
+  ) async {
+    final tab = _emptyTab();
+    final tabs = await pumpTab(tester, tab);
+    await tester.tap(find.byKey(const ValueKey('tab_close_tab2')));
+    await tester.pump();
+    tabs.add(UpdateTab(tab.copyWith(config: tab.config.copyWith(body: 'new'))));
+    await tester.pumpAndSettle();
+    expect(tabs.state.activeTab?.config.body, 'new');
+    expect(
+      find.byKey(const ValueKey('tab_close_tab2')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tabs.canReopenClosedTab, isFalse);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('Escape and wheel dismiss a hover card without selecting', (
+    tester,
+  ) async {
+    var taps = 0;
+    await pumpTab(tester, _linkedTab(), onTap: () => taps++);
+    final tooltip = find.byKey(const ValueKey('tab_tooltip_tab1'));
+    final mouse = await hoverTab(tester);
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(tooltip, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(tooltip, findsNothing);
+    await mouse.moveTo(outside);
+    await tester.pump();
+    final title = tester.getCenter(find.text('GetUsers'));
+    await mouse.moveTo(title);
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(tooltip, findsOneWidget);
+    await tester.sendEventToBinding(
+      PointerScrollEvent(position: title, scrollDelta: const Offset(10, 0)),
+    );
+    await tester.pump();
+    expect(tooltip, findsNothing);
+    await mouse.moveTo(outside);
+    await tester.pump();
+    await mouse.moveTo(title);
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(tooltip, findsOneWidget);
+    final trackpad = await tester.createGesture(
+      kind: PointerDeviceKind.trackpad,
+    );
+    await trackpad.panZoomStart(title);
+    await tester.pump();
+    expect(tooltip, findsNothing);
+    await trackpad.panZoomEnd();
+    expect(taps, 0);
+  });
+
+  testWidgets('a menu on the right half opens back toward the pointer', (
+    tester,
+  ) async {
+    await pumpTab(tester, _linkedTab());
+    final point = tester.getCenter(
+      find.byKey(const ValueKey('tab_close_tab1')),
+    );
+    await tester.tapAt(point, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    final item = find.ancestor(
+      of: find.text('CLOSE OTHERS'),
+      matching: find.byType(PopupMenuItem<void>),
+    );
+    expect(tester.getRect(item).right, closeTo(point.dx, 1));
+  });
+
+  testWidgets('a held or canceled secondary press never opens a tab menu', (
+    tester,
+  ) async {
+    await pumpTab(tester, _linkedTab());
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('GetUsers')),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('CLOSE OTHERS'), findsNothing);
+  });
+
+  testWidgets(
+    'keyboard traversal activates the tab body before its close action',
+    (tester) async {
+      var selected = 0;
+      var closed = 0;
+      await pumpTab(
+        tester,
+        _linkedTab(),
+        onTap: () => selected++,
+        onClose: () async {
+          closed++;
+          return false;
+        },
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(selected, 1);
+      expect(closed, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(selected, 1);
+      expect(closed, 1);
+    },
+  );
+
   testWidgets('shows name + URL in a tooltip after the hover delay', (
     tester,
   ) async {

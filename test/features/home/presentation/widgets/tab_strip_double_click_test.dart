@@ -80,6 +80,40 @@ void main() {
     expect(newTabCount, 1);
   });
 
+  testWidgets('a second press can still be canceled or become a drag', (
+    tester,
+  ) async {
+    await pumpStrip(tester);
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    final target = emptyArea(tester);
+    await click(tester, pointer, target, const Duration(milliseconds: 10));
+    await tester.sendEventToBinding(
+      pointer.down(target, timeStamp: const Duration(milliseconds: 100)),
+    );
+    expect(newTabCount, 0);
+    await tester.sendEventToBinding(pointer.cancel());
+    await click(tester, pointer, target, const Duration(milliseconds: 150));
+    expect(newTabCount, 0);
+    await tester.sendEventToBinding(
+      pointer.down(target, timeStamp: const Duration(milliseconds: 200)),
+    );
+    await tester.sendEventToBinding(pointer.move(target - const Offset(35, 0)));
+    await tester.sendEventToBinding(pointer.up());
+    expect(newTabCount, 0);
+  });
+
+  testWidgets('scrolling interrupts a potential double click', (tester) async {
+    await pumpStrip(tester);
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    final target = emptyArea(tester);
+    await click(tester, pointer, target, const Duration(milliseconds: 10));
+    await tester.sendEventToBinding(
+      PointerScrollEvent(position: target, scrollDelta: const Offset(0, 25)),
+    );
+    await click(tester, pointer, target, const Duration(milliseconds: 100));
+    expect(newTabCount, 0);
+  });
+
   testWidgets('a triple-click opens only one tab (the pair is consumed)', (
     tester,
   ) async {

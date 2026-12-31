@@ -36,18 +36,11 @@
 // mechanisms agree by construction, since both ultimately mirror the host's
 // own display-index composition.
 //
-// Keyless-row reconcile (didUpdateWidget): echo suppression alone cannot
-// keep a cleared-key row alive across a host mutation whose echo genuinely
-// differs (params toggle — ParamRow.enabled is order-significant in its
-// equals — or any reorder/duplicate): the full rebuild re-seeds from
-// canonical items, which already dropped the keyless row when its clear was
-// emitted, destroying the row AND its typed value. didUpdateWidget therefore
-// snapshots editor-only rows first (empty key text, excluding the trailing
-// auto-blank) — their positions, value TEXTS and enabled flags, never the
-// controller instances (those are disposed by _disposeControllers) — and
-// reinserts equivalent fresh controllers at the clamped remembered positions
-// after _initControllers. Data preservation is the contract; focus is not
-// (row identity is the controller, so a rebuilt row re-mounts).
+// External changes reuse controllers for identical rows in occurrence order.
+// This retains selection, focus and composing text while a sibling changes.
+// Cleared keys and an unfinished value in the trailing draft are local to
+// this editor. Never drop them just because the codec omits keyless rows.
+// A genuinely replaced value gets a fresh controller and reveal state.
 //
 // Host indexing is host-parameterized (KeyValueHostIndexing): map-backed
 // hosts collapse duplicate keys — the map entry's POSITION comes from the
@@ -114,7 +107,7 @@ enum KeyValueHostIndexing {
 /// Echo suppression: when the parent echoes back exactly what this editor
 /// just emitted (the usual BLoC round-trip), the text controllers are NOT
 /// rebuilt — that keeps focus and half-typed state alive. Only a genuinely
-/// external change resets the rows. See CLAUDE.md's "Global gotchas" section.
+/// external change reconciles rows. Unchanged fields keep their controllers.
 class KeyValueListEditor<T extends Object> extends StatefulWidget {
   const new({
     required this.items,
@@ -164,10 +157,10 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// [secretKeys], which toggles per-row secret obscuring in the env editor.
   final LayeredVariableContext? variableContext;
 
-  /// When set, each row's key/value [TextField] gets a stable
+  /// When set, each cell wraps its [TextField] with a positional
   /// `ValueKey('<prefix>_key_<index>')` / `ValueKey('<prefix>_val_<index>')` so
   /// E2E tests can target a specific row in a specific editor (params/headers/
-  /// env vars all use this widget). Null (the default) leaves fields unkeyed.
+  /// env vars all use this widget). Null omits the location keys.
   final String? fieldPrefix;
 
   /// Seed-time enabled flag per decoded row index. When this and
@@ -272,51 +265,66 @@ class _KeyValueListEditorState<T extends Object>
         _sameDecodedOrder(widget.items, oldWidget.items)) {
       return;
     }
-    // Genuine external change: rebuild from canonical items — but first
-    // snapshot editor-only (cleared-key) rows, which canonical items have
-    // already dropped, and reinsert them after the rebuild. See the file
-    // header's "keyless-row reconcile" gotcha.
-    final editorOnlyRows = _snapshotEditorOnlyRows();
-    _disposeControllers();
-    _initControllers(widget.decode(widget.items));
-    _restoreEditorOnlyRows(editorOnlyRows);
+    _reconcile(widget.decode(widget.items));
     _lastEmitted = null;
   }
 
-  /// Snapshots rows that exist only in this editor — empty key text,
-  /// excluding the trailing auto-blank row — as plain data (position, value
-  /// TEXT, enabled flag). Deliberately not the controller instances: those
-  /// are disposed by [_disposeControllers], so reusing them would be a
-  /// use-after-dispose.
-  List<({int position, String valueText, bool enabled})>
-  _snapshotEditorOnlyRows() {
-    final trailingBlankIndex = _keyControllers.length - 1;
-    return [
-      for (var i = 0; i < trailingBlankIndex; i++)
-        if (_keyControllers[i].text.isEmpty)
-          (
-            position: i,
-            valueText: _valControllers[i].text,
-            enabled: _rowEnabledFlags[i],
-          ),
-    ];
-  }
+  /// Pair each new row with at most one previous row. Duplicate parameters
+  /// have independent controllers. A changed value must not inherit the
+  /// previous selection, IME buffer or the visibility of a secret.
+  void _reconcile(List<(String, String)> rows) {
+    final keys = _keyControllers;
+    final values = _valControllers;
+    final enabled = _rowEnabledFlags;
+    final trailing = keys.length - 1;
+    final available = <(String, String), List<int>>{};
+    final drafts = <int>[];
+    for (var i = trailing - 1; i >= 0; i--) {
+      final key = keys[i].text;
+      if (key.isEmpty) {
+        drafts.add(i);
+      } else {
+        (available[(key, values[i].text)] ??= []).add(i);
+      }
+    }
 
-  /// Reinserts snapshotted editor-only rows (see [_snapshotEditorOnlyRows])
-  /// with equivalent FRESH controllers at their clamped remembered
-  /// positions, always before the trailing auto-blank row. Ascending
-  /// snapshot order keeps multiple keyless rows in their original relative
-  /// order. Runs after [_initControllers], so [_rowEnabledFlags] seeded in
-  /// decoded space stays aligned — inserting into all three lists shifts
-  /// them identically.
-  void _restoreEditorOnlyRows(
-    List<({int position, String valueText, bool enabled})> rows,
-  ) {
-    for (final row in rows) {
-      final insertAt = row.position.clamp(0, _keyControllers.length - 1);
-      _keyControllers.insert(insertAt, TextEditingController());
-      _valControllers.insert(insertAt, _newValueController(row.valueText));
-      _rowEnabledFlags.insert(insertAt, row.enabled);
+    _keyControllers = [];
+    _valControllers = [];
+    _rowEnabledFlags = [];
+    void reuse(int index, bool active) {
+      _keyControllers.add(keys[index]);
+      _valControllers.add(values[index]);
+      _rowEnabledFlags.add(active);
+    }
+
+    var next = 0;
+    while (next < rows.length || drafts.isNotEmpty) {
+      // Keep local drafts in place, clamping them before the final blank
+      // if the host has removed one or more preceding rows.
+      if (drafts.isNotEmpty &&
+          (drafts.last <= _keyControllers.length || next == rows.length)) {
+        final index = drafts.removeLast();
+        reuse(index, enabled[index]);
+        continue;
+      }
+      final row = rows[next];
+      final active = widget.rowEnabled?.call(next) ?? true;
+      final matches = available[row];
+      if (matches != null && matches.isNotEmpty) {
+        reuse(matches.removeLast(), active);
+      } else {
+        _keyControllers.add(TextEditingController(text: row.$1));
+        _valControllers.add(_newValueController(row.$2));
+        _rowEnabledFlags.add(active);
+      }
+      next++;
+    }
+    reuse(trailing, true);
+    for (final unmatched in available.values) {
+      for (final i in unmatched) {
+        keys[i].dispose();
+        values[i].dispose();
+      }
     }
   }
 

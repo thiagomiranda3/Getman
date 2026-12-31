@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
+import 'package:getman/core/theme/themes/glass/glass_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 
@@ -99,6 +100,56 @@ void main() {
     await tester.pump();
     expect(find.text('SCRIPTS').hitTestable(), findsOneWidget);
   });
+
+  for (final (name, builder) in [
+    ('classic', classicTheme),
+    ('glass', glassTheme),
+  ]) {
+    testWidgets(
+      '$name keeps large labels and touch targets in compact sections',
+      (tester) async {
+        Future<double> measure({
+          required bool compact,
+          double scale = 1,
+          double width = 900,
+        }) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: builder(Brightness.light, isCompact: compact),
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(
+                body: MediaQuery(
+                  data: MediaQueryData(
+                    size: Size(width, 600),
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: const DefaultTabController(
+                    length: 2,
+                    child: BrandedTabBar(
+                      labels: ['CABEÇALHOS', 'TESTES'],
+                      isScrollable: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(find.text('CABEÇALHOS').hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          return tester.getSize(find.byType(TabBar)).height;
+        }
+
+        final normal = await measure(compact: false);
+        final compact = await measure(compact: true);
+        expect(compact, lessThan(normal));
+        expect(
+          await measure(compact: true, width: 340),
+          greaterThanOrEqualTo(44),
+        );
+        expect(await measure(compact: true, scale: 3), greaterThan(normal));
+      },
+    );
+  }
 
   testWidgets('uses an explicit controller when given one', (tester) async {
     final controller = TabController(length: 2, vsync: tester);

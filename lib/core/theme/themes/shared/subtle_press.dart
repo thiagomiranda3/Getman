@@ -3,12 +3,8 @@
 
 import 'package:getman/core/ui/material.dart';
 
-/// Subtle, theme-agnostic press feedback: a quick opacity dim + tiny scale
-/// on tap.
-///
-/// When [animate] is false (e.g. reduceEffects is on) it is a plain
-/// [GestureDetector] with no animation. All themes share this widget as their
-/// `AppDecoration.wrapInteractive` implementation.
+/// Give custom tap targets a quick opacity dim and tiny scale. Controls that
+/// own their gesture already provide pressed, disabled and focus feedback.
 class SubtlePress extends StatefulWidget {
   const new({
     required this.child,
@@ -31,8 +27,23 @@ class _SubtlePressState extends State<SubtlePress> {
   bool _pressed = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.onTap != null && MediaQuery.disableAnimationsOf(context)) {
+      _pressed = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(SubtlePress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.animate || widget.onTap == null) _pressed = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!widget.animate) {
+    if (widget.onTap == null) return widget.child;
+    if (!widget.animate || MediaQuery.disableAnimationsOf(context)) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
@@ -42,11 +53,9 @@ class _SubtlePressState extends State<SubtlePress> {
     final scale = _pressed ? (widget.scaleDown ?? 0.99) : 1.0;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) {
-        setState(() => _pressed = false);
-        widget.onTap?.call();
-      },
+      onTapUp: (_) => setState(() => _pressed = false),
       onTapCancel: () => setState(() => _pressed = false),
       child: AnimatedScale(
         scale: scale,

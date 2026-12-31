@@ -26,4 +26,4 @@ test_runner=(python3)
 if command -v caffeinate >/dev/null 2>&1; then
   test_runner=(caffeinate -di python3)
 fi
-"${test_runner[@]}" integration_test/support/run_with_watchdog.py fvm flutter test "$target" -d macos --no-pub --dart-define=E2E_SLOW_MS="${E2E_SLOW_MS:-0}" --dart-define="SCRIPT_FIXTURE_BASE_URL=http://127.0.0.1:$fixture_port" "$@"
+GETMAN_TEST_WINDOW=1 "${test_runner[@]}" integration_test/support/run_with_watchdog.py fvm flutter test "$target" -d macos --no-pub --dart-define=E2E_SLOW_MS="${E2E_SLOW_MS:-0}" --dart-define="SCRIPT_FIXTURE_BASE_URL=http://127.0.0.1:$fixture_port" "$@"

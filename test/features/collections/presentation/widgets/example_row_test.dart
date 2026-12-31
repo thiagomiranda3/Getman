@@ -28,7 +28,7 @@ final _example = SavedExampleEntity(
   ),
 );
 
-Widget _host(TabsBloc bloc) {
+Widget _host(TabsBloc bloc, {int depth = 0, double width = 300}) {
   return MaterialApp(
     theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
     home: Scaffold(
@@ -38,8 +38,8 @@ Widget _host(TabsBloc bloc) {
           nodeId: 'node-1',
           nodeName: 'GetThing',
           example: _example,
-          depth: 0,
-          rowWidth: 300,
+          depth: depth,
+          rowWidth: width,
           rowHeight: 44,
         ),
       ),
@@ -57,6 +57,15 @@ void main() {
   setUp(() {
     bloc = MockTabsBloc();
     when(() => bloc.state).thenReturn(const TabsState());
+  });
+
+  testWidgets('deep examples retain both the title and actions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(bloc, depth: 15, width: 200));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Example One').hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert).hitTestable(), findsOneWidget);
   });
 
   // D3 regression: opening a saved example used to keep the original saved

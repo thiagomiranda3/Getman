@@ -5,6 +5,31 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.0] - 2026-12-31
+
+### Changed
+
+- Resize panes with the arrow keys, cancel a drag with Escape and scroll
+  long tab strips with a trackpad. Hover hints leave the way clear for
+  clicks, scrolling and text selection.
+- Response headers and cookies keep their values readable in narrow panes
+  and at larger text sizes. Improved contrast for controls, status labels
+  and selected items across all 19 themes.
+- Animated backgrounds pause while you type, select text or scroll. They
+  ease back in after two quiet seconds. Switching away pauses the artwork
+  and waiting indicators while requests continue.
+
+### Fixed
+
+- Switching themes keeps unfinished parameter values, JSON tree searches
+  and text selections. Returning from a menu preserves the selected part of
+  a search query.
+- Edits to adjacent rows and window resizing keep the active input and
+  composition intact. Pressing Enter immediately after editing the URL
+  sends the latest text.
+- A pending tab close follows the tab across panels and keeps it open if
+  you edit it before the close animation finishes.
+
 ## [1.18.0] - 2026-12-31
 
 ### Changed

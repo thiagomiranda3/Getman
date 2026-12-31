@@ -70,6 +70,7 @@ class SidebarSearchField extends StatelessWidget {
           },
           child: TextField(
             key: fieldKey,
+            selectAllOnFocus: false,
             controller: controller,
             decoration: InputDecoration(
               hintText: hint,

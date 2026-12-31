@@ -10,7 +10,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents brutalistComponents({bool reduceEffects = false}) {
@@ -259,7 +259,11 @@ class BrutalSwitch extends StatelessWidget {
             height: 24,
             margin: const EdgeInsets.all(1),
             decoration: BoxDecoration(
-              color: theme.colorScheme.secondary,
+              // Use the surface-ready purple on the idle track.
+              color: value
+                  ? theme.colorScheme.secondary
+                  : theme.textButtonTheme.style?.foregroundColor?.resolve({}) ??
+                        theme.colorScheme.secondary,
               border: Border.all(
                 color: theme.dividerColor,
                 width: layout.borderThin,
@@ -302,12 +306,28 @@ class _FanfoldRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
+    final label = logKindLabel(context, line.kind);
+    final ink = theme.colorScheme.onSurface;
+    Widget mark(IconData icon) => Icon(
+      icon,
+      semanticLabel: label,
+      color: ink,
+      size: layout.smallIconSize,
+    );
+    Widget arrow(String symbol) => Text(
+      symbol,
+      semanticsLabel: label,
+      style: TextStyle(
+        color: ink,
+        fontFamily: context.appTypography.codeFontFamily,
+      ),
+    );
     final glyph = switch (line.kind) {
-      AppLogLineKind.outgoing => '▲',
-      AppLogLineKind.incoming => '▼',
-      AppLogLineKind.open => '⊕',
-      AppLogLineKind.close => '⊗',
-      AppLogLineKind.error => '✕',
+      AppLogLineKind.outgoing => arrow('▲'),
+      AppLogLineKind.incoming => arrow('▼'),
+      AppLogLineKind.open => mark(Icons.add_circle_outline),
+      AppLogLineKind.close => mark(Icons.cancel_outlined),
+      AppLogLineKind.error => mark(Icons.close),
     };
     return ColoredBox(
       color: even
@@ -334,13 +354,7 @@ class _FanfoldRow extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Text(
-                glyph,
-                style: TextStyle(
-                  fontFamily: context.appTypography.codeFontFamily,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
+              child: glyph,
             ),
             Expanded(
               child: Padding(
@@ -355,7 +369,7 @@ class _FanfoldRow extends StatelessWidget {
   }
 }
 
-// --- dataRow: printed row (wrapped in HoverCopyRow for C3 copy) ----------
+// --- dataRow: printed row ----------
 class BrutalPrintedRow extends StatelessWidget {
   const new({
     required this.label,
@@ -370,54 +384,29 @@ class BrutalPrintedRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    return HoverCopyRow(
+    return ResponseDataRow(
       value: value,
-      child: Container(
+      highlight: highlight,
+      divider: theme.dividerColor.withValues(alpha: .35),
+      label: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: layout.tabSpacing,
+          vertical: layout.badgePaddingVertical,
+        ),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: theme.dividerColor,
-              width: layout.borderThin,
-            ),
+          color: theme.colorScheme.primary,
+          border: Border.all(
+            color: theme.dividerColor,
+            width: layout.borderThin,
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: theme.primaryColor,
-                border: Border.all(
-                  color: theme.dividerColor,
-                  width: layout.borderThin,
-                ),
-              ),
-              child: SelectableText(
-                label,
-                style: TextStyle(
-                  color: theme.colorScheme.onPrimary,
-                  fontWeight: context.appTypography.titleWeight,
-                  fontSize: layout.fontSizeSmall,
-                ),
-              ),
-            ),
-            Expanded(
-              child: SelectableText(
-                value,
-                style: TextStyle(
-                  fontFamily: context.appTypography.codeFontFamily,
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: highlight
-                      ? context.appTypography.titleWeight
-                      : null,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
+        child: SelectableText(
+          label,
+          style: TextStyle(
+            color: theme.colorScheme.onPrimary,
+            fontWeight: context.appTypography.titleWeight,
+            fontSize: layout.fontSizeSmall,
+          ),
         ),
       ),
     );
@@ -438,7 +427,7 @@ class _BrutalPressIndicatorState
   @override
   bool get animate => widget.animate;
   @override
-  Duration get period => const Duration(milliseconds: 900);
+  Duration get period => const Duration(milliseconds: 1600);
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -472,28 +461,21 @@ class _BrutalPressIndicatorState
         children: [
           labelText,
           const SizedBox(height: 12),
-          block,
-          block,
-          block,
-          block,
-          block,
-          block,
+          pulse(
+            minimum: .76,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: List.filled(6, block),
+            ),
+          ),
         ],
       ),
     );
-    final inner = animation == null
-        ? SingleChildScrollView(child: blocks)
-        : SingleChildScrollView(
-            child: AnimatedBuilder(
-              animation: animation!,
-              child: blocks,
-              builder: (context, child) => Opacity(
-                opacity: 0.6 + 0.4 * (1 - (animation!.value - 0.5).abs() * 2),
-                child: child,
-              ),
-            ),
-          );
-    return Semantics(label: widget.label, liveRegion: true, child: inner);
+    return Semantics(
+      label: widget.label,
+      liveRegion: true,
+      child: SingleChildScrollView(child: blocks),
+    );
   }
 }
 

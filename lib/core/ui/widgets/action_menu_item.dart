@@ -2,9 +2,51 @@
 // Flexible labels can wrap in translated menus without moving the icon.
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+
+/// Anchor menus in the owning Navigator's coordinate system. RelativeRect's
+/// right and bottom values measure distance from those edges of the overlay.
+RelativeRect actionMenuPosition(BuildContext context, Offset globalPoint) {
+  final box =
+      Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+  final local = box.globalToLocal(globalPoint);
+  return RelativeRect.fromRect(local & Size.zero, Offset.zero & box.size);
+}
+
+/// Open the focused item's context menu at its lower edge. Keeping the
+/// bindings inside the item leaves text fields and other shortcuts alone.
+class ActionMenuShortcuts extends StatelessWidget {
+  const new({required this.onOpen, required this.child, super.key});
+
+  final ValueChanged<Offset> onOpen;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    void open() {
+      final box = context.findRenderObject()! as RenderBox;
+      onOpen(box.localToGlobal(box.size.bottomCenter(Offset.zero)));
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(
+          LogicalKeyboardKey.contextMenu,
+          includeRepeats: false,
+        ): open,
+        const SingleActivator(
+          LogicalKeyboardKey.f10,
+          shift: true,
+          includeRepeats: false,
+        ): open,
+      },
+      child: child,
+    );
+  }
+}
 
 PopupMenuItem<T> actionMenuItem<T>(
   BuildContext context,

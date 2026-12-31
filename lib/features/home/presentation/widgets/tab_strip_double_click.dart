@@ -1,6 +1,6 @@
 // Double-click on the tab strip's EMPTY area opens a new tab (Postman
 // parity): TabStripDoubleClickDetector wraps the strip's scrollable and
-// detects two quick primary-button downs itself on a raw Listener, and each
+// observes completed primary clicks through a raw Listener, and each
 // chip is wrapped in TabChipHitTarget so clicks that land on a chip never
 // count as "empty area".
 //
@@ -45,12 +45,12 @@ class TabStripDoubleClickDetector extends StatefulWidget {
 
 class _TabStripDoubleClickDetectorState
     extends State<TabStripDoubleClickDetector> {
-  Duration? _lastDownTime;
-  Offset? _lastDownPosition;
+  PointerDownEvent? _down;
+  PointerDownEvent? _previous;
 
   void _reset() {
-    _lastDownTime = null;
-    _lastDownPosition = null;
+    _down = null;
+    _previous = null;
   }
 
   /// Whether [globalPosition] lands on a tab chip: hit-tests only this
@@ -68,27 +68,54 @@ class _TabStripDoubleClickDetectorState
   }
 
   void _onPointerDown(PointerDownEvent event) {
-    if (event.buttons != kPrimaryButton || _hitsTabChip(event.position)) {
+    if (_down != null ||
+        event.buttons != kPrimaryButton ||
+        _hitsTabChip(event.position)) {
       _reset();
       return;
     }
-    final lastTime = _lastDownTime;
-    final lastPosition = _lastDownPosition;
-    if (lastTime != null &&
-        lastPosition != null &&
-        event.timeStamp - lastTime <= kDoubleTapTimeout &&
-        (event.position - lastPosition).distance <= kDoubleTapSlop) {
-      // Consume the pair so a triple-click doesn't open a second tab.
+    _down = event;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    final down = _down;
+    if (down != null &&
+        (down.pointer != event.pointer ||
+            (event.position - down.position).distance > kTouchSlop)) {
+      _reset();
+    }
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    final down = _down;
+    if (down == null ||
+        down.pointer != event.pointer ||
+        event.timeStamp - down.timeStamp > kDoubleTapTimeout ||
+        _hitsTabChip(event.position)) {
+      _reset();
+      return;
+    }
+    final previous = _previous;
+    _down = null;
+    _previous = down;
+    if (previous == null || previous.kind != down.kind) return;
+    final interval = down.timeStamp - previous.timeStamp;
+    if (!interval.isNegative &&
+        interval <= kDoubleTapTimeout &&
+        (down.position - previous.position).distance <= kDoubleTapSlop) {
       _reset();
       widget.onNewTab();
-      return;
     }
-    _lastDownTime = event.timeStamp;
-    _lastDownPosition = event.position;
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Listener(onPointerDown: _onPointerDown, child: widget.child);
-  }
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _onPointerDown,
+    onPointerMove: _onPointerMove,
+    onPointerUp: _onPointerUp,
+    onPointerCancel: (_) => _reset(),
+    onPointerSignal: (_) => _reset(),
+    onPointerPanZoomStart: (_) => _reset(),
+    child: widget.child,
+  );
 }

@@ -76,9 +76,12 @@ Widget glassNavigation(
           child: Padding(
             padding: const EdgeInsets.all(3),
             child: SizedBox(
-              height: context.isPhone
-                  ? context.touchTargetMin
-                  : (compact ? 29 : 34),
+              height: layout.sectionTabHeight(
+                scaledFontSize: MediaQuery.textScalerOf(context)
+                    .scale(layout.fontSizeNormal),
+                minTarget: context.touchTargetMin,
+                segmented: true,
+              ),
               child: child,
             ),
           ),

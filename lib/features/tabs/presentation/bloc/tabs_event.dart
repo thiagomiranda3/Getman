@@ -130,6 +130,17 @@ class RestoreRevision extends TabsEvent {
   List<Object?> get props => [tabId, config];
 }
 
+/// A text input update can arrive before the last edit reaches the BLoC.
+/// Apply only its URL to the request as it exists at handling time.
+class EditTabUrl extends TabsEvent {
+  const new(this.tabId, this.url);
+  final String tabId;
+  final String url;
+
+  @override
+  List<Object?> get props => [tabId, url];
+}
+
 class UpdateTab extends TabsEvent {
   const new(this.tab);
   final HttpRequestTabEntity tab;

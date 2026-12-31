@@ -4,10 +4,13 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/escape_drag_region.dart';
+import 'package:getman/core/ui/widgets/horizontal_wheel_scroll.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
@@ -92,44 +95,49 @@ class TabSwitcherSheet extends StatelessWidget {
                             icon: Icons.tab_outlined,
                             title: context.l10n.noOpenTabs,
                           )
-                        : ReorderableListView.builder(
-                            padding: EdgeInsets.all(layout.pagePadding / 2),
-                            key: ValueKey(state.activePanelId),
-                            itemCount: tabs.length,
-                            buildDefaultDragHandles: false,
-                            onReorderItem: (oldIndex, newIndex) =>
-                                context.read<TabsBloc>().add(
-                                  ReorderTabs(
-                                    oldIndex,
-                                    newIndex,
-                                    panelId: state.activePanelId,
+                        : EscapeDragRegion(
+                            key: ValueKey(
+                              'switcher_drag_${state.activePanelId}',
+                            ),
+                            child: ReorderableListView.builder(
+                              padding: EdgeInsets.all(layout.pagePadding / 2),
+                              key: ValueKey(state.activePanelId),
+                              itemCount: tabs.length,
+                              buildDefaultDragHandles: false,
+                              onReorderItem: (oldIndex, newIndex) =>
+                                  context.read<TabsBloc>().add(
+                                    ReorderTabs(
+                                      oldIndex,
+                                      newIndex,
+                                      panelId: state.activePanelId,
+                                    ),
                                   ),
-                                ),
-                            itemBuilder: (_, index) {
-                              final tab = tabs[index];
-                              return _TabRow(
-                                key: ValueKey('switcher_${tab.tabId}'),
-                                tab: tab,
-                                index: index,
-                                isActive: index == activeIndex,
-                                panels: panels,
-                                onTap: () {
-                                  context.read<TabsBloc>().add(
-                                    ActivateTab(tab.tabId),
-                                  );
-                                  Navigator.of(context).pop();
-                                },
-                                onClose: () async {
-                                  final confirmed = await onRequestClose(
-                                    tab.tabId,
-                                  );
-                                  if (!confirmed || !context.mounted) return;
-                                  context.read<TabsBloc>().add(
-                                    RemoveTab(tab.tabId),
-                                  );
-                                },
-                              );
-                            },
+                              itemBuilder: (_, index) {
+                                final tab = tabs[index];
+                                return _TabRow(
+                                  key: ValueKey('switcher_${tab.tabId}'),
+                                  tab: tab,
+                                  index: index,
+                                  isActive: index == activeIndex,
+                                  panels: panels,
+                                  onTap: () {
+                                    context.read<TabsBloc>().add(
+                                      ActivateTab(tab.tabId),
+                                    );
+                                    Navigator.of(context).pop();
+                                  },
+                                  onClose: () async {
+                                    final confirmed = await onRequestClose(
+                                      tab.tabId,
+                                    );
+                                    if (!confirmed || !context.mounted) return;
+                                    context.read<TabsBloc>().add(
+                                      RemoveTab(tab.tabId),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
                           ),
                   ),
                   _Footer(
@@ -210,7 +218,67 @@ class _PanelRow extends StatefulWidget {
 }
 
 class _PanelRowState extends State<_PanelRow> {
-  final GlobalKey _active = GlobalKey();
+  // Stable per-panel keys keep keyboard focus on the label when selection
+  // moves and let the sheet reveal just the newly active chip.
+  final _targets = <String, GlobalKey>{};
+  final _scroll = ScrollController();
+  Timer? _renameWindow;
+  String? _lastPanel;
+  TapUpDetails? _lastTap;
+  TapUpDetails? _tapUp;
+
+  void _clearTap() {
+    _renameWindow?.cancel();
+    _lastPanel = null;
+    _lastTap = null;
+    _tapUp = null;
+  }
+
+  @override
+  void dispose() {
+    _clearTap();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // InkWell.onDoubleTap delays activation of every single tap. Observe
+  // completed pointer taps instead. Keyboard and semantic activations never
+  // supply onTapUp, so repeating them cannot open an edit dialog.
+  void _select(PanelEntity panel) {
+    final tap = _tapUp;
+    final last = _lastTap;
+    final rename =
+        tap != null &&
+        last != null &&
+        tap.kind == last.kind &&
+        _lastPanel == panel.id &&
+        (tap.globalPosition - last.globalPosition).distance <= kDoubleTapSlop;
+    _clearTap();
+    if (rename) {
+      _rename(panel);
+      return;
+    }
+    if (tap != null) {
+      _lastPanel = panel.id;
+      _lastTap = tap;
+      _renameWindow = Timer(kDoubleTapTimeout, _clearTap);
+    }
+    context.read<TabsBloc>().add(SetActivePanel(panel.id));
+  }
+
+  void _rename(PanelEntity panel) {
+    _clearTap();
+    final tabs = context.read<TabsBloc>();
+    unawaited(
+      NamePromptDialog.show(
+        context,
+        title: context.l10n.renamePanel,
+        initialText: panel.name,
+        allowEmpty: true,
+        onConfirm: (value) => tabs.add(RenamePanel(panel.id, value)),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -221,7 +289,14 @@ class _PanelRowState extends State<_PanelRow> {
   @override
   void didUpdateWidget(_PanelRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.activePanelId != widget.activePanelId) _revealSelection();
+    if (oldWidget.panels != widget.panels) {
+      final ids = widget.panels.map((p) => p.id).toSet();
+      _targets.removeWhere((id, _) => !ids.contains(id));
+    }
+    if (oldWidget.activePanelId != widget.activePanelId) {
+      if (_lastPanel != widget.activePanelId) _clearTap();
+      _revealSelection();
+    }
   }
 
   // Opening the sheet or creating a panel can put the active chip offstage.
@@ -229,7 +304,7 @@ class _PanelRowState extends State<_PanelRow> {
   void _revealSelection() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final target = _active.currentContext;
+      final target = _targets[widget.activePanelId]?.currentContext;
       if (target != null) {
         // Reveal only the clipped edge. Centering an already visible chip
         // can hide the neighboring panel's name while leaving its × visible.
@@ -256,29 +331,35 @@ class _PanelRowState extends State<_PanelRow> {
           ),
         ),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(
-          horizontal: layout.pagePadding / 2,
-          vertical: layout.inputPaddingVertical,
-        ),
-        child: Row(
-          children: [
-            for (final panel in widget.panels)
-              Padding(
-                key: panel.id == widget.activePanelId
-                    ? _active
-                    : ValueKey(panel.id),
-                padding: EdgeInsets.only(right: layout.tabSpacing),
-                child: _PanelChip(
-                  key: ValueKey('panel_chip_${panel.id}'),
-                  panel: panel,
-                  canClose: widget.panels.length > 1,
-                  isActive: panel.id == widget.activePanelId,
+      child: HorizontalWheelScroll(
+        controller: _scroll,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(
+            horizontal: layout.pagePadding / 2,
+            vertical: layout.inputPaddingVertical,
+          ),
+          child: Row(
+            children: [
+              for (final panel in widget.panels)
+                Padding(
+                  key: _targets.putIfAbsent(panel.id, GlobalKey.new),
+                  padding: EdgeInsets.only(right: layout.tabSpacing),
+                  child: _PanelChip(
+                    key: ValueKey('panel_chip_${panel.id}'),
+                    panel: panel,
+                    onTapUp: (tap) => _tapUp = tap,
+                    onTap: () => _select(panel),
+                    onRename: () => _rename(panel),
+                    onTapCancel: _clearTap,
+                    canClose: widget.panels.length > 1,
+                    isActive: panel.id == widget.activePanelId,
+                  ),
                 ),
-              ),
-            const _AddPanelChip(key: ValueKey('sheet_add_panel')),
-          ],
+              const _AddPanelChip(key: ValueKey('sheet_add_panel')),
+            ],
+          ),
         ),
       ),
     );
@@ -291,24 +372,20 @@ class _PanelChip extends StatelessWidget {
     required this.panel,
     required this.isActive,
     required this.canClose,
+    required this.onTapUp,
+    required this.onTap,
+    required this.onRename,
+    required this.onTapCancel,
     super.key,
   });
   final PanelEntity panel;
   final bool canClose;
   final bool isActive;
 
-  void _openRename(BuildContext context) {
-    unawaited(
-      NamePromptDialog.show(
-        context,
-        title: context.l10n.renamePanel,
-        initialText: panel.name,
-        allowEmpty: true,
-        onConfirm: (value) =>
-            context.read<TabsBloc>().add(RenamePanel(panel.id, value)),
-      ),
-    );
-  }
+  final GestureTapUpCallback onTapUp;
+  final VoidCallback onTap;
+  final VoidCallback onRename;
+  final VoidCallback onTapCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -331,68 +408,74 @@ class _PanelChip extends StatelessWidget {
         side: BorderSide(color: theme.dividerColor, width: layout.borderThin),
         borderRadius: radius,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Keep the double-tap recognizer off the action buttons. Otherwise
-          // it delays their taps and can interpret two fast actions as rename.
-          Semantics(
-            selected: isActive,
-            child: InkWell(
-              onTap: () =>
-                  context.read<TabsBloc>().add(SetActivePanel(panel.id)),
-              onDoubleTap: () => _openRename(context),
-              borderRadius: radius,
-              child: Container(
-                constraints: BoxConstraints(
-                  minHeight: extent,
-                  maxWidth: layout.panelChipLabelWidth,
-                ),
-                padding: EdgeInsets.symmetric(
-                  horizontal: layout.controlSpacing,
-                ),
-                child: Align(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Tooltip(
-                    message: panel.name,
-                    excludeFromSemantics: true,
-                    child: Text(
-                      panel.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: layout.fontSizeNormal,
-                        fontWeight: isActive
-                            ? context.appTypography.displayWeight
-                            : context.appTypography.bodyWeight,
-                        color: foreground,
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Place the two actions on opposite sides. Even a one-letter
+            // name has a dedicated selection target at the chip's center.
+            IconButton(
+              icon: Icon(Icons.edit, size: layout.smallIconSize),
+              onPressed: onRename,
+              tooltip: context.l10n.rename,
+              padding: EdgeInsets.zero,
+              constraints: target,
+              color: foreground,
+            ),
+            // Traverse the label first, before its editing actions.
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(0),
+              child: Semantics(
+                selected: isActive,
+                child: InkWell(
+                  onTapUp: onTapUp,
+                  onTap: onTap,
+                  onTapCancel: onTapCancel,
+                  borderRadius: radius,
+                  child: Container(
+                    constraints: BoxConstraints(
+                      minHeight: extent,
+                      minWidth: extent + layout.controlSpacing * 2,
+                      maxWidth: layout.panelChipLabelWidth,
+                    ),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: layout.controlSpacing,
+                    ),
+                    child: Align(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Tooltip(
+                        message: panel.name,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          panel.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: layout.fontSizeNormal,
+                            fontWeight: context.appTypography.titleWeight,
+                            color: foreground,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          IconButton(
-            icon: Icon(Icons.edit, size: layout.smallIconSize),
-            onPressed: () => _openRename(context),
-            tooltip: context.l10n.rename,
-            padding: EdgeInsets.zero,
-            constraints: target,
-            color: foreground,
-          ),
-          if (canClose)
-            IconButton(
-              key: ValueKey('sheet_close_panel_${panel.id}'),
-              icon: Icon(Icons.close, size: layout.smallIconSize),
-              onPressed: () => closePanelWithSavePrompt(context, panel.id),
-              tooltip: context.l10n.closePanel,
-              padding: EdgeInsets.zero,
-              constraints: target,
-              color: foreground,
-            ),
-        ],
+            if (canClose)
+              IconButton(
+                key: ValueKey('sheet_close_panel_${panel.id}'),
+                icon: Icon(Icons.close, size: layout.smallIconSize),
+                onPressed: () => closePanelWithSavePrompt(context, panel.id),
+                tooltip: context.l10n.closePanel,
+                padding: EdgeInsets.zero,
+                constraints: target,
+                color: foreground,
+              ),
+          ],
+        ),
       ),
     );
   }

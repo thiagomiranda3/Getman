@@ -696,6 +696,39 @@ void main() {
     expect(find.text('InsideReq'), findsNothing);
   });
 
+  testWidgets('Escape cancels a collection drag before a folder drop', (
+    tester,
+  ) async {
+    final bloc = build();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    const request = CollectionNodeEntity(
+      id: 'request',
+      name: 'My request',
+      isFolder: false,
+      config: HttpRequestConfigEntity(id: 'request'),
+    );
+    const folder = CollectionNodeEntity(id: 'folder', name: 'Target');
+    bloc.add(const ReplaceCollections([folder, request]));
+    await bloc.stream.first;
+    await tester.pumpWidget(host(bloc, tabs));
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('My request')),
+    );
+    await drag.moveTo(tester.getCenter(find.text('Target')));
+    await tester.pump();
+    expect(find.text('My request'), findsNWidgets(2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.text('My request'), findsOneWidget);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, const [folder, request]);
+    verifyNever(() => tabs.add(any()));
+  });
+
   testWidgets('dropping a node on the list-level target moves it to the root', (
     tester,
   ) async {

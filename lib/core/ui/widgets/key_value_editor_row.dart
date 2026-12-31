@@ -67,6 +67,12 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
   bool _revealed = false;
   final FocusNode _valueFocusNode = FocusNode();
 
+  // A row may move to another index or wrap onto two lines on resize.
+  // Only the location key changes. Keep the underlying editable and its
+  // active text input connection mounted through either move.
+  final GlobalKey _keyInput = GlobalKey();
+  final GlobalKey _valueInput = GlobalKey();
+
   @override
   void dispose() {
     _valueFocusNode.dispose();
@@ -109,7 +115,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
 
     final keyField = TextField(
       contextMenuBuilder: toolboxTextMenu,
-      key: _fieldKey('key'),
+      key: _keyInput,
       style: textStyle,
       decoration: decoration.copyWith(hintText: context.l10n.fieldKey),
       controller: widget.keyController,
@@ -132,30 +138,41 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       children: [
         if (widget.showDragHandle) _dragHandle(context),
         if (widget.showToggleColumn) _enabledToggle(context),
-        Expanded(child: _cell(context, keyField)),
+        Expanded(child: _cell('key', keyField)),
         if (!isPhone) ...[
           SizedBox(width: layout.controlSpacing),
-          Expanded(child: _cell(context, valueField)),
+          Expanded(child: _cell('val', valueField)),
           SizedBox(width: layout.tabSpacing),
         ],
         ..._actions(context),
       ],
     );
-    return _HoverFrame(
-      child: isPhone
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                row,
-                SizedBox(height: layout.tabSpacing),
-                _cell(context, valueField),
-              ],
-            )
-          : row,
+    // ReorderableListView moves the keyed row when a sibling goes away.
+    // Keep its fields under their own semantics parent, even while a
+    // dialog obscures the sliver and suppresses its semantics updates.
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: _HoverFrame(
+        child: isPhone
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  row,
+                  SizedBox(height: layout.tabSpacing),
+                  _cell('val', valueField),
+                ],
+              )
+            : row,
+      ),
     );
   }
 
-  Widget _cell(BuildContext context, Widget field) {
+  Widget _cell(String role, Widget input) {
+    final location = _fieldKey(role);
+    final field = location == null
+        ? input
+        : KeyedSubtree(key: location, child: input);
     if (widget.isRowEnabled) return field;
     return Opacity(
       opacity: context.appLayout.kvDisabledRowOpacity,
@@ -186,7 +203,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
     return (ctx == null || valController is! VariableHighlightController)
         ? TextField(
             contextMenuBuilder: toolboxTextMenu,
-            key: _fieldKey('val'),
+            key: _valueInput,
             style: textStyle,
             focusNode: _valueFocusNode,
             obscureText: widget.isSecret && !_revealed,
@@ -197,7 +214,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
             onChanged: onChanged,
           )
         : VariableTextField(
-            fieldKey: _fieldKey('val'),
+            key: _valueInput,
             variables: ctx,
             controller: valController,
             focusNode: _valueFocusNode,

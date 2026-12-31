@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -123,6 +124,70 @@ void main() {
     return containers.isEmpty ? null : containers.first;
   }
 
+  testWidgets('reduced motion updates the selected row without tweening', (
+    tester,
+  ) async {
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearAccessibilityFeaturesTestValue);
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    await tester.pumpWidget(host(isSelected: true));
+    final row = find.ancestor(
+      of: find.text('GetUser'),
+      matching: find.byType(AnimatedContainer),
+    );
+    expect(tester.widget<AnimatedContainer>(row.first).duration, Duration.zero);
+  });
+
+  testWidgets('selecting a request keeps its label and menu anchored', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(isSelected: false));
+    final original = tester.getTopLeft(find.text('GetUser'));
+    final menu = tester.getCenter(find.byIcon(Icons.more_vert));
+    await tester.pumpWidget(host(isSelected: true));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.getTopLeft(find.text('GetUser')), original);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('GetUser')), original);
+    expect(tester.getCenter(find.byIcon(Icons.more_vert)), menu);
+  });
+
+  testWidgets(
+    'Shift+F10 opens actions for a focused request then Escape returns',
+    (tester) async {
+      await tester.pumpWidget(host(isSelected: false));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final focus = FocusManager.instance.primaryFocus;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('RENAME'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('RENAME'), findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+    },
+  );
+
+  testWidgets('canceling a secondary press leaves the tree menu closed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(isSelected: false));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('GetUser')),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('RENAME'), findsNothing);
+  });
+
   testWidgets('request row paints a left accent border when selected', (
     tester,
   ) async {
@@ -144,7 +209,8 @@ void main() {
     await tester.pumpWidget(host(isSelected: false));
     await tester.pumpAndSettle();
 
-    expect(selectedDecoration(tester), isNull);
+    final accent = selectedDecoration(tester)!.border! as Border;
+    expect(accent.left.color, Colors.transparent);
   });
 
   testWidgets(
@@ -477,6 +543,8 @@ void main() {
     TabsBloc tabs,
     CollectionNodeEntity node, {
     VoidCallback onToggle = _noop,
+    int depth = 0,
+    double width = 300,
   }) {
     return MaterialApp(
       theme: resolveTheme('brutalist')(Brightness.light, isCompact: false),
@@ -489,9 +557,9 @@ void main() {
           child: CollectionNodeRow(
             node: node,
             isExpanded: false,
-            depth: 0,
+            depth: depth,
             onToggle: onToggle,
-            rowWidth: 300,
+            rowWidth: width,
             rowHeight: 44,
           ),
         ),
@@ -565,6 +633,11 @@ void main() {
       await tester.pump();
 
       expect(toggled, 1);
+      final x = tester.getCenter(find.byIcon(Icons.keyboard_arrow_right)).dx;
+      final y = tester.getTopLeft(find.byType(CollectionNodeRow)).dy;
+      await tester.tapAt(Offset(x, y + 5));
+      await tester.pump();
+      expect(toggled, 2);
       verifyNever(() => tabs.add(any()));
     },
   );
@@ -610,6 +683,70 @@ void main() {
       expect(find.text('GET'), findsNothing);
     },
   );
+
+  testWidgets('deep rows keep the label, examples and menu clickable', (
+    tester,
+  ) async {
+    final bloc = buildBloc();
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    final node = requestNode.copyWith(
+      config: const HttpRequestConfigEntity(id: 'req-1', method: 'OPTIONS'),
+      sharedTags: const {'test'},
+      examples: [
+        SavedExampleEntity(
+          id: 'e1',
+          name: 'First',
+          capturedAt: DateTime.utc(2026),
+          config: const HttpRequestConfigEntity(id: 'req-1'),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      rowHostWithTabs(bloc, tabs, node, width: 200, depth: 15),
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byIcon(Icons.keyboard_arrow_right).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.more_vert).hitTestable(), findsOneWidget);
+    expect(tester.getSize(find.text('GetUser')).width, greaterThan(24));
+    await tester.tap(find.text('GetUser'));
+    await tester.pump();
+    verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets('a stale drag destination cannot move a request to the root', (
+    tester,
+  ) async {
+    const parent = CollectionNodeEntity(
+      id: 'parent',
+      name: 'Parent',
+      children: [requestNode],
+    );
+    when(() => repo.getCollections()).thenAnswer((_) async => const [parent]);
+    final bloc = buildBloc()..add(const LoadCollections());
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    await tester.pumpWidget(rowHostWithTabs(bloc, tabs, favoriteFolder));
+    await tester.pumpAndSettle();
+    final target = tester.widget<DragTarget<NodeDragData>>(
+      find.byType(DragTarget<NodeDragData>),
+    );
+    target.onAcceptWithDetails!(
+      DragTargetDetails<NodeDragData>(
+        data: NodeDragData(requestNode.id),
+        offset: Offset.zero,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(bloc.state.collections, const [parent]);
+    verifyNever(() => repo.saveCollections(any()));
+  });
 
   testWidgets('dropping a node onto a folder row moves it into that folder', (
     tester,

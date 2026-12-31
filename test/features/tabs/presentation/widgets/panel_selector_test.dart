@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,6 +121,69 @@ void main() {
       expect(add.hitTestable(), findsOneWidget);
     },
   );
+
+  testWidgets('Tab and Enter open the panel list without pointer input', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(bloc));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('panel_row_p1')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('panel_row_p1')), findsNothing);
+  });
+
+  testWidgets('a second click after the double tap interval only dismisses', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(bloc));
+    final center = tester.getCenter(
+      find.byKey(const ValueKey('panel_selector_button')),
+    );
+    await tester.tapAt(center);
+    await tester.pump();
+    await tester.pump(kDoubleTapTimeout);
+    await tester.tapAt(center);
+    await tester.pump();
+    expect(find.text('RENAME PANEL'), findsNothing);
+    expect(find.byKey(const ValueKey('panel_row_p1')), findsNothing);
+  });
+
+  testWidgets('Escape cancels panel drag before dismissing the menu', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(bloc));
+    await tester.tap(find.byKey(const ValueKey('panel_selector_button')));
+    await tester.pumpAndSettle();
+    final handle = find.descendant(
+      of: find.byKey(const ValueKey('panel_row_p1')),
+      matching: find.byIcon(Icons.drag_handle),
+    );
+    final drag = await tester.startGesture(tester.getCenter(handle));
+    await drag.moveBy(const Offset(0, 45));
+    await tester.pump();
+    await drag.moveBy(const Offset(0, 40));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    verifyNever(() => bloc.add(any()));
+    expect(
+      find.byKey(const ValueKey('panel_row_p1')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('panel_row_p1')), findsNothing);
+  });
 
   testWidgets('double-tap the name opens rename', (tester) async {
     await tester.pumpWidget(_host(bloc));

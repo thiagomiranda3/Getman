@@ -29,14 +29,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M3 — Desktop interaction, visual hierarchy and motion
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q09 | Review content priority, contrast, border density, alignment, icon weight, responsive spacing and discoverability across the 19 themes. | Theme extensions, shared chrome and panes | L |
-| Q10 | Refine hover, press, tooltips, context menus, hit targets, splitters, drag targets and trackpad scrolling. Exercise rapid input, cancellation, Escape, keyboard traversal and right-click selection. | Shared widgets, tree and tab strip | L |
-| Q11 | Calm decoration during sustained editing, selection and inspection. Respect system motion and inactive windows. Check parallax, interrupted transitions and loop boundaries frame by frame. | Workspace pulse, background clocks and theme motion | L |
-
 ### M4 — Responsiveness and long sessions
 
 | ID | Work and acceptance check | Main seam | Effort |

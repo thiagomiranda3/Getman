@@ -13,7 +13,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/hover_copy_row.dart';
+import 'package:getman/core/ui/widgets/response_data_row.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents editorialComponents() {
@@ -318,15 +318,12 @@ class _DispatchRow extends StatelessWidget {
     final layout = context.appLayout;
     final palette = context.appPalette;
 
-    final (label, color) = switch (line.kind) {
-      AppLogLineKind.outgoing => ('OUT', theme.colorScheme.secondary),
-      AppLogLineKind.incoming => ('IN', theme.colorScheme.onSurface),
-      AppLogLineKind.open => (context.l10n.logOpen, palette.statusSuccess),
-      AppLogLineKind.close => (
-        context.l10n.logClose,
-        theme.colorScheme.secondary,
-      ),
-      AppLogLineKind.error => (context.l10n.logError, palette.statusError),
+    final color = switch (line.kind) {
+      AppLogLineKind.outgoing ||
+      AppLogLineKind.close => theme.colorScheme.secondary,
+      AppLogLineKind.incoming => theme.colorScheme.onSurface,
+      AppLogLineKind.open => palette.statusInk.success,
+      AppLogLineKind.error => palette.statusInk.error,
     };
 
     return Container(
@@ -344,14 +341,17 @@ class _DispatchRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 52,
+            width: layout.logLabelWidth(
+              MediaQuery.textScalerOf(context),
+              spaced: true,
+            ),
             child: Text(
-              label,
+              logKindLabel(context, line.kind),
               style: TextStyle(
                 fontFamily: context.appTypography.codeFontFamily,
                 fontSize: layout.fontSizeSmall,
                 fontWeight: context.appTypography.titleWeight,
-                letterSpacing: 1.5,
+                letterSpacing: layout.logLabelTracking,
                 color: color,
               ),
             ),
@@ -364,7 +364,7 @@ class _DispatchRow extends StatelessWidget {
   }
 }
 
-// --- dataRow: reference row (wrapped in HoverCopyRow for C3 copy) ---------
+// --- dataRow: reference row ---------
 // A small-caps key + readable value, with a hairline rule between rows.
 
 class ReferenceRow extends StatelessWidget {
@@ -381,49 +381,18 @@ class ReferenceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final layout = context.appLayout;
-    return HoverCopyRow(
+    return ResponseDataRow(
       value: value,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: theme.dividerColor.withValues(alpha: 0.3),
-              width: layout.borderThin,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SelectableText(
-              label.toUpperCase(),
-              style: TextStyle(
-                fontFamily: context.appTypography.codeFontFamily,
-                color: theme.colorScheme.secondary,
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.bodyWeight,
-                letterSpacing: 1.5,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: SelectableText(
-                value,
-                style: TextStyle(
-                  fontFamily: context.appTypography.codeFontFamily,
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: highlight
-                      ? context.appTypography.titleWeight
-                      : null,
-                  color: highlight
-                      ? theme.primaryColor
-                      : theme.colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
+      highlight: highlight,
+      divider: theme.dividerColor.withValues(alpha: .3),
+      label: SelectableText(
+        label,
+        style: TextStyle(
+          fontFamily: context.appTypography.codeFontFamily,
+          color: theme.colorScheme.secondary,
+          fontSize: context.appLayout.fontSizeSmall,
+          fontWeight: context.appTypography.bodyWeight,
+          letterSpacing: 1.5,
         ),
       ),
     );
@@ -510,13 +479,19 @@ class EditorialNoteBar extends StatelessWidget {
       AppBannerState.info => theme.colorScheme.secondary,
     };
 
+    final tint = color.withValues(alpha: .06);
+    final ink = AppPalette.readableInk(
+      color,
+      Color.alphaBlend(tint, theme.colorScheme.surface),
+      theme.colorScheme.onSurface,
+    );
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: 12,
         vertical: layout.isCompact ? 4 : 8,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.06),
+        color: tint,
         border: Border(
           left: BorderSide(color: color, width: layout.borderThick),
           top: BorderSide(color: theme.dividerColor, width: layout.borderThin),
@@ -538,7 +513,7 @@ class EditorialNoteBar extends StatelessWidget {
               message,
               style: TextStyle(
                 fontFamily: context.appTypography.codeFontFamily,
-                color: color,
+                color: ink,
                 fontWeight: context.appTypography.titleWeight,
                 fontSize: layout.fontSizeNormal,
                 letterSpacing: 1,

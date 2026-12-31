@@ -3,11 +3,9 @@
 // path keeps the same child position and needs no ticker or pulse listener.
 import 'dart:math' as math;
 
-import 'package:getman/core/theme/motion/ambient_signals.dart';
-import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
+import 'package:getman/core/theme/motion/ambient_motion.dart';
 import 'package:getman/core/theme/themes/matrix/matrix_palette.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:provider/provider.dart';
 
 class MatrixRain extends StatefulWidget {
   const new({required this.animate, required this.child, super.key});
@@ -19,86 +17,13 @@ class MatrixRain extends StatefulWidget {
   State<MatrixRain> createState() => _MatrixRainState();
 }
 
-class _MatrixRainState extends State<MatrixRain>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  final _frame = ValueNotifier<int>(0);
-  final _pointer = ValueNotifier<Offset>(const Offset(.5, .5));
-  AnimationController? _clock;
-  WorkspacePulseController? _fallback;
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(MatrixRain oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.animate != oldWidget.animate) _sync();
-  }
-
-  void _sync() {
-    if (!widget.animate) {
-      WidgetsBinding.instance.removeObserver(this);
-      _clock?.stop();
-      return;
-    }
-    WidgetsBinding.instance.addObserver(this);
-    _clock ??= AnimationController(
-      vsync: this,
-      duration: const Duration(minutes: 1),
-    )..addListener(() => _frame.value = (_clock!.value * _frames).floor());
-    didChangeAppLifecycleState(
-      WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
-    );
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && widget.animate) {
-      if (!_clock!.isAnimating) _clock!.repeat();
-    } else {
-      _clock?.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _clock?.dispose();
-    _frame.dispose();
-    _pointer.dispose();
-    _fallback?.dispose();
-    super.dispose();
-  }
-
+class _MatrixRainState extends State<MatrixRain> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final pulse = widget.animate
-        ? context.read<WorkspacePulseController?>()
-        : null;
-    final signals = widget.animate
-        ? AmbientSignals(
-            pointer: _pointer,
-            pulse: pulse ?? (_fallback ??= WorkspacePulseController()),
-            isDark: dark,
-          )
-        : null;
-    return MouseRegion(
-      onHover: signals == null
-          ? null
-          : (event) {
-              final size = context.size;
-              if (size == null || size.isEmpty) return;
-              _pointer.value = Offset(
-                event.localPosition.dx / size.width,
-                event.localPosition.dy / size.height,
-              );
-              pulse?.touch();
-            },
-      child: Stack(
+    return AmbientMotion(
+      animate: widget.animate,
+      builder: (frame, child) => Stack(
         fit: StackFit.expand,
         children: [
           IgnorePointer(
@@ -106,35 +31,24 @@ class _MatrixRainState extends State<MatrixRain>
               child: CustomPaint(
                 painter: _RainPainter(
                   colors: MatrixPalette(dark: dark),
-                  frame: _frame,
-                  signals: signals,
-                  pulse: pulse,
+                  frame: frame,
                 ),
               ),
             ),
           ),
-          widget.child,
+          child,
         ],
       ),
+      child: widget.child,
     );
   }
 }
 
-const int _frames = 60 * 20;
-
 class _RainPainter extends CustomPainter {
-  new({
-    required this.colors,
-    required this.frame,
-    required this.signals,
-    required WorkspacePulseController? pulse,
-  }) : super(
-         repaint: signals == null ? null : Listenable.merge([frame, pulse]),
-       );
+  new({required this.colors, required this.frame}) : super(repaint: frame);
 
   final MatrixPalette colors;
-  final ValueNotifier<int> frame;
-  final AmbientSignals? signals;
+  final AmbientFrame? frame;
   final _base = Paint();
   // Pre-tinted strokes keep the hot loop free of text layout and allocations.
   late final List<Paint> _strokes = List.generate(
@@ -154,9 +68,9 @@ class _RainPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     canvas.drawRect(Offset.zero & size, _base..color = colors.background);
-    final pointer = signals?.pointer.value;
-    final intensity = 1 - .4 * (signals?.pulse.idleFactor ?? 0);
-    final time = frame.value / _frames;
+    final pointer = frame?.signals.pointer.value;
+    final intensity = 1 - .4 * (frame?.idle.value ?? 0);
+    final time = frame?.progress ?? 0.0;
     final count = math.min(144, (size.width / 19).ceil());
     final spacing = size.width / count;
     canvas
@@ -205,9 +119,7 @@ class _RainPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RainPainter oldDelegate) =>
-      oldDelegate.colors.dark != colors.dark ||
-      oldDelegate.signals != signals ||
-      oldDelegate.frame != frame;
+      oldDelegate.colors.dark != colors.dark || oldDelegate.frame != frame;
 }
 
 // Hand-drawn digits, kana-like strokes and operators on an 8×10 grid.

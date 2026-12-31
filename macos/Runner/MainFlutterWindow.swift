@@ -28,9 +28,13 @@ class MainFlutterWindow: NSWindow {
     // restores the frame saved from a previous session (no-op on first run, so the
     // XIB default size above still applies), and `setFrameAutosaveName` makes AppKit
     // persist the frame to NSUserDefaults whenever the user resizes or moves it.
-    let autosaveName = NSWindow.FrameAutosaveName("GetmanMainWindow")
-    _ = self.setFrameUsingName(autosaveName)
-    _ = self.setFrameAutosaveName(autosaveName)
+    // A synthetic desktop session must not replace the user's saved frame.
+    let environment = ProcessInfo.processInfo.environment
+    if environment["GETMAN_TEST_WINDOW"] != "1" && environment["GETMAN_PERF_MODE"] == nil {
+      let autosaveName = NSWindow.FrameAutosaveName("GetmanMainWindow")
+      _ = self.setFrameUsingName(autosaveName)
+      _ = self.setFrameAutosaveName(autosaveName)
+    }
 
     let windowFrame = self.frame
     let flutterViewController = FlutterViewController()
@@ -70,6 +74,11 @@ class MainFlutterWindow: NSWindow {
       else {
         result(FlutterMethodNotImplemented)
         return
+      }
+      // A direct Flutter integration test can bypass run_scripts_macos.sh.
+      // Detach autosaving before applying its first synthetic window size.
+      if let window = self, !window.frameAutosaveName.isEmpty {
+        _ = window.setFrameAutosaveName(NSWindow.FrameAutosaveName(""))
       }
       self?.setContentSize(NSSize(width: width, height: height))
       self?.center()

@@ -783,6 +783,8 @@
   "pasteRequest": "¿Reemplazar esta solicitud por el cURL pegado?",
   "pasteUrl": "¿Reemplazar la URL de la solicitud?",
   "pasteUnknown": "Copia una URL, cURL, JSON, encabezados, parámetros, token Bearer, .env o especificación OpenAPI.",
+  "resizeSidebar": "Ajustar el ancho de la barra lateral",
+  "resizeRequestPane": "Ajustar el panel de solicitud",
   "resizeSplit": "Arrastra para ajustar · Haz doble clic para igualar",
   "developerToolbox": "Herramientas de desarrollo",
   "toolJwt": "Decodificador JWT",

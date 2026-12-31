@@ -106,6 +106,7 @@ class _ResponseRowFilterBarState<T> extends State<ResponseRowFilterBar<T>> {
                 },
                 child: TextField(
                   key: const ValueKey('row_filter_field'),
+                  selectAllOnFocus: false,
                   autofocus: true,
                   onChanged: _change,
                   decoration: InputDecoration(

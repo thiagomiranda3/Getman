@@ -19,6 +19,7 @@ import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/escape_drag_region.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -47,16 +48,15 @@ class PanelSelector extends StatefulWidget {
 class _PanelSelectorState extends State<PanelSelector> {
   OverlayEntry? _menuEntry;
 
-  /// Timestamp of the last tap, used to detect a double-tap manually. We can't
-  /// use `GestureDetector.onDoubleTap` alongside `onTap` because that defers
-  /// the single-tap (the menu wouldn't open until the double-tap timeout), and
-  /// the deferred tap never resolves under widget-test `pumpAndSettle`.
-  DateTime? _lastTapAt;
+  // A monotonic timer keeps the first tap immediate and invalidates the
+  // second one even when no frames have painted while the menu was open.
+  Timer? _renameWindow;
+  String? _lastPanelId;
 
   /// The button's global-coordinate rect, captured when the menu opens. Once
   /// the menu is open its full-screen dismiss barrier physically covers the
   /// button, so a genuine second tap of a double-tap lands on the barrier, not
-  /// the button's own `GestureDetector` — this rect lets the barrier's tap
+  /// the button's own `InkWell` — this rect lets the barrier's tap
   /// handler recognize that case (D1).
   Rect? _buttonRect;
 
@@ -74,17 +74,15 @@ class _PanelSelectorState extends State<PanelSelector> {
   /// common case, where the menu's barrier already covers the button, is
   /// handled by [_handleBarrierTapUp] instead.
   void _handleTap(BuildContext context, PanelEntity active) {
-    final now = DateTime.now();
-    final last = _lastTapAt;
-    if (last != null && now.difference(last) < kDoubleTapTimeout) {
-      _lastTapAt = null;
-      // The first tap already opened the menu — close it before renaming.
+    if (_lastPanelId == active.id) {
       _removeMenu();
       _renameActivePanel(context, active);
       return;
     }
-    _lastTapAt = now;
     _toggleMenu(context);
+    if (_menuEntry == null) return;
+    _lastPanelId = active.id;
+    _renameWindow = Timer(kDoubleTapTimeout, () => _lastPanelId = null);
   }
 
   /// The menu's full-screen dismiss barrier receives every tap once the menu
@@ -92,28 +90,23 @@ class _PanelSelectorState extends State<PanelSelector> {
   /// which the barrier now physically covers. Reinterpret it as a double-tap
   /// (dismiss + rename) when it lands inside [_buttonRect] within
   /// [kDoubleTapTimeout] of the tap that opened the menu; otherwise this is a
-  /// plain dismiss. Either way [_lastTapAt] is cleared so a later single tap
+  /// plain dismiss. Either way [_lastPanelId] is cleared so a later single tap
   /// on the button is never mistaken for the second half of this gesture (a
   /// fast triple-tap must not open rename).
   void _handleBarrierTapUp(Offset globalPosition) {
     if (!mounted) return;
-    final last = _lastTapAt;
-    final rect = _buttonRect;
-    final isDoubleTapOnButton =
-        last != null &&
-        rect != null &&
-        DateTime.now().difference(last) < kDoubleTapTimeout &&
-        rect.contains(globalPosition);
-    final bloc = context.read<TabsBloc>();
-    final active = bloc.state.activePanel;
+    final active = context.read<TabsBloc>().state.activePanel;
+    final rename =
+        active != null &&
+        active.id == _lastPanelId &&
+        (_buttonRect?.contains(globalPosition) ?? false);
     _removeMenu();
-    _lastTapAt = null;
-    if (isDoubleTapOnButton && active != null) {
-      _renameActivePanel(context, active);
-    }
+    if (rename) _renameActivePanel(context, active);
   }
 
   void _removeMenu() {
+    _renameWindow?.cancel();
+    _lastPanelId = null;
     _menuEntry?.remove();
     _menuEntry?.dispose();
     _menuEntry = null;
@@ -159,10 +152,7 @@ class _PanelSelectorState extends State<PanelSelector> {
         anchor: anchor,
         tabsBloc: tabsBloc,
         appTheme: Theme.of(context),
-        onDismiss: () {
-          _lastTapAt = null;
-          _removeMenu();
-        },
+        onDismiss: _removeMenu,
         onBarrierTapUp: _handleBarrierTapUp,
         droppedTabId: droppedTabId,
       ),
@@ -230,8 +220,9 @@ class _SelectorButton extends StatelessWidget {
       onAcceptWithDetails: (details) => onTabDropped(details.data.tabId),
       builder: (context, candidate, rejected) {
         final hovering = candidate.isNotEmpty;
-        return GestureDetector(
+        return InkWell(
           key: const ValueKey('panel_selector_button'),
+          borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
           onTap: onTap,
           child: Container(
             padding: EdgeInsets.symmetric(
@@ -399,38 +390,39 @@ class _PanelMenuCard extends StatelessWidget {
                             .where((p) => !p.tabs.any((t) => t.tabId == tabId))
                             .toList();
                   final canClose = state.panels.length > 1;
-                  return ReorderableListView.builder(
-                    shrinkWrap: true,
-                    buildDefaultDragHandles: false,
-                    itemCount: panels.length,
-                    // Inert in move mode: with the owner row filtered out the
-                    // list's indices no longer map onto the bloc's full panel
-                    // list, so a reorder from here would move the wrong panel.
-                    // The drag handles are hidden too (see _PanelRow) — this
-                    // guard is belt-and-braces.
-                    onReorderItem: (oldIndex, newIndex) {
-                      if (tabId != null) return;
-                      context.read<TabsBloc>().add(
-                        ReorderPanels(oldIndex, newIndex),
-                      );
-                    },
-                    proxyDecorator: (child, index, animation) => Material(
-                      color: theme.scaffoldBackgroundColor,
-                      elevation: 4,
-                      child: child,
+                  return EscapeDragRegion(
+                    child: ReorderableListView.builder(
+                      shrinkWrap: true,
+                      buildDefaultDragHandles: false,
+                      itemCount: panels.length,
+                      // Inert in move mode: with the owner row filtered out the
+                      // list's indices no longer map onto the bloc's full panel
+                      // list. A reorder here would move the wrong panel.
+                      // The drag handles are hidden too (see _PanelRow).
+                      onReorderItem: (oldIndex, newIndex) {
+                        if (tabId != null) return;
+                        context.read<TabsBloc>().add(
+                          ReorderPanels(oldIndex, newIndex),
+                        );
+                      },
+                      proxyDecorator: (child, index, animation) => Material(
+                        color: theme.scaffoldBackgroundColor,
+                        elevation: layout.tabDragElevation,
+                        child: child,
+                      ),
+                      itemBuilder: (context, index) {
+                        final panel = panels[index];
+                        return _PanelRow(
+                          key: ValueKey('panel_row_${panel.id}'),
+                          index: index,
+                          panel: panel,
+                          isActive: panel.id == state.activePanelId,
+                          canClose: canClose,
+                          onDismiss: onDismiss,
+                          droppedTabId: droppedTabId,
+                        );
+                      },
                     ),
-                    itemBuilder: (context, index) {
-                      final panel = panels[index];
-                      return _PanelRow(
-                        key: ValueKey('panel_row_${panel.id}'),
-                        index: index,
-                        panel: panel,
-                        isActive: panel.id == state.activePanelId,
-                        canClose: canClose,
-                        onDismiss: onDismiss,
-                        droppedTabId: droppedTabId,
-                      );
-                    },
                   );
                 },
               ),
@@ -444,7 +436,7 @@ class _PanelMenuCard extends StatelessWidget {
   }
 }
 
-/// One row in the panel menu: drag handle + name + tab-count + active check,
+/// One row in the panel menu: drag handle + active check + name + tab-count,
 /// with rename (pencil) and close (✕) affordances. The ✕ is omitted when only
 /// one panel remains (you can't close the last panel).
 class _PanelRow extends StatelessWidget {
@@ -522,6 +514,24 @@ class _PanelRow extends StatelessWidget {
         ),
         child: Row(
           children: [
+            // Put the grip before the label so the center always selects.
+            // Move mode hides the reorder handle: the owner row is filtered
+            // out of the list, so its indices no longer match the bloc's full
+            // panel list and a reorder would move the wrong panel. A
+            // drop-opened menu is a target picker anyway (neither sibling
+            // move UI offers reorder).
+            if (droppedTabId == null)
+              ReorderableDragStartListener(
+                index: index,
+                child: SizedBox.square(
+                  dimension: layout.controlHeight,
+                  child: Icon(
+                    Icons.drag_handle,
+                    size: layout.smallIconSize,
+                    color: theme.dividerColor,
+                  ),
+                ),
+              ),
             if (isActive)
               Icon(
                 Icons.check,
@@ -560,8 +570,11 @@ class _PanelRow extends StatelessWidget {
               tooltip: context.l10n.renameLabel,
               color: theme.colorScheme.onSurface,
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(),
-              padding: EdgeInsets.all(layout.badgePaddingVertical),
+              constraints: BoxConstraints.tightFor(
+                width: layout.controlHeight,
+                height: layout.controlHeight,
+              ),
+              padding: EdgeInsets.zero,
               onPressed: () => _rename(context),
             ),
             if (canClose)
@@ -571,26 +584,12 @@ class _PanelRow extends StatelessWidget {
                 tooltip: context.l10n.closePanel,
                 color: theme.colorScheme.error,
                 visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(),
-                padding: EdgeInsets.all(layout.badgePaddingVertical),
-                onPressed: () => _close(context),
-              ),
-            // Move mode hides the reorder handle: the owner row is filtered
-            // out of the list, so its indices no longer match the bloc's full
-            // panel list and a reorder would move the wrong panel. A
-            // drop-opened menu is a target picker anyway (neither sibling
-            // move UI offers reorder).
-            if (droppedTabId == null)
-              ReorderableDragStartListener(
-                index: index,
-                child: Padding(
-                  padding: EdgeInsets.only(left: layout.tabSpacing),
-                  child: Icon(
-                    Icons.drag_handle,
-                    size: layout.smallIconSize,
-                    color: theme.dividerColor,
-                  ),
+                constraints: BoxConstraints.tightFor(
+                  width: layout.controlHeight,
+                  height: layout.controlHeight,
                 ),
+                padding: EdgeInsets.zero,
+                onPressed: () => _close(context),
               ),
           ],
         ),

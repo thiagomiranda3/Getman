@@ -75,7 +75,10 @@ class _ExampleRowState extends State<ExampleRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final indent = widget.depth * layout.depthPaddingMultiplier;
+    final indent = layout.treeIndent(
+      width: widget.rowWidth,
+      depth: widget.depth,
+    );
 
     // Swallow-target: without it, a node released over an example row falls
     // through to the list-level root DragTarget and gets moved to the root.
@@ -104,7 +107,9 @@ class _ExampleRowState extends State<ExampleRow> {
             onEnter: (_) => setState(() => _isHovered = true),
             onExit: (_) => setState(() => _isHovered = false),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
               decoration: BoxDecoration(
                 color: _isHovered ? theme.hoverColor : Colors.transparent,
               ),
@@ -117,7 +122,7 @@ class _ExampleRowState extends State<ExampleRow> {
                       size: layout.smallIconSize,
                       color: theme.colorScheme.secondary,
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: layout.treeLabelGap),
                     Expanded(
                       child: Text(
                         widget.example.name,

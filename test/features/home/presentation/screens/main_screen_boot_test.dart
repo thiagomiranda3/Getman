@@ -33,6 +33,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,7 @@ import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
@@ -1469,6 +1471,98 @@ void _windowTests() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   }
 
+  for (final phone in [false, true]) {
+    testWidgets('appearance preserves a local parameter draft (phone=$phone)', (
+      tester,
+    ) async {
+      await _bootGetman(
+        tester,
+        window: phone ? const Size(420, 820) : _desktopSize,
+      );
+      final value = find.byKey(const ValueKey('param_val_0'));
+      await tester.enterText(value, 'unfinished');
+      const selection = TextSelection(baseOffset: 8, extentOffset: 3);
+      final editable = find.descendant(
+        of: value,
+        matching: find.byType(EditableText),
+      );
+      final input = tester.widget<EditableText>(editable);
+      input.controller.selection = selection;
+      await tester.pump();
+
+      for (final id in [
+        kMatrixThemeId,
+        kGlassThemeId,
+        kAxiomThemeId,
+        kClassicThemeId,
+      ]) {
+        di.sl<SettingsBloc>().add(UpdateThemeId(id));
+        await _pumpBounded(tester, rounds: 5);
+        expect(di.sl<SettingsBloc>().state.settings.themeId, id);
+        final updated = tester.widget<EditableText>(editable);
+        expect(updated.controller.text, 'unfinished', reason: id);
+        expect(updated.controller, same(input.controller), reason: id);
+        expect(updated.controller.selection, selection, reason: id);
+        expect(updated.focusNode.hasFocus, isTrue, reason: id);
+      }
+    });
+  }
+
+  testWidgets('appearance preserves the JSON tree and its search selection', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    final tab = tabs.state.activeTab!;
+    tabs.add(
+      UpdateTab(
+        tab.copyWith(
+          response: const HttpResponseEntity(
+            statusCode: 200,
+            headers: {'content-type': 'application/json'},
+            durationMs: 21,
+            body: '{"account":{"extra":{"name":"kept"}}}',
+          ),
+        ),
+      ),
+    );
+    await _pumpBounded(tester);
+    await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+    await _pumpBounded(tester, rounds: 3);
+    final filter = find.byKey(const ValueKey('tree_filter_field'));
+    await tester.enterText(filter, 'nam');
+    const selection = TextSelection(baseOffset: 0, extentOffset: 2);
+    final input = tester.widget<TextField>(filter);
+    input.controller!.selection = selection;
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('settings_button')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await _pumpBounded(tester);
+    expect(input.focusNode!.hasFocus, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _pumpBounded(tester);
+    expect(input.focusNode!.hasFocus, isTrue);
+    expect(input.controller!.selection, selection);
+    for (final id in [
+      kMatrixThemeId,
+      kGlassThemeId,
+      kAurisThemeId,
+      kClassicThemeId,
+    ]) {
+      di.sl<SettingsBloc>().add(UpdateThemeId(id));
+      await _pumpBounded(tester, rounds: 5);
+      expect(di.sl<SettingsBloc>().state.settings.themeId, id);
+      expect(filter.hitTestable(), findsOneWidget, reason: id);
+      final updated = tester.widget<TextField>(filter);
+      expect(updated.controller, same(input.controller), reason: id);
+      expect(updated.controller!.text, 'nam', reason: id);
+      expect(updated.controller!.selection, selection, reason: id);
+      expect(updated.focusNode!.hasFocus, isTrue, reason: id);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('sidebar search survives changes of navigation surface', (
     tester,
   ) async {
@@ -1478,6 +1572,15 @@ void _windowTests() {
     final search = find.byKey(const ValueKey('history_search_field'));
     await tester.enterText(search, 'items');
     await _pumpBounded(tester);
+    final controller = tester.widget<TextField>(search).controller!;
+    const selection = TextSelection(baseOffset: 4, extentOffset: 2);
+    controller.selection = selection;
+    await tester.pump();
+    await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+    await _pumpBounded(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _pumpBounded(tester);
+    expect(controller.selection, selection);
     for (final id in [kAxiomThemeId, kClassicThemeId]) {
       di.sl<SettingsBloc>().add(UpdateThemeId(id));
       await _pumpBounded(tester);
@@ -1485,7 +1588,7 @@ void _windowTests() {
       expect(search.hitTestable(), findsOneWidget);
       expect(tester.widget<TextField>(search).controller!.text, 'items');
     }
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('sidebar changes preserve the editor and open tab search', (
     tester,
@@ -1509,6 +1612,118 @@ void _windowTests() {
     await _pumpBounded(tester);
     expect(search, findsNothing);
     expect(url.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('wheel and trackpad each scroll the strip exactly once', (
+    tester,
+  ) async {
+    await _bootGetman(tester, window: const Size(900, 650));
+    final bloc = di.sl<TabsBloc>();
+    for (var i = 0; i < 9; i++) {
+      bloc.add(const AddTab());
+    }
+    await _pumpBounded(tester);
+    bloc.add(ActivateTab(bloc.state.tabs.first.tabId));
+    await _pumpBounded(tester);
+    final tab = find.byType(RequestTabChip).hitTestable().first;
+    final scroll = Scrollable.of(tester.element(tab)).position;
+    expect(scroll.pixels, 0);
+    final position = tester.getCenter(tab);
+    Future<void> wheel(Offset delta) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: position, scrollDelta: delta),
+      );
+      await tester.pump();
+    }
+
+    await wheel(const Offset(33, 0));
+    expect(scroll.pixels, 33);
+    await wheel(const Offset(0, 17));
+    expect(scroll.pixels, 50);
+    await wheel(const Offset(-5, 7));
+    expect(scroll.pixels, 45);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await wheel(const Offset(0, -15));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(scroll.pixels, 30);
+    await wheel(const Offset(-999, 0));
+    expect(scroll.pixels, 0);
+  });
+
+  testWidgets('Escape during a tab drag keeps the order and URL selection', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>()..add(const AddTab());
+    await _pumpBounded(tester);
+    final ids = _chipTabIds(tester);
+    final field = find.byKey(const ValueKey('url_field'));
+    await tester.enterText(field, 'https://getman.test/selected');
+    final input = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    const selection = TextSelection(baseOffset: 8, extentOffset: 14);
+    input.controller.selection = selection;
+    await tester.pump();
+    final chips = find.byType(RequestTabChip).hitTestable();
+    final start = tester.getCenter(chips.first);
+    final end = tester.getCenter(chips.last);
+    final drag = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(32, 0));
+    await tester.pump();
+    await drag.moveTo(end + const Offset(16, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await drag.up();
+    await _pumpBounded(tester);
+    expect(_chipTabIds(tester), ids);
+    expect(tabs.state.activeTab!.tabId, ids.last);
+    expect(input.focusNode.hasFocus, isTrue);
+    expect(input.controller.selection, selection);
+    expect(input.controller.text, 'https://getman.test/selected');
+  });
+
+  testWidgets('sidebar drag accumulates rapid input and Escape restores it', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final field = find.byKey(const ValueKey('url_field'));
+    await tester.enterText(field, 'https://getman.test/unsaved');
+    final input = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    const selection = TextSelection(baseOffset: 8, extentOffset: 14);
+    input.controller.selection = selection;
+    await tester.pump();
+    final settings = di.sl<SettingsBloc>();
+    final original = settings.state.settings.sideMenuWidth;
+    final handle = find.byType(Splitter).first;
+    final start = tester.getCenter(handle);
+    final drag = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(10, 0));
+    }
+    await tester.pump();
+    expect(tester.getCenter(handle).dx, closeTo(start.dx + 60, 1));
+    expect(settings.state.settings.sideMenuWidth, original);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(tester.getCenter(handle), start);
+    await drag.moveBy(const Offset(24, 0));
+    await drag.up();
+    await tester.pump();
+    expect(tester.getCenter(handle), start);
+    expect(settings.state.settings.sideMenuWidth, original);
+    expect(input.focusNode.hasFocus, isTrue);
+    expect(input.controller.selection, selection);
+    expect(input.controller.text, 'https://getman.test/unsaved');
   });
 
   testWidgets('opening a wide tab reveals its title and close action', (

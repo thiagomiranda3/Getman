@@ -26,6 +26,8 @@ class RpgPalette {
 
   // Signature accents.
   static const Color gold = Color(0xFFE8C547);
+  // The filled gold needs darker ink when drawn on parchment.
+  static const Color goldInkLight = Color(0xFF684413);
   static const Color goldDeep = Color(0xFFB88A1C);
   static const Color emerald = Color(0xFF4FD68D);
   static const Color emeraldDeep = Color(0xFF2D6A4F);

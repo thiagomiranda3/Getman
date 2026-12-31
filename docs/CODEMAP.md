@@ -47,7 +47,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/storage` | Persistent native storage owner and repository RPC; local web fallback. | `storage_connection.dart` (+ io/stub), `storage_backend.dart` (feature stores), `background_repositories.dart` (UI proxies), `hive_adapters.dart`, `hive_boxes.dart`, `hive_helpers.dart` |
 | `lib/core/theme` | Theme registry + responsive tiers. | `theme_registry.dart`, `theme_ids.dart`, `responsive.dart`, `app_theme.dart` |
 | `lib/core/theme/extensions` | The 8 `ThemeExtension`s + `context.app*` accessors. | `app_palette.dart`, `app_components.dart`, `component_parts.dart`, `app_theme_access.dart`, `app_layout.dart` |
-| `lib/core/theme/motion` | Ambient/pulse/theme-switch motion helpers. | `ambient_signals.dart`, `workspace_pulse_controller.dart`, `theme_switch_transition.dart` |
+| `lib/core/theme/motion` | Background clock, interaction pauses, reduced motion and window focus. | `ambient_motion.dart`, `motion_state.dart`, `ambient_signals.dart`, `workspace_pulse_controller.dart`, `theme_switch_transition.dart` |
 | `lib/core/theme/themes/auris` | AURIS "sci-fi HUD" theme (composes `auris` pub kit). | `auris_theme.dart`, `auris_components.dart`, `auris_ambient.dart` |
 | `lib/core/theme/themes/brutalist` | Brutalist ink-press theme. | `brutalist_theme.dart`, `brutalist_components.dart`, `brutalist_palette.dart` |
 | `lib/core/theme/themes/axiom` | AXIOM 3D. Projected icosahedron, beveled panels, perspective menus and pointer parallax. | `axiom_theme.dart`, `axiom_block.dart`, `axiom_rotor.dart`, `axiom_scene.dart`, `axiom_motion.dart` |
@@ -68,7 +68,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/core/theme/themes/shared` | Shared motion, illustrated backgrounds and activity indicators. | `scene_theme.dart`, `scene_art.dart`, `scene_components.dart`, `scene_background.dart`, `calm_motion.dart`, `subtle_press.dart` |
 | `lib/core/theme/themes/vhs` | VHS. Tape transport, timecode, analog noise and tracking bands. | `vhs_theme.dart` |
 | `lib/core/theme/themes/windows_95` | WINDOWS 95. Desktop teal, raised controls, blue title bars and a pixel hourglass. | `windows_95_theme.dart` |
-| `lib/core/ui/widgets` | Cross-feature reusable atoms. | `key_value_list_editor.dart`, `key_value_editor_row.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `splitter.dart` |
+| `lib/core/ui/widgets` | Cross-feature reusable atoms. | `workspace_surface.dart` (keep editors mounted across themes), `key_value_list_editor.dart`, `key_value_editor_row.dart`, `variable_highlight_controller.dart`, `branded_tab_bar.dart`, `response_data_row.dart` (headers and cookies), `hover_copy_row.dart`, `splitter.dart` |
 | `lib/core/utils` | Conversion, search, JSON, cURL, environment, diff and media helpers. | `json_utils.dart`, `curl_utils.dart`, `curl_flags.dart`, `curl_tokenizer.dart`, `environment_resolver.dart`, `fuzzy_matcher.dart`, `request_conversion.dart`, `code_gen_service.dart` and its `code_gen_*.dart` generators |
 | `lib/core/utils/apidoc` | Collection → OpenAPI/Markdown API-docs export. | `collection_to_api_doc.dart`, `openapi_serializer.dart`, `markdown_doc_serializer.dart` |
 | `lib/core/utils/io` | File-byte reader (io/stub conditional export). | `file_reader.dart`, `file_reader_io.dart`, `file_reader_stub.dart` |

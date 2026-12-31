@@ -9,13 +9,23 @@ import 'package:getman/core/ui/material.dart';
 
 enum AxiomLayer { rail, sidebar, editor, menu }
 
-class AxiomBlock extends StatelessWidget {
+class AxiomBlock extends StatefulWidget {
   const new({required this.layer, required this.child, super.key});
   final AxiomLayer layer;
   final Widget child;
 
   @override
+  State<AxiomBlock> createState() => _AxiomBlockState();
+}
+
+class _AxiomBlockState extends State<AxiomBlock> {
+  // The projection disappears on small screens and under reduced motion.
+  // Move the same working surface across that boundary, including its focus.
+  final GlobalKey _face = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
+    final layer = widget.layer;
     final scheme = Theme.of(context).colorScheme;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final pointer = reduced
@@ -26,7 +36,6 @@ class AxiomBlock extends StatelessWidget {
               ?.pointer;
     final small = MediaQuery.sizeOf(context).width <= 700;
     final rail = layer == AxiomLayer.rail;
-    final menu = layer == AxiomLayer.menu;
     final depth =
         (small ? .52 : 1.0) *
         switch (layer) {
@@ -41,7 +50,8 @@ class AxiomBlock extends StatelessWidget {
         ? 10.0
         : 17.0;
     final content = RepaintBoundary(
-      child: ClipPath(clipper: _Cut(cut), child: child),
+      key: _face,
+      child: ClipPath(clipper: _Cut(cut), child: widget.child),
     );
     Widget project(Offset look, Widget? face) {
       final direction = layer == AxiomLayer.sidebar ? -1.0 : 1.0;
@@ -56,11 +66,12 @@ class AxiomBlock extends StatelessWidget {
       if (small || pointer == null) return block;
       // A shallow off-axis camera for type, deeper displacement for the
       // extruded walls. Keep layout and the native selection model intact.
-      final strength = menu
-          ? 1.0
-          : rail
-          ? .21
-          : .39;
+      final strength = switch (layer) {
+        AxiomLayer.menu => .58,
+        AxiomLayer.editor => .18,
+        AxiomLayer.rail => .21,
+        AxiomLayer.sidebar => .32,
+      };
       return Transform(
         alignment: Alignment.center,
         transform: Matrix4.identity()
@@ -81,7 +92,11 @@ class AxiomBlock extends StatelessWidget {
       child: pointer == null
           ? project(Offset.zero, content)
           : ValueListenableBuilder<Offset>(
-              valueListenable: pointer,
+              // Keep the same child and transform when a tab goes offstage,
+              // but detach it from the active workspace's pointer.
+              valueListenable: TickerMode.valuesOf(context).enabled
+                  ? pointer
+                  : const AlwaysStoppedAnimation(Offset(.5, .5)),
               child: content,
               builder: (context, value, face) =>
                   project((value - const Offset(.5, .5)) * 2, face),

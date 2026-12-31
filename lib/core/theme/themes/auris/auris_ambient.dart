@@ -6,217 +6,59 @@
 // (reduceEffects) renders one still frame with no controller/pointer/signals.
 // Wired into `auris_theme.dart`'s AppDecoration.scaffoldBackground.
 //
-// Gotchas: the AnimationController is created once in initState and
-// start/stopped (never disposed+recreated) because SingleTickerProviderState
-// permits only one ticker ever. Pulse is resolved unconditionally in
-// didChangeDependencies (not gated on animate) so a false->true toggle picks
-// up the real provider. The HUD palette falls back to neutral Theme colours
-// (never a hardcoded AURIS gold) when AurisScheme is absent from the theme.
+// The shared workspace clock drives a 30 s sweep. The HUD palette falls back
+// to neutral Theme colours when AurisScheme is absent.
 
 import 'dart:math' as math;
 
 import 'package:auris/auris.dart' show AurisScheme;
-import 'package:flutter/gestures.dart';
-import 'package:getman/core/theme/motion/ambient_signals.dart';
-import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
+import 'package:getman/core/theme/motion/ambient_motion.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:provider/provider.dart';
 
 /// @visibleForTesting C2 sentinel — last idle value read by the painter's
 /// paint() on the most recent frame. 0.0 when no pulse is plumbed.
 @visibleForTesting
 double debugAurisLastIdleFactor = 0;
 
-/// Full-effects AURIS wallpaper: a scanning sci-fi HUD grid (faint gridlines)
-/// with a slow radar sweep arc and drifting telemetry ticks. [AmbientSignals]
-/// (pointer + session pulse) is plumbed through the painter so parallax and
-/// rhythm-dimming remain live.
 Widget aurisScaffoldBackgroundAnimated(
   BuildContext context, {
   required Widget child,
 }) => _AurisAmbient(animate: true, child: child);
 
-/// Reduced-effects AURIS wallpaper: a single still HUD grid frame (no radar
-/// sweep motion). No controller, no pointer/MouseRegion, no signals — zero
-/// per-frame cost.
 Widget aurisStaticScaffoldBackground(
   BuildContext context, {
   required Widget child,
 }) => _AurisAmbient(animate: false, child: child);
 
-/// Scanning HUD-grid wallpaper behind the whole AURIS app. When [animate] is
-/// true a slow 30 s controller drives a radar sweep arc and a gentle gridline
-/// drift; the widget owns the [AmbientSignals] (normalized 0..1 pointer and a
-/// null-safe [WorkspacePulseController]) and threads them into
-/// [_AurisHudPainter] ONCE. When [animate] is false it renders one static grid
-/// frame (no controller, no pointer, no signals).
-class _AurisAmbient extends StatefulWidget {
+class _AurisAmbient extends StatelessWidget {
   const new({required this.child, required this.animate});
   final Widget child;
   final bool animate;
 
   @override
-  State<_AurisAmbient> createState() => _AurisAmbientState();
-}
-
-class _AurisAmbientState extends State<_AurisAmbient>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  // Created once in initState for the State's lifetime (a SingleTickerProvider
-  // permits one ticker ever — disposing + recreating on an animate toggle would
-  // throw "multiple tickers"). We start/stop instead of recreating. Stopped, it
-  // never notifies, so the painter paints exactly one static frame.
-  late final AnimationController _controller;
-
-  // Normalized (0..1) pointer position. Convention: top-left = (0,0),
-  // bottom-right = (1,1). Only wired to a MouseRegion in animated mode.
-  final ValueNotifier<Offset> _pointer = ValueNotifier<Offset>(
-    const Offset(0.5, 0.5),
-  );
-
-  // Resolved from the provider once dependencies are available; null when no
-  // provider is registered (e.g. standalone tests / web without DI).
-  WorkspacePulseController? _pulse;
-
-  // Inert stand-in for [AmbientSignals.pulse] (non-nullable) when no provider
-  // is registered. We never add a listener to it, so its internal timer never
-  // starts — it stays idle and we own it (disposed below). Built once, lazily.
-  WorkspacePulseController? _ownedIdlePulse;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 30),
-    );
-    if (widget.animate) {
-      WidgetsBinding.instance.addObserver(this);
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Resolve pulse UNCONDITIONALLY so a false→true animate flip (via
-    // didUpdateWidget) picks up the real provider. didChangeDependencies does
-    // NOT re-fire on prop changes — gating on widget.animate would silently
-    // miss the re-enable round-trip (the Task 11 pulse-resolution lesson).
-    //
-    // Null-safe: Provider.of throws when no provider is present; swallow and
-    // leave _pulse null. Standalone tests (no provider) MUST NOT throw. The
-    // static path (!widget.animate) never reads _pulse, so unconditional
-    // caching is harmless.
-    try {
-      _pulse = Provider.of<WorkspacePulseController>(context, listen: false);
-    } on ProviderNotFoundException {
-      _pulse = null;
-    }
-  }
-
-  @override
-  void didUpdateWidget(_AurisAmbient old) {
-    super.didUpdateWidget(old);
-    if (old.animate == widget.animate) return;
-    if (widget.animate) {
-      WidgetsBinding.instance.addObserver(this);
-      _controller.repeat();
-    } else {
-      WidgetsBinding.instance.removeObserver(this);
-      _controller.stop();
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!widget.animate) return;
-    if (state == AppLifecycleState.resumed) {
-      if (!_controller.isAnimating) _controller.repeat();
-    } else {
-      _controller.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    if (widget.animate) WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
-    _pointer.dispose();
-    // Only dispose the fallback we created; the provider's controller is owned
-    // by the DI/provider layer, never by us.
-    _ownedIdlePulse?.dispose();
-    super.dispose();
-  }
-
-  /// The pulse to bundle into [AmbientSignals]: the real provider controller
-  /// when present, otherwise an inert idle stand-in we own. Built once.
-  WorkspacePulseController get _effectivePulse =>
-      _pulse ?? (_ownedIdlePulse ??= WorkspacePulseController());
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    // Read HUD colours from AurisScheme. When absent (a smoke test pumped
-    // without the AURIS theme, or a transitional theme switch) the painter
-    // degrades to a neutral pass using Theme colours rather than a wrong
-    // hardcoded brand colour (the Task 5/7 lesson). We resolve the scheme here
-    // and pass a fully-resolved palette down; never hardcode an AURIS gold.
-    final scheme = theme.extension<AurisScheme>();
-
-    // Built only in animated mode; static passes null so nothing subscribes.
-    final signals = widget.animate
-        ? AmbientSignals(
-            pointer: _pointer,
-            // Non-nullable; falls back to an inert idle controller when no
-            // provider is registered (see [_effectivePulse]).
-            pulse: _effectivePulse,
-            isDark: isDark,
-          )
-        : null;
-
-    final stack = Stack(
-      children: [
-        Positioned.fill(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _AurisHudPainter(
-                t: _controller,
-                palette: _AurisHudPalette.resolve(scheme, theme),
-                // Pass the real pulse listenable into repaint: only when one is
-                // registered (signals carries the idle fallback for type
-                // safety, but we don't want to subscribe to a dead controller).
-                hasPulse: _pulse != null,
-                signals: signals,
+    final palette = _AurisHudPalette.resolve(
+      theme.extension<AurisScheme>(),
+      theme,
+    );
+    return AmbientMotion(
+      animate: animate,
+      period: const Duration(seconds: 30),
+      fps: 30,
+      builder: (frame, content) => Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _AurisHudPainter(palette: palette, frame: frame),
               ),
             ),
           ),
-        ),
-        widget.child,
-      ],
-    );
-
-    if (!widget.animate) return stack;
-    return Listener(
-      onPointerDown: (e) {
-        // Keep the pulse awake on pointer-down (touch() is activity).
-        if (e.kind != PointerDeviceKind.mouse &&
-            e.kind != PointerDeviceKind.stylus) {
-          return;
-        }
-        _pulse?.touch();
-      },
-      child: MouseRegion(
-        onHover: (e) {
-          final size = context.size;
-          if (size == null || size.isEmpty) return;
-          _pointer.value = Offset(
-            (e.localPosition.dx / size.width).clamp(0.0, 1.0),
-            (e.localPosition.dy / size.height).clamp(0.0, 1.0),
-          );
-        },
-        child: stack,
+          content,
+        ],
       ),
+      child: child,
     );
   }
 }
@@ -302,19 +144,10 @@ class _AurisHudPalette {
 /// the per-frame sweep shader (a single gradient, unavoidable for a moving
 /// sweep). The grid loop is bounded by [_kMaxLines] each axis.
 class _AurisHudPainter extends CustomPainter {
-  new({
-    required this.t,
-    required this.palette,
-    required this.hasPulse,
-    required this.signals,
-  }) : super(repaint: _repaintFor(t, signals, hasPulse));
+  new({required this.palette, required this.frame}) : super(repaint: frame);
 
-  final Animation<double> t;
   final _AurisHudPalette palette;
-  final bool hasPulse;
-
-  /// Non-null only in animated mode (C1/C2 inputs).
-  final AmbientSignals? signals;
+  final AmbientFrame? frame;
 
   // Reused across frames — `.color`/`.shader`/`.strokeWidth` mutate per draw.
   final Paint _fillPaint = Paint();
@@ -350,18 +183,6 @@ class _AurisHudPainter extends CustomPainter {
     (0.40, 0.34, 0.9),
   ];
 
-  // Merge only the live listenables: the controller always; pointer when
-  // present; the pulse only when a real controller is registered (the idle
-  // fallback is never subscribed to, so it never ticks).
-  static Listenable _repaintFor(
-    Animation<double> t,
-    AmbientSignals? signals,
-    bool hasPulse,
-  ) {
-    if (signals == null) return t;
-    return Listenable.merge([t, signals.pointer, if (hasPulse) signals.pulse]);
-  }
-
   void _rebuildGrid(Size size) {
     _gridPath.reset();
     // One extra cell each way so the drift never reveals an unpainted edge.
@@ -385,12 +206,12 @@ class _AurisHudPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final v = t.value; // 0..1 over the 30 s loop
+    final v = frame?.progress ?? 0.0; // 0..1 over the 30 s loop
     final rect = Offset.zero & size;
 
     // C2 session rhythm: read idle factor defensively (null-safe).
     // idleFactor (0..1) → dimmer, calmer HUD when idle.
-    final idleFactor = signals?.pulse.idleFactor ?? 0.0;
+    final idleFactor = frame?.idle.value ?? 0.0;
     // Write sentinel for tests.
     debugAurisLastIdleFactor = idleFactor;
 
@@ -473,7 +294,7 @@ class _AurisHudPainter extends CustomPainter {
       final bob = _wave(phase) * 0.02;
       // C1 cursor force: ticks lean slightly toward pointer (adds HUD-tracking
       // feel without jarring displacement).
-      final ptr = signals?.pointer.value;
+      final ptr = frame?.signals.pointer.value;
       var cx = (seed.$1 + bob) * size.width;
       var cy = (seed.$2 - bob) * size.height;
       if (ptr != null) {
@@ -496,7 +317,7 @@ class _AurisHudPainter extends CustomPainter {
 
     // C1 cursor reticle: a small targeting crosshair at the pointer position
     // so the HUD visually "tracks" the cursor. Only in animated mode.
-    final ptr = signals?.pointer.value;
+    final ptr = frame?.signals.pointer.value;
     if (ptr != null) {
       final cx = ptr.dx * size.width;
       final cy = ptr.dy * size.height;
@@ -533,9 +354,7 @@ class _AurisHudPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AurisHudPainter old) =>
-      old.palette != palette ||
-      old.hasPulse != hasPulse ||
-      old.signals != signals;
+      old.palette != palette || old.frame != frame;
 }
 
 // C0-continuous oscillation in -1..1 (cheap; no trig for the drift).

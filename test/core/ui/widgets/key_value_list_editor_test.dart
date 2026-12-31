@@ -20,7 +20,8 @@ bool _orderedMapEquals(Map<String, String> a, Map<String, String> b) =>
 /// Harness that echoes every emission back into the editor, mimicking the
 /// BLoC round-trip the real editors live in.
 class _EchoHarness extends StatefulWidget {
-  const new({required this.initial, super.key, this.onEmit});
+  const new({required this.initial, super.key, this.onEmit, this.variables});
+  final LayeredVariableContext? variables;
   final Map<String, String> initial;
   final void Function(Map<String, String>)? onEmit;
 
@@ -37,6 +38,8 @@ class _EchoHarnessState extends State<_EchoHarness> {
   Widget build(BuildContext context) {
     return KeyValueListEditor<Map<String, String>>(
       items: items,
+      fieldPrefix: 'kv',
+      variableContext: widget.variables,
       decode: (map) => [for (final e in map.entries) (e.key, e.value)],
       encode: (rows) => {
         for (final (key, value) in rows)
@@ -53,6 +56,7 @@ class _EchoHarnessState extends State<_EchoHarness> {
 
 void main() {
   _rowEditingTests();
+  _rowContinuityTests();
   _rowActionTests();
   _clearedKeyTests();
   _duplicateKeyTests();
@@ -87,14 +91,185 @@ Future<void> _dragHandleBy(
 }
 
 String _keyTextAt(WidgetTester tester, int index) => tester
-    .widget<TextField>(find.byKey(ValueKey('kv_key_$index')))
+    .widget<TextField>(
+      find.descendant(
+        of: find.byKey(ValueKey('kv_key_$index')),
+        matching: find.byType(TextField),
+      ),
+    )
     .controller!
     .text;
 
 String _valTextAt(WidgetTester tester, int index) => tester
-    .widget<TextField>(find.byKey(ValueKey('kv_val_$index')))
+    .widget<TextField>(
+      find.descendant(
+        of: find.byKey(ValueKey('kv_val_$index')),
+        matching: find.byType(TextField),
+      ),
+    )
     .controller!
     .text;
+
+void _rowContinuityTests() {
+  group('editing across external row changes', () {
+    const draft = TextEditingValue(
+      text: 'edição',
+      selection: TextSelection(baseOffset: 5, extentOffset: 3),
+      composing: TextRange(start: 3, end: 5),
+    );
+
+    Finder value(int i) => find.descendant(
+      of: find.byKey(ValueKey('kv_val_$i')),
+      matching: find.byType(TextField),
+    );
+
+    Future<_EchoHarnessState> editRow(WidgetTester tester, int i) async {
+      final key = GlobalKey<_EchoHarnessState>();
+      await _pump(
+        tester,
+        _EchoHarness(key: key, initial: const {'a': 'first', 'b': 'second'}),
+      );
+      await tester.showKeyboard(value(i));
+      tester.testTextInput.updateEditingValue(draft);
+      await tester.pump();
+      return key.currentState!;
+    }
+
+    void expectActiveValue(WidgetTester tester, int i) {
+      final field = tester.widget<TextField>(value(i));
+      expect(field.controller!.value, draft);
+      expect(field.focusNode!.hasPrimaryFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('updating a sibling keeps focus and the IME range', (
+      tester,
+    ) async {
+      final host = await editRow(tester, 1);
+      host.replace({'a': 'changed', 'b': draft.text});
+      await tester.pump();
+      expect(_valTextAt(tester, 0), 'changed');
+      expectActiveValue(tester, 1);
+    });
+
+    testWidgets('adding a sibling keeps the value typed before its key', (
+      tester,
+    ) async {
+      final host = await editRow(tester, 2);
+      host.replace({'a': 'first', 'b': 'second', 'c': 'third'});
+      await tester.pump();
+      expect(_keyTextAt(tester, 2), 'c');
+      expect(_keyTextAt(tester, 3), isEmpty);
+      expectActiveValue(tester, 3);
+      await tester.enterText(_keyFieldAt(3), 'new');
+      await tester.pump();
+      expect(host.items['new'], draft.text);
+      expect(_keyTextAt(tester, 4), isEmpty);
+    });
+
+    testWidgets('cleared key keeps focus and the value being composed', (
+      tester,
+    ) async {
+      final host = await editRow(tester, 1);
+      await tester.enterText(_keyFieldAt(1), '');
+      await tester.pump();
+      await tester.showKeyboard(value(1));
+      tester.testTextInput.updateEditingValue(draft);
+      await tester.pump();
+      host.replace({'a': 'changed', 'c': 'third'});
+      await tester.pump();
+      expect(_keyTextAt(tester, 1), isEmpty);
+      expectActiveValue(tester, 1);
+      expect(_keyTextAt(tester, 2), 'c');
+      expect(host.items.keys, ['a', 'c']);
+    });
+
+    testWidgets('focus follows the same value after a sibling is removed', (
+      tester,
+    ) async {
+      final host = await editRow(tester, 1);
+      host.replace({'b': draft.text});
+      await tester.pump();
+      expect(_keyTextAt(tester, 0), 'b');
+      expectActiveValue(tester, 0);
+      await tester.enterText(value(0), 'edited');
+      await tester.pump();
+      expect(host.items, {'b': 'edited'});
+    });
+
+    testWidgets('a focused empty draft can receive the next keystroke', (
+      tester,
+    ) async {
+      final key = GlobalKey<_EchoHarnessState>();
+      await _pump(tester, _EchoHarness(key: key, initial: const {}));
+      await tester.showKeyboard(_keyFieldAt(0));
+      await tester.pump();
+      key.currentState!.replace({'inserted': 'by the host'});
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('new-key');
+      await tester.pump();
+      expect(_keyTextAt(tester, 0), 'inserted');
+      expect(_keyTextAt(tester, 1), 'new-key');
+      expect(_keyTextAt(tester, 2), isEmpty);
+    });
+
+    testWidgets('reflow during input preserves the composing editor', (
+      tester,
+    ) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(960, 750);
+      await editRow(tester, 1);
+      for (final width in [380.0, 850.0, 400.0]) {
+        tester.view.physicalSize = Size(width, 750);
+        await tester.pump();
+        expectActiveValue(tester, 1);
+      }
+    });
+
+    testWidgets('variable-aware values retain the live editable when moved', (
+      tester,
+    ) async {
+      final key = GlobalKey<_EchoHarnessState>();
+      await _pump(
+        tester,
+        _EchoHarness(
+          key: key,
+          initial: const {'a': 'first', 'b': '{{baseUrl}}'},
+          variables: const LayeredVariableContext(
+            environmentVariables: {'baseUrl': 'https://example.test'},
+            environmentName: 'Dev',
+          ),
+        ),
+      );
+      Finder editable(int i) =>
+          find.descendant(of: value(i), matching: find.byType(EditableText));
+      await tester.showKeyboard(value(1));
+      tester.testTextInput.updateEditingValue(draft);
+      await tester.pump();
+      final before = tester.state<EditableTextState>(editable(1));
+      key.currentState!.replace({'b': draft.text});
+      await tester.pump();
+      expect(tester.state<EditableTextState>(editable(0)), same(before));
+      expectActiveValue(tester, 0);
+    });
+
+    testWidgets('replacing the active value does not restore stale text', (
+      tester,
+    ) async {
+      final host = await editRow(tester, 1);
+      host.replace({'a': 'first', 'b': 'replacement'});
+      await tester.pump();
+      final field = tester.widget<TextField>(value(1));
+      expect(field.controller!.text, 'replacement');
+      expect(field.controller!.value.composing.isValid, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
 
 void _rowEditingTests() {
   testWidgets('row hover leaves the key and value widgets intact', (
