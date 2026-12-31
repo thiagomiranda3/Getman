@@ -134,6 +134,25 @@ are top-level/static so widget contexts and services never cross the boundary.
 File export encodes once and reuses those bytes for the picker and disk write.
 Flutter web `compute` still runs on the main event loop (no Worker implied).
 
+## File saves and API documentation
+
+`FileSaveResult` in `json_file_io.dart` separates a successful native
+save, cancellation, a browser download request and failure. The default
+web adapter requests a download and returns null. On native platforms
+null means cancellation. Keep exceptions and non-file URIs out of
+feedback. A cancelled save has no notification.
+
+`ExportApiDocsDialog` reads the node and selected environment by ID
+before generation and after the worker returns. Discard the result if
+the source changed or the route closed before the picker. The worker
+receives only public environment values. Authored literals and saved
+response examples can still appear in the document. Each button activation
+belongs to one attempt. A new click can retry after the choices return.
+A successful handoff closes the originating dialog. Display a localized
+warning category along with the confirmation. Actual warning strings can
+contain request names and URLs. Failure stays in the footer, and desktop
+cancellation preserves the selection.
+
 ## Migration previews and OpenAPI links
 
 `migration_preview.dart` returns fresh nodes, inactive environments and

@@ -31,9 +31,11 @@ class EnvFileImportButton extends StatefulWidget {
     required this.environment,
     required this.onImport,
     this.pick = _pick,
+    this.enabled = true,
     super.key,
   });
   final EnvironmentEntity environment;
+  final bool enabled;
   final ValueChanged<Map<String, String>> onImport;
   final Future<String?> Function() pick;
 
@@ -41,15 +43,46 @@ class EnvFileImportButton extends StatefulWidget {
   State<EnvFileImportButton> createState() => _EnvFileImportButtonState();
 }
 
+enum _ImportStep { picking, reviewing, interrupted }
+
 class _EnvFileImportButtonState extends State<EnvFileImportButton> {
-  bool _busy = false;
+  _ImportStep? _step;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A picker belongs to one uninterrupted visit. The subsequent review
+    // and confirmation intentionally cover the editor with their own routes.
+    if (_step == _ImportStep.picking &&
+        ModalRoute.isCurrentOf(context) != true) {
+      _step = _ImportStep.interrupted;
+    }
+  }
+
+  @override
+  void didUpdateWidget(EnvFileImportButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_step != null &&
+        (!widget.enabled ||
+            oldWidget.environment.id != widget.environment.id)) {
+      _step = _ImportStep.interrupted;
+    }
+  }
+
   Future<void> _import() async {
-    final env = widget.environment;
+    if (!mounted || _step != null || !widget.enabled) return;
+    final owner = ModalRoute.of(context);
+    if (owner == null || !owner.isCurrent) return;
+    bool active() => owner.isCurrent && _step != _ImportStep.interrupted;
     final s = context.l10n;
-    setState(() => _busy = true);
+    setState(() => _step = _ImportStep.picking);
     try {
       final text = await widget.pick();
-      if (text == null || !mounted) return;
+      if (text == null) return;
+      // At each handoff, let queued parent edits reach this button first.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !active()) return;
+      final env = widget.environment;
       final input = SmartPaste.parseAssignments(
         const LineSplitter().convert(text),
       );
@@ -62,7 +95,8 @@ class _EnvFileImportButtonState extends State<EnvFileImportButton> {
                 !env.restricted.containsKey(key),
           )
           .toSet();
-      final accepted = await showResponsiveDialog<bool>(
+      _step = _ImportStep.reviewing;
+      final accepted = await showResponsiveDialog<Set<String>>(
         context,
         builder: (context) => StatefulBuilder(
           builder: (context, update) => ResponsiveDialogScaffold(
@@ -107,20 +141,44 @@ class _EnvFileImportButtonState extends State<EnvFileImportButton> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => dismissCurrentDialog(context),
                 child: Text(s.cancel),
               ),
               FilledButton(
                 onPressed: selected.isEmpty
                     ? null
-                    : () => Navigator.pop(context, true),
+                    : () => dismissCurrentDialog(
+                        context,
+                        Set<String>.unmodifiable(selected),
+                      ),
                 child: Text(s.importAction),
               ),
             ],
           ),
         ),
       );
-      if (accepted != true || !mounted) return;
+      if (accepted == null || accepted.isEmpty) return;
+
+      bool canApply() {
+        if (!active()) return false;
+        final current = widget.environment;
+        // Recheck just the chosen names. Unrelated captures are safe, but
+        // a new value, mask or restriction needs another review.
+        if (accepted.any(
+          (key) =>
+              env.variables[key] != current.variables[key] ||
+              env.secretKeys.contains(key) !=
+                  current.secretKeys.contains(key) ||
+              current.restricted.containsKey(key),
+        )) {
+          showAppSnackBar(context, s.envFileChanged);
+          return false;
+        }
+        return true;
+      }
+
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !canApply()) return;
       var confirmed = false;
       await ConfirmDialog.show(
         context,
@@ -130,30 +188,21 @@ class _EnvFileImportButtonState extends State<EnvFileImportButton> {
         destructive: false,
         onConfirm: () => confirmed = true,
       );
-      if (!mounted || !confirmed) return;
-      // A script or another editor could have changed the destination
-      // during review. Never silently turn a new key into an overwrite.
-      final current = widget.environment;
-      if (env.id != current.id ||
-          selected.any(
-            (k) =>
-                env.variables[k] != current.variables[k] ||
-                current.restricted.containsKey(k),
-          )) {
-        showAppSnackBar(context, s.envFileChanged);
-        return;
-      }
-      widget.onImport({for (final key in selected) key: input.values[key]!});
+      if (!confirmed) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !canApply()) return;
+      widget.onImport({for (final key in accepted) key: input.values[key]!});
     } on Object {
-      if (mounted) showAppSnackBar(context, s.envFileError);
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted && active()) showAppSnackBar(context, s.envFileError);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _step = null);
     }
   }
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
-    onPressed: _busy ? null : _import,
+    onPressed: _step != null || !widget.enabled ? null : _import,
     icon: const Icon(Icons.file_open_outlined),
     label: Text(context.l10n.envFileImport),
   );

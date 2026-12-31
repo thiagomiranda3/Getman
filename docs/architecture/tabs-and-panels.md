@@ -149,6 +149,10 @@ current section selected. The next send starts a fresh decision.
   snippets render synchronously. Native workers receive the configuration
   without cached response body or headers. Web runs on the current event loop.
   The six generators share request preparation in `CodeGenService`.
+  `CodeExportDialog` shows the resolved snippet and a sharing reminder
+  inside one scroll area. Copy uses that exact string. A target change
+  drops any earlier result and disables Copy until the new result arrives.
+  Neither inline nor worker errors include raw request details in the UI.
 
 - URL keyboard and toolbar paste share `smartPaste` with the command palette.
   The URL field inserts ordinary text at the selection. Structured input is

@@ -228,6 +228,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 
 | Concept | File(s) |
 |---|---|
+| File saves, cancelled destinations and browser downloads | `lib/core/utils/json_file_io.dart` (`FileSaveResult`, `saveFileBytes`), `lib/features/collections/presentation/widgets/export_api_docs_dialog.dart` |
 | API docs export (OpenAPI/Markdown) | `lib/core/utils/apidoc/collection_to_api_doc.dart`, `lib/features/collections/presentation/widgets/export_api_docs_dialog.dart` |
 | Client certificates by host and port | `lib/core/domain/entities/client_certificate.dart`, `lib/core/network/dio_adapter_config_io.dart` |
 | Credential review for sharing, including query and form fields | `lib/features/collections/domain/logic/credential_review.dart`, `lib/features/collections/presentation/widgets/credential_review_dialog.dart` |

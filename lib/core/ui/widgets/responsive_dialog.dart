@@ -11,11 +11,11 @@ import 'package:getman/l10n/l10n.dart';
 
 /// An action can fire again during the closing animation, or after a
 /// keyboard submission. Never pop the underlying page or repeat the action.
-bool dismissCurrentDialog(BuildContext context) {
+bool dismissCurrentDialog<T extends Object>(BuildContext context, [T? result]) {
   if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
     return false;
   }
-  Navigator.of(context).pop();
+  Navigator.of(context).pop<T>(result);
   return true;
 }
 

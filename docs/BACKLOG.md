@@ -45,14 +45,6 @@ and pointer, in translated layouts and with reduced motion.
 | Q16 | Reconcile history after failed delete, clear, restore or watch. Preserve newer entries. Never claim a change was saved after failure. | HistoryBloc and history list | M |
 | Q17 | Recover an interrupted tab move even if only one panel write succeeds. After reopening the workspace, keep each tab reachable from exactly one panel. Verify both failure orders, retry, an entirely new panel and exit with a storage failure. | Tab moves, queued writes and panel loading | L |
 
-### 1.19.2 — Finish file operations quietly
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q89 | The shared text and binary save helpers forward platform and conversion exceptions into notices and debug output. Give actionable localized feedback without repeating source text, file paths or raw exceptions on failure. Distinguish cancellation and success, including browser downloads. Exercise both paths using in-memory fakes. | json_file_io, localized save feedback | M |
-| Q90 | Export API Docs closes after a cancelled picker and can show export warnings even when nothing was written. Keep the choices editable on cancellation or error, avoid second submits or closing a different route, and read the current collection and environment by ID, and recheck the selection after generation, including any new locks. | ExportApiDocsDialog, shared save outcome | M |
-| Q91 | Closing the environment dialog while a .env picker is open must not open a preview above unrelated work. Revalidate the chosen keys before the confirmation and write, avoid repeats during a route transition, and keep cancellations quiet. | EnvFileImportButton, ConfirmDialog | S |
-
 ## 🪶 Lightweight & Privacy
 
 > Keep everyday work fast, offline and available without an account.
