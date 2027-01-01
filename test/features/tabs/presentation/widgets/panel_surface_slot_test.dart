@@ -201,8 +201,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The brutalist empty-response copy text (from AppCopy.emptyResponse).
-    expect(find.text('HIT SEND TO GET A RESPONSE'), findsOneWidget);
+    // This new tab has no URL yet.
+    expect(find.text('No response yet.'), findsOneWidget);
+    expect(find.text('Enter a URL or paste a cURL command.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

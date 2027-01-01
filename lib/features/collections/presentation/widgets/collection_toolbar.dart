@@ -34,6 +34,9 @@ class _CollectionToolbar extends StatelessWidget {
   Widget _searchRow(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
+    final empty = context.select<CollectionsBloc, bool>(
+      (bloc) => bloc.state.collections.isEmpty,
+    );
     return Row(
       children: [
         Expanded(
@@ -58,7 +61,7 @@ class _CollectionToolbar extends StatelessWidget {
                 tooltip: searching
                     ? context.l10n.collapseSearch
                     : context.l10n.collapseAll,
-                onPressed: searching ? null : onCollapse,
+                onPressed: searching || empty ? null : onCollapse,
               ),
             );
           },

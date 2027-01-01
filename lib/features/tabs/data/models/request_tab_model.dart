@@ -28,6 +28,7 @@ class HttpRequestTabModel extends HiveObject {
     this.isSending = false,
     this.isPinned = false,
     this.timingUs,
+    this.hasSampleBaseline = false,
     this.collectionNodeId,
     this.collectionName,
     String? tabId,
@@ -43,6 +44,7 @@ class HttpRequestTabModel extends HiveObject {
     isSending: entity.isSending,
     isPinned: entity.isPinned,
     timingUs: entity.response?.timingUs,
+    hasSampleBaseline: entity.hasSampleBaseline,
     collectionNodeId: entity.collectionNodeId,
     collectionName: entity.collectionName,
     tabId: entity.tabId,
@@ -89,6 +91,10 @@ class HttpRequestTabModel extends HiveObject {
   @HiveField(11)
   List<int>? timingUs;
 
+  // An old tab with the same URL could be a user's draft.
+  @HiveField(12, defaultValue: false)
+  bool hasSampleBaseline;
+
   HttpRequestTabEntity toEntity() {
     final entries =
         responseHistory?.map((m) => m.toEntity()).toList() ??
@@ -111,6 +117,7 @@ class HttpRequestTabModel extends HiveObject {
                 )),
       isSending: isSending,
       isPinned: isPinned,
+      hasSampleBaseline: hasSampleBaseline,
       collectionNodeId: collectionNodeId,
       collectionName: collectionName,
       tabId: tabId,

@@ -54,7 +54,19 @@ void main() {
     verify(() => bloc.add(any(that: isA<AddTab>()))).called(1);
   });
 
-  testWidgets('tooltip carries the new-tab shortcut hint', (tester) async {
+  testWidgets('narrow strips label the action without desktop keys', (
+    tester,
+  ) async {
+    tester.view.physicalSize =
+        const Size(600, 480) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(_host(bloc));
+    expect(find.byTooltip('New tab'), findsOneWidget);
+  });
+
+  testWidgets('tooltip carries the native new-tab shortcut hint', (
+    tester,
+  ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
 
     await tester.pumpWidget(_host(bloc));
@@ -62,10 +74,9 @@ void main() {
     // addTearDown, and it forbids a leaked foundation debug override.
     debugDefaultTargetPlatformOverride = null;
 
+    final hint = shortcutHint(AppShortcutAction.newTab, useMeta: true);
     expect(
-      find.byTooltip(
-        'New Tab — ${shortcutHint(AppShortcutAction.newTab, useMeta: true)}',
-      ),
+      find.byTooltip(kIsWeb ? 'New tab' : 'New Tab — $hint'),
       findsOneWidget,
     );
   });

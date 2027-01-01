@@ -178,13 +178,11 @@ class _HistoryListState extends State<HistoryList> {
     final items = filterHistory(history, rawQuery);
 
     if (items.isEmpty) {
-      // First-run (nothing sent yet, no query) vs. a search with no match.
-      if (history.isEmpty && rawQuery.isEmpty) {
-        return _buildFirstRunEmptyState(context);
-      }
+      if (history.isEmpty) return _buildFirstRunEmptyState(context);
       return PaneEmptyState(
         icon: Icons.search_off,
         title: context.l10n.noResults,
+        hint: context.l10n.historySearchMiss,
       );
     }
 

@@ -9,6 +9,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/network/http_response.dart';
+import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
@@ -17,6 +19,7 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/save_all_coordinator.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockTabsRepository extends Mock implements TabsRepository;
@@ -93,6 +96,140 @@ void main() {
     await bloc.stream.firstWhere((s) => !s.isLoading && s.panels.length == 1);
     return bloc;
   }
+
+  group('First-run sample', () {
+    late TabsBloc bloc;
+    setUp(() async {
+      bloc = await buildLoadedBloc();
+      addTearDown(bloc.close);
+    });
+
+    bool dirty(HttpRequestTabEntity tab) =>
+        const TabDirtyChecker()(tab: tab, savedConfigs: const {});
+
+    Future<void> dispatch(TabsEvent event) async {
+      bloc.add(event);
+      await pumpEventQueue();
+    }
+
+    test(
+      'checks the complete request and ignores pin and response changes',
+      () async {
+        final original = bloc.state.activeTab!;
+        final id = original.tabId;
+        expect(dirty(original), isFalse);
+        await dispatch(ToggleTabPin(id));
+        expect(bloc.state.activeTab!.isPinned, isTrue);
+        expect(dirty(bloc.state.activeTab!), isFalse);
+
+        await dispatch(EditTabText(id, TabTextField.body, 'draft'));
+        expect(dirty(bloc.state.activeTab!), isTrue);
+        expect(
+          await bloc.restoreRevision(
+            bloc.openRevision(bloc.state.activeTab!),
+            original.config,
+          ),
+          isTrue,
+        );
+        expect(dirty(bloc.state.activeTab!), isFalse);
+        await dispatch(EditTabText(id, TabTextField.url, ''));
+        expect(dirty(bloc.state.activeTab!), isFalse);
+        await dispatch(EditTabText(id, TabTextField.url, original.config.url));
+        expect(dirty(bloc.state.activeTab!), isFalse);
+        await dispatch(
+          UpdateTab(
+            original.copyWith(
+              config: original.config.copyWith(disabledHeaderKeys: {'Accept'}),
+            ),
+          ),
+        );
+        expect(dirty(bloc.state.activeTab!), isTrue);
+        await dispatch(UpdateTab(original));
+        expect(dirty(bloc.state.activeTab!), isFalse);
+        verifyZeroInteractions(sendRequestUseCase);
+        const response = HttpResponseEntity(
+          statusCode: 200,
+          body: 'sample',
+          headers: {},
+          durationMs: 2,
+        );
+        when(
+          () => sendRequestUseCase.call(
+            config: any(named: 'config'),
+            envVars: any(named: 'envVars'),
+            cancelHandle: any(named: 'cancelHandle'),
+          ),
+        ).thenAnswer((_) async => response);
+        await dispatch(SendRequest(tabId: id));
+        expect(bloc.state.activeTab!.response, response);
+        expect(dirty(bloc.state.activeTab!), isFalse);
+      },
+    );
+
+    test(
+      'Save all and Close saved distinguish a copy from the sample',
+      () async {
+        final original = bloc.state.activeTab!;
+        await dispatch(DuplicateTab(original.tabId));
+        final copy = bloc.state.activeTab!;
+        expect(copy.config.url, original.config.url);
+        expect(dirty(copy), isTrue);
+        final plan = planSaveAllTabs(
+          panels: bloc.state.panels,
+          savedConfigs: const {},
+        );
+        expect(plan.toSave, isEmpty);
+        expect(plan.skippedCount, 1);
+        await dispatch(
+          CloseSavedTabs(
+            panelId: bloc.state.activePanelId,
+            savedConfigs: const {},
+          ),
+        );
+        expect(bloc.state.tabs, [copy]);
+        await dispatch(const ReopenClosedTab());
+        expect(bloc.state.activeTab, original);
+        expect(dirty(bloc.state.activeTab!), isFalse);
+        await dispatch(StartPlayground(original.tabId));
+        expect(dirty(bloc.state.activeTab!), isTrue);
+        await dispatch(AddTab(config: original.config));
+        expect(dirty(bloc.state.activeTab!), isTrue);
+        verifyZeroInteractions(sendRequestUseCase);
+      },
+    );
+
+    test(
+      'a saved sample never regains the exception after unlinking',
+      () async {
+        final original = bloc.state.activeTab!;
+        final ready = Completer<HttpRequestConfigEntity?>();
+        await dispatch(
+          PrepareTabSave(
+            tabId: original.tabId,
+            previousNodeId: null,
+            ready: ready,
+            newLink: (nodeId: 'saved', name: 'Example'),
+          ),
+        );
+        expect(await ready.future, original.config);
+        final saved = bloc.state.activeTab!;
+        expect(saved.collectionNodeId, 'saved');
+        expect(dirty(saved), isTrue, reason: 'The linked node is missing');
+        await dispatch(
+          UpdateTab(
+            saved.copyWith(collectionName: null, collectionNodeId: null),
+          ),
+        );
+        expect(dirty(bloc.state.activeTab!), isTrue);
+        await dispatch(UpdateTab(original));
+        expect(
+          dirty(bloc.state.activeTab!),
+          isTrue,
+          reason: 'Stale editor echo',
+        );
+      },
+    );
+  });
 
   group('LoadTabs (panel-aware)', () {
     blocTest<TabsBloc, TabsState>(

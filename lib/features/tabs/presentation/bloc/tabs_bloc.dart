@@ -196,15 +196,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         final seed = PanelEntity(
           id: panelId,
           name: 'Panel 1',
-          tabs: [
-            HttpRequestTabEntity(
-              tabId: tabId,
-              config: HttpRequestConfigEntity(
-                id: tabId,
-                url: 'https://httpbin.org/get',
-              ),
-            ),
-          ],
+          tabs: [HttpRequestTabEntity.sample(tabId)],
           activeTabId: tabId,
         );
         emit(
@@ -358,6 +350,8 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     // send, undo a cancel or move the response timeline.
     final preserveLiveResult =
         changed ||
+        // A stale editor snapshot cannot revive the sample after a save.
+        current.hasSampleBaseline != event.tab.hasSampleBaseline ||
         current.collectionName != event.tab.collectionName ||
         current.collectionNodeId != event.tab.collectionNodeId ||
         current.executionId != null ||

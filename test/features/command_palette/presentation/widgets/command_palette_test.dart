@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
+import 'package:getman/core/theme/themes/glass/glass_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -23,6 +24,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockTabsBloc extends Mock implements TabsBloc;
@@ -92,10 +94,15 @@ void main() {
     Brightness brightness = Brightness.light,
     bool reduceMotion = false,
     double scale = 1,
+    Locale locale = const Locale('en'),
+    bool glass = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: brutalistTheme(brightness),
+        theme: glass ? glassTheme(brightness) : brutalistTheme(brightness),
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(scale),
@@ -116,6 +123,8 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  _emptyResultTests(pump, () => tabs);
 
   testWidgets('action mode filters out navigation entries and runs new tab', (
     tester,
@@ -491,6 +500,30 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(result(14).hitTestable(), findsOneWidget);
   });
+
+  testWidgets(
+    'a shallow Glass palette keeps field and keyboard target visible',
+    (tester) async {
+      tester.view.physicalSize =
+          const Size(810, 360) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+      seedHistory(40);
+      await pump(tester, glass: true, scale: 1.3, reduceMotion: true);
+      final field = find.byType(TextField);
+      final position = tester.getTopLeft(field);
+      await tester.enterText(field, 'needle');
+      await tester.pump();
+      await move(tester, 14);
+      expect(result(14).hitTestable(), findsOneWidget);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(field), position);
+
+      await tester.enterText(field, 'needle-no-match');
+      await tester.pump();
+      expect(find.text('NO MATCHES').hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(field), position);
+    },
+  );
 
   testWidgets('moving the highlight preserves the result tiles', (
     tester,
@@ -1107,5 +1140,107 @@ void main() {
       expect(row12, findsOneWidget);
       expect(row12.hitTestable(), findsOneWidget);
     },
+  );
+}
+
+void _emptyResultTests(
+  Future<void> Function(
+    WidgetTester, {
+    bool reduceMotion,
+    double scale,
+    Locale locale,
+  })
+  pump,
+  TabsBloc Function() tabs,
+) {
+  testWidgets('filtering to one or zero rows keeps the field and focus still', (
+    tester,
+  ) async {
+    await pump(tester, reduceMotion: true);
+    final field = find.byType(TextField);
+    final start = tester.getTopLeft(field);
+    await tester.enterText(field, '>new tab');
+    await tester.pump();
+    expect(find.text('New tab').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(field), start);
+
+    await tester.enterText(field, '>login');
+    await tester.pump();
+    expect(tester.getTopLeft(field), start);
+    expect(find.text('NO MATCHES').hitTestable(), findsOneWidget);
+    expect(
+      find.text('Remove > to include requests and tabs.').hitTestable(),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    verifyNever(() => tabs().add(any()));
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+    await tester.enterText(field, 'login');
+    await tester.pump();
+    expect(tester.getTopLeft(field), start);
+    await tester.tap(find.text('Login'));
+    verify(() => tabs().add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets('a narrow translated palette recovers from an empty result', (
+    tester,
+  ) async {
+    tester.view.physicalSize =
+        const Size(390, 620) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await pump(
+      tester,
+      reduceMotion: true,
+      scale: 2,
+      locale: const Locale('pt'),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'no-match-154833');
+    await tester.pump();
+    expect(field.hitTestable(), findsOneWidget);
+    expect(find.text('SEM RESULTADOS').hitTestable(), findsOneWidget);
+    expect(
+      find.text('Tente outro termo ou digite > para ver ações.').hitTestable(),
+      findsOneWidget,
+    );
+
+    await tester.enterText(field, 'login');
+    await tester.pump();
+    expect(find.text('Login').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    verify(() => tabs().add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets(
+    'resizing while correcting a miss preserves the query selection',
+    (tester) async {
+      await pump(tester);
+      final field = find.byType(TextField);
+      const query = TextEditingValue(
+        text: 'loxxxgin',
+        selection: TextSelection(baseOffset: 2, extentOffset: 5),
+      );
+      tester.testTextInput.updateEditingValue(query);
+      await tester.pump();
+      expect(find.text('NO MATCHES').hitTestable(), findsOneWidget);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final size in [const Size(390, 700), const Size(820, 600)]) {
+        tester.view.physicalSize = size * tester.view.devicePixelRatio;
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.value, query);
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 }

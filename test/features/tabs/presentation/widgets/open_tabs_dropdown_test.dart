@@ -110,6 +110,29 @@ void main() {
     expect(find.byKey(const ValueKey('open_tabs_row_t3')), findsOneWidget);
   });
 
+  testWidgets('an empty workspace is distinct from a search miss', (
+    tester,
+  ) async {
+    when(() => tabs.state).thenReturn(
+      const TabsState(
+        panels: [
+          PanelEntity(id: 'p1', name: 'Main', tabs: [], activeTabId: ''),
+        ],
+        activePanelId: 'p1',
+      ),
+    );
+    await open(tester);
+    expect(find.text('No open tabs').hitTestable(), findsOneWidget);
+    expect(find.text('NO MATCHING TABS'), findsNothing);
+    await tester.enterText(
+      find.byKey(const ValueKey('open_tabs_search_field')),
+      'missing',
+    );
+    await tester.pump();
+    expect(find.text('No open tabs').hitTestable(), findsOneWidget);
+    verifyNever(() => tabs.add(any()));
+  });
+
   testWidgets('search filters rows by method and drops empty panel groups', (
     tester,
   ) async {
@@ -147,6 +170,7 @@ void main() {
     final search = find.byKey(const ValueKey('open_tabs_search_field'));
     await tester.enterText(search, 'missing');
     await tester.pump();
+    expect(find.text('NO MATCHING TABS').hitTestable(), findsOneWidget);
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
     expect(search.hitTestable(), findsOneWidget);

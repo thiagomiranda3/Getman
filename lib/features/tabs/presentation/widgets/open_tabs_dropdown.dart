@@ -264,7 +264,9 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                     return Padding(
                       padding: EdgeInsets.all(layout.inputPadding),
                       child: Text(
-                        context.l10n.noMatchingTabs,
+                        state.panels.every((panel) => panel.tabs.isEmpty)
+                            ? context.l10n.noOpenTabs
+                            : context.l10n.noMatchingTabs,
                         style: TextStyle(
                           fontSize: layout.fontSizeSmall,
                           fontWeight: context.appTypography.displayWeight,

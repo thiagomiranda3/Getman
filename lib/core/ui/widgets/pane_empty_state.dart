@@ -19,87 +19,121 @@ class PaneEmptyState extends StatelessWidget {
   final ResponseArt? art;
   final Widget? footer;
 
+  // Give enlarged action labels the space normally used by the margins.
+  static bool compactActionInsets(BuildContext context) {
+    final layout = context.appLayout;
+    return MediaQuery.textScalerOf(context).scale(layout.fontSizeTitle) >
+        layout.iconSize;
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: _content);
 
   Widget _content(BuildContext context, BoxConstraints bounds) {
     final layout = context.appLayout;
-    // Keep the message visible in shallow split panes.
-    final showArt =
-        bounds.maxHeight >=
-        layout.controlHeight * 2 +
-            layout.sectionSpacing +
-            layout.pagePadding * 2;
     final colors = Theme.of(context).colorScheme;
     final typography = context.appTypography;
+    final illustrated =
+        art == null && context.appDecoration.hasIllustratedBackground;
+    final largeLabels =
+        art == null && footer != null && compactActionInsets(context);
+    final padding = EdgeInsets.symmetric(
+      horizontal: largeLabels ? layout.tabSpacing : layout.pagePadding,
+      vertical: illustrated && !largeLabels
+          ? layout.pagePadding
+          : layout.tabSpacing,
+    );
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: layout.fontSizeTitle,
+            fontWeight: typography.displayWeight,
+            color: colors.onSurface,
+          ),
+        ),
+        if (hint case final message?) ...[
+          SizedBox(height: layout.tabSpacing),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: layout.fontSizeNormal,
+              fontWeight: typography.bodyWeight,
+              color: colors.onSurface.withValues(alpha: .8),
+            ),
+          ),
+        ],
+        if (footer case final child?) ...[
+          SizedBox(height: layout.controlSpacing),
+          child,
+        ],
+      ],
+    );
     final content = Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.pagePadding,
-        vertical: showArt ? layout.pagePadding : layout.tabSpacing,
-      ),
+      padding: padding,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (showArt) ...[
-            ExcludeSemantics(
-              child:
-                  art?.call(
-                    context,
-                    Size(
-                      bounds.maxWidth - layout.pagePadding * 2,
-                      bounds.maxHeight -
-                          layout.pagePadding * 2 -
-                          layout.sectionSpacing -
-                          layout.controlHeight * 3,
-                    ),
-                  ) ??
-                  _EmptyIllustration(icon: icon),
-            ),
-            SizedBox(height: layout.sectionSpacing),
-          ],
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: layout.fontSizeTitle,
-              fontWeight: typography.displayWeight,
-              color: colors.onSurface,
+          // Flex lays out the translated text and actions first. Drop the
+          // decoration before asking the user to scroll to a recovery action.
+          Flexible(
+            child: LayoutBuilder(
+              builder: (context, remaining) {
+                final room = remaining.maxHeight - layout.sectionSpacing;
+                final size = layout.controlHeight + layout.controlSpacing;
+                if (room < size + layout.tabSpacing ||
+                    remaining.maxWidth < size + layout.sectionSpacing) {
+                  return const SizedBox.shrink();
+                }
+                // Keep custom response art at its usual scale unless
+                // translated or enlarged content needs more space.
+                final preferredHeight =
+                    bounds.maxHeight -
+                    layout.pagePadding * 2 -
+                    layout.sectionSpacing -
+                    layout.controlHeight * 3;
+                return Padding(
+                  padding: EdgeInsets.only(bottom: layout.sectionSpacing),
+                  child: ExcludeSemantics(
+                    child:
+                        art?.call(
+                          context,
+                          Size(
+                            remaining.maxWidth,
+                            preferredHeight.clamp(0.0, room),
+                          ),
+                        ) ??
+                        _EmptyIllustration(icon: icon),
+                  ),
+                );
+              },
             ),
           ),
-          if (hint case final message?) ...[
-            SizedBox(height: layout.tabSpacing),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: layout.fontSizeNormal,
-                fontWeight: typography.bodyWeight,
-                color: colors.onSurface.withValues(alpha: .8),
-              ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: bounds.deflate(padding).maxHeight,
             ),
-          ],
-          if (footer case final child?) ...[
-            SizedBox(height: layout.controlSpacing),
-            child,
-          ],
+            child: SingleChildScrollView(primary: false, child: body),
+          ),
         ],
       ),
     );
     return Center(
-      child: SingleChildScrollView(
-        primary: false,
-        child: art == null && context.appDecoration.hasIllustratedBackground
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(
-                    context.appShape.panelRadius,
-                  ),
+      child: illustrated
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(
+                  context.appShape.panelRadius,
                 ),
-                child: content,
-              )
-            : content,
-      ),
+              ),
+              child: content,
+            )
+          : content,
     );
   }
 }

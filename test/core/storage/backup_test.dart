@@ -12,6 +12,7 @@ import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
+import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
@@ -110,14 +111,17 @@ void main() {
           timingUs: [1200, 3000],
         ),
       );
-      await tabs.putTab(tab);
+      final sample = HttpRequestTabEntity.sample('starter');
+      final draft = HttpRequestTabEntity(
+        tabId: 'draft',
+        config: sample.config.withId('draft'),
+      );
+      final originals = [tab, sample, draft];
+      for (final entry in originals) {
+        await tabs.putTab(entry);
+      }
       await tabs.putPanel(
-        const PanelEntity(
-          id: 'p',
-          name: 'First',
-          tabs: [tab],
-          activeTabId: 't',
-        ),
+        PanelEntity(id: 'p', name: 'First', tabs: originals, activeTabId: 't'),
       );
       await tabs.savePanelMeta(['p'], 'p');
       const roots = [
@@ -189,7 +193,7 @@ void main() {
       final shown = await journal.revisionSnapshot('req');
       expect(await journal.clearRevisions(shown.receipt), isTrue);
       await journal.setBaseline('req', null);
-      await tabs.deleteTabs(['t']);
+      await tabs.deleteTabs([for (final entry in originals) entry.tabId]);
       await storage.invoke<void>(StorageOperation.historyClear);
       await storage.invoke<void>(
         StorageOperation.collectionsSave,
@@ -212,10 +216,14 @@ void main() {
       expect(restored.tabSplitRatio, 0.62);
       expect(restored.splitRatio, 0.43);
       expect(restored.workspacePath, isNull);
+      final loaded = (await di.sl<TabsRepository>().getPanels()).single.tabs;
+      expect(loaded, originals);
+      const dirty = TabDirtyChecker();
       expect(
-        (await di.sl<TabsRepository>().getPanels()).single.tabs.single,
-        tab,
+        dirty(tab: loaded.byId('starter')!, savedConfigs: const {}),
+        isFalse,
       );
+      expect(dirty(tab: loaded.byId('draft')!, savedConfigs: const {}), isTrue);
       expect(await di.sl<EditorLibraryRepository>().load(), library);
       final metadata = await di.sl<CollectionLibraryRepository>().load();
       expect(metadata.smart, annotations.smart);

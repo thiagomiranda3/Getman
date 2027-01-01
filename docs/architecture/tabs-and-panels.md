@@ -414,6 +414,11 @@ A stored nameless header or parked parameter consumes a host position.
 Track it by controller while it belongs to the request. A local keyless
 draft has no such slot. Include stored entries when locating a neighbor
 and accept a delete only if the actual header map contains that key.
+Feed the same filtered rows into text edits and prefix counts. Only
+request editors remove local drafts before encoding. The header map
+may then preserve an imported empty key. Only an existing read-only
+parked parameter can retain a nameless slot, once per occurrence. A
+renamed header follows the regular rules if its key is cleared again.
 
 Resolve clicks against the current row controller so a delete before a
 frame cannot redirect a later callback to its neighbor. For a canonical
@@ -906,6 +911,12 @@ Shortcuts: **Cmd/Ctrl+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev pan
 
 - If the tab is linked to a collection node, compare `tab.config` with the saved node's config.
 - Otherwise compare with the default `HttpRequestConfigEntity(id: tab.config.id)`.
+  A newly seeded first-run tab can also match the complete built-in GET
+  sample. `hasSampleBaseline` remembers this origin across ordinary edits,
+  Undo, reopens and reloads. Duplicating, changing identity or linking a
+  tab does not transfer the exception. An old request with the same URL
+  has no marker and remains protected. Save all skips the clean sample.
+  Explicit Save in the editor can still add it to a collection.
 
 Consumed by the tab close/save flows: `request_tab_chip.dart` (close / close-others confirms), `panel_close_coordinator.dart` (close-panel save prompt), and `request_view.dart` (SAVE-to-collection).
 

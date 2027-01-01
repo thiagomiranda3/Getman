@@ -482,8 +482,7 @@ void main() {
 
     // K2: the shell-level Cmd/Ctrl+S fallback — reachable when focus sits
     // OUTSIDE the RequestView subtree (HISTORY search box, collections
-    // filter field), where the chord used to be dead. Semantics mirror
-    // planSaveAllTabs' single-tab path exactly.
+    // filter field), where the chord used to be dead.
     group('SaveRequestIntent (shell-level fallback)', () {
       const savedConfig = HttpRequestConfigEntity(id: 'cfg-1');
       const dirtyConfig = HttpRequestConfigEntity(
@@ -554,6 +553,24 @@ void main() {
         update.accepted!.complete(true);
         await tester.pump();
         expect(find.byType(SnackBar), findsNothing);
+      });
+
+      testWidgets('explicit Save can still direct users to save the sample', (
+        tester,
+      ) async {
+        stubTab(HttpRequestTabEntity.sample('sample'));
+        await pump(tester);
+        Actions.invoke(
+          tester.element(find.byKey(const ValueKey('ms_actions_focus'))),
+          const SaveRequestIntent(),
+        );
+        await tester.pump();
+        expect(
+          find.text('Focus the request to save it to a collection'),
+          findsOneWidget,
+        );
+        verifyNever(() => collectionsBloc.add(any()));
+        await tester.pumpAndSettle();
       });
 
       testWidgets(

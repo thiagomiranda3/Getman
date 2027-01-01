@@ -144,17 +144,27 @@ class ParamRowComposer {
   }
 
   /// Rebuilds (params, parked) from the editor's emitted rows. Rows with
-  /// empty keys are dropped (they never reach canonical state) and take no
-  /// display slot. Each parked entity claims the unclaimed row with identical
+  /// empty keys are dropped by default. A request editor that already
+  /// excluded drafts may set [preserveUnnamedParked] to retain existing
+  /// nameless disabled rows in their displayed slots. They never enter the
+  /// URL. Each parked entity claims the unclaimed row with identical
   /// key+value nearest its remembered rowIndex; entities with no match were
   /// deleted and are dropped. Everything unclaimed becomes an enabled param.
   static ComposedParams decompose({
     required List<(String, String)> rows,
     required List<ParkedParamEntity> parked,
+    bool preserveUnnamedParked = false,
   }) {
+    // Parked rows are read-only. Consume one existing value per occurrence
+    // so a draft can never create an empty query key or a new parked row.
+    final unnamed = [
+      if (preserveUnnamedParked)
+        for (final p in parked)
+          if (p.key.isEmpty) p.value,
+    ];
     final content = [
       for (final row in rows)
-        if (row.$1.isNotEmpty) row,
+        if (row.$1.isNotEmpty || unnamed.remove(row.$2)) row,
     ];
     final claimed = List<bool>.filled(content.length, false);
     for (final p in _sortedParked(parked)) {

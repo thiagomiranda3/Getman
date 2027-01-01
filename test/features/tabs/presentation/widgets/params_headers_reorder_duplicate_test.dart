@@ -1253,6 +1253,97 @@ void _rowDeletionTests(
         .onPressed!();
   }
 
+  const imported = HttpRequestConfigEntity(
+    id: 'existing-blank-key',
+    url: 'https://example.invalid/?Next=a+b&&Tail=%2f#fragment',
+    headers: {'': 'stored', 'Next': 'a b', 'Tail': '/'},
+    disabledHeaderKeys: {''},
+    disabledParams: [
+      ParkedParamEntity(key: '', value: 'stored', rowIndex: 0),
+      ParkedParamEntity(key: '', value: 'stored', rowIndex: 2),
+    ],
+  );
+  for (final header in [true, false]) {
+    final section = header ? 'header' : 'param';
+    for (final draftFirst in [false, true]) {
+      testWidgets(
+        'stored unnamed $section survives typing (draft first $draftFirst)',
+        (tester) async {
+          final bloc = await mount(tester, header: header, config: imported);
+          Future<void> edit(int index, String text) async {
+            await tester.enterText(
+              find.byKey(ValueKey('${section}_val_$index')),
+              text,
+            );
+            await tester.pumpAndSettle();
+          }
+
+          void verifySaved() {
+            final config = current(bloc);
+            expect(config.headers.keys, imported.headers.keys);
+            expect(config.headers[''], 'stored');
+            expect(config.disabledHeaderKeys, {''});
+            expect(config.disabledParams, imported.disabledParams);
+            expect(config.params.map((p) => p.key), ['Next', 'Tail']);
+          }
+
+          if (draftFirst) {
+            await edit(header ? 3 : 4, 'draft');
+            expect(current(bloc), imported);
+          }
+          await edit(1, 'new');
+          if (!draftFirst) await edit(header ? 3 : 4, 'draft');
+          verifySaved();
+          final saved = current(bloc);
+          expect(
+            header ? saved.headers['Next'] : saved.params.first.value,
+            'new',
+          );
+          bloc.add(const AddPanel(name: 'Second'));
+          await tester.pumpAndSettle();
+          expect(bloc.state.activePanelId, isNot('p1'));
+          bloc.add(const SetActivePanel('p1'));
+          await tester.pumpAndSettle();
+          verifySaved();
+          expect(find.text('draft'), findsNothing);
+          await remove(tester, 1);
+          if (header) {
+            expect(current(bloc).headers.keys, ['', 'Tail']);
+          } else {
+            expect(current(bloc).params.single.key, 'Tail');
+            expect(current(bloc).disabledParams.map((p) => p.value), [
+              'stored',
+              'stored',
+            ]);
+          }
+          await restore(tester);
+          expect(current(bloc), saved);
+          await tester.pump(const Duration(seconds: 11));
+        },
+      );
+    }
+  }
+
+  testWidgets('stored unnamed header can be renamed without losing its mask', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true, config: imported);
+    final key = find.byKey(const ValueKey('header_key_0'));
+    await tester.enterText(find.byKey(const ValueKey('header_val_0')), 'kept');
+    await tester.pumpAndSettle();
+    expect(current(bloc).headers[''], 'kept');
+    await tester.enterText(key, 'Fixed');
+    await tester.pumpAndSettle();
+    expect(current(bloc).headers.keys, ['Fixed', 'Next', 'Tail']);
+    expect(current(bloc).headers['Fixed'], 'kept');
+    expect(current(bloc).disabledHeaderKeys, {'Fixed'});
+    await tester.enterText(key, '');
+    await tester.pumpAndSettle();
+    expect(current(bloc).headers.keys, ['Next', 'Tail']);
+    expect(current(bloc).disabledHeaderKeys, isEmpty);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
   testWidgets('deleting a moved header uses the key from that controller', (
     tester,
   ) async {

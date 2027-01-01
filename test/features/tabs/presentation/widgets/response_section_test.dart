@@ -319,6 +319,48 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
+  testWidgets('the first response hint asks for a URL before suggesting Send', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'blank',
+      config: HttpRequestConfigEntity(id: 'request'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    await _pump(tester, bloc: bloc, tabId: tab.tabId, controller: controller);
+    final hint = find.text('Enter a URL or paste a cURL command.');
+    final send = find.text('Send request');
+    final themedTitle = find.text('HIT SEND TO GET A RESPONSE');
+    expect(hint.hitTestable(), findsOneWidget);
+    expect(themedTitle, findsNothing);
+    expect(send, findsNothing);
+
+    Future<void> edit(String url) async {
+      final current = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(current.copyWith(config: current.config.copyWith(url: url))),
+      );
+      await tester.idle();
+      await tester.pump();
+    }
+
+    await edit('https://example.invalid');
+    expect(hint, findsNothing);
+    expect(themedTitle.hitTestable(), findsOneWidget);
+    expect(send.hitTestable(), findsOneWidget);
+    final label = tester.widget<Text>(send);
+    await edit('https://example.invalid/path');
+    expect(tester.widget<Text>(send), same(label));
+    await edit('   ');
+    expect(hint.hitTestable(), findsOneWidget);
+    expect(themedTitle, findsNothing);
+    expect(send, findsNothing);
+    verifyZeroInteractions(sendRequestUseCase);
+  });
+
   for (final captured in [false, true]) {
     testWidgets(
       'history makes capture explicit without another send ($captured)',

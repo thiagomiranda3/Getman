@@ -109,6 +109,7 @@ void main() {
     TabsState tabsInitial = const TabsState(),
     List<TabsState> tabsStates = const [],
     Stream<TabsState>? updates,
+    bool drawer = false,
   }) {
     when(() => tabs.state)
         .thenReturn(tabsStates.isNotEmpty ? tabsStates.last : tabsInitial);
@@ -149,7 +150,12 @@ void main() {
                 create: (_) => ReviewBloc(service: MockReviewService()),
               ),
             ],
-            child: const CollectionsList(),
+            child: drawer
+                ? const Scaffold(
+                    body: DrawerButton(),
+                    drawer: Drawer(child: CollectionsList()),
+                  )
+                : const CollectionsList(),
           ),
         ),
       ),
@@ -157,6 +163,7 @@ void main() {
   }
 
   _sidebarSearchTests(build, host);
+  _emptyCollectionRecoveryTests(() => repo, build, host);
 
   group('selection reveal', () {
     late StreamController<TabsState> updates;
@@ -639,6 +646,10 @@ void main() {
     await tester.enterText(find.byType(TextField), 'no-such-node');
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('NO RESULTS FOUND'), findsOneWidget);
+    expect(
+      find.text('Try a name, URL, method or tag.').hitTestable(),
+      findsOneWidget,
+    );
     await tester.tap(find.byTooltip('Clear text'));
     await tester.pump();
     expect(find.text('ApiFolder'), findsOneWidget);
@@ -794,10 +805,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No collections yet'), findsOneWidget);
-    expect(
-      find.text('Save a request or import from Postman to get started.'),
-      findsOneWidget,
+    expect(find.text('Save a request or import a collection.'), findsOneWidget);
+    final collapse = tester.widget<IconButton>(
+      find.byKey(const ValueKey('collections_collapse_all')),
     );
+    expect(collapse.onPressed, isNull);
   });
 
   testWidgets('shows a progress indicator while collections are loading', (
@@ -1219,6 +1231,124 @@ paths:
 
     expect(find.text('IMPORT API SPEC'), findsOneWidget);
   });
+}
+
+void _emptyCollectionRecoveryTests(
+  MockCollectionsRepository Function() repository,
+  CollectionsBloc Function() build,
+  Widget Function(CollectionsBloc, MockTabsBloc, {required bool drawer}) host,
+) {
+  testWidgets('an unconfirmed last deletion retries the write, not a reload', (
+    tester,
+  ) async {
+    final repo = repository();
+    when(repo.getCollections).thenAnswer(
+      (_) async => const [CollectionNodeEntity(id: '1', name: 'Saved')],
+    );
+    when(() => repo.saveCollections(any()))
+        .thenThrow(const PersistenceFailure('private write failure'));
+    final bloc = build()..add(const LoadCollections());
+    addTearDown(bloc.close);
+    final tabs = MockTabsBloc();
+    addTearDown(tabs.close);
+    await tester.pumpWidget(host(bloc, tabs, drawer: true));
+    await tester.tap(find.byType(DrawerButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved').hitTestable(), findsOneWidget);
+    bloc.add(const DeleteNode('1'));
+    await tester.idle();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+    final retry = find.text('Retry');
+    expect(retry.hitTestable(), findsOneWidget);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('No collections yet'), findsNothing);
+    expect(find.textContaining('private write failure'), findsNothing);
+    expect(retry.hitTestable(), findsOneWidget);
+    final gate = Completer<void>();
+    when(() => repo.saveCollections(any())).thenAnswer((_) => gate.future);
+    await tester.tap(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(find.text('No collections yet'), findsNothing);
+    gate.complete();
+    await tester.idle();
+    await tester.pump();
+    expect(find.text('No collections yet').hitTestable(), findsOneWidget);
+    expect(retry, findsNothing);
+    verify(repo.getCollections).called(1);
+    verify(() => repo.saveCollections(const [])).called(3);
+    await tester.pumpAndSettle();
+  });
+
+  for (final drawer in [false, true]) {
+    testWidgets(
+      'an unread collection tree is not a fresh start, drawer=$drawer',
+      (tester) async {
+        if (drawer) {
+          tester.view.physicalSize =
+              const Size(390, 680) * tester.view.devicePixelRatio;
+          addTearDown(tester.view.resetPhysicalSize);
+        }
+        final repo = repository();
+        when(repo.getCollections)
+            .thenThrow(const PersistenceFailure('private details'));
+        final bloc = build()..add(const LoadCollections());
+        addTearDown(bloc.close);
+        final tabs = MockTabsBloc();
+        addTearDown(tabs.close);
+        await tester.pumpWidget(host(bloc, tabs, drawer: drawer));
+        if (drawer) await tester.tap(find.byType(DrawerButton));
+        await tester.pumpAndSettle();
+        expect(find.text('No collections yet'), findsNothing);
+        expect(find.textContaining('private details'), findsNothing);
+        expect(
+          find.text('Could not verify saved collections.').hitTestable(),
+          findsOneWidget,
+        );
+        final field = find.byKey(const ValueKey('collections_search_field'));
+        await tester.enterText(field, 'old');
+        await tester.pump(const Duration(milliseconds: 400));
+        final retry = find.text('Retry');
+        final gate = Completer<List<CollectionNodeEntity>>();
+        when(repo.getCollections).thenAnswer((_) => gate.future);
+        if (drawer) {
+          // The workspace banner is behind the drawer barrier.
+          expect(retry.hitTestable(), findsOneWidget);
+          bool focused() => Focus.of(tester.element(retry)).hasFocus;
+          for (var i = 0; !focused() && i < 10; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+          }
+          expect(focused(), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          // The global Retry is already reachable in a persistent sidebar.
+          expect(retry, findsNothing);
+          unawaited(bloc.flushPendingSaves());
+        }
+        await tester.idle();
+        await tester.pump();
+        expect(bloc.state.isLoading, isTrue);
+        await tester.enterText(field, 'new');
+        await tester.pump(const Duration(milliseconds: 400));
+        gate.complete(const [
+          CollectionNodeEntity(id: '1', name: 'Old saved'),
+          CollectionNodeEntity(id: '2', name: 'New saved'),
+        ]);
+        await tester.idle();
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, 'new');
+        expect(find.text('New saved').hitTestable(), findsOneWidget);
+        expect(find.text('Old saved'), findsNothing);
+        expect(retry, findsNothing);
+        verify(repo.getCollections).called(2);
+        verifyNever(() => repo.saveCollections(any()));
+        await tester.pumpAndSettle();
+      },
+    );
+  }
 }
 
 void _sidebarSearchTests(
