@@ -2,9 +2,9 @@
 // package_info_plus; one of the io-gated (*_io.dart) importers of dart:io and
 // path_provider (the web-safety gate — see update_gate.dart's conditional
 // export to update_gate_stub.dart on web).
-// Distribution builds prepared by tool/update_pilot/distribution.py use
-// Sparkle for both startup and manual checks. It owns install-on-quit.
-// By default macOS opens the browser, saves the workspace and quits
+// Stable releases configured by tool/update_pilot/macos_release.py use
+// Sparkle for both startup and manual checks. It owns installation.
+// Compatibility macOS builds open the browser, save the workspace and quit
 // after the OS accepts the asset URL (a file downloaded by
 // this sandboxed, unsigned app carries a strict com.apple.quarantine flag
 // that Gatekeeper reports as "damaged", and the sandbox forbids clearing it);
@@ -51,7 +51,8 @@ UpdatePlatform macosUpdatePlatform(Abi abi) => switch (abi) {
 /// bridges its callbacks into [UpdateController], and shows the themed
 /// [UpdateDialog] / snackbars per the prompt decision.
 ///
-/// macOS: the download is handed to the user's browser (see
+/// Stable macOS releases use the authenticated native Sparkle installer.
+/// Compatibility macOS builds hand the download to the user's browser (see
 /// `_openDownloadInBrowser`), then the workspace is saved before quitting. The
 /// browser exposes no download-progress signal. Windows/Linux:
 /// updat downloads the installer (blocking [UpdateDownloadDialog], guarded by

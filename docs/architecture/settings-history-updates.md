@@ -199,7 +199,7 @@ UPDATES" button are in `UpdateSettingsSection`. Per-platform installers: `.dmg`
 UPDATE NOW is platform-split via `UpdateController.installsInApp` (set once by
 the io gate at startup):
 
-- **macOS** (`installsInApp == false`) chooses the DMG using `Abi.current()`
+- **Compatibility macOS builds** (`installsInApp == false`) chooses the DMG using `Abi.current()`
   in `update_gate_io.dart`. Apple Silicon uses `-macos-arm64.dmg`. Intel
   and Intel processes under Rosetta use `-macos-x86_64.dmg`. If the matching
   file is absent, the release page opens and the app stays running. Older
@@ -208,8 +208,8 @@ the io gate at startup):
   Getman opens the asset URL in the browser —
   an in-app download by the sandboxed, unsigned app carries a strict
   `com.apple.quarantine` flag that Gatekeeper reports as "damaged", and the
-  sandbox can't clear it (the v1.4.1 fix; do not re-enable without
-  signing/notarization). After `launchUrl` confirms the OS accepted the asset
+  sandbox cannot clear it. Stable releases instead delegate installation to
+  Sparkle, which verifies the publisher signature before installation. After `launchUrl` confirms the OS accepted the asset
   URL, Getman calls `ExitFlushGuard.beforeUpdate`. A failed save keeps the
   editor open. The browser supplies no signal for download completion. A
   successful handoff and save allow exit. Repeated commands are ignored during
@@ -249,7 +249,7 @@ This split is machine-enforced by the `platform_io_outside_io_files` custom lint
 The stable and numbered beta x64 workflows require Ed25519 signatures for
 both Windows and Linux. The first trusted installation must include the
 public key. Earlier versions cannot authenticate the initial transition.
-The default macOS browser flow and optional Sparkle distribution remain
+The stable macOS Sparkle flow and compatibility browser flow remain
 separate. Never reuse installer keys for portable bundles or Sparkle.
 
 1. `tool/update_pilot/release_policy.py` classifies version labels before
@@ -405,10 +405,49 @@ payload, profile snapshot, Hive data and confirmation from the actual editor.
 The hosted Windows runner trusts only the disposable public certificate
 after deleting its private key and removes the certificate after the test.
 
+### Stable macOS updates
+
+Starting with 1.38.1, the stable release workflow runs
+`tool/update_pilot/macos_release.py configure stable` before compilation.
+The committed public key is specific to Sparkle. The private key is stored
+in the login Keychain under account `br.com.tommiranda.getman.sparkle` and in
+the `desktop-signing` GitHub environment secret `GETMAN_SPARKLE_PRIVATE_KEY`.
+It never enters the app.
+The release build receives `GETMAN_SPARKLE=true`, a signed HTTPS appcast,
+verification before extraction and the two sandbox installer services.
+Automatic downloads default to off. Sparkle owns the install decision and
+Getman's exit guard persists pending edits before termination.
+
+The publisher checks the application identity, version, architectures,
+code signature and sandbox permissions. It packages a universal ZIP and
+compares the extracted archive against the build before signing. Sparkle's
+own tools sign and verify the archive and appcast. A missing key, mismatched
+archive or failed verification stops publication. The release exposes
+`appcast.xml` and `getman-vVERSION-macos-universal.zip` alongside both DMGs.
+`verify_assets.py` downloads every published file and compares it to CI.
+Beta and preview releases keep browser delivery and never enter the stable
+appcast. Manual workflow runs produce a configured archive without publishing
+an appcast or accessing the production key.
+
+A user must install the first enabled version once. The updater does not
+change global Gatekeeper settings or disable the sandbox. The native pilot
+verified an ad-hoc signed update from build 203 to 204, installation on quit,
+normal LaunchServices opening and recovery of the edited tab. This local
+launch result does not mean Apple has approved the distribution.
+
+Reproduce the lifecycle with `python3 tool/update_pilot/run.py --native-quit`.
+To publish locally, prepare the stable configuration, build with
+`--dart-define-from-file=build/macos-update/defines.json`, then run
+`macos_release.py package vVERSION` and `macos_release.py sign vVERSION --keychain`.
+Only the publisher needs the private key. Normal application updates use
+the embedded public key and never access the developer's Keychain account.
+
 ### Opt-in Sparkle distribution (macOS)
 
 Getman pins flutter_update_kit 0.3.0-dev.4 from pub.dev in pubspec.yaml.
-The lockfile records the archive digest. The package includes the SwiftPM plugin. The regular release still uses the browser.
+The lockfile records the archive digest. The package includes the SwiftPM plugin.
+This separate configuration supports a different publisher feed. Stable
+releases use the pinned Getman feed described above.
 To prepare a **separate** build from the committed source on a distribution
 Mac, run the following with the public key of the appcast signer.
 

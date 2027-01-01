@@ -22,6 +22,8 @@ def expected_files(version, channel):
     ]
     if channel != "preview":
         files.extend(f"signed/{channel}-{target}-x64.json" for target in ("linux", "windows"))
+    if channel == "stable":
+        files.extend((f"macos/getman-{version}-macos-universal.zip", "macos/appcast.xml"))
     return [Path(f) for f in files]
 
 
