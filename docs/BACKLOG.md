@@ -41,6 +41,8 @@ and pointer, in translated layouts and with reduced motion.
 | Q143 | A PDF preview must release its native document on replacement, failure or dismissal, including while the first page loads. Do not show errors or an obsolete page from a previous visit to the same bytes. Exercise RAW, repeat sends, and native teardown. | PdfResponseView and response media integration | M |
 | Q144 | A playing preview should pause when its tab or response pane is hidden and stay paused on return. Keep playback available while visible in a split, and preserve position where the player stays mounted. Cover delayed play, repeated hides and focus changes outside Getman. | MediaResponseView, TabContentStack and response media integration | M |
 | Q146 | A URL edit after Send must not reinterpret the previous response, change its suggested file type or hide the right Copy action. Retain the original classification and extension for preview, history and saving with no extra stored or resolved URL. | ResponseReader, response body, ResponseMediaPanel | M |
+| Q154 | Distinguish an empty response, a body omitted from storage and a download stopped at the memory limit. A HEAD or 204 with media headers must not claim the file was lost. Give disabled controls the correct reason and never copy a storage marker as content. Keep actual text available even if it looks like a marker. | ResponseReader, response viewer, actions and size summary | M |
+| Q157 | A slow hide flush must never commit a partially typed history limit after the window returns. Preserve the field draft across passive hide and resume. Reproduce with a pending request, guard history from unwanted pruning, and retain deliberate blur, quit and update behavior. | ExitFlushGuard, SettingsNumberField and history | M |
 
 ### M9 — Act only on the request the user chose
 
@@ -163,6 +165,14 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q150 | Verify the first launch, empty workspace, command hints, empty result and recovery text on small and wide screens. Test keyboard and pointer paths, translated copy, text scaling and system motion. Remove dead ends and visual noise without adding a walkthrough. | Empty state widgets and workspace chrome | M |
 | Q152 | A fresh session marks the built-in HTTP sample as an unsaved change. Let the untouched example close without a warning, while making edits, explicit saves and restored real drafts behave as expected. Verify that launch and closing an untouched example send no traffic. | TabsBloc, tab dirty state and close prompts | M |
+
+### M21 — Background activity and interruptions
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q155 | A delayed manual check for updates must not open a dialog over the next task after Settings is closed, covered or left. Preserve status, explicit retry, required updates and the existing update policy on every platform. | UpdateSettingsSection, UpdateController, desktop update gates | M |
+| Q156 | A new tab switch must cancel an earlier automatic reveal even if the new chip is still visible. Keep a manual scroll or drag in control. Exercise the real strip, rapid reverse navigation, wrap, reduced motion and resize. | TabStrip, selection and visibility | S |
+| Q158 | A closing tab must not pull focus back to a replacement editor if the user already started searching or editing elsewhere. Cover a real chip animation, external focus, a modal, manual activation, shortcut switching and reduced motion. | RequestTabChip, TabContentStack and the side menu | M |
 
 ## ✨ Delight & Differentiation
 
