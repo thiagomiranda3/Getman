@@ -2,20 +2,19 @@
 part of 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 
 extension _PanelEvents on TabsBloc {
-  /// Returns the first "Panel N" name not in use, optionally ignoring the panel
-  /// with [excludeId] (used when a rename-to-empty wants to reclaim the panel's
-  /// own slot — e.g. "Panel 1" renamed to "" resets to "Panel 1" rather than
-  /// skipping to "Panel 2").
+  /// Choose the first available name in the current language. A blank
+  /// rename can reuse its own slot, so ignore [excludeId] in that case.
   String _nextPanelName([String? excludeId]) {
     final used = state.panels
         .where((p) => p.id != excludeId)
         .map((p) => p.name)
         .toSet();
     var n = 1;
-    while (used.contains('Panel $n')) {
-      n++;
+    var candidate = _panelName(n);
+    while (used.contains(candidate)) {
+      candidate = _panelName(++n);
     }
-    return 'Panel $n';
+    return candidate;
   }
 
   Future<void> _onAddPanel(AddPanel event, Emitter<TabsState> emit) async {
@@ -40,11 +39,15 @@ extension _PanelEvents on TabsBloc {
     RemovePanel event,
     Emitter<TabsState> emit,
   ) async {
-    if (state.panels.length <= 1) return;
     final idx = state.panels.indexWhere((p) => p.id == event.panelId);
-    if (idx == -1) return;
+    if (idx == -1 || state.panels.length <= 1 || state.isLoading) {
+      event.accepted?.complete(false);
+      return;
+    }
     final removed = state.panels[idx];
-    if (event.approval?.matches(removed, openings: state.openings) == false) {
+    if (event.origin != null && event.origin != state.panelOrigin(removed) ||
+        event.approval?.matches(removed, openings: state.openings) == false) {
+      event.accepted?.complete(false);
       return;
     }
     for (final tab in removed.tabs) {
@@ -58,6 +61,7 @@ extension _PanelEvents on TabsBloc {
       activeId = newPanels[(idx - 1).clamp(0, newPanels.length - 1)].id;
     }
     emit(state.withPanels(newPanels, activeId));
+    event.accepted?.complete(true);
     await _writes.deleteTabs(removed.tabs.map((t) => t.tabId).toList());
     await _writes.deletePanel(event.panelId);
     await _writes.saveMeta();
@@ -68,14 +72,18 @@ extension _PanelEvents on TabsBloc {
     Emitter<TabsState> emit,
   ) async {
     final panel = state.panels.byId(event.panelId);
-    if (panel == null) return;
+    if (panel == null ||
+        state.isLoading ||
+        event.origin != null && event.origin != state.panelOrigin(panel) ||
+        event.current?.call() == false) {
+      event.accepted?.complete(false);
+      return;
+    }
     final trimmed = event.name.trim();
-    // When the name is blanked, reset to a "Panel N" auto-name. Exclude the
-    // panel being renamed from the used-names set so it can reclaim its own
-    // slot (e.g. renaming "Panel 1" to "" resets back to "Panel 1").
     final name = trimmed.isEmpty ? _nextPanelName(event.panelId) : trimmed;
     final updated = panel.copyWith(name: name);
     emit(state.withPanel(updated));
+    event.accepted?.complete(true);
     await _writes.putPanel(updated);
   }
 
@@ -93,17 +101,17 @@ extension _PanelEvents on TabsBloc {
     ReorderPanels event,
     Emitter<TabsState> emit,
   ) async {
+    if (!event.appliesTo(state, state.panels.length)) {
+      event.accepted?.complete(false);
+      return;
+    }
     final panels = [...state.panels];
-    // A reorder enqueued behind a concurrent RemovePanel can carry stale
-    // indices; bail rather than RangeError. after-removal semantics: on the
-    // post-removal list the valid insert range is 0..length-1.
-    if (event.oldIndex < 0 || event.oldIndex >= panels.length) return;
-    if (event.newIndex < 0 || event.newIndex >= panels.length) return;
     // newIndex is already adjusted for the removed item by the source
     // ReorderableListView.onReorderItem callback — no manual decrement.
     final item = panels.removeAt(event.oldIndex);
     panels.insert(event.newIndex, item);
     emit(state.withPanels(panels, state.activePanelId));
+    event.accepted?.complete(true);
     await _writes.saveMeta();
   }
 }

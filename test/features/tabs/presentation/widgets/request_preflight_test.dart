@@ -259,23 +259,31 @@ void main() {
     expect(find.text(english.workNotSent).hitTestable(), findsOneWidget);
   });
 
-  testWidgets('Escape cancels the current approval and allows a new review', (
-    tester,
-  ) async {
-    final h = _Harness();
-    await h.mount(tester, config: _request.copyWith(body: '{'));
-    h.send();
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(h.sent, isEmpty);
-    await tester.pumpAndSettle();
-    expect(find.text(english.workCheck), findsNothing);
-    h.send();
-    await tester.pumpAndSettle();
-    expect(find.text(english.workAnyway).hitTestable(), findsOneWidget);
-    expect(h.sent, isEmpty);
-  });
+  for (final width in [390.0, 980.0]) {
+    testWidgets('Escape cancels approval and allows a new review at $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final h = _Harness();
+      await h.mount(tester, config: _request.copyWith(body: '{'));
+      h.send();
+      await tester.pumpAndSettle();
+      expect(find.text(english.workAnyway).hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(h.sent, isEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text(english.workCheck), findsNothing);
+      h.send();
+      await tester.pumpAndSettle();
+      expect(find.text(english.workAnyway).hitTestable(), findsOneWidget);
+      expect(h.sent, isEmpty);
+    });
+  }
 
   testWidgets('review focuses the URL without sending or changing sections', (
     tester,

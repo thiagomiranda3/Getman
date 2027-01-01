@@ -22,6 +22,7 @@ class KeyValueEditorRow extends StatefulWidget {
     required this.onDelete,
     super.key,
     this.rowIndex = 0,
+    this.insertion = false,
     this.keyError,
     this.fieldPrefix,
     this.showSecretToggle = false,
@@ -47,6 +48,7 @@ class KeyValueEditorRow extends StatefulWidget {
   final bool showDragHandle;
   final VoidCallback? onDuplicate;
   final int rowIndex;
+  final bool insertion;
   final String? keyError;
   final String? fieldPrefix;
   final TextEditingController keyController;
@@ -167,7 +169,11 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
           : CrossAxisAlignment.center,
       children: [
         if (widget.showDragHandle) _dragHandle(context),
-        if (widget.showToggleColumn) _enabledToggle(context),
+        if (widget.showToggleColumn)
+          FocusTraversalOrder(
+            order: const NumericFocusOrder(0),
+            child: _enabledToggle(context),
+          ),
         Expanded(child: _cell('key', keyField)),
         if (!isPhone) ...[
           SizedBox(width: layout.controlSpacing),
@@ -187,17 +193,22 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       child: Semantics(
         container: true,
         explicitChildNodes: true,
-        child: _HoverFrame(
-          child: isPhone
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    row,
-                    SizedBox(height: layout.tabSpacing),
-                    _cell('val', valueField),
-                  ],
-                )
-              : row,
+        // On phones the buttons sit above the value. Keep Tab on the
+        // key/value pair before visiting the row's action buttons.
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: _HoverFrame(
+            child: isPhone
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      row,
+                      SizedBox(height: layout.tabSpacing),
+                      _cell('val', valueField),
+                    ],
+                  )
+                : row,
+          ),
         ),
       ),
     );
@@ -205,9 +216,12 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
 
   Widget _cell(String role, Widget input) {
     final location = _fieldKey(role);
-    final field = location == null
-        ? input
-        : KeyedSubtree(key: location, child: input);
+    final field = FocusTraversalOrder(
+      order: NumericFocusOrder(role == 'key' ? 1 : 2),
+      child: location == null
+          ? input
+          : KeyedSubtree(key: location, child: input),
+    );
     if (widget.isRowEnabled) return field;
     return Opacity(
       opacity: context.appLayout.kvDisabledRowOpacity,
@@ -216,9 +230,6 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
           : field,
     );
   }
-
-  bool get _isDraft =>
-      widget.showToggleColumn && widget.onToggleEnabled == null;
 
   Widget _valueField(TextStyle textStyle, InputDecoration valueDecoration) {
     final ctx = widget.variableContext;
@@ -229,7 +240,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       _revision++;
       // Only text edits can change whether the draft is deletable. The
       // controller also notifies during build for variable highlighting.
-      if (_isDraft && hadValue != value.isNotEmpty) setState(() {});
+      if (widget.insertion && hadValue != value.isNotEmpty) setState(() {});
       widget.onValChanged(value);
     }
 
@@ -323,20 +334,26 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
 
   Widget _enabledToggle(BuildContext context) => SizedBox(
     width: context.appLayout.kvToggleSlotWidth,
-    child: Checkbox(
-      key: _fieldKey('enabled'),
-      value: widget.onToggleEnabled != null && widget.isRowEnabled,
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      onChanged: widget.onToggleEnabled == null
-          ? null
-          : (_) {
-              if (_currentPress) widget.onToggleEnabled!();
-            },
-    ),
+    child: widget.insertion
+        ? null
+        : Checkbox(
+            key: _fieldKey('enabled'),
+            value: widget.isRowEnabled,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onChanged: widget.onToggleEnabled == null
+                ? null
+                : (_) {
+                    if (_currentPress) widget.onToggleEnabled!();
+                  },
+          ),
   );
 
   Widget _dragHandle(BuildContext context) {
+    if (widget.insertion) {
+      final layout = context.appLayout;
+      return SizedBox(width: layout.kvHandleSize + layout.tabSpacing);
+    }
     final theme = Theme.of(context);
     return ReorderableDragStartListener(
       index: widget.rowIndex,
@@ -369,6 +386,12 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       VoidCallback? onPressed, {
       String? tooltip,
     }) {
+      final extent = context.isPhone
+          ? context.touchTargetMin
+          : context.appLayout.kvButtonExtent;
+      if (widget.insertion && onPressed == null) {
+        return SizedBox.square(dimension: extent);
+      }
       final action = IconButton(
         icon: Icon(icon, size: context.appLayout.kvActionSize),
         color: color,
@@ -381,9 +404,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
         tooltip: tooltip,
       );
       return SizedBox.square(
-        dimension: context.isPhone
-            ? context.touchTargetMin
-            : context.appLayout.kvButtonExtent,
+        dimension: extent,
         child: onPressed == null
             ? action
             : context.appDecoration.wrapInteractive(child: action),
@@ -412,7 +433,11 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       button(
         Icons.delete_outline,
         colors.onSurfaceVariant,
-        _isDraft && widget.valController.text.isEmpty ? null : widget.onDelete,
+        widget.insertion &&
+                widget.keyController.text.isEmpty &&
+                widget.valController.text.isEmpty
+            ? null
+            : widget.onDelete,
         tooltip: context.l10n.delete,
       ),
     ];

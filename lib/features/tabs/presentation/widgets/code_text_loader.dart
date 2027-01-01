@@ -26,9 +26,7 @@ Future<bool> replaceCodeText(
   if (recordUndo) {
     controller.runRevocableOp(() => controller.value = value);
   } else {
-    controller
-      ..value = value
-      ..clearHistory();
+    installReadOnlyDocument(controller, value);
   }
   return true;
 }

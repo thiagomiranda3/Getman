@@ -340,10 +340,6 @@ Widget _aurisLogView(
 }) {
   final layout = context.appLayout;
   final header = layout.terminalHeaderHeight(MediaQuery.textScalerOf(context));
-  final terminalLines = [
-    for (final line in lines)
-      AurisTerminalLine(line.text, type: _lineType(line.kind)),
-  ];
   return LayoutBuilder(
     builder: (context, constraints) {
       final available = constraints.maxHeight - header;
@@ -355,12 +351,33 @@ Widget _aurisLogView(
           controller: controller,
         );
       }
+      final height = constraints.hasBoundedHeight
+          ? available
+          : layout.terminalDefaultHeight;
+      // AurisTerminal owns its scroll position and renders plain Text.
+      // Keep its frame around the selectable, anchored list for live logs.
+      if (lines.firstOrNull?.source != null) {
+        return AurisPanel(
+          title: title ?? 'LOG',
+          padding: EdgeInsets.zero,
+          child: SizedBox(
+            height: height,
+            child: fallback(
+              context,
+              lines: lines,
+              title: title,
+              controller: controller,
+            ),
+          ),
+        );
+      }
       return AurisTerminal(
-        lines: terminalLines,
+        lines: [
+          for (final line in lines)
+            AurisTerminalLine(line.text, type: _lineType(line.kind)),
+        ],
         title: title ?? 'LOG',
-        height: constraints.hasBoundedHeight
-            ? available
-            : layout.terminalDefaultHeight,
+        height: height,
       );
     },
   );

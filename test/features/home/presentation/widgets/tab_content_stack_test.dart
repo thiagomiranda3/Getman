@@ -163,6 +163,49 @@ Future<_HarnessState> _pumpHarness(
 // ---------------------------------------------------------------------------
 
 void main() {
+  testWidgets('memory pressure acts on the next frame and resets the LRU', (
+    tester,
+  ) async {
+    final disposed = <String>[];
+    final harness = await _pumpHarness(
+      tester,
+      tabs: _tabs(['a', 'b', 'c', 'd', 'e', 'f']),
+      activeIndex: 0,
+      builder: (id) =>
+          _DisposeSpy(tabId: id, onDisposed: () => disposed.add(id)),
+    );
+    final scope = FocusScope.of(tester.element(find.text('spy:a')));
+    // The activation has been queued. The new view is not mounted yet.
+    harness.update(newIndex: 1);
+    tester.binding
+      ..handleMemoryPressure()
+      ..handleMemoryPressure();
+    await tester.pump();
+    expect(disposed, ['a']);
+    expect(() => scope.addListener(() {}), throwsFlutterError);
+    expect(find.text('spy:b').hitTestable(), findsOneWidget);
+
+    for (final i in [0, 2, 3, 4, 5]) {
+      harness.update(newIndex: i);
+      await tester.pump();
+    }
+    expect(disposed, ['a', 'b']);
+    expect(
+      find.byType(_DisposeSpy, skipOffstage: false),
+      findsNWidgets(kMaxLiveTabViews),
+    );
+
+    tester.binding.handleMemoryPressure();
+    harness.update(newTabs: []);
+    await tester.pump();
+    expect(disposed, unorderedEquals(['a', 'b', 'a', 'c', 'd', 'e', 'f']));
+    tester.binding.handleMemoryPressure();
+    await tester.pumpWidget(const SizedBox());
+    tester.binding.handleMemoryPressure();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('emptying the stack disposes the last scope after detaching', (
     tester,
   ) async {

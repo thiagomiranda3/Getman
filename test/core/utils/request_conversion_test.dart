@@ -13,6 +13,61 @@ void main() {
     );
   });
 
+  test('small previews ignore large values they never use', () {
+    const config = HttpRequestConfigEntity(
+      id: 'x',
+      url: 'https://example.invalid',
+      method: 'POST',
+      body: r'{{$url:tiny}}:{{$url:huge}}',
+    );
+    final result = generateRequestSnippet(
+      config,
+      CodeGenTarget.curl,
+      variables: {'huge': 'x' * 65536, 'tiny': 'a b', r'$url:huge': 'exact'},
+    );
+    expect(result, isA<String>());
+    expect(result, contains('a%20b:exact'));
+  });
+
+  test(
+    'a short template with a large nested value defers its preview',
+    () async {
+      const config = HttpRequestConfigEntity(
+        id: 'x',
+        url: 'https://example.invalid',
+        method: 'POST',
+        body: r'{{$url:alias}}',
+      );
+      final large = 'abc + 猫/' * 10000;
+      final variables = {'alias': '{{input}}', 'input': large};
+      final result = generateRequestSnippet(
+        config,
+        CodeGenTarget.curl,
+        variables: variables,
+      );
+      variables['input'] = 'later';
+      expect(result is Future<String>, isTrue);
+      expect((await result).contains(Uri.encodeComponent(large)), isTrue);
+    },
+  );
+
+  test('repeated expansion counts toward the same preview budget', () async {
+    final config = HttpRequestConfigEntity(
+      id: 'x',
+      url: 'https://example.invalid',
+      method: 'POST',
+      body: '{{part}}' * 32,
+    );
+    final value = 'a' * 2400;
+    final result = generateRequestSnippet(
+      config,
+      CodeGenTarget.curl,
+      variables: {'part': value},
+    );
+    expect(result is Future<String>, isTrue);
+    expect((await result).contains(value * 32), isTrue);
+  });
+
   test(
     'large import and export preserve Unicode, templates and payloads',
     () async {

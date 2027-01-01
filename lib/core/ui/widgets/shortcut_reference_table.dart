@@ -3,8 +3,10 @@
 // left, bordered key caps right), platform-aware via useMetaShortcuts. THE
 // single rendering source for the settings SHORTCUTS tab and the
 // Cmd/Ctrl+/ KEYBOARD SHORTCUTS dialog — change rendering here, never fork
-// it.
+// it. Browser-reserved actions point to controls in the app without
+// changing the key bindings, including when running as an installed app.
 
+import 'package:flutter/foundation.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
@@ -28,21 +30,35 @@ class ShortcutReferenceTable extends StatelessWidget {
     final stackKeys =
         context.layoutMode == LayoutMode.compactPhone ||
         labelSize > layout.fontSizeTitle;
-    final children = <Widget>[];
+    final strings = context.l10n;
+    final children = <Widget>[
+      if (kIsWeb)
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: layout.inputPadding,
+            vertical: layout.inputPaddingVertical,
+          ),
+          child: Text(
+            strings.browserShortcuts,
+            style: TextStyle(fontSize: layout.fontSizeNormal),
+          ),
+        ),
+    ];
     String? section;
     for (final entry in shortcutCatalog(
-      localizations: context.l10n,
+      localizations: strings,
       useMeta: useMeta ?? useMetaShortcuts,
     )) {
       if (entry.section != section) {
         section = entry.section;
         children.add(_ShortcutSection(label: section));
       }
+      final control = kIsWeb ? _browserControl(entry.action, strings) : null;
       children.add(
         _ShortcutRow(
           title: entry.title,
-          description: entry.description,
-          keys: entry.keyCaps,
+          description: control ?? entry.description,
+          keys: control == null ? entry.keyCaps : const [],
           stackKeys: stackKeys,
         ),
       );
@@ -53,6 +69,17 @@ class ShortcutReferenceTable extends StatelessWidget {
     );
   }
 }
+
+// A browser can open or close a real window before Flutter sees the key.
+String? _browserControl(AppShortcutAction action, AppLocalizations strings) =>
+    switch (action) {
+      AppShortcutAction.newTab => strings.browserNewTab,
+      AppShortcutAction.closeTab => strings.browserCloseTab,
+      AppShortcutAction.reopenClosedTab => strings.browserReopenTab,
+      AppShortcutAction.focusUrl => strings.browserFocusUrl,
+      AppShortcutAction.newPanel => strings.browserNewPanel,
+      _ => null,
+    };
 
 class _ShortcutSection extends StatelessWidget {
   const new({required this.label});
@@ -126,7 +153,9 @@ class _ShortcutRow extends StatelessWidget {
         horizontal: layout.inputPadding,
         vertical: layout.tabSpacing,
       ),
-      child: stackKeys
+      child: keys.isEmpty
+          ? descriptionBlock
+          : stackKeys
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: layout.tabSpacing,

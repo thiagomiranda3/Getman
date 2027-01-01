@@ -69,6 +69,7 @@ class CommandPalette extends StatefulWidget {
   static Future<void> show(BuildContext context) async {
     final action = await showResponsiveDialog<VoidCallback>(
       context,
+      handleEscape: true,
       builder: (_) => CommandPalette(
         shell: context,
         tabsBloc: context.read<TabsBloc>(),

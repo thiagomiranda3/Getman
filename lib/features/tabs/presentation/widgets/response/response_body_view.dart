@@ -45,13 +45,16 @@ import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart'
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_failure_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_large_body_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_reading_position.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/response_media_panel.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
@@ -79,6 +82,13 @@ class _ResponseDocument {
   }
 }
 
+bool _showsMedia(HttpRequestTabEntity? tab) {
+  final response = tab?.response;
+  return response != null &&
+      response.mediaForDisplay(fallbackUrl: tab?.config.url).kind !=
+          ResponseMediaKind.textual;
+}
+
 /// BODY tab: thin dispatcher. Routes non-textual responses to
 /// [ResponseMediaPanel] and textual responses to [_TextualResponseBody].
 class ResponseBodyView extends StatelessWidget {
@@ -88,48 +98,78 @@ class ResponseBodyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       buildWhen: (prev, next) {
         final before = prev.tabs.byId(tabId);
         final after = next.tabs.byId(tabId);
-        final p = before?.response;
-        final n = after?.response;
-        if (p?.statusCode == 0 || n?.statusCode == 0) {
-          return !identical(p, n) ||
-              before?.networkFailure != after?.networkFailure ||
-              before?.viewedHistoryEntryId != after?.viewedHistoryEntryId;
-        }
-        if (identical(p, n)) return false;
-        // The media type and received size can change with the headers
-        // alone. The textual viewer keeps its document for equal bodies.
-        // New media bytes can also share a length and a body placeholder.
-        return !identical(p?.headers, n?.headers) ||
-            !identical(p?.bodyBytes, n?.bodyBytes) ||
-            p?.textByteLength != n?.textByteLength ||
-            p?.body != n?.body ||
-            p?.media != n?.media ||
-            p?.bodyIssue != n?.bodyIssue;
+        // Even text-identical results have different reading positions.
+        // The sync listener below still shares work for unchanged text.
+        return prev.openings[tabId] != next.openings[tabId] ||
+            !identical(before?.response, after?.response) ||
+            before?.viewedHistoryEntryId != after?.viewedHistoryEntryId ||
+            (after?.response?.statusCode == 0 &&
+                before?.networkFailure != after?.networkFailure);
       },
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
         if (tab?.displayedFailure case final type?) {
-          return ResponseFailureView(tabId: tabId, type: type);
+          return _WithoutEditor(
+            controller: responseController,
+            child: ResponseFailureView(tabId: tabId, type: type),
+          );
         }
-        final resp = tab?.response;
-        if (resp != null &&
-            resp.mediaForDisplay(fallbackUrl: tab?.config.url).kind !=
-                ResponseMediaKind.textual) {
-          return ResponseMediaPanel(tabId: tabId);
+        if (_showsMedia(tab)) {
+          return _WithoutEditor(
+            controller: responseController,
+            child: ResponseMediaPanel(tabId: tabId),
+          );
         }
+        final target = responseActionTarget(state, tabId);
         return _TextualResponseBody(
-          key: ValueKey(tabId),
+          key: ValueKey((tabId, target.opening)),
+          reading: ResponseReadingPosition.of(target),
           tabId: tabId,
-          response: resp,
+          response: tab?.response,
           responseController: responseController,
         );
       },
     );
   }
+}
+
+/// The tab owns its editor controller even while showing a different viewer.
+/// Drop the old lines only after re_editor detaches its cursor listeners.
+class _WithoutEditor extends StatefulWidget {
+  new({required this.controller, required this.child})
+    : super(key: ObjectKey(controller));
+
+  final CodeLineEditingController controller;
+  final Widget child;
+
+  @override
+  State<_WithoutEditor> createState() => _WithoutEditorState();
+}
+
+class _WithoutEditorState extends State<_WithoutEditor> {
+  @override
+  void initState() {
+    super.initState();
+    final controller = widget.controller;
+    final pages = controller.codeLines;
+    if (pages.length == 1 && pages[0].length == 0 && !pages[0].chunkParent) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(controller.codeLines, pages)) return;
+      installReadOnlyDocument(
+        controller,
+        CodeLineEditingValue(codeLines: ''.codeLines),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// BODY tab: renders the response body for textual responses. Sub-threshold
@@ -141,11 +181,13 @@ class _TextualResponseBody extends StatefulWidget {
   const new({
     required this.tabId,
     required this.response,
+    required this.reading,
     required this.responseController,
     super.key,
   });
   final String tabId;
   final HttpResponseEntity? response;
+  final ResponseReadingPosition? reading;
   final CodeLineEditingController responseController;
 
   @override
@@ -177,10 +219,10 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 
   // Large-mode state: non-null when the current body exceeds the threshold.
   String? _largeBody;
-  // Full text for the virtualized viewer and toolbar. A highlighted result
-  // that changed lives only in the editor. Unchanged results reuse the source
-  // so Copy/Save retain CRLF even though the editor normalizes line endings.
-  String? _largeOutput;
+  // The virtualized viewer and a freshly restored tree can provide toolbar
+  // text without an editor. Unchanged large results reuse the source for
+  // exact CRLF. Changed highlighted results live only in the editor.
+  String? _viewerOutput;
   // Reparent the same virtualized list when search opens or closes. Use a
   // fresh key for a new body even if its truncated prefix is identical.
   late GlobalKey _previewKey;
@@ -191,8 +233,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 
   // C4: per-tab session word-wrap override. null = mode default (wrap ON for
   // normal responses, OFF for the opted-in large editor — today's forced
-  // behavior). Session-only: never persisted, survives re-sends while this
-  // tab's view state is alive.
+  // behavior). A mounted viewer keeps this choice on resend. On remount,
+  // only the original response may restore its reading position and wrap.
   bool? _wordWrapOverride;
 
   bool get _effectiveWordWrap => _wordWrapOverride ?? !_highlightingOptedIn;
@@ -208,12 +250,22 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   late IndexedCodeFindController _editorFindController;
   final _editorScroll = CodeScrollController();
   final FocusNode _treeFilterFocusNode = FocusNode();
+  ResponseTreePosition? _treePosition;
 
   @override
   void initState() {
     super.initState();
+    final saved = widget.reading?.body;
+    _treePosition = widget.reading?.tree;
+    if (_treePosition != null) {
+      _mode = _BodyMode.tree;
+    } else if (saved != null) {
+      _mode = saved.raw ? _BodyMode.raw : _BodyMode.pretty;
+      _wordWrapOverride = saved.wrap;
+    }
     _editorFindController = IndexedCodeFindController(
       widget.responseController,
+      resume: widget.reading?.find,
     );
   }
 
@@ -248,7 +300,73 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   }
 
   @override
+  void deactivate() {
+    // Read before the editor detaches its scroll positions. A replacement
+    // in flight may still have an older result in the controller.
+    final reading = widget.reading;
+    // The tree samples its visible rows in its own deactivate below ours.
+    reading?.tree = _mode == _BodyMode.tree ? _treePosition : null;
+    if (reading != null &&
+        _pendingCopyBody == null &&
+        _largeBody == null &&
+        _bodyNotice == null &&
+        _mode != _BodyMode.tree) {
+      double offset(ScrollController scroll) =>
+          scroll.hasClients ? scroll.offset : 0;
+      reading.body = (
+        raw: _mode == _BodyMode.raw,
+        wrap: _wordWrapOverride,
+        selection: widget.responseController.unfoldLineSelection,
+        top: offset(_editorScroll.verticalScroller),
+        left: offset(_editorScroll.horizontalScroller),
+      );
+    }
+    super.deactivate();
+  }
+
+  void _resumeReading(ResponseTextPosition saved, int syncId) {
+    final controller = widget.responseController;
+    final lines = controller.codeLines;
+    final selection = saved.selection;
+    bool valid(int index, int offset) =>
+        index >= 0 &&
+        index < lines.length &&
+        offset >= 0 &&
+        offset <= lines[index].length;
+    if (!valid(selection.baseIndex, selection.baseOffset) ||
+        !valid(selection.extentIndex, selection.extentOffset)) {
+      return;
+    }
+    controller.selection = selection;
+    // The first layout can still show the empty preparation placeholder.
+    // Wait for the real document's extents, and let new input win.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          syncId != _pendingSyncId ||
+          _mode == _BodyMode.tree ||
+          widget.reading?.body != saved ||
+          controller.selection != selection) {
+        return;
+      }
+      void restore(ScrollController axis, double offset) {
+        if (!axis.hasClients || !axis.position.hasContentDimensions) return;
+        final position = axis.position;
+        final target = offset.clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        if (position.pixels != target) axis.jumpTo(target);
+      }
+
+      restore(_editorScroll.verticalScroller, saved.top);
+      restore(_editorScroll.horizontalScroller, saved.left);
+    });
+  }
+
+  @override
   void dispose() {
+    // Snippet pages publish their final scroll offset during deactivation.
+    widget.reading?.find = _editorFindController.reading;
     _editorFindController.dispose();
     _editorScroll.verticalScroller.dispose();
     _editorScroll.horizontalScroller.dispose();
@@ -259,6 +377,11 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 
   Future<void> _syncBody(HttpResponseEntity? response) async {
     final syncId = ++_pendingSyncId;
+    final resumingTree = syncId == 1 && _mode == _BodyMode.tree;
+    final saved =
+        !resumingTree && syncId == 1 && identical(response, widget.response)
+        ? widget.reading?.body
+        : null;
     final rawBody = response?.body;
     final notice = _bodyNotice = omittedBodyNotice(_strings!, response);
     _pendingCopyBody = rawBody ?? '';
@@ -268,13 +391,13 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         rawBody.length > kLargeResponseViewerChars) {
       _document = null;
       // Even the first frame uses bounded text layout for a large response.
-      // Do not mutate the outgoing editor's controller during its teardown:
-      // re_editor schedules a cursor blink on controller notifications.
-      _editorFindController.showPreview(focus: false);
+      // Wait for the outgoing editor to detach its listeners before
+      // releasing its pages, including the previous read-only revision.
+      _editorFindController.showPreview(focus: false, resume: syncId == 1);
       setState(() {
         _previewKey = GlobalKey();
         _largeBody = rawBody;
-        _largeOutput = rawBody;
+        _viewerOutput = rawBody;
         _formatting = false;
         _shortPreview = responseTextPreview(rawBody);
         _largeMode = LargeBodyMode.plain;
@@ -306,17 +429,25 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         !isResponseBodyPlaceholder(rawBody);
     // Retire the previous preview and its selection before any await. The
     // retained editor may still hold an even older document.
-    _editorFindController.showPreview(focus: false);
+    _editorFindController.showPreview(focus: false, resume: syncId == 1);
     _largeBody = null;
-    _largeOutput = null;
+    _viewerOutput = null;
     _formatting = false;
     _shortPreview = null;
     _largeMode = LargeBodyMode.plain;
+    Future<void>? restoring;
     if (_mode == _BodyMode.tree && treeMaybe) {
+      _treeAvailable = true;
+      if (!resumingTree) _treePosition = ResponseTreePosition();
       // Refresh the visible tree independently of PRETTY's background work.
       // Small responses update on the first frame. Larger ones keep the
       // filter mounted while decoding and hide the obsolete rows.
-      unawaited(_decodeForTree(document));
+      final decode = _decodeForTree(document);
+      if (resumingTree && widget.responseController.isEmpty) {
+        restoring = decode;
+      } else {
+        unawaited(decode);
+      }
     } else if (_mode != _BodyMode.tree) {
       // Lazy until the user chooses TREE. Invalidate any previous decode
       // before the toggle can be pressed during formatting.
@@ -337,13 +468,24 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       setState(() {
         _previewKey = GlobalKey();
         _largeBody = rawBody;
-        _largeOutput = text;
+        _viewerOutput = text;
         _formatting = false;
         _largeMode = LargeBodyMode.formatted;
         _clearTreeState();
       });
       _pendingCopyBody = null;
       return;
+    }
+    if (restoring != null) {
+      // Only a successful restore can skip the hidden editor. An invalid
+      // tree needs PRETTY, and a mode change or resend owns its own sync.
+      await restoring;
+      if (!mounted || syncId != _pendingSyncId) return;
+      if (_mode == _BodyMode.tree) {
+        _viewerOutput = _treeCopyText(text);
+        _pendingCopyBody = null;
+        return;
+      }
     }
     await replaceCodeText(
       widget.responseController,
@@ -354,10 +496,29 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     );
     if (!mounted || syncId != _pendingSyncId) return;
     _pendingCopyBody = null;
-    _editorFindController.resumeEditor();
+    if (saved != null && widget.reading?.body == saved) {
+      _resumeReading(saved, syncId);
+    }
+    // A caller-supplied controller may already hold pages. Refresh those
+    // without reactivating its hidden query while the tree is visible.
+    if (!resumingTree || _mode != _BodyMode.tree) {
+      _editorFindController.resumeEditor();
+    }
     setState(() {
       if (!treeMaybe) _clearTreeState();
     });
+  }
+
+  // Match the line endings PRETTY would expose through re_editor, including
+  // when the formatter declined the source. Never re-encode a decoded tree.
+  String _treeCopyText(String text) {
+    final lf = text.contains('\r')
+        ? text.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
+        : text;
+    final separator = widget.responseController.options.lineBreak;
+    return separator == TextLineBreak.lf
+        ? lf
+        : lf.replaceAll('\n', separator.value);
   }
 
   /// Cheap shape probe — a JSON object/array body starts with `{`/`[`. Used to
@@ -417,6 +578,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         .byId(widget.tabId)
         ?.response;
     if (mode == _BodyMode.tree) {
+      _treePosition = ResponseTreePosition();
       // Lazy: decode only now, and only if not already decoded/in-flight.
       if (_decoded == null && !_treeDecoding) {
         unawaited(_decodeForTree(_document));
@@ -458,10 +620,10 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _formatting = false;
       if (useEditor) {
         _largeMode = LargeBodyMode.highlighted;
-        _largeOutput = changed ? null : body;
+        _viewerOutput = changed ? null : body;
       } else {
         _largeMode = changed ? LargeBodyMode.formatted : LargeBodyMode.original;
-        _largeOutput = changed ? prettified : body;
+        _viewerOutput = changed ? prettified : body;
       }
       _shortPreview = null;
     });
@@ -489,6 +651,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     final latest = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
     final body = latest?.response?.body;
     if (latest?.response?.statusCode == 0 ||
+        _showsMedia(latest) ||
         (identical(body, _largeBody ?? _document?.source) &&
             _bodyNotice == omittedBodyNotice(_strings!, latest?.response))) {
       return;
@@ -551,8 +714,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     if (!mounted || _bodyNotice != null) return '';
     final pending = _pendingCopyBody;
     if (pending != null) return pending;
-    final large = _largeOutput;
-    if (large != null) return large;
+    final displayed = _viewerOutput;
+    if (displayed != null) return displayed;
     // The editor normalizes line endings for layout. RAW export must retain
     // even mixed CR, CRLF and LF separators and a final line break.
     final raw = _document?.source;
@@ -606,6 +769,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
                             (_pendingCopyBody != null &&
                                 !identical(_pendingCopyBody, _treeSource)),
                         filterFocusNode: _treeFilterFocusNode,
+                        reading: _treePosition,
                       )
                     : const Center(child: CircularProgressIndicator()))
               : _buildEditorMode(),
@@ -638,6 +802,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
           child: JsonCodeEditor(
             controller: widget.responseController,
             readOnly: true,
+            autofocus: widget.reading?.body == null,
             readOnlyLabel: context.l10n.body,
             scrollController: _editorScroll,
             wordWrap: _effectiveWordWrap,
@@ -651,7 +816,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 
   Widget _buildLargeMode(HttpResponseEntity response) {
     final syncId = _pendingSyncId;
-    final body = _largeOutput ?? _largeBody!;
+    final body = _viewerOutput ?? _largeBody!;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -681,11 +846,14 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         Expanded(
           child: _highlightingOptedIn
               ? _buildEditorMode()
-              : _withPreviewFind(
-                  body,
-                  LargeResponseTextView(
-                    key: _previewKey,
-                    text: _shortPreview ?? body,
+              : _WithoutEditor(
+                  controller: widget.responseController,
+                  child: _withPreviewFind(
+                    body,
+                    LargeResponseTextView(
+                      key: _previewKey,
+                      text: _shortPreview ?? body,
+                    ),
                   ),
                 ),
         ),

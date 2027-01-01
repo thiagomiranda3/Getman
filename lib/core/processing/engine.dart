@@ -18,7 +18,12 @@ enum DocumentTask {
   decodeBytes(9),
   treeFilter(10),
   validate(11),
-  variableTokens(12);
+  variableTokens(12),
+
+  // Display only. A working formatter can decline a document without
+  // making the caller reparse it. Empty means retain the source. Null
+  // still means the worker was unavailable. The toolbox uses pretty.
+  previewJson(13);
 
   new(this.code);
   final int code;

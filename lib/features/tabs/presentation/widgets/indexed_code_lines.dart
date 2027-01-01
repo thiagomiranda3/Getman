@@ -96,8 +96,14 @@ class _IndexedDocument extends CodeLines {
 
 // Each editor edit publishes new CodeLines. Keep one snapshot per live
 // controller so listeners share the result without pinning undo revisions.
-final _snapshots =
-    Expando<({CodeLines lines, TextLineBreak separator, String text})>();
+typedef _PageOffsets = Map<List<CodeLine>, ({int start, int end})>;
+typedef _Snapshot = ({
+  CodeLines lines,
+  TextLineBreak separator,
+  String text,
+  _PageOffsets? offsets,
+});
+final _snapshots = Expando<_Snapshot>();
 
 String currentDocumentText(CodeLineEditingController controller) {
   final lines = controller.codeLines;
@@ -108,28 +114,78 @@ String currentDocumentText(CodeLineEditingController controller) {
       cached.separator == separator) {
     return cached.text;
   }
-  // Pasting a document can create ordinary (non-indexed) segments. Share
-  // that join too: diagnostics, completion and find read the same revision.
-  final text =
-      lines is _IndexedDocument || !lines.segments.any((s) => s is _Page)
+  final offsets = lines is _IndexedDocument || lines.segments.length < 2
+      ? null
+      : _PageOffsets.identity();
+  final text = offsets == null
       ? controller.text
-      : _joinPages(lines, separator);
-  _snapshots[controller] = (lines: lines, separator: separator, text: text);
+      : _joinPages(
+          lines,
+          separator,
+          offsets,
+          cached?.separator == separator ? cached : null,
+        );
+  _snapshots[controller] = (
+    lines: lines,
+    separator: separator,
+    text: text,
+    offsets: offsets,
+  );
   return text;
 }
 
 // Adjacent original pages form a single slice. Preserve a separator between
 // runs, including when the last line is empty or an edit removed a whole page.
-String _joinPages(CodeLines lines, TextLineBreak separator) {
+String _joinPages(
+  CodeLines lines,
+  TextLineBreak separator,
+  _PageOffsets offsets,
+  _Snapshot? previous,
+) {
   final parts = <String>[];
+  var offset = 0;
+  void append(String part) {
+    parts.add(part);
+    offset += part.length + separator.value.length;
+  }
+
   final pages = lines.segments;
   for (var i = 0; i < pages.length; i++) {
     final page = pages[i].codeLines;
     if (page.isEmpty) continue;
     if (page is! _Lines) {
-      parts.add(
-        page.map((line) => line.asString(0, separator)).join(separator.value),
-      );
+      // Paste creates ordinary pages. re_editor replaces their wrappers
+      // on each edit but shares the untouched lists through copy-on-write.
+      // Reuse slices of the last snapshot, never strings per undo revision.
+      final range = previous?.offsets?[page];
+      if (previous == null || range == null) {
+        final part = page
+            .map(
+              (line) =>
+                  line.chunkParent ? line.asString(0, separator) : line.text,
+            )
+            .join(separator.value);
+        offsets[page] = (start: offset, end: offset + part.length);
+        append(part);
+        continue;
+      }
+      final start = range.start;
+      var end = range.end;
+      final shift = offset - start;
+      offsets[page] = (start: offset, end: end + shift);
+      // Copy a contiguous run once, even if an earlier edit shifted it.
+      while (i + 1 < pages.length) {
+        final next = pages[i + 1].codeLines;
+        final following = previous.offsets?[next];
+        if (following == null ||
+            following.start != end + separator.value.length) {
+          break;
+        }
+        end = following.end;
+        offsets[next] = (start: following.start + shift, end: end + shift);
+        i++;
+      }
+      append(previous.text.substring(start, end));
       continue;
     }
     var end = page.firstIndex + page.length;
@@ -143,7 +199,7 @@ String _joinPages(CodeLines lines, TextLineBreak separator) {
       end += next.length;
       i++;
     }
-    parts.add(page.asText(separator, end));
+    append(page.asText(separator, end));
   }
   return parts.join(separator.value);
 }
@@ -249,4 +305,24 @@ class _Lines extends ListBase<CodeLine> {
   @override
   void operator []=(int index, CodeLine value) =>
       throw UnsupportedError('Immutable document page');
+}
+
+/// A response replacement must release its previous pages, including any
+/// flattened text retained for Find. Request editors keep their undo history.
+void installReadOnlyDocument(
+  CodeLineEditingController controller,
+  CodeLineEditingValue value,
+) {
+  _snapshots[controller] = null;
+  controller
+    ..value = value
+    ..clearHistory();
+
+  // re_editor 0.10.0 keeps preValue separately from Undo. Listeners need
+  // the old revision during notification. Reapply the live value afterwards
+  // to retire that reference without another notification or a text copy.
+  final current = controller.value;
+  if (!identical(controller.preValue?.codeLines, current.codeLines)) {
+    controller.value = current;
+  }
 }

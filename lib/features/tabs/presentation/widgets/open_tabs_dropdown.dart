@@ -12,6 +12,8 @@
 // _removeMenu() before assigning a new _menuEntry, or the orphaned barrier
 // soft-locks input (see panel_selector.dart's D2 note).
 
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -83,17 +85,24 @@ class _OpenTabsDropdownState extends State<OpenTabsDropdown> {
     final collectionsBloc = context.read<CollectionsBloc>();
     final dirtyChecker = context.read<TabDirtyChecker>();
 
-    _menuEntry = OverlayEntry(
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
       builder: (_) => _OpenTabsMenu(
         anchor: anchor,
         tabsBloc: tabsBloc,
         collectionsBloc: collectionsBloc,
         dirtyChecker: dirtyChecker,
         appTheme: Theme.of(context),
-        onDismiss: _removeMenu,
+        onDismiss: () {
+          // Escape, a tap and Enter can all arrive before removal paints.
+          if (!identical(_menuEntry, entry)) return false;
+          _removeMenu();
+          return true;
+        },
       ),
     );
-    overlay.insert(_menuEntry!);
+    _menuEntry = entry;
+    overlay.insert(entry);
   }
 
   @override
@@ -133,7 +142,7 @@ class _OpenTabsMenu extends StatelessWidget {
   final CollectionsBloc collectionsBloc;
   final TabDirtyChecker dirtyChecker;
   final ThemeData appTheme;
-  final VoidCallback onDismiss;
+  final bool Function() onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -169,27 +178,118 @@ class _OpenTabsMenu extends StatelessWidget {
 /// The card: search field on top, panel-grouped tab rows below.
 class _OpenTabsMenuCard extends StatefulWidget {
   const new({required this.onDismiss});
-  final VoidCallback onDismiss;
+  final bool Function() onDismiss;
 
   @override
   State<_OpenTabsMenuCard> createState() => _OpenTabsMenuCardState();
 }
 
 class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final GlobalKey _firstTitle = GlobalKey();
+  final _search = TextEditingController();
+  late final _focus = FocusNode(onKeyEvent: _onKey);
+  late ({TabsState tabs, String query, String? first}) _shown;
   String _query = '';
 
-  void _activate(String tabId) {
-    context.read<TabsBloc>().add(ActivateTab(tabId));
-    widget.onDismiss();
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _focus.dispose();
+    _search.dispose();
+    super.dispose();
   }
 
-  void _submit(String query) {
-    final groups = filterOpenTabGroups(
-      context.read<TabsBloc>().state.panels,
-      query,
-      untitled: context.l10n.newRequest,
-    );
-    if (groups.isNotEmpty) _activate(groups.first.tabs.first.tabId);
+  void _tap(String tabId, Object? opening) {
+    // The old rows can still receive pointer-up before a refilter paints.
+    if (_shown.query == _query) _activate(tabId, opening);
+  }
+
+  void _activate(String tabId, Object? opening) {
+    if (!mounted) return;
+    final bloc = context.read<TabsBloc>();
+    final current = bloc.state;
+    if (!identical(current.openings[tabId], opening) ||
+        current.findTab(tabId) == null) {
+      return;
+    }
+    if (widget.onDismiss()) bloc.add(ActivateTab(tabId, opening: opening));
+  }
+
+  void _toStart() {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (position.pixels != position.minScrollExtent ||
+        position.isScrollingNotifier.value) {
+      position.jumpTo(position.minScrollExtent);
+    }
+  }
+
+  void _onChanged(String text) {
+    final query = text.trim().toLowerCase();
+    if (query == _query) return;
+    _toStart();
+    setState(() => _query = query);
+  }
+
+  // Panel headers and tab rows have different heights, especially at zoom.
+  // Check the title itself. A row can be cached with only its padding visible.
+  bool _ensureFirstVisible() {
+    final title = _firstTitle.currentContext?.findRenderObject();
+    if (title is RenderBox && title.hasSize) {
+      final viewport = RenderAbstractViewport.of(title);
+      final top = title.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      if (top + title.size.height > 0) {
+        if (top < _scroll.position.viewportDimension) return true;
+        // A very short viewport may only fit the panel heading.
+        _scroll.position.ensureVisible(title);
+        return false;
+      }
+    }
+    _toStart();
+    return false;
+  }
+
+  String? _firstMatch(TabsState tabs) => filterOpenTabGroups(
+    tabs.panels,
+    _query,
+    untitled: context.l10n.newRequest,
+  ).firstOrNull?.tabs.first.tabId;
+
+  void _submit(String value) {
+    if (!mounted || value != _search.text) return;
+    // Enter can follow typing before the next frame. Resolve the new query
+    // on the displayed snapshot, then reject a different live match.
+    final fresh = _shown.query != _query;
+    final id = fresh ? _firstMatch(_shown.tabs) : _shown.first;
+    if (id == null) return;
+    final current = context.read<TabsBloc>().state;
+    if (!identical(_shown.tabs.panels, current.panels) &&
+        _firstMatch(current) != id) {
+      return;
+    }
+    if (!fresh && !_ensureFirstVisible()) return;
+    _activate(id, _shown.tabs.openings[id]);
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isAltPressed ||
+        keys.isControlPressed ||
+        keys.isMetaPressed ||
+        keys.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (!_search.value.composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    if (event is KeyDownEvent) _submit(_search.text);
+    return KeyEventResult.handled;
   }
 
   @override
@@ -212,7 +312,9 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                 child: TextField(
                   key: const ValueKey('open_tabs_search_field'),
                   selectAllOnFocus: false,
-                  onChanged: (value) => setState(() => _query = value),
+                  focusNode: _focus,
+                  controller: _search,
+                  onChanged: _onChanged,
                   textInputAction: TextInputAction.search,
                   // With no matches leave the field focused for corrections.
                   onEditingComplete: () {},
@@ -259,6 +361,7 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
               child: BlocBuilder<TabsBloc, TabsState>(
                 buildWhen: (p, n) =>
                     p.panels != n.panels ||
+                    !identical(p.openings, n.openings) ||
                     p.activePanelId != n.activePanelId ||
                     p.activeIndex != n.activeIndex,
                 builder: (context, state) {
@@ -267,6 +370,8 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                     _query,
                     untitled: context.l10n.newRequest,
                   );
+                  final first = groups.firstOrNull?.tabs.first;
+                  _shown = (tabs: state, query: _query, first: first?.tabId);
                   if (groups.isEmpty) {
                     return Padding(
                       padding: EdgeInsets.all(layout.inputPadding),
@@ -283,6 +388,7 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                     );
                   }
                   return ListView(
+                    controller: _scroll,
                     shrinkWrap: true,
                     padding: EdgeInsets.symmetric(
                       vertical: layout.tabSpacing / 2,
@@ -298,7 +404,9 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
                           _OpenTabRow(
                             key: ValueKey('open_tabs_row_${tab.tabId}'),
                             tab: tab,
-                            onTap: () => _activate(tab.tabId),
+                            opening: state.openings[tab.tabId],
+                            marker: identical(first, tab) ? _firstTitle : null,
+                            onTap: _tap,
                           ),
                       ],
                     ],
@@ -361,9 +469,17 @@ class _GroupHeader extends StatelessWidget {
 /// mirrors request_tab_chip.dart: TabDirtyChecker against
 /// CollectionsState.configById via a narrow BlocSelector.
 class _OpenTabRow extends StatelessWidget {
-  const new({required this.tab, required this.onTap, super.key});
+  const new({
+    required this.tab,
+    required this.opening,
+    required this.marker,
+    required this.onTap,
+    super.key,
+  });
+  final Object? opening;
+  final Key? marker;
   final HttpRequestTabEntity tab;
-  final VoidCallback onTap;
+  final void Function(String, Object?) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -371,7 +487,8 @@ class _OpenTabRow extends StatelessWidget {
     final layout = context.appLayout;
     final dirtyChecker = context.read<TabDirtyChecker>();
     return InkWell(
-      onTap: onTap,
+      key: ObjectKey(opening),
+      onTap: () => onTap(tab.tabId, opening),
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: layout.inputPadding,
@@ -384,6 +501,7 @@ class _OpenTabRow extends StatelessWidget {
             Expanded(
               child: Text(
                 tab.titleWithFallback(context.l10n.newRequest),
+                key: marker,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

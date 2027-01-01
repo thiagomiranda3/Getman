@@ -10,6 +10,7 @@ import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/backup_codec.dart';
 import 'package:getman/core/storage/box_size_stub.dart'
     if (dart.library.io) 'package:getman/core/storage/box_size_io.dart';
+import 'package:getman/core/storage/collection_transfer.dart';
 import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
@@ -227,6 +228,10 @@ class StorageBackend {
     _ => journal.revisions(args! as String),
   };
 
+  Future<void> _saveCollections(Object? args) => args is CollectionRootDelta
+      ? collections.saveCollections(args.changed, retainedIds: args.retained)
+      : collections.saveCollections(args! as List<CollectionNodeEntity>);
+
   Future<Object?> invoke(StorageOperation operation, Object? args) async {
     await _prepare(operation);
     switch (operation) {
@@ -260,6 +265,8 @@ class StorageBackend {
         );
         return null;
       case StorageOperation.backupApply:
+        // Restore writes the box directly, possibly only partway.
+        collections.invalidateSnapshot();
         return await BackupCodec.read(args! as Uint8List, apply: true);
       case StorageOperation.revisions:
         return await _readRevisions(args);
@@ -308,7 +315,7 @@ class StorageBackend {
       case StorageOperation.collectionsGet:
         return CollectionsTreeHelper.sort(await collections.getCollections());
       case StorageOperation.collectionsSave:
-        await collections.saveCollections(args! as List<CollectionNodeEntity>);
+        await _saveCollections(args);
         return null;
       case StorageOperation.historyAdd:
         await history.addToHistory(

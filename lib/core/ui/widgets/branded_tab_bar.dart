@@ -1,9 +1,13 @@
 // Shared section navigation in the editors, sidebar and settings.
 import 'dart:math' as math;
+import 'dart:ui' show clampDouble;
 
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, ScrollDirection;
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/horizontal_wheel_scroll.dart';
 
 /// Shared navigation with theme-defined selection and stable tab IDs.
 ///
@@ -102,29 +106,45 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
           .scale(style.fontSize ?? layout.fontSizeNormal),
       minTarget: context.touchTargetMin,
     );
-    Widget buildBar(EdgeInsetsGeometry? insets) => TabBar(
-      controller: controller,
-      dividerColor: Colors.transparent,
-      isScrollable: isScrollable,
-      tabAlignment: tabAlignment ?? (isScrollable ? TabAlignment.start : null),
-      padding: padding,
-      labelPadding: insets,
-      indicator: indicator,
-      labelColor: defaults?.labelColor ?? theme.colorScheme.onPrimary,
-      unselectedLabelColor:
-          defaults?.unselectedLabelColor ?? theme.colorScheme.onSurface,
-      labelStyle: style,
-      tabs: [
-        for (final (index, label) in labels.indexed)
-          Tab(
-            height: tabHeight,
-            key: tabKeyPrefix == null
-                ? null
-                : ValueKey('${tabKeyPrefix}_tab_${tabIds?[index] ?? label}'),
-            text: label,
-          ),
-      ],
+    Tab label(int index) => Tab(
+      height: tabHeight,
+      key: tabKeyPrefix == null
+          ? null
+          : ValueKey('${tabKeyPrefix}_tab_${tabIds?[index] ?? labels[index]}'),
+      text: labels[index],
     );
+
+    Widget buildBar(EdgeInsetsGeometry? insets) {
+      Widget buildTabs([_SectionScrollState? strip]) => TabBar(
+        controller: controller,
+        scrollController: strip?.scroll,
+        onTap: strip?.onTap,
+        onFocusChange: strip?.onFocus,
+        dividerColor: Colors.transparent,
+        isScrollable: isScrollable,
+        tabAlignment:
+            tabAlignment ?? (isScrollable ? TabAlignment.start : null),
+        padding: padding,
+        labelPadding: insets,
+        indicator: indicator,
+        labelColor: defaults?.labelColor ?? theme.colorScheme.onPrimary,
+        unselectedLabelColor:
+            defaults?.unselectedLabelColor ?? theme.colorScheme.onSurface,
+        labelStyle: style,
+        tabs: [
+          for (var i = 0; i < labels.length; i++)
+            if (strip == null) label(i) else strip.label(i, label(i)),
+        ],
+      );
+      return isScrollable
+          ? _SectionScroll(
+              tabs: controller ?? DefaultTabController.of(context),
+              gap: (insets?.horizontal ?? 0) / 2,
+              builder: buildTabs,
+            )
+          : buildTabs();
+    }
+
     // Spend the available width on labels before scrolling. Measure outside
     // the layout callback so dragging a splitter only recomputes the insets.
     final adapt = isScrollable && labelPadding == null && labels.isNotEmpty;
@@ -189,5 +209,146 @@ class BrandedTabBar extends StatelessWidget implements PreferredSizeWidget {
     }
     painter.dispose();
     return total;
+  }
+}
+
+// Use TabBar's own scroll position and leave swipes and the normal selection
+// animation to Flutter. A divider changes the viewport without rebuilding the
+// labels, so read the actual laid-out tab only when the metrics change.
+class _SectionScroll extends StatefulWidget {
+  const new({required this.tabs, required this.gap, required this.builder});
+
+  final TabController tabs;
+  final double gap;
+  final Widget Function(_SectionScrollState) builder;
+
+  @override
+  State<_SectionScroll> createState() => _SectionScrollState();
+}
+
+class _SectionScrollState extends State<_SectionScroll> {
+  final scroll = TabBarScrollController();
+  final _anchors = <GlobalKey>[];
+  int? _focused;
+  late int _selected;
+  bool _manual = false;
+  bool _reduced = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.tabs.index;
+    widget.tabs.addListener(_onSelection);
+  }
+
+  @override
+  void didUpdateWidget(_SectionScroll oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabs == widget.tabs) return;
+    oldWidget.tabs.removeListener(_onSelection);
+    _selected = widget.tabs.index;
+    _manual = false;
+    widget.tabs.addListener(_onSelection);
+  }
+
+  @override
+  void dispose() {
+    widget.tabs.removeListener(_onSelection);
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Widget label(int index, Tab tab) {
+    if (_anchors.length <= index) _anchors.add(GlobalKey());
+    return PreferredSize(
+      key: _anchors[index],
+      preferredSize: tab.preferredSize,
+      child: tab,
+    );
+  }
+
+  void _onSelection() {
+    if (widget.tabs.index == _selected) return;
+    _selected = widget.tabs.index;
+    _manual = false;
+    if (!_reduced || !widget.tabs.indexIsChanging) return;
+    // TabBar starts its scroll from a listener on this same controller.
+    final tabs = widget.tabs;
+    final index = _selected;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _manual || widget.tabs != tabs || index != _selected) {
+        return;
+      }
+      _reveal(index, stopAnimation: true);
+    });
+  }
+
+  void onTap(int index) {
+    _manual = false;
+    if (!widget.tabs.indexIsChanging) _reveal(index);
+  }
+
+  void onFocus(bool gained, int index) {
+    if (gained) {
+      _focused = index;
+      _manual = false;
+      _reveal(index);
+    } else if (_focused == index) {
+      _focused = null;
+    }
+  }
+
+  void _reveal(int index, {bool stopAnimation = false}) {
+    if (!scroll.hasClients || index >= _anchors.length) return;
+    final position = scroll.position;
+    if (!position.hasContentDimensions || position.maxScrollExtent <= 0) return;
+    final box = _anchors[index].currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    final viewport = RenderAbstractViewport.of(box);
+    final start = viewport.getOffsetToReveal(box, 0).offset;
+    // Keep the label's gutter when it fits. A label wider than the
+    // viewport starts at the reading edge and can still be panned.
+    final free = math.max<double>(
+      0,
+      position.viewportDimension - box.size.width,
+    );
+    final gap = math.min(widget.gap, free / 2);
+    final leading = start - gap;
+    final trailing = leading - (free - 2 * gap);
+    final target = clampDouble(
+      clampDouble(position.pixels, trailing, leading),
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (position.pixels != target ||
+        stopAnimation && position.isScrollingNotifier.value) {
+      position.jumpTo(target);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (event) {
+        if (event.direction != ScrollDirection.idle) _manual = true;
+        return false;
+      },
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (event) {
+          if (event.metrics.maxScrollExtent <= 0) _manual = false;
+          if (!_manual &&
+              !widget.tabs.indexIsChanging &&
+              widget.tabs.offset == 0) {
+            _reveal(_focused ?? _selected);
+          }
+          return false;
+        },
+        child: HorizontalWheelScroll(
+          controller: scroll,
+          child: widget.builder(this),
+        ),
+      ),
+    );
   }
 }

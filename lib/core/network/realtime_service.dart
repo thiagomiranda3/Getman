@@ -23,6 +23,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:getman/core/network/dio_adapter_config.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/network/realtime_frame.dart';
@@ -52,8 +53,13 @@ String _truncateFrameText(String text) {
   // Don't split a surrogate pair at the cut point (0xD800–0xDBFF is a high
   // surrogate — its low half would render as U+FFFD).
   if ((text.codeUnitAt(end - 1) & 0xFC00) == 0xD800) end -= 1;
-  return '${text.substring(0, end)}… '
-      '[+${formatBytes(text.length - end)} truncated]';
+  // A JS substring can retain the entire frame behind its short preview.
+  // Join the prefix separately so an ASCII payload can still use one-byte
+  // storage even with the ellipsis on an unread message.
+  final prefix = kIsWeb
+      ? [text[0], text.substring(1, end)].join()
+      : text.substring(0, end);
+  return '$prefix… [+${formatBytes(text.length - end)} truncated]';
 }
 
 /// A live realtime connection (WebSocket or SSE). [frames] is the session log

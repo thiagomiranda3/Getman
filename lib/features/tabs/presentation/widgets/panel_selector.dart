@@ -13,21 +13,24 @@
 // String, so a collection-node drag can't be mistakenly accepted here (D4).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_focus_outline.dart';
 import 'package:getman/core/ui/widgets/escape_drag_region.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
+import 'package:getman/features/tabs/presentation/widgets/panel_rename_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_menu_anchor.dart';
+import 'package:getman/features/tabs/presentation/widgets/workspace_reorderable_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// The tab-strip dropdown that switches between virtual-desktop panels. Shows
@@ -51,7 +54,7 @@ class _PanelSelectorState extends State<PanelSelector> {
   // A monotonic timer keeps the first tap immediate and invalidates the
   // second one even when no frames have painted while the menu was open.
   Timer? _renameWindow;
-  String? _lastPanelId;
+  PanelActionOrigin? _lastPanel;
 
   /// The button's global-coordinate rect, captured when the menu opens. Once
   /// the menu is open its full-screen dismiss barrier physically covers the
@@ -73,16 +76,17 @@ class _PanelSelectorState extends State<PanelSelector> {
   /// overlay barrier has been laid out yet to intercept the second one) — the
   /// common case, where the menu's barrier already covers the button, is
   /// handled by [_handleBarrierTapUp] instead.
-  void _handleTap(BuildContext context, PanelEntity active) {
-    if (_lastPanelId == active.id) {
+  void _handleTap(BuildContext context, PanelActionOrigin active) {
+    final tabs = context.read<TabsBloc>();
+    if (_lastPanel == active) {
       _removeMenu();
-      _renameActivePanel(context, active);
+      unawaited(promptPanelRename(context, tabs, active));
       return;
     }
     _toggleMenu(context);
     if (_menuEntry == null) return;
-    _lastPanelId = active.id;
-    _renameWindow = Timer(kDoubleTapTimeout, () => _lastPanelId = null);
+    _lastPanel = active;
+    _renameWindow = Timer(kDoubleTapTimeout, () => _lastPanel = null);
   }
 
   /// The menu's full-screen dismiss barrier receives every tap once the menu
@@ -90,23 +94,24 @@ class _PanelSelectorState extends State<PanelSelector> {
   /// which the barrier now physically covers. Reinterpret it as a double-tap
   /// (dismiss + rename) when it lands inside [_buttonRect] within
   /// [kDoubleTapTimeout] of the tap that opened the menu; otherwise this is a
-  /// plain dismiss. Either way [_lastPanelId] is cleared so a later single tap
+  /// plain dismiss. Either way [_lastPanel] is cleared so a later single tap
   /// on the button is never mistaken for the second half of this gesture (a
   /// fast triple-tap must not open rename).
   void _handleBarrierTapUp(Offset globalPosition) {
     if (!mounted) return;
-    final active = context.read<TabsBloc>().state.activePanel;
+    final tabs = context.read<TabsBloc>();
+    final original = _lastPanel;
     final rename =
-        active != null &&
-        active.id == _lastPanelId &&
+        original != null &&
+        tabs.state.activePanelId == original.id &&
         (_buttonRect?.contains(globalPosition) ?? false);
     _removeMenu();
-    if (rename) _renameActivePanel(context, active);
+    if (rename) unawaited(promptPanelRename(context, tabs, original));
   }
 
   void _removeMenu() {
     _renameWindow?.cancel();
-    _lastPanelId = null;
+    _lastPanel = null;
     _menuEntry?.remove();
     _menuEntry?.dispose();
     _menuEntry = null;
@@ -121,7 +126,9 @@ class _PanelSelectorState extends State<PanelSelector> {
     _openMenu(context);
   }
 
-  void _openMenu(BuildContext context, {String? droppedTabId}) {
+  void _openMenu(BuildContext context, {TabDragData? droppedTab}) {
+    final tabsBloc = context.read<TabsBloc>();
+    if (droppedTab?.matches(tabsBloc.state) == false) return;
     // Guard against an already-open menu: overwriting `_menuEntry` without
     // removing the old one would orphan its opaque barrier — a permanent
     // input soft-lock (D2).
@@ -145,48 +152,47 @@ class _PanelSelectorState extends State<PanelSelector> {
 
     // The button's BuildContext owns the TabsBloc; expose it to the overlay,
     // which lives under the root Navigator (outside this subtree).
-    final tabsBloc = context.read<TabsBloc>();
+    late final OverlayEntry entry;
+    bool dismiss() {
+      // The previous menu can still receive pointer-up before repaint.
+      if (!mounted || !identical(_menuEntry, entry)) return false;
+      _removeMenu();
+      return true;
+    }
 
-    _menuEntry = OverlayEntry(
+    entry = OverlayEntry(
       builder: (_) => _PanelMenu(
         anchor: anchor,
         tabsBloc: tabsBloc,
         appTheme: Theme.of(context),
-        onDismiss: _removeMenu,
-        onBarrierTapUp: _handleBarrierTapUp,
-        droppedTabId: droppedTabId,
+        onDismiss: dismiss,
+        onBarrierTapUp: (point) {
+          if (identical(_menuEntry, entry)) _handleBarrierTapUp(point);
+        },
+        droppedTab: droppedTab,
       ),
     );
-    overlay.insert(_menuEntry!);
-  }
-
-  void _renameActivePanel(BuildContext context, PanelEntity panel) {
-    final bloc = context.read<TabsBloc>();
-    unawaited(
-      NamePromptDialog.show(
-        context,
-        title: context.l10n.renamePanel,
-        initialText: panel.name,
-        allowEmpty: true,
-        onConfirm: (value) => bloc.add(RenamePanel(panel.id, value)),
-      ),
-    );
+    _menuEntry = entry;
+    overlay.insert(entry);
   }
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<TabsBloc, TabsState>(
       buildWhen: (p, n) =>
-          p.panels != n.panels || p.activePanelId != n.activePanelId,
+          !identical(p.workspaceOpening, n.workspaceOpening) ||
+          p.panels != n.panels ||
+          p.activePanelId != n.activePanelId,
       builder: (context, state) {
         final active = state.activePanel;
         if (active == null) return const SizedBox.shrink();
+        final origin = state.panelOrigin(active);
         return _SelectorButton(
           activeName: active.name,
-          onTap: () => _handleTap(context, active),
+          onTap: () => _handleTap(context, origin),
           // When a tab is dropped onto the selector, open the panel menu in
           // "move" mode so the user can pick a target panel.
-          onTabDropped: (tabId) => _openMenu(context, droppedTabId: tabId),
+          onTabDropped: (drop) => _openMenu(context, droppedTab: drop),
         );
       },
     );
@@ -206,7 +212,7 @@ class _SelectorButton extends StatelessWidget {
 
   final String activeName;
   final VoidCallback onTap;
-  final ValueChanged<String> onTabDropped;
+  final ValueChanged<TabDragData> onTabDropped;
 
   @override
   Widget build(BuildContext context) {
@@ -217,66 +223,71 @@ class _SelectorButton extends StatelessWidget {
     // Typed to TabDragData (not a bare String) so a collection-node drag
     // (NodeDragData) neither highlights this target nor gets accepted (D4).
     return DragTarget<TabDragData>(
-      onAcceptWithDetails: (details) => onTabDropped(details.data.tabId),
+      onWillAcceptWithDetails: (details) =>
+          details.data.matches(context.read<TabsBloc>().state),
+      onAcceptWithDetails: (details) => onTabDropped(details.data),
       builder: (context, candidate, rejected) {
         final hovering = candidate.isNotEmpty;
         return InkWell(
           key: const ValueKey('panel_selector_button'),
           borderRadius: BorderRadius.circular(context.appShape.buttonRadius),
           onTap: onTap,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? layout.tabSpacing : layout.inputPadding,
-              vertical: layout.inputPaddingVertical / 2,
-            ),
-            decoration: BoxDecoration(
-              color: hovering ? theme.colorScheme.primary : null,
-              border: Border.all(
-                color: theme.dividerColor,
-                width: layout.borderThin,
+          child: AppFocusOutline(
+            color: hovering ? theme.colorScheme.onPrimary : null,
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? layout.tabSpacing : layout.inputPadding,
+                vertical: layout.inputPaddingVertical / 2,
               ),
-              borderRadius: BorderRadius.circular(
-                context.appShape.buttonRadius,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.dashboard_customize_outlined,
-                  size: layout.iconSize,
-                  color: hovering
-                      ? theme.colorScheme.onPrimary
-                      : theme.colorScheme.onSurface,
+              decoration: BoxDecoration(
+                color: hovering ? theme.colorScheme.primary : null,
+                border: Border.all(
+                  color: theme.dividerColor,
+                  width: layout.borderThin,
                 ),
-                // The compact TabChip already shows the panel name.
-                if (!context.useTabSwitcher) ...[
-                  SizedBox(width: layout.tabSpacing),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: layout.panelLabelWidth(narrow: compact),
-                    ),
-                    child: Text(
-                      activeName,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: layout.fontSizeSmall,
-                        fontWeight: context.appTypography.titleWeight,
-                        color: hovering
-                            ? theme.colorScheme.onPrimary
-                            : theme.colorScheme.onSurface,
+                borderRadius: BorderRadius.circular(
+                  context.appShape.buttonRadius,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.dashboard_customize_outlined,
+                    size: layout.iconSize,
+                    color: hovering
+                        ? theme.colorScheme.onPrimary
+                        : theme.colorScheme.onSurface,
+                  ),
+                  // The compact TabChip already shows the panel name.
+                  if (!context.useTabSwitcher) ...[
+                    SizedBox(width: layout.tabSpacing),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: layout.panelLabelWidth(narrow: compact),
+                      ),
+                      child: Text(
+                        activeName,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: layout.fontSizeSmall,
+                          fontWeight: context.appTypography.titleWeight,
+                          color: hovering
+                              ? theme.colorScheme.onPrimary
+                              : theme.colorScheme.onSurface,
+                        ),
                       ),
                     ),
+                  ],
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: layout.smallIconSize,
+                    color: hovering
+                        ? theme.colorScheme.onPrimary
+                        : theme.colorScheme.onSurface,
                   ),
                 ],
-                Icon(
-                  Icons.arrow_drop_down,
-                  size: layout.smallIconSize,
-                  color: hovering
-                      ? theme.colorScheme.onPrimary
-                      : theme.colorScheme.onSurface,
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -296,13 +307,13 @@ class _PanelMenu extends StatelessWidget {
     required this.appTheme,
     required this.onDismiss,
     required this.onBarrierTapUp,
-    this.droppedTabId,
+    this.droppedTab,
   });
 
   final TabMenuAnchor anchor;
   final TabsBloc tabsBloc;
   final ThemeData appTheme;
-  final VoidCallback onDismiss;
+  final bool Function() onDismiss;
 
   /// Called with the tap's global position when the full-screen dismiss
   /// barrier is tapped — lets the selector tell a genuine double-tap-on-button
@@ -311,7 +322,7 @@ class _PanelMenu extends StatelessWidget {
 
   /// When non-null, every panel row tapping dispatches [MoveTabToPanel] instead
   /// of [SetActivePanel], and the add-footer dispatches [MoveTabToNewPanel].
-  final String? droppedTabId;
+  final TabDragData? droppedTab;
 
   @override
   Widget build(BuildContext context) {
@@ -338,7 +349,7 @@ class _PanelMenu extends StatelessWidget {
               autofocus: true,
               child: _PanelMenuCard(
                 onDismiss: onDismiss,
-                droppedTabId: droppedTabId,
+                droppedTab: droppedTab,
               ),
             ),
           ],
@@ -349,10 +360,10 @@ class _PanelMenu extends StatelessWidget {
 }
 
 class _PanelMenuCard extends StatelessWidget {
-  const new({required this.onDismiss, this.droppedTabId});
+  const new({required this.onDismiss, this.droppedTab});
 
-  final VoidCallback onDismiss;
-  final String? droppedTabId;
+  final bool Function() onDismiss;
+  final TabDragData? droppedTab;
 
   @override
   Widget build(BuildContext context) {
@@ -376,14 +387,16 @@ class _PanelMenuCard extends StatelessWidget {
             Flexible(
               child: BlocBuilder<TabsBloc, TabsState>(
                 buildWhen: (p, n) =>
-                    p.panels != n.panels || p.activePanelId != n.activePanelId,
+                    !identical(p.workspaceOpening, n.workspaceOpening) ||
+                    p.panels != n.panels ||
+                    p.activePanelId != n.activePanelId,
                 builder: (context, state) {
                   // In move mode, exclude the panel that owns the dropped tab:
                   // the bloc rejects same-panel moves (_onMoveTabToPanel), so
                   // the owner row would be a silently-eaten no-op. Mirrors the
                   // other two move UIs (request_tab_chip's MOVE TO PANEL
                   // submenu, tab_switcher_sheet), which both exclude the owner.
-                  final tabId = droppedTabId;
+                  final tabId = droppedTab?.tabId;
                   final panels = tabId == null
                       ? state.panels
                       : state.panels
@@ -391,20 +404,11 @@ class _PanelMenuCard extends StatelessWidget {
                             .toList();
                   final canClose = state.panels.length > 1;
                   return EscapeDragRegion(
-                    child: ReorderableListView.builder(
-                      shrinkWrap: true,
-                      buildDefaultDragHandles: false,
+                    child: WorkspaceReorderableList.panels(
                       itemCount: panels.length,
-                      // Inert in move mode: with the owner row filtered out the
-                      // list's indices no longer map onto the bloc's full panel
-                      // list. A reorder here would move the wrong panel.
-                      // The drag handles are hidden too (see _PanelRow).
-                      onReorderItem: (oldIndex, newIndex) {
-                        if (tabId != null) return;
-                        context.read<TabsBloc>().add(
-                          ReorderPanels(oldIndex, newIndex),
-                        );
-                      },
+                      // The filtered move menu has no drag handles. Its
+                      // indices don't identify rows in the full panel list.
+                      panels: tabId == null ? PanelOrder.capture(state) : null,
                       proxyDecorator: (child, index, animation) => Material(
                         color: theme.scaffoldBackgroundColor,
                         elevation: layout.tabDragElevation,
@@ -416,10 +420,11 @@ class _PanelMenuCard extends StatelessWidget {
                           key: ValueKey('panel_row_${panel.id}'),
                           index: index,
                           panel: panel,
+                          origin: state.panelOrigin(panel),
                           isActive: panel.id == state.activePanelId,
                           canClose: canClose,
                           onDismiss: onDismiss,
-                          droppedTabId: droppedTabId,
+                          droppedTab: droppedTab,
                         );
                       },
                     ),
@@ -428,7 +433,7 @@ class _PanelMenuCard extends StatelessWidget {
               ),
             ),
             Divider(height: layout.borderThin, color: theme.dividerColor),
-            _AddPanelFooter(onDismiss: onDismiss, droppedTabId: droppedTabId),
+            _AddPanelFooter(onDismiss: onDismiss, droppedTab: droppedTab),
           ],
         ),
       ),
@@ -443,37 +448,30 @@ class _PanelRow extends StatelessWidget {
   const new({
     required this.index,
     required this.panel,
+    required this.origin,
     required this.isActive,
     required this.canClose,
     required this.onDismiss,
-    this.droppedTabId,
+    this.droppedTab,
     super.key,
   });
 
   final int index;
   final PanelEntity panel;
+  final PanelActionOrigin origin;
   final bool isActive;
   final bool canClose;
-  final VoidCallback onDismiss;
+  final bool Function() onDismiss;
 
   /// When non-null, tapping this row dispatches [MoveTabToPanel] instead of
   /// [SetActivePanel].
-  final String? droppedTabId;
+  final TabDragData? droppedTab;
 
   void _rename(BuildContext context) {
     final bloc = context.read<TabsBloc>();
-    // Dismiss AFTER show so the overlay context is still mounted when
-    // Navigator.of(context, rootNavigator: true) is called inside show.
-    unawaited(
-      NamePromptDialog.show(
-        context,
-        title: context.l10n.renamePanel,
-        initialText: panel.name,
-        allowEmpty: true,
-        onConfirm: (value) => bloc.add(RenamePanel(panel.id, value)),
-      ),
-    );
-    onDismiss();
+    final surface = Navigator.of(context, rootNavigator: true).context;
+    if (!onDismiss()) return;
+    unawaited(promptPanelRename(surface, bloc, origin));
   }
 
   void _close(BuildContext context) {
@@ -487,8 +485,8 @@ class _PanelRow extends StatelessWidget {
     final stableContext = Navigator.of(context, rootNavigator: true).context;
     final panelId = panel.id;
     // Dismiss the overlay first so its barrier doesn't sit over the dialogs.
-    onDismiss();
-    unawaited(closePanelWithSavePrompt(stableContext, panelId));
+    if (!onDismiss()) return;
+    unawaited(closePanelWithSavePrompt(stableContext, panelId, origin: origin));
   }
 
   @override
@@ -496,102 +494,109 @@ class _PanelRow extends StatelessWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
+    final style = AppFocusOutline.iconStyle(context);
     return InkWell(
+      key: ValueKey(origin),
       onTap: () {
         final bloc = context.read<TabsBloc>();
-        final tabId = droppedTabId;
-        if (tabId != null) {
-          bloc.add(MoveTabToPanel(tabId, panel.id));
-        } else {
+        if (!onDismiss()) return;
+        final drop = droppedTab;
+        if (drop == null) {
           bloc.add(SetActivePanel(panel.id));
+        } else if (drop.matches(bloc.state)) {
+          bloc.add(MoveTabToPanel(drop.tabId, panel.id, origin: drop.origin));
         }
-        onDismiss();
       },
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: layout.inputPadding,
-          vertical: layout.inputPaddingVertical,
-        ),
-        child: Row(
-          children: [
-            // Put the grip before the label so the center always selects.
-            // Move mode hides the reorder handle: the owner row is filtered
-            // out of the list, so its indices no longer match the bloc's full
-            // panel list and a reorder would move the wrong panel. A
-            // drop-opened menu is a target picker anyway (neither sibling
-            // move UI offers reorder).
-            if (droppedTabId == null)
-              ReorderableDragStartListener(
-                index: index,
-                child: SizedBox.square(
-                  dimension: layout.controlHeight,
-                  child: Icon(
-                    Icons.drag_handle,
+      child: AppFocusOutline(
+        child: Semantics(
+          selected: isActive,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: layout.inputPadding,
+              vertical: layout.inputPaddingVertical,
+            ),
+            child: Row(
+              children: [
+                // Put the grip before the label so the center always selects.
+                // A drop opens a target picker without the source panel.
+                // Hide reorder because these indices no longer map to the
+                // full panel list.
+                if (droppedTab == null)
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: SizedBox.square(
+                      dimension: layout.controlHeight,
+                      child: Icon(
+                        Icons.drag_handle,
+                        size: layout.smallIconSize,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                if (isActive)
+                  Icon(
+                    Icons.check,
                     size: layout.smallIconSize,
-                    color: theme.dividerColor,
+                    color: AppPalette.focusInk(theme.colorScheme),
+                  )
+                else
+                  SizedBox(width: layout.smallIconSize),
+                SizedBox(width: layout.tabSpacing),
+                Expanded(
+                  child: Text(
+                    panel.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: layout.fontSizeNormal,
+                      fontWeight: isActive
+                          ? context.appTypography.titleWeight
+                          : context.appTypography.bodyWeight,
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
                 ),
-              ),
-            if (isActive)
-              Icon(
-                Icons.check,
-                size: layout.smallIconSize,
-                color: theme.colorScheme.secondary,
-              )
-            else
-              SizedBox(width: layout.smallIconSize),
-            SizedBox(width: layout.tabSpacing),
-            Expanded(
-              child: Text(
-                panel.name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: isActive
-                      ? context.appTypography.titleWeight
-                      : context.appTypography.bodyWeight,
+                SizedBox(width: layout.tabSpacing),
+                Text(
+                  '${panel.tabs.length}',
+                  style: TextStyle(
+                    fontSize: layout.fontSizeSmall,
+                    fontWeight: context.appTypography.titleWeight,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                SizedBox(width: layout.tabSpacing),
+                IconButton(
+                  key: ValueKey('panel_rename_${panel.id}'),
+                  style: style,
+                  icon: Icon(Icons.edit, size: layout.smallIconSize),
+                  tooltip: context.l10n.renameLabel,
                   color: theme.colorScheme.onSurface,
+                  visualDensity: VisualDensity.compact,
+                  constraints: BoxConstraints.tightFor(
+                    width: layout.controlHeight,
+                    height: layout.controlHeight,
+                  ),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => _rename(context),
                 ),
-              ),
+                if (canClose)
+                  IconButton(
+                    key: ValueKey('panel_close_${panel.id}'),
+                    style: style,
+                    icon: Icon(Icons.close, size: layout.smallIconSize),
+                    tooltip: context.l10n.closePanel,
+                    color: theme.colorScheme.error,
+                    visualDensity: VisualDensity.compact,
+                    constraints: BoxConstraints.tightFor(
+                      width: layout.controlHeight,
+                      height: layout.controlHeight,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: () => _close(context),
+                  ),
+              ],
             ),
-            SizedBox(width: layout.tabSpacing),
-            Text(
-              '${panel.tabs.length}',
-              style: TextStyle(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.titleWeight,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
-            ),
-            SizedBox(width: layout.tabSpacing),
-            IconButton(
-              key: ValueKey('panel_rename_${panel.id}'),
-              icon: Icon(Icons.edit, size: layout.smallIconSize),
-              tooltip: context.l10n.renameLabel,
-              color: theme.colorScheme.onSurface,
-              visualDensity: VisualDensity.compact,
-              constraints: BoxConstraints.tightFor(
-                width: layout.controlHeight,
-                height: layout.controlHeight,
-              ),
-              padding: EdgeInsets.zero,
-              onPressed: () => _rename(context),
-            ),
-            if (canClose)
-              IconButton(
-                key: ValueKey('panel_close_${panel.id}'),
-                icon: Icon(Icons.close, size: layout.smallIconSize),
-                tooltip: context.l10n.closePanel,
-                color: theme.colorScheme.error,
-                visualDensity: VisualDensity.compact,
-                constraints: BoxConstraints.tightFor(
-                  width: layout.controlHeight,
-                  height: layout.controlHeight,
-                ),
-                padding: EdgeInsets.zero,
-                onPressed: () => _close(context),
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -599,62 +604,62 @@ class _PanelRow extends StatelessWidget {
 }
 
 class _AddPanelFooter extends StatelessWidget {
-  const new({required this.onDismiss, this.droppedTabId});
+  const new({required this.onDismiss, this.droppedTab});
 
-  final VoidCallback onDismiss;
+  final bool Function() onDismiss;
 
   /// When non-null, tapping dispatches [MoveTabToNewPanel] instead of
   /// [AddPanel].
-  final String? droppedTabId;
+  final TabDragData? droppedTab;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    // E2: tooltip hint from the one platform-aware source (same predicate as
-    // buildAppShortcuts — never Theme.of(context).platform). Extracted so the
-    // tooltip string doesn't push its line past 80 columns.
-    final newPanelHint = shortcutHint(
-      AppShortcutAction.newPanel,
-      useMeta: useMetaShortcuts,
-    );
+    final tooltip = kIsWeb || context.isPhone
+        ? context.l10n.newPanel
+        : context.l10n.panelTooltip(
+            shortcutHint(AppShortcutAction.newPanel, useMeta: useMetaShortcuts),
+          );
 
     return Tooltip(
-      message: context.l10n.panelTooltip(newPanelHint),
+      message: tooltip,
       child: InkWell(
         key: const ValueKey('panel_add_button'),
         onTap: () {
           final bloc = context.read<TabsBloc>();
-          final tabId = droppedTabId;
-          if (tabId != null) {
-            bloc.add(MoveTabToNewPanel(tabId));
-          } else {
+          if (!onDismiss()) return;
+          final drop = droppedTab;
+          if (drop == null) {
             bloc.add(const AddPanel());
+          } else if (drop.matches(bloc.state)) {
+            bloc.add(MoveTabToNewPanel(drop.tabId, origin: drop.origin));
           }
-          onDismiss();
         },
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: layout.inputPadding,
-            vertical: layout.inputPaddingVertical,
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.add,
-                size: layout.smallIconSize,
-                color: theme.colorScheme.onSurface,
-              ),
-              SizedBox(width: layout.tabSpacing),
-              Text(
-                context.l10n.newPanel,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: context.appTypography.titleWeight,
+        child: AppFocusOutline(
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: layout.inputPadding,
+              vertical: layout.inputPaddingVertical,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.add,
+                  size: layout.smallIconSize,
                   color: theme.colorScheme.onSurface,
                 ),
-              ),
-            ],
+                SizedBox(width: layout.tabSpacing),
+                Text(
+                  context.l10n.newPanel,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeNormal,
+                    fontWeight: context.appTypography.titleWeight,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

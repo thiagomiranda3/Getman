@@ -67,6 +67,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     required this._sendRequestUseCase,
     this._executeRequestUseCase,
     this._timelinePreferences,
+    this._panelName = _englishPanelName,
     this._journal,
   }) : super(const TabsState()) {
     on<LoadTabs>(_onLoadTabs);
@@ -109,6 +110,9 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   final SendRequestUseCase _sendRequestUseCase;
   final ExecuteRequestUseCase? _executeRequestUseCase;
   final ReadTimelinePreferences? _timelinePreferences;
+  final String Function(int) _panelName;
+
+  static String _englishPanelName(int number) => 'Panel $number';
 
   final RequestManager _requests = RequestManager();
 
@@ -190,12 +194,12 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       final storedActive = await _repository.getActivePanelId();
 
       if (panels.isEmpty) {
-        // True first run: seed "Panel 1" with a working sample request.
+        // A fresh workspace starts with one named panel and a sample.
         final tabId = _uuid.v4();
         final panelId = _uuid.v4();
         final seed = PanelEntity(
           id: panelId,
-          name: 'Panel 1',
+          name: _panelName(1),
           tabs: [HttpRequestTabEntity.sample(tabId)],
           activeTabId: tabId,
         );
@@ -407,6 +411,14 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     Emitter<TabsState> emit,
   ) async {
     final current = state.findTab(event.tabId);
+    if (event is EditTabForm) {
+      if (event.accepted?.isCompleted ?? false) return;
+      final valid =
+          current != null &&
+          event.appliesTo(current, state.openings[event.tabId]);
+      event.accepted?.complete(valid);
+      if (!valid) return;
+    }
     if (current == null) return;
     final before = current.config;
     final config = switch (event) {

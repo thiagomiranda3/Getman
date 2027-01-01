@@ -142,6 +142,7 @@ class _ResponseToolsState extends State<ResponseTools> {
       if (!mounted || generation != _generation) return;
       await showResponsiveDialog<void>(
         context,
+        handleEscape: true,
         builder: (dialog) => ResponsiveDialogScaffold(
           title: Text(s.migrationCheck),
           content: SizedBox(
@@ -160,7 +161,7 @@ class _ResponseToolsState extends State<ResponseTools> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialog),
+              onPressed: () => dismissCurrentDialog(dialog),
               child: Text(s.close),
             ),
           ],
@@ -182,6 +183,7 @@ class _ResponseToolsState extends State<ResponseTools> {
     // that first click immediately, and keep Close usable during the read.
     await showResponsiveDialog<void>(
       context,
+      handleEscape: true,
       builder: (dialog) => FutureBuilder<void>(
         future: pending,
         builder: (dialog, snapshot) {
@@ -288,6 +290,7 @@ class _ResponseToolsState extends State<ResponseTools> {
                     if (!dialog.mounted) return;
                     await showResponsiveDialog<void>(
                       dialog,
+                      handleEscape: true,
                       builder: (_) => ResponseDiffView(
                         model: model,
                         leftLabel: s.baselineTitle,
@@ -315,7 +318,7 @@ class _ResponseToolsState extends State<ResponseTools> {
             child: Text(s.removeBaseline),
           ),
         TextButton(
-          onPressed: () => Navigator.of(dialog).pop(),
+          onPressed: () => dismissCurrentDialog(dialog),
           child: Text(s.close),
         ),
         if (canSetBaseline(current))

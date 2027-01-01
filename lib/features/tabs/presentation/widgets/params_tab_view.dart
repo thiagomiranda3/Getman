@@ -21,7 +21,7 @@ import 'package:getman/core/utils/param_row_composer.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_rows.dart';
 
 const ListEquality<ParamRow> _paramRowListEquality = ListEquality<ParamRow>();
@@ -36,7 +36,7 @@ class ParamsTabView extends StatelessWidget {
   final String tabId;
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       buildWhen: (prev, next) {
         if (prev.openings[tabId] != next.openings[tabId]) return true;
         // URL carries the enabled query rows; disabledParams carries the
@@ -110,7 +110,12 @@ class ParamsTabView extends StatelessWidget {
           },
           deleteRow: (index, _) {
             if (index < 0 || index >= previous.length) return null;
-            final event = DeleteTabParam(tabId, tab.config.id, previous, index);
+            final event = DeleteTabParam(
+              tabId,
+              owner.requestId,
+              previous,
+              index,
+            );
             previous = [...previous]..removeAt(index);
             return event;
           },

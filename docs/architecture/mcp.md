@@ -41,6 +41,12 @@ opens before waiting for the last connections to close.
 - **Events** (`mcp_event.dart`): `McpConnectRequested(tabId, url, headers)`, `McpDisconnectRequested(tabId)`, `McpToolSelected(tabId, toolName)`, `McpToolCallRequested(tabId, toolName, arguments)`.
 - **State** (`mcp_state.dart`): `McpState` holds a per-tab `McpTabSession` map. A session carries `status` (`McpConnectionStatus`: disconnected / connecting / connected / error), the `McpSession`, the advertised `tools`, the `selectedTool`, the last `McpToolResult`, a `calling` flag, an `errorMessage`, and a debug `log` of traffic. On connect the bloc lists tools and logs the server label; failures are logged via `dart:developer`'s `log(name: 'McpBloc')` and surfaced in `status: error`.
 
+The panel selects only the requested tab's immutable session by identity.
+The connection button selects its status and local connection key.
+Retaining the whole BLoC state here can keep other tabs' old tool results
+and schemas alive long after teardown. See also
+[connection gestures](tabs-and-panels.md#connection-gestures).
+
 The per-connection `connectionKey` is an in-memory identity. Discard stale
 successes and failures after a reconnect, protocol switch, tab close or
 reopen. Drop ownership before waiting for the transport to close. A
@@ -179,6 +185,20 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   each wait. `getman_tab` can report a pending discard dialog. A successful
   close reports the accepted removal from TabsBloc. Subsequent persistence
   of the tab list uses the standard recovery path.
+- `getman_search` uses the same source selection, tab projection and
+  query parser as the library. Resolve the providers for the requested
+  sources only. Preserve search order and the existing page offset.
+  Results carry labels and identities without matched text fragments.
+- `getman_panel` uses `renameReviewedPanel` to check the panel name,
+  workspace opening and session when applying `rename`. A stale rename
+  reports `Panel changed`. The `close` action still opens the shared
+  confirmation and reports a pending prompt.
+- The `reorder` actions in `getman_tab` and `getman_panel` wait for the
+  live workspace to accept the move. If the order changed meanwhile,
+  the tool reports `Tab order changed` or `Panel order changed`. The client
+  can read the current order before deciding whether to move again.
+  A successful reply confirms the in-memory order. Persistence follows
+  the same path as a pointer or accessibility move.
 - `getman_snippets` and `getman_tab` group changes reject an unread local
   editor library. Only accept commands after a successful read. Use the
   same deletion and Undo path as the dialog.

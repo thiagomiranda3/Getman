@@ -324,7 +324,8 @@ void main() {
     expect(after.controller, same(before.controller));
     expect(after.focusNode, same(before.focusNode));
     expect(after.controller!.selection, selection);
-    expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+    // Only the existing header can be deleted.
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
     await tester.tap(find.text(english.cancel));
     await tester.pumpAndSettle();
     expect(mountedField.mounted, isFalse);

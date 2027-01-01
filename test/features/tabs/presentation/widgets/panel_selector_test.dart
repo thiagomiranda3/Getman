@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -69,8 +70,25 @@ void main() {
 
   setUp(() {
     bloc = MockTabsBloc();
+    when(() => bloc.add(any())).thenAnswer((call) {
+      final event = call.positionalArguments.single;
+      if (event is RenamePanel) event.accepted!.complete(true);
+      if (event is RemovePanel) event.accepted!.complete(true);
+    });
+    when(() => bloc.isClosed).thenReturn(false);
     when(() => bloc.state).thenReturn(_twoPanelState());
   });
+
+  void expectRename(String id, String name) {
+    final action =
+        verify(() => bloc.add(captureAny(that: isA<RenamePanel>())))
+                .captured
+                .single
+            as RenamePanel;
+    expect(action.panelId, id);
+    expect(action.origin, bloc.state.panelOrigin(bloc.state.panels.byId(id)!));
+    expect(action.name, name);
+  }
 
   testWidgets('shows the active panel name', (tester) async {
     await tester.pumpWidget(_host(bloc));
@@ -228,7 +246,7 @@ void main() {
     await tester.tap(find.text('SAVE'));
     await tester.pumpAndSettle();
 
-    verify(() => bloc.add(const RenamePanel('p1', 'Renamed'))).called(1);
+    expectRename('p1', 'Renamed');
   });
 
   testWidgets(
@@ -509,9 +527,102 @@ void main() {
     },
   );
 
-  testWidgets('new-panel footer tooltip carries the shortcut hint', (
-    tester,
-  ) async {
+  group('panel drop', () {
+    final work = find.byKey(const ValueKey('panel_row_$_workPanelId'));
+    final add = find.byKey(const ValueKey('panel_add_button'));
+    late TabsState before;
+    late TabActionOrigin origin;
+
+    setUp(() {
+      final state = _twoPanelState();
+      before = state.withPanels(state.panels, state.activePanelId);
+      when(() => bloc.state).thenReturn(before);
+      origin = before.actionOrigin(before.tabs.single);
+    });
+
+    void reload() {
+      when(() => bloc.state).thenReturn(
+        before.withPanels(before.panels, before.activePanelId, reload: true),
+      );
+    }
+
+    void drop(WidgetTester tester) {
+      final target = tester.widget<DragTarget<TabDragData>>(
+        find.byType(DragTarget<TabDragData>),
+      );
+      target.onAcceptWithDetails!(
+        DragTargetDetails(
+          data: TabDragData('t1', origin: origin),
+          offset: Offset.zero,
+        ),
+      );
+    }
+
+    testWidgets('an expired drag cannot open a target picker', (tester) async {
+      await tester.pumpWidget(_host(bloc));
+      reload();
+      drop(tester);
+      await tester.pumpAndSettle();
+      expect(work, findsNothing);
+      expect(add, findsNothing);
+    });
+
+    for (final footer in [true, false]) {
+      for (final cause in ['reload', 'escape', 'replacement', 'response']) {
+        testWidgets('held destination, cause=$cause, newPanel=$footer', (
+          tester,
+        ) async {
+          await tester.pumpWidget(_host(bloc));
+          drop(tester);
+          await tester.pumpAndSettle();
+          final press = await tester.startGesture(
+            tester.getCenter(footer ? add : work),
+          );
+          switch (cause) {
+            case 'reload':
+              reload();
+            case 'escape':
+              await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            case 'replacement':
+              drop(tester);
+            case 'response':
+              final tab = before.tabs.single.copyWith(
+                response: const HttpResponseEntity(
+                  statusCode: 204,
+                  headers: {},
+                  body: '',
+                  durationMs: 5,
+                ),
+              );
+              when(() => bloc.state).thenReturn(before.withTab(tab));
+          }
+          await press.up();
+          await tester.pumpAndSettle();
+          if (cause == 'response') {
+            final event = footer
+                ? MoveTabToNewPanel('t1', origin: origin)
+                : MoveTabToPanel('t1', _workPanelId, origin: origin);
+            verify(() => bloc.add(event)).called(1);
+          } else {
+            verifyNever(() => bloc.add(any()));
+          }
+          // Escape on a list row first cancels the held gesture. The
+          // footer is outside EscapeDragRegion and dismisses immediately.
+          if (cause == 'replacement' || cause == 'escape' && !footer) {
+            expect(work, findsOneWidget);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
+          expect(work, findsNothing);
+          await tester.tap(find.byKey(const ValueKey('panel_selector_button')));
+          await tester.pumpAndSettle();
+          expect(work, findsOneWidget);
+        });
+      }
+    }
+  });
+
+  testWidgets('new-panel hint respects the browser and device', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
 
     await tester.pumpWidget(_host(bloc));
@@ -523,8 +634,10 @@ void main() {
 
     expect(
       find.byTooltip(
-        'New Panel — '
-        '${shortcutHint(AppShortcutAction.newPanel, useMeta: true)}',
+        kIsWeb
+            ? 'New panel'
+            : 'New Panel — '
+                  '${shortcutHint(AppShortcutAction.newPanel, useMeta: true)}',
       ),
       findsOneWidget,
     );
@@ -551,7 +664,7 @@ void main() {
       await tester.tap(find.text('SAVE'));
       await tester.pumpAndSettle();
 
-      verify(() => bloc.add(const RenamePanel(_workPanelId, 'Ops'))).called(1);
+      expectRename(_workPanelId, 'Ops');
     },
   );
 
@@ -583,6 +696,7 @@ void main() {
   testWidgets('dragging a panel row handle dispatches ReorderPanels', (
     tester,
   ) async {
+    when(() => bloc.isClosed).thenReturn(false);
     await tester.pumpWidget(_host(bloc));
     await tester.tap(find.byKey(const ValueKey('panel_selector_button')));
     await tester.pumpAndSettle();
@@ -652,9 +766,13 @@ void main() {
     await tester.pumpAndSettle();
 
     final reviewed = _twoPanelState().panels.byId(_workPanelId)!;
-    verify(
-      () =>
-          bloc.add(RemovePanel(_workPanelId, approval: TabClosePlan(reviewed))),
-    ).called(1);
+    final action =
+        verify(() => bloc.add(captureAny(that: isA<RemovePanel>())))
+                .captured
+                .single
+            as RemovePanel;
+    expect(action.panelId, _workPanelId);
+    expect(action.origin, bloc.state.panelOrigin(reviewed));
+    expect(action.approval, TabClosePlan(reviewed));
   });
 }

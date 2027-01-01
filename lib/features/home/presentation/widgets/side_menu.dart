@@ -9,7 +9,6 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
-import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
 import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
@@ -23,7 +22,7 @@ import 'package:getman/l10n/l10n.dart';
 class SideMenuSession {
   int _activeSection = 0;
   final _collections = CollectionsListSession();
-  final _history = SidebarListSession();
+  final _history = HistoryListSession();
 }
 
 class SideMenu extends StatelessWidget {

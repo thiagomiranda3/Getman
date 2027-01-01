@@ -13,9 +13,10 @@
 // dynamic (e.g. what the URL highlighter uses for resolved/unresolved
 // coloring).
 
-import 'dart:convert';
 import 'dart:math';
 
+import 'package:getman/core/utils/variable_encoding.dart'
+    if (dart.library.js_interop) 'package:getman/core/utils/variable_encoding_web.dart';
 import 'package:uuid/uuid.dart';
 
 class VariableMatch {
@@ -38,6 +39,8 @@ class EnvironmentResolver {
   // whitespace, and that ambiguity backtracks quadratically on a large body
   // containing an unclosed `{{` — resolve() runs on the send path.
   static final RegExp _pattern = RegExp(r'\{\{([^{}]+?)\}\}');
+
+  static final RegExp _opening = RegExp(r'\{\{');
 
   static String _name(Match match) => match.group(1)!.trim();
 
@@ -105,6 +108,33 @@ class EnvironmentResolver {
     return variables.containsKey(key) || isDynamic(key);
   }
 
+  /// Choose when to yield or use a worker without generating a preview.
+  /// Charge each occurrence of a referenced value, stopping at the existing
+  /// text budget or expansion depth. Do not evaluate dynamics or transforms.
+  static bool reachesTextBudget(
+    Iterable<String> sources,
+    Map<String, String>? variables, {
+    required int limit,
+  }) {
+    var remaining = limit;
+    bool visit(String text, int depth) {
+      remaining -= text.length;
+      if (remaining <= 0) return true;
+      if (variables == null || variables.isEmpty || depth >= _maxResolveDepth) {
+        return false;
+      }
+      for (final token in findVariables(text)) {
+        final value = variables[sourceKey(token.name, variables)];
+        if (value != null && value.isNotEmpty && visit(value, depth + 1)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    return sources.any((text) => visit(text, 0));
+  }
+
   // Follow only reachable names, including aliases under a transformation.
   // A cycle never expands into a tree of repeated references.
   static Set<String> dependencies(
@@ -124,7 +154,7 @@ class EnvironmentResolver {
           ..add(name)
           ..add(key);
         final value = variables[key];
-        if (value != null && value.contains('{{')) visit(value, depth + 1);
+        if (value != null && _opening.hasMatch(value)) visit(value, depth + 1);
       }
     }
 
@@ -148,22 +178,31 @@ class EnvironmentResolver {
     // itself contain {{var}} (`baseUrl = https://{{host}}/api` is a common
     // imported-environment shape) — a single pass shipped the inner token
     // literally while the UI showed the outer one as resolved.
+    // Only reuse an encoding within this call, after resolving any nested
+    // dynamic values afresh. Keep at most one input and its encoded text.
+    ({String input, bool url, String output})? last;
     var current = input;
     for (var depth = 0; depth < remaining; depth++) {
-      if (!current.contains('{{')) break;
+      if (!_opening.hasMatch(current)) break;
       var substituted = false;
       current = current.replaceAllMapped(_pattern, (match) {
         final name = _name(match);
         final key = sourceKey(name, variables);
         var value = variables[key] ?? _resolveDynamic(key);
         if (key != name && value != null) {
-          if (value.contains('{{')) {
+          if (_opening.hasMatch(value)) {
             value = _resolve(value, variables, remaining - depth - 1);
-            if (value.contains('{{')) return match.group(0)!;
+            if (_opening.hasMatch(value)) return match.group(0)!;
           }
-          value = name.startsWith(r'$url:')
-              ? Uri.encodeComponent(value)
-              : base64Encode(utf8.encode(value));
+          final url = name.startsWith(r'$url:');
+          final cached = last;
+          if (cached != null && cached.url == url && cached.input == value) {
+            value = cached.output;
+          } else {
+            final output = encodeVariable(value, url: url);
+            last = (input: value, url: url, output: output);
+            value = output;
+          }
         }
         if (value == null) return match.group(0)!; // unknown → verbatim
         substituted = true;
@@ -183,7 +222,7 @@ class EnvironmentResolver {
   }
 
   static Iterable<VariableMatch> findVariables(String input) sync* {
-    if (!input.contains('{{')) return;
+    if (!_opening.hasMatch(input)) return;
     for (final match in _pattern.allMatches(input)) {
       yield VariableMatch(
         start: match.start,

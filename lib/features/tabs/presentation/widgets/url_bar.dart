@@ -105,14 +105,13 @@ class _Toolbar extends StatelessWidget {
     final layout = context.appLayout;
     final gap = isNarrow ? layout.tabSpacing / 2 : layout.controlSpacing;
     final smallGap = isNarrow ? layout.tabSpacing / 4 : layout.tabSpacing;
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (p, n) {
-        final before = p.tabs.byId(tabId)?.config;
-        final after = n.tabs.byId(tabId)?.config;
-        return before?.method != after?.method || before?.kind != after?.kind;
+    return BlocSelector<TabsBloc, TabsState, (String, RequestKind)?>(
+      selector: (state) {
+        final config = state.tabs.byId(tabId)?.config;
+        return config == null ? null : (config.method, config.kind);
       },
-      builder: (context, state) {
-        final tab = state.tabs.byId(tabId);
+      builder: (context, _) {
+        final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
         if (tab == null) return const SizedBox.shrink();
         final selector = RequestKindMethodSelector(
           tab: tab,
@@ -171,19 +170,26 @@ class _Toolbar extends StatelessWidget {
   }
 
   Widget _primaryAction(BuildContext context, HttpRequestTabEntity tab) {
-    Map<String, String> activeVars() =>
-        currentVariables(context, liveTab(context, tabId) ?? tab);
+    // Keep just the original scope for a disappearing tab. Holding the
+    // whole tab here would pin its last response until CONNECT unmounts.
+    final originalNode = tab.variableNodeId;
+    Map<String, String> activeVars() {
+      final live = liveTab(context, tabId);
+      return currentVariablesForNode(
+        context,
+        live == null ? originalNode : live.variableNodeId,
+      );
+    }
+
     return switch (tab.config.kind) {
       RequestKind.http => HttpSendButton(tabId: tabId, isNarrow: isNarrow),
       RequestKind.mcp => McpConnectButton(
         tabId: tabId,
-        config: tab.config,
         isNarrow: isNarrow,
         activeVars: activeVars,
       ),
       _ => RealtimeButton(
         tabId: tabId,
-        config: tab.config,
         isNarrow: isNarrow,
         activeVars: activeVars,
       ),

@@ -1,7 +1,6 @@
 // Widget tests for RealtimeButton: CONNECT/DISCONNECT state, stale-URL
-// regression guard (button reads current tab URL at press time, not the
-// constructor-captured config), and Disconnect dispatch. Uses a real TabsBloc
-// for the stale-URL test and a mock RealtimeBloc throughout.
+// regression guard (read the current tab URL at press time) and Disconnect
+// dispatch. Uses a real TabsBloc and a mock RealtimeBloc throughout.
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,7 +76,6 @@ Future<void> _pump(
   required TabsBloc tabsBloc,
   required MockRealtimeBloc realtimeBloc,
   required String tabId,
-  required HttpRequestConfigEntity config,
   Map<String, String> Function()? activeVars,
 }) async {
   await tester.pumpWidget(
@@ -91,7 +89,6 @@ Future<void> _pump(
           ],
           child: RealtimeButton(
             tabId: tabId,
-            config: config,
             isNarrow: false,
             activeVars: activeVars ?? () => const {},
           ),
@@ -152,7 +149,6 @@ void main() {
       tabsBloc: tabsBloc,
       realtimeBloc: realtimeBloc,
       tabId: tabId,
-      config: config,
     );
 
     expect(find.text('CONNECT'), findsOneWidget);
@@ -177,7 +173,6 @@ void main() {
       tabsBloc: tabsBloc,
       realtimeBloc: realtimeBloc,
       tabId: tabId,
-      config: config,
     );
 
     expect(find.text('DISCONNECT'), findsOneWidget);
@@ -209,7 +204,6 @@ void main() {
         tabsBloc: tabsBloc,
         realtimeBloc: realtimeBloc,
         tabId: tabId,
-        config: initialConfig,
       );
 
       // Now update the tab URL via the bloc (simulates user editing URL bar).
@@ -250,7 +244,6 @@ void main() {
       tabsBloc: tabsBloc,
       realtimeBloc: realtimeBloc,
       tabId: tabId,
-      config: config,
     );
 
     await tester.tap(find.byKey(const ValueKey('realtime_connect_button')));
@@ -287,7 +280,6 @@ void main() {
         tabsBloc: tabsBloc,
         realtimeBloc: realtimeBloc,
         tabId: tabId,
-        config: config,
         activeVars: () => currentVars,
       );
 
@@ -335,7 +327,6 @@ void main() {
       tabsBloc: tabsBloc,
       realtimeBloc: realtimeBloc,
       tabId: tabId,
-      config: config,
     );
 
     await tester.tap(find.byKey(const ValueKey('realtime_connect_button')));
@@ -369,7 +360,6 @@ void main() {
       tabsBloc: tabsBloc,
       realtimeBloc: realtimeBloc,
       tabId: tabId,
-      config: config,
     );
 
     expect(tester.takeException(), isNull);

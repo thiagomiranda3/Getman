@@ -25,7 +25,7 @@ class ToolDialog extends StatelessWidget {
     content: DialogList(children),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => dismissCurrentDialog(context),
         child: Text(context.l10n.close),
       ),
       ...actions,

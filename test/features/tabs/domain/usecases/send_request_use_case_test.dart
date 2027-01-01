@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,17 @@ class MockAddToHistoryUseCase extends Mock implements AddToHistoryUseCase;
 class MockGetSettingsUseCase extends Mock implements GetSettingsUseCase;
 
 class _FakeConfig extends Fake implements HttpRequestConfigEntity;
+
+class _Variables extends MapView<String, String> {
+  new(super.map);
+
+  int scans = 0;
+  @override
+  Iterable<String> get values {
+    scans++;
+    return super.values;
+  }
+}
 
 void main() {
   late MockTabsRepository repository;
@@ -69,6 +81,32 @@ void main() {
       ),
     ).thenAnswer((_) async => received);
   }
+
+  test('a small template checks only reachable values for prompts', () async {
+    stubSendSuccess();
+    final variables = _Variables({
+      'host': 'example.invalid',
+      'user': '{{name}}',
+      'name': 'sample',
+      'other': 'a' * 65536,
+    });
+    await useCase(config: config, envVars: variables);
+    expect(variables.scans, 0);
+  });
+
+  test('a large repeated input still prompts once through an alias', () async {
+    stubSendSuccess();
+    final prompts = <String>[];
+    await useCase(
+      config: config.copyWith(body: "${'{{x}}' * 10000}{{field}}{{field}}"),
+      envVars: const {'x': 'row', 'field': r'{{$prompt:Name}}'},
+      prompt: (label, _) async {
+        prompts.add(label);
+        return 'sample';
+      },
+    );
+    expect(prompts, ['Name']);
+  });
 
   test(
     'prompt names resolve once per dispatch and skip disabled rows',

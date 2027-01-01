@@ -104,6 +104,31 @@ Changing a debug override mid-suite can test one map twice. Spawning an
 isolate from the test fails on the web. The checks include the underlying
 editor bindings and physical key sequences against the app shortcut map.
 
+## Full app boot in a browser
+
+Run `main_screen_boot_test.dart` and its `code_clipboard_*_test.dart`
+consumers with `fvm flutter test --platform chrome` as well as on the VM.
+The pinned runner gives headless Chrome a temporary profile and serializes
+the suites on each origin. Preserve both properties when changing runners.
+Hive uses the box names as IndexedDB database names. A directory override
+cannot isolate a second browser suite. The harness checks the settings,
+storage and pending restore boxes before it registers teardown. A nonempty
+profile must fail that check without running cleanup.
+
+The native harness uses a fresh directory and a loopback HTTP server.
+The browser replaces the transport under Dio. Keep the native socket test
+on the VM and check the unavailable server action separately on Web.
+Exercise browser paste and native menu behavior against the compiled
+bundle in `test/web/launch_test.cjs`. The widget harness also checks which
+text and selection the app publishes to the browser keyboard.
+
+## Upload tests
+
+Use a unique temporary directory for each test, registered for teardown
+before writing any files. Keep recognizable basenames inside that directory.
+Independent runs share the system temporary directory. On web, exercise
+the file reader's unsupported-path result without touching that directory.
+
 ## Desktop integration isolation
 
 Run through `integration_test/run_macos.sh`. The runner marks the window as

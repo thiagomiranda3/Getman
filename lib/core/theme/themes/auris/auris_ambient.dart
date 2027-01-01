@@ -43,6 +43,7 @@ class _AurisAmbient extends StatelessWidget {
       theme,
     );
     return AmbientMotion(
+      paceIdleFrames: true,
       animate: animate,
       period: const Duration(seconds: 30),
       fps: 30,

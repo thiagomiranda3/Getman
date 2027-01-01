@@ -81,6 +81,7 @@ void main() {
     when(() => repository.saveTabs(any())).thenAnswer((_) async {});
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
+    when(() => repository.putPanels(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
     return TabsBloc(
@@ -102,6 +103,67 @@ void main() {
     await bloc.stream.firstWhere((s) => !s.isLoading && s.panels.isNotEmpty);
     return bloc;
   }
+
+  test(
+    'a queued switch cannot select a later opening with the same ID',
+    () async {
+      final bloc = await buildSeededBloc([
+        panel('panel', [tab('a'), tab('b')]),
+      ]);
+      addTearDown(bloc.close);
+      final before = bloc.state.openings['b']!;
+      final stale = ActivateTab('b', opening: before);
+      bloc.add(const LoadTabs());
+      await bloc.stream.firstWhere((s) => !s.isLoading);
+      final current = bloc.state.openings['b']!;
+      expect(current, isNot(same(before)));
+      expect(stale, isNot(ActivateTab('b', opening: current)));
+      bloc.add(stale);
+      await pumpEventQueue();
+      expect(bloc.state.activeTab!.tabId, 'a');
+      bloc.add(ActivateTab('b', opening: current));
+      await pumpEventQueue();
+      expect(bloc.state.activeTab!.tabId, 'b');
+    },
+  );
+
+  test(
+    'button actions already queued belong to the same opening and pin',
+    () async {
+      final bloc = await buildSeededBloc([
+        panel('p', [tab('a'), tab('b')]),
+        panel('q', [tab('c')]),
+      ]);
+      addTearDown(bloc.close);
+      void enqueue(TabActionOrigin origin) {
+        bloc
+          ..add(MoveTabToPanel('b', 'q', origin: origin))
+          ..add(MoveTabToNewPanel('b', origin: origin))
+          ..add(ToggleTabPin('b', origin: origin));
+      }
+
+      final earlier = bloc.state.actionOrigin(bloc.state.tabs.last);
+      bloc.add(const LoadTabs());
+      await bloc.stream.firstWhere((s) => !s.isLoading);
+      final current = bloc.state.actionOrigin(bloc.state.tabs.last);
+      expect(earlier, isNot(current));
+      enqueue(earlier);
+      await pumpEventQueue();
+      expect(bloc.state.panels, hasLength(2));
+      expect(bloc.state.tabs.last.tabId, 'b');
+      expect(bloc.state.tabs.last.isPinned, isFalse);
+      bloc.add(ToggleTabPin('b', origin: current));
+      enqueue(current);
+      await pumpEventQueue();
+      expect(bloc.state.panels, hasLength(2));
+      expect(bloc.state.tabs.first.tabId, 'b');
+      expect(bloc.state.tabs.first.isPinned, isTrue);
+      final pinned = bloc.state.actionOrigin(bloc.state.tabs.first);
+      bloc.add(MoveTabToPanel('b', 'q', origin: pinned));
+      await pumpEventQueue();
+      expect(bloc.state.panels.last.tabs.first.tabId, 'b');
+    },
+  );
 
   test('pins stay first across reorder, bulk closes and reopen', () async {
     final bloc = await buildSeededBloc([

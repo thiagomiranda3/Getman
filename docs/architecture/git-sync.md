@@ -178,6 +178,16 @@ are separate commands. Another process can still race them.
 3. **Pull request:** `PullRequestsDialog` (`PullRequestsBloc` → `PullRequestService`) — availability (gh installed + authenticated), list open PRs (with a rolled-up check verdict), and create (pushes the branch first via the flush-guarded push, then `gh pr create`). `defaultBase` is cached per workspace root.
 4. **Conflict resolution:** `ConflictResolutionDialog` (`ConflictBloc` → `ConflictService`) — `LoadConflicts` (classify + pre-merge) → `ResolveAndContinue` (apply picks, stage, `rebase --continue`) one batch at a time → `AbortRebase`. The rebase is never auto-aborted on error — it's left paused so no work is lost.
 
+### Pull request drafts
+
+The creation route owns its controllers and selection. It checks the original
+workspace and branch before submitting and accepts a result only for its
+own attempt. While creation is in flight the form guards against dismissal
+and repeated submission. An error leaves the draft open. A successful
+creation releases the form before refreshing the list, so a later list
+failure does not invite a duplicate submission. An implicit exit with
+unsent changes requires confirmation.
+
 ### Script source review and conflicts
 
 Semantic request diffs and three-way merges treat each `scripts.*` field as an

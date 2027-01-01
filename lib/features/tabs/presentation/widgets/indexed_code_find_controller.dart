@@ -10,9 +10,24 @@ import 'package:getman/features/tabs/presentation/widgets/code_find_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:re_editor/re_editor.dart';
 
+// A short-lived response search can be rebuilt from these small values.
+// Never keep CodeFindResult here. Its matches refer to the whole document.
+typedef CodeFindPosition = ({
+  TextEditingValue input,
+  int index,
+  double? windowTop,
+});
+
 class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
     implements CodeFindController {
-  new(this._editor) : _lines = _editor.codeLines, super(null) {
+  new(this._editor, {CodeFindPosition? resume})
+    : _lines = _editor.codeLines,
+      super(null) {
+    if (resume != null) {
+      draft.value = resume.input;
+      _resume = resume;
+      value = const CodeFindValue.empty();
+    }
     findInputController.addListener(_queryChanged);
     _editor.addListener(_edited);
   }
@@ -28,6 +43,42 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
   bool _replacing = false;
   bool _afterReplacement = false;
   bool _externalPreview = false;
+  CodeFindPosition? _resume;
+  ({int index, double? top})? _window;
+
+  /// Sample after any mounted snippet has detached. A pending draft wins
+  /// over the last submitted pattern, without inheriting its match ordinal.
+  CodeFindPosition? get reading {
+    final active = value;
+    if (active == null || draft.text.length > 4096) return null;
+    final window =
+        _externalPreview || needsWindowedFind(_lines, maxRenderedLineChars)
+        ? _window
+        : null;
+    final pending = _resume?.input.text == draft.text ? _resume : null;
+    final result = active.option.pattern == draft.text ? active.result : null;
+    return (
+      // A selection can be a substring backed by the full response on web.
+      input: draft.value.copyWith(
+        text: String.fromCharCodes(draft.text.codeUnits),
+        composing: TextRange.empty,
+      ),
+      index: window?.index ?? pending?.index ?? result?.index ?? 0,
+      windowTop: window?.top ?? pending?.windowTop,
+    );
+  }
+
+  void rememberWindow(int index, double? top) {
+    _window = (index: index, top: top);
+  }
+
+  /// Compare with the submitted pattern, not the field. Even if the user
+  /// types inside the debounce, the returning scan must not move the editor.
+  CodeFindPosition? takeReading(String pattern) {
+    final pending = _resume;
+    _resume = null;
+    return pending?.input.text == pattern ? pending : null;
+  }
 
   // The debounced input belongs to the search session. A new response may
   // replace the entire viewer before the pending keystrokes reach the index.
@@ -60,6 +111,8 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
 
   @override
   void close() {
+    _resume = null;
+    _window = null;
     _externalPreview = false;
     _revision++;
     _highlights.invalidate();
@@ -73,6 +126,7 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
   void replaceMode() => _open(true);
 
   void _open(bool replace) {
+    _resume = null;
     final selection = _editor.selection;
     final windowed = needsWindowedFind(_editor.codeLines, maxRenderedLineChars);
     findInputController.removeListener(_queryChanged);
@@ -146,7 +200,8 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
 
   // A large, unhighlighted response has no mounted CodeEditor. Do not
   // scan the previous response or request focus on an automatic transition.
-  void showPreview({required bool focus}) {
+  void showPreview({required bool focus, bool resume = false}) {
+    if (!resume) _resume = null;
     if (value == null && !focus) return;
     _externalPreview = true;
     _revision++;
@@ -184,6 +239,8 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
   }
 
   void _request(CodeFindOption option, {bool? replace, bool reveal = true}) {
+    if (reveal) _resume = null;
+    _window = null;
     _revision++;
     _revealOnScan = reveal;
     _afterReplacement = _replacing;
@@ -207,12 +264,23 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
       while (!_disposed && value?.searching == true) {
         final revision = _revision;
         final option = value!.option;
-        final matches = await compute(searchCodeText, (
-          text: currentDocumentText(_editor),
-          separator: _editor.options.lineBreak.value,
-          option: option,
-        ));
+        // Browser compute shares this isolate, so it can test the live
+        // revision before a fallback. Native isolates only receive data.
+        final matches = await compute<CodeFindQuery, CodeFindIndex>(
+          kIsWeb
+              ? (query) => searchCodeText(
+                  query,
+                  isCurrent: () => !_disposed && revision == _revision,
+                )
+              : searchCodeText,
+          (
+            text: currentDocumentText(_editor),
+            separator: _editor.options.lineBreak.value,
+            option: option,
+          ),
+        );
         if (_disposed || revision != _revision) continue;
+        final resume = takeReading(option.pattern);
         if (matches.isEmpty) {
           value = value!.copyWith(result: null, searching: false);
           continue;
@@ -220,10 +288,9 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
         final selection = _folded
             ? _editor.unfoldLineSelection
             : _editor.selection;
-        final index = matches.near(
-          selection,
-          afterReplacement: _afterReplacement,
-        );
+        final index =
+            resume?.index.clamp(0, matches.length - 1) ??
+            matches.near(selection, afterReplacement: _afterReplacement);
         _publish(
           CodeFindResult(
             index: index,
@@ -233,6 +300,7 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
             dirty: false,
           ),
           reveal: _revealOnScan,
+          restoring: resume != null,
         );
       }
     } finally {
@@ -242,7 +310,11 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
 
   bool get _folded => _lines.length != _editor.lineCount;
 
-  void _publish(CodeFindResult result, {bool reveal = true}) {
+  void _publish(
+    CodeFindResult result, {
+    bool reveal = true,
+    bool restoring = false,
+  }) {
     final match = result.currentMatch!;
     // Folding a row also publishes new CodeLines. Only an explicit search
     // or navigation should open a fold the user just closed.
@@ -263,7 +335,7 @@ class IndexedCodeFindController extends ValueNotifier<CodeFindValue?>
     _highlights.invalidate();
     // re_editor reads currentMatchSelection synchronously on notification.
     // Writing even a selection to the document after Undo discards Redo.
-    _preserveSelection = !reveal && _editor.canRedo;
+    _preserveSelection = restoring || !reveal && _editor.canRedo;
     try {
       value = value!.copyWith(
         result: result.copyWith(codeLines: _lines),

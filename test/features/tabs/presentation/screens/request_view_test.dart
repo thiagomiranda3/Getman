@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/navigation/intents.dart';
@@ -45,6 +46,7 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
+import 'package:getman/features/tabs/presentation/bloc/graph_editor_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
@@ -143,11 +145,19 @@ MockEnvironmentsBloc _envBloc() {
   return b;
 }
 
-MockSettingsBloc _settingsBloc({double splitRatio = 0.5}) {
+MockSettingsBloc _settingsBloc({
+  double splitRatio = 0.5,
+  bool vertical = false,
+}) {
   final b = MockSettingsBloc();
-  when(
-    () => b.state,
-  ).thenReturn(SettingsState(settings: SettingsEntity(splitRatio: splitRatio)));
+  when(() => b.state).thenReturn(
+    SettingsState(
+      settings: SettingsEntity(
+        splitRatio: splitRatio,
+        isVerticalLayout: vertical,
+      ),
+    ),
+  );
   when(() => b.stream).thenAnswer((_) => const Stream.empty());
   when(() => b.add(any())).thenReturn(null);
   return b;
@@ -196,6 +206,7 @@ Future<void> _pump(
   CollectionsBloc? collections,
   MockRealtimeBloc? realtime,
   bool settle = true,
+  GraphEditorCubit? schema,
 }) async {
   await tester.pumpWidget(
     RepositoryProvider<UrlFocusRegistry>(
@@ -210,6 +221,12 @@ Future<void> _pump(
                 RepositoryProvider<TabDirtyChecker>.value(
                   value: const TabDirtyChecker(),
                 ),
+                if (schema != null) ...[
+                  RepositoryProvider<TabsRepository>.value(
+                    value: MockTabsRepository(),
+                  ),
+                  BlocProvider<GraphEditorCubit>.value(value: schema),
+                ],
                 BlocProvider<TabsBloc>.value(value: tabsBloc),
                 BlocProvider<SettingsBloc>.value(
                   value: settings ?? _settingsBloc(),
@@ -273,6 +290,8 @@ void main() {
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
+
+  _requestHeights((tab) => _loadedBloc(repository, sendRequestUseCase, tab));
 
   testWidgets('large restored body loads without a blank write to the bloc', (
     tester,
@@ -1285,12 +1304,23 @@ Future<void> _resizeDrafts(WidgetTester tester, TabsBloc bloc) async {
   tester.testTextInput.updateEditingValue(local);
   await tester.pump();
   expect(value(param), local);
+  final input = tester.testTextInput;
+  final field = find.descendant(of: param, matching: find.byType(EditableText));
+  final client = tester.state<EditableTextState>(field);
+  expect(input.hasAnyClients, isTrue);
+  input.log.clear();
   tester.view.physicalSize = const Size(390, 820);
   await tester.pumpAndSettle();
   expect(find.byType(UnifiedRequestPanel), findsOneWidget);
-  // A new input connection cannot continue the old keyboard's composition.
-  final draft = local.copyWith(composing: TextRange.empty);
-  expect(value(param), draft);
+  // The original client survives the layout change. Keep its composition
+  // until the user actually leaves this field.
+  expect(tester.state<EditableTextState>(field), same(client));
+  expect(input.hasAnyClients, isTrue);
+  expect(
+    input.log.map((call) => call.method),
+    isNot(contains(anyOf('TextInput.setClient', 'TextInput.clearClient'))),
+  );
+  expect(value(param), local);
   section.value = 2;
   await tester.pumpAndSettle();
   await tester.tap(find.text('Bulk edit'));
@@ -1305,6 +1335,711 @@ Future<void> _resizeDrafts(WidgetTester tester, TabsBloc bloc) async {
   expect(value(header).text, text);
   section.value = 0;
   await tester.pumpAndSettle();
-  expect(value(param), draft);
+  expect(value(param), local.copyWith(composing: TextRange.empty));
   expect(bloc.state.activeTab!.config, first);
+}
+
+void _requestHeights(Future<TabsBloc> Function(HttpRequestTabEntity) load) {
+  Future<TabsBloc> mount(
+    WidgetTester tester, {
+    required int section,
+    double width = 390,
+    double scale = 1,
+    BodyType type = BodyType.raw,
+    bool response = false,
+    bool rows = false,
+    bool vertical = false,
+    bool invalid = false,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width, 820);
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final graphError = invalid && type == BodyType.graphql;
+    final bloc = await load(
+      HttpRequestTabEntity(
+        tabId: 'heights',
+        response: response
+            ? const HttpResponseEntity(
+                statusCode: 200,
+                body: '{}',
+                headers: {},
+                durationMs: 1,
+              )
+            : null,
+        config: HttpRequestConfigEntity(
+          id: 'heights',
+          url:
+              'https://example.invalid/?p=local${rows ? '&q=value&r=third&s=end' : ''}',
+          headers: rows
+              ? const {'a': 'local', 'b': 'other', 'c': 'third'}
+              : const {},
+          formFields: rows
+              ? List.generate(
+                  6,
+                  (i) =>
+                      MultipartFieldEntity(name: 'field$i', value: 'value$i'),
+                )
+              : const [],
+          body: graphError
+              ? '{ unknown }'
+              : '[\n${List.filled(80, "123").join(",\n")}\n]',
+          bodyType: type,
+          graphqlVariables: invalid ? '{' : '{}',
+          auth: const {
+            'type': 'basic',
+            'username': 'user',
+            'password': 'example',
+          },
+        ),
+      ),
+    );
+    addTearDown(bloc.close);
+    GraphEditorCubit? schema;
+    if (graphError) {
+      schema = GraphEditorCubit()
+        ..loaded(
+          'heights',
+          GraphEditorCubit.scope(bloc.state.activeTab!.config, {}),
+          const (
+            roots: {'Q': 'query'},
+            types: {
+              'Q': [
+                (
+                  name: 'valid',
+                  type: 'String',
+                  target: 'String',
+                  doc: '',
+                  args: {},
+                  defaults: {},
+                ),
+              ],
+            },
+          ),
+        );
+      addTearDown(schema.close);
+    }
+    await _pump(
+      tester,
+      tabsBloc: bloc,
+      tabId: 'heights',
+      schema: schema,
+      settings: _settingsBloc(vertical: vertical),
+    );
+    tester.element(find.byType(RequestView)).read<RequestSectionIndex>().value =
+        section;
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    return bloc;
+  }
+
+  for (final fromPhone in [false, true]) {
+    testWidgets('resize during the section animation from phone=$fromPhone', (
+      tester,
+    ) async {
+      final bloc = await mount(
+        tester,
+        section: 0,
+        width: fromPhone ? 390 : 1024,
+        rows: true,
+      );
+      final before = bloc.state.activeTab!.config;
+      final tab = find.text(fromPhone ? 'RESPONSE' : 'BODY').first;
+      await tester.ensureVisible(tab);
+      await tester.pumpAndSettle();
+      await tester.tap(tab);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 45));
+      tester.view.physicalSize = Size(fromPhone ? 1024 : 390, 820);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      if (fromPhone) {
+        expect(
+          find.byKey(const ValueKey('param_val_0')).hitTestable(),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.byType(CodeEditor).hitTestable(), findsOneWidget);
+      }
+      expect(bloc.state.activeTab!.config, before);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('resizing does not take focus from an overlaid text field', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, section: 0, width: 1024, rows: true);
+    final before = bloc.state.activeTab!.config;
+    final param = find.byKey(const ValueKey('param_val_0'));
+    await tester.showKeyboard(param);
+    await tester.pump();
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final dialog = showDialog<void>(
+      context: tester.element(param),
+      builder: (context) => AlertDialog(
+        content: TextField(autofocus: true, controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final owner = FocusManager.instance.primaryFocus;
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .focusNode,
+      same(owner),
+    );
+    for (final width in [390.0, 1024.0]) {
+      tester.view.physicalSize = Size(width, 820);
+      await tester.pump();
+      tester.testTextInput.enterText('width $width');
+      await tester.pumpAndSettle();
+      expect(controller.text, 'width $width');
+      expect(FocusManager.instance.primaryFocus, same(owner));
+      expect(bloc.state.activeTab!.config, before);
+    }
+    Navigator.pop(tester.element(find.byType(AlertDialog)));
+    await tester.pumpAndSettle();
+    await dialog;
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final kind in [
+    'key',
+    'value',
+    'draft',
+    'header',
+    'bulk',
+    'auth',
+    'form',
+    'body',
+    'scripts',
+  ]) {
+    testWidgets(
+      'switch layouts while editing $kind without redirecting input',
+      (tester) async {
+        final section = switch (kind) {
+          'key' || 'value' || 'draft' => 0,
+          'auth' => 1,
+          'header' || 'bulk' => 2,
+          'scripts' => 4,
+          _ => 3,
+        };
+        final bloc = await mount(
+          tester,
+          section: section,
+          width: 1024,
+          rows: true,
+          type: kind == 'form' ? BodyType.urlencoded : BodyType.raw,
+        );
+        if (kind == 'bulk') {
+          await tester.tap(find.text('Bulk edit'));
+          await tester.pumpAndSettle();
+        }
+        final url = find.byKey(const ValueKey('url_field'));
+        await tester.showKeyboard(url);
+        await tester.pump();
+        final field = switch (kind) {
+          'key' => find.byKey(const ValueKey('param_key_0')),
+          'value' => find.byKey(const ValueKey('param_val_0')),
+          'draft' => find.byKey(const ValueKey('param_val_4')),
+          'header' => find.byKey(const ValueKey('header_val_0')),
+          'bulk' => find.byKey(const ValueKey('header_bulk')),
+          'auth' => find.byKey(const ValueKey('auth_field_USERNAME')),
+          'form' => find.byWidgetPredicate(
+            (w) => w is TextField && w.controller?.text == 'value0',
+          ),
+          _ => find.byType(CodeEditor).first,
+        };
+        final code = kind == 'body' || kind == 'scripts';
+        EditableText input() => tester.widget<EditableText>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        );
+        await tester.ensureVisible(field);
+        if (code) {
+          await tester.tap(field);
+        } else {
+          await tester.showKeyboard(field);
+          final editing = input().controller;
+          if (kind == 'draft') {
+            await tester.enterText(field, 'draft');
+          }
+          editing.selection = TextSelection(
+            baseOffset: editing.text.length,
+            extentOffset: 0,
+          );
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final original = FocusManager.instance.primaryFocus!;
+        if (code) {
+          expect(
+            original.context!.findAncestorWidgetOfExactType<CodeEditor>(),
+            isNotNull,
+          );
+        }
+        final selected = code ? null : input().controller.value;
+        final before = bloc.state.activeTab!.config;
+        for (final width in [390.0, 1024.0]) {
+          tester.view.physicalSize = Size(width, 820);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          final current = code ? original : input().focusNode;
+          expect(
+            current.hasPrimaryFocus,
+            isTrue,
+            reason: 'first frame at $width',
+          );
+          if (!code) expect(input().controller.value, selected);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(
+            current.hasPrimaryFocus,
+            isTrue,
+            reason: 'after settling at $width',
+          );
+        }
+        expect(bloc.state.activeTab!.config, before);
+        if (kind == 'value') {
+          tester.testTextInput.enterText('kept');
+          await tester.pump();
+          expect(
+            bloc.state.activeTab!.config.url,
+            'https://example.invalid/?p=kept&q=value&r=third&s=end',
+          );
+        }
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+  }
+
+  for (final keyboard in [false, true]) {
+    testWidgets(
+      'request height Auth input stays available keyboard=$keyboard',
+      (tester) async {
+        await mount(tester, section: 1);
+        final field = find.byKey(const ValueKey('auth_field_PASSWORD'));
+        expect(field.hitTestable(), findsOneWidget);
+        await tester.showKeyboard(field);
+        const draft = TextEditingValue(
+          text: 'draft',
+          selection: TextSelection(baseOffset: 4, extentOffset: 2),
+          composing: TextRange(start: 1, end: 5),
+        );
+        tester.testTextInput.updateEditingValue(draft);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        final focus = FocusManager.instance.primaryFocus;
+        if (keyboard) {
+          tester.view.viewInsets = const FakeViewPadding(bottom: 430);
+        } else {
+          tester.view.physicalSize = const Size(390, 390);
+        }
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(field.hitTestable(), findsOneWidget);
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        expect(tester.widget<TextField>(field).controller!.value, draft);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(field.hitTestable(), findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.value, draft);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'request height body selection stays visible keyboard=$keyboard',
+      (tester) async {
+        await mount(tester, section: 3);
+        final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
+        final controller = editor.controller!;
+        editor.focusNode!.requestFocus();
+        await tester.pump();
+        const selection = CodeLineSelection(
+          baseIndex: 12,
+          baseOffset: 0,
+          extentIndex: 12,
+          extentOffset: 2,
+        );
+        controller.selection = selection;
+        await tester.pump();
+        final focus = FocusManager.instance.primaryFocus;
+        void visible() {
+          _expectVisibleCodeCaret(tester, find.byType(CodeEditor));
+          expect(FocusManager.instance.primaryFocus, same(focus));
+          expect(controller.selection, selection);
+        }
+
+        visible();
+        if (keyboard) {
+          for (final inset in [120.0, 230.0, 360.0]) {
+            tester.view.viewInsets = FakeViewPadding(bottom: inset);
+            await tester.pump();
+            visible();
+          }
+          tester.view.viewInsets = const FakeViewPadding(bottom: 430);
+        } else {
+          tester.view.physicalSize = const Size(390, 390);
+        }
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        visible();
+        await tester.pump(const Duration(milliseconds: 500));
+        visible();
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final kind in ['params', 'headers', 'form']) {
+    testWidgets('request height keeps a focused $kind cell in view', (
+      tester,
+    ) async {
+      final section = {'params': 0, 'headers': 2, 'form': 3}[kind]!;
+      await mount(
+        tester,
+        section: section,
+        type: BodyType.urlencoded,
+        rows: true,
+      );
+      final field = kind == 'form'
+          ? find.byWidgetPredicate(
+              (w) => w is TextField && w.controller?.text == 'value4',
+            )
+          : find.byKey(
+              ValueKey('${kind == 'params' ? 'param' : 'header'}_val_1'),
+            );
+      expect(field.hitTestable(), findsOneWidget);
+      await tester.showKeyboard(field);
+      await tester.pump(const Duration(milliseconds: 500));
+      final focus = FocusManager.instance.primaryFocus;
+      tester.view.physicalSize = const Size(390, 420);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('request height lets a reader scroll away from the caret', (
+    tester,
+  ) async {
+    await mount(tester, section: 3);
+    final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
+    final scroll = editor.scrollController!.verticalScroller;
+    editor.focusNode!.requestFocus();
+    await tester.pump();
+    editor.controller!.selection = const CodeLineSelection.collapsed(
+      index: 1,
+      offset: 2,
+    );
+    scroll.jumpTo(600);
+    await tester.pump();
+    expect(
+      tester
+          .widget<DefaultCodeLineNumber>(find.byType(DefaultCodeLineNumber))
+          .notifier
+          .value!
+          .paragraphs
+          .first
+          .index,
+      greaterThan(1),
+    );
+    expect(scroll.offset, 600);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 430);
+    await tester.pump();
+    expect(scroll.offset, 600);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(scroll.offset, 600);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('request height repeated edits after a response', (tester) async {
+    final bloc = await mount(tester, section: 3, scale: 1.6, response: true);
+    final input = find.byType(CodeEditor);
+    final editor = tester.widget<CodeEditor>(input);
+    editor.focusNode!.requestFocus();
+    await tester.pump(const Duration(milliseconds: 500));
+    final before = bloc.state.activeTab!;
+    editor.controller!.replaceSelection('a');
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('send')).hitTestable(), findsOneWidget);
+    _expectVisibleCodeCaret(tester, input);
+    editor.controller!.replaceSelection('b');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    _expectVisibleCodeCaret(tester, input);
+    final after = bloc.state.activeTab!;
+    expect(after.config.body, 'ab${before.config.body}');
+    expect(after.response, same(before.response));
+    // The ribbon can still be reached in a short pane.
+    await tester.ensureVisible(find.text('200'));
+    await tester.pump();
+    expect(find.text('200').hitTestable(), findsOneWidget);
+    expect(editor.focusNode!.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final keyboard in [true, false]) {
+    testWidgets('request height URL input in a short pane keyboard=$keyboard', (
+      tester,
+    ) async {
+      await mount(tester, section: 0, scale: 1.6);
+      final url = find.byKey(const ValueKey('url_field'));
+      await tester.showKeyboard(url);
+      await tester.pump(const Duration(milliseconds: 500));
+      final focus = FocusManager.instance.primaryFocus;
+      if (keyboard) {
+        tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+      } else {
+        tester.view.physicalSize = const Size(390, 320);
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(url.hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('send')).hitTestable(), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(url.hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('send')).hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('request height text grows during a form edit', (tester) async {
+    await mount(tester, section: 1);
+    tester.view.physicalSize = const Size(390, 520);
+    await tester.pump();
+    final field = find.byKey(const ValueKey('auth_field_PASSWORD'));
+    await tester.ensureVisible(field);
+    await tester.showKeyboard(field);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(field.hitTestable(), findsOneWidget);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(field.hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('request height GraphQL variables below a previous result', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      section: 3,
+      type: BodyType.graphql,
+      response: true,
+      scale: 1.6,
+      invalid: true,
+    );
+    final input = find.byType(CodeEditor).last;
+    final editor = tester.widget<CodeEditor>(input);
+    editor.focusNode!.requestFocus();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('send')).hitTestable(), findsOneWidget);
+    expect(input.hitTestable(), findsOneWidget);
+    _expectVisibleCodeCaret(tester, input);
+    expect(editor.focusNode!.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('request height vertical split', (tester) async {
+    await mount(tester, section: 3, width: 980, vertical: true);
+    final input = find.byType(CodeEditor);
+    final editor = tester.widget<CodeEditor>(input);
+    editor.focusNode!.requestFocus();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.view.physicalSize = const Size(980, 310);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('send')).hitTestable(), findsOneWidget);
+    expect(input.hitTestable(), findsOneWidget);
+    _expectVisibleCodeCaret(tester, input);
+    expect(editor.focusNode!.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('request height follows Query then Variables', (tester) async {
+    await mount(tester, section: 3, type: BodyType.graphql, scale: 1.6);
+    final query = find.byType(CodeEditor).first;
+    final variables = find.byType(CodeEditor).last;
+    tester.widget<CodeEditor>(query).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.view.physicalSize = const Size(390, 320);
+    await tester.pump();
+    _expectVisibleCodeCaret(tester, query);
+    await tester.ensureVisible(variables);
+    tester.widget<CodeEditor>(variables).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    _expectVisibleCodeCaret(tester, variables);
+    tester.view.physicalSize = const Size(390, 300);
+    await tester.pump();
+    _expectVisibleCodeCaret(tester, variables);
+    // Reading Query while Variables still owns focus must leave Query in view.
+    await tester.ensureVisible(query);
+    await tester.pump();
+    _expectVisibleCodeCaret(tester, query);
+    tester.view.physicalSize = const Size(390, 280);
+    await tester.pump();
+    _expectVisibleCodeCaret(tester, query);
+    expect(
+      tester.widget<CodeEditor>(variables).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final kind in [
+    'params',
+    'headers',
+    'form',
+    'auth',
+    'body',
+    'query',
+    'variables',
+    'url',
+  ]) {
+    testWidgets(
+      'request height keeps $kind accessible with a response and 200% text',
+      (tester) async {
+        final section = {
+          'params': 0,
+          'headers': 2,
+          'form': 3,
+          'auth': 1,
+          'body': 3,
+          'query': 3,
+          'variables': 3,
+          'url': 0,
+        }[kind]!;
+        final type = switch (kind) {
+          'body' => BodyType.raw,
+          'query' || 'variables' => BodyType.graphql,
+          _ => BodyType.urlencoded,
+        };
+        await mount(
+          tester,
+          section: section,
+          type: type,
+          width: 320,
+          scale: 2,
+          response: true,
+          invalid: true,
+          rows: true,
+        );
+        final field = switch (kind) {
+          'params' => find.byKey(const ValueKey('param_val_0')),
+          'headers' => find.byKey(const ValueKey('header_val_0')),
+          'form' => find.byWidgetPredicate(
+            (w) => w is TextField && w.controller?.text == 'value0',
+          ),
+          'auth' => find.byKey(const ValueKey('auth_field_USERNAME')),
+          'url' => find.byKey(const ValueKey('url_field')),
+          'variables' => find.byType(CodeEditor).last,
+          _ => find.byType(CodeEditor).first,
+        };
+        if (kind == 'query') {
+          expect(find.textContaining('Q.unknown'), findsOneWidget);
+        }
+        final code = ['body', 'query', 'variables'].contains(kind);
+        await tester.ensureVisible(field);
+        if (code) {
+          tester.widget<CodeEditor>(field).focusNode!.requestFocus();
+        } else {
+          await tester.showKeyboard(field);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final focus = FocusManager.instance.primaryFocus;
+        if (code) {
+          _expectVisibleCodeCaret(tester, field);
+        } else {
+          expect(field.hitTestable(), findsOneWidget);
+        }
+        // A small phone with a previous response and a tall software keyboard.
+        tester.view.physicalSize = const Size(320, 560);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('send')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        if (code) {
+          _expectVisibleCodeCaret(tester, field);
+        } else {
+          expect(field.hitTestable(), findsOneWidget);
+        }
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.byKey(const ValueKey('send')).hitTestable(),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  for (final type in [BodyType.raw, BodyType.graphql, BodyType.urlencoded]) {
+    testWidgets('request height short phone at large scale $type', (
+      tester,
+    ) async {
+      await mount(tester, section: 3, scale: 1.6, type: type);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('send')).hitTestable(), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+}
+
+void _expectVisibleCodeCaret(WidgetTester tester, Finder input) {
+  final controller = tester.widget<CodeEditor>(input).controller!;
+  final selection = controller.selection;
+  final gutter = find.descendant(
+    of: input,
+    matching: find.byType(DefaultCodeLineNumber),
+  );
+  final lines = tester
+      .widget<DefaultCodeLineNumber>(gutter)
+      .notifier
+      .value!
+      .paragraphs;
+  expect(lines.map((l) => l.index), contains(selection.extentIndex));
+  final line = lines.firstWhere((l) => l.index == selection.extentIndex);
+  final point = line.getOffset(TextPosition(offset: selection.extentOffset))!;
+  final y = tester.getTopLeft(gutter).dy + line.offset.dy + point.dy;
+  final rect = tester.getRect(input);
+  for (final hit in [y + 1, y + line.preferredLineHeight - 1]) {
+    final at = Alignment(0, (hit - rect.top) / rect.height * 2 - 1);
+    expect(
+      input.hitTestable(at: at),
+      findsOneWidget,
+      reason: 'caret y=$hit in $rect',
+    );
+  }
 }

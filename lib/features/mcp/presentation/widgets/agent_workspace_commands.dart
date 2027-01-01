@@ -67,6 +67,26 @@ extension _WorkspaceCommands on _Editor {
     return {'tab': created.tabId, 'node': id};
   }
 
+  Future<void> _reorder(WorkspaceOrder order, int from, int to) async {
+    if (tabs.isClosed) throw const FormatException('Window unavailable');
+    final accepted = Completer<bool>();
+    tabs.add(
+      order.move(
+        from,
+        to,
+        accepted: accepted,
+        current: () => active() && ctx.mounted,
+      ),
+    );
+    final applied = await accepted.future;
+    guard();
+    if (!applied) {
+      throw FormatException(
+        order is TabOrder ? 'Tab order changed' : 'Panel order changed',
+      );
+    }
+  }
+
   Future<AgentJson> _panel() async {
     if (action == 'create') {
       final before = tabs.state.panels.map((p) => p.id).toSet();
@@ -78,17 +98,27 @@ extension _WorkspaceCommands on _Editor {
     final p = panel();
     switch (action) {
       case 'rename':
-        tabs.add(RenamePanel(p.id, name));
+        final renamed = await renameReviewedPanel(
+          tabs,
+          tabs.state.panelOrigin(p),
+          name,
+          current: () => active() && ctx.mounted,
+        );
+        guard();
+        if (!renamed) throw const FormatException('Panel changed');
       case 'activate':
         tabs.add(SetActivePanel(p.id));
       case 'reorder':
-        tabs.add(
-          ReorderPanels(
-            tabs.state.panels.indexOf(p),
-            args.index(tabs.state.panels.length),
-          ),
+        final state = tabs.state;
+        await _reorder(
+          PanelOrder.capture(state),
+          state.panels.indexWhere((item) => item.id == p.id),
+          args.index(state.panels.length),
         );
       case 'close':
+        if (tabs.isClosed || tabs.state.isLoading) {
+          throw const FormatException('Panel changed');
+        }
         if (tabs.state.panels.length == 1) {
           throw const FormatException('Keep at least one panel');
         }

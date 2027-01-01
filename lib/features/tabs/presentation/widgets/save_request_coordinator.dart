@@ -49,6 +49,7 @@ Future<bool> saveTabToCollection(
       expected: expected,
       name: name,
       approval: review?.plan,
+      active: review?.panelCurrent,
       skipUnchanged: fromShell,
     );
     final applied = result?.linked == true;

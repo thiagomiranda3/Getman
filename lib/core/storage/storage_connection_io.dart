@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/storage/collection_transfer.dart';
 import 'package:getman/core/storage/storage_backend.dart';
 import 'package:getman/core/storage/storage_connection.dart';
 import 'package:hive_ce/hive.dart';
@@ -44,6 +45,7 @@ class _IsolateStorageConnection extends StorageConnection {
   final _ready = Completer<void>();
   final _pending = <int, Completer<Object?>>{};
   final _streams = <int, StreamController<Object?>>{};
+  final _collections = CollectionTransfer();
   late SendPort _commands;
   Isolate? _isolate;
   int _nextId = 0;
@@ -119,7 +121,18 @@ class _IsolateStorageConnection extends StorageConnection {
     if (_disposed || _closing != null) {
       return Future.error(const PersistenceFailure('Storage is closed'));
     }
-    return _send(operation, arguments).then((value) => value as T);
+    if (operation == StorageOperation.backupApply) _collections.invalidate();
+    final pending = switch (operation) {
+      StorageOperation.collectionsGet => _collections.read(
+        _send(operation, arguments),
+      ),
+      StorageOperation.collectionsSave => _collections.save(
+        arguments,
+        (payload) => _send(operation, payload),
+      ),
+      _ => _send(operation, arguments),
+    };
+    return pending.then((value) => value as T);
   }
 
   Future<Object?> _send(StorageOperation operation, Object? arguments) {
@@ -176,6 +189,7 @@ class _IsolateStorageConnection extends StorageConnection {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _collections.invalidate();
     _responses.close();
     _isolate?.kill(priority: Isolate.immediate);
     _activeDirectories.remove(path);

@@ -14,6 +14,7 @@ import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/response_data_row.dart';
+import 'package:getman/core/ui/widgets/rolling_log_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents editorialComponents() {
@@ -299,17 +300,17 @@ class DispatchLog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    return ListView.builder(
+    return RollingLogList(
       controller: controller,
       padding: EdgeInsets.all(layout.isCompact ? 8 : 12),
-      itemCount: lines.length,
-      itemBuilder: (context, i) => _DispatchRow(line: lines[i]),
+      lines: lines,
+      itemBuilder: _DispatchRow.new,
     );
   }
 }
 
 class _DispatchRow extends StatelessWidget {
-  const new({required this.line});
+  const new(this.line, int _);
   final AppLogLine line;
 
   @override
@@ -343,7 +344,7 @@ class _DispatchRow extends StatelessWidget {
           SizedBox(
             width: layout.logLabelWidth(
               MediaQuery.textScalerOf(context),
-              spaced: true,
+              letterSpacing: layout.logLabelTracking,
             ),
             child: Text(
               logKindLabel(context, line.kind),

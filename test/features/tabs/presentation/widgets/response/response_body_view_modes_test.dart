@@ -31,9 +31,11 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_large_body_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_reading_position.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:getman/main.dart' show buildAppShortcuts;
 import 'package:re_editor/re_editor.dart';
@@ -100,12 +102,21 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
   required CodeLineEditingController controller,
   SettingsEntity settings = const SettingsEntity(),
   bool settle = true,
+  bool restoreTree = false,
   Locale? locale,
   VoidCallback? onSend,
   FocusNode? neighbor,
   ValueNotifier<bool>? offstage,
 }) async {
-  final tabsBloc = _FakeTabsBloc(TabsState(tabs: [_tabWith(body)]));
+  final state = TabsState(
+    tabs: [_tabWith(body)],
+    openings: {if (restoreTree) _tabId: Object()},
+  );
+  if (restoreTree) {
+    ResponseReadingPosition.of(responseActionTarget(state, _tabId))!.tree =
+        ResponseTreePosition();
+  }
+  final tabsBloc = _FakeTabsBloc(state);
   final settingsBloc = _FakeSettingsBloc(SettingsState(settings: settings));
   addTearDown(tabsBloc.close);
   addTearDown(settingsBloc.close);
@@ -220,6 +231,146 @@ Future<void> _settleResponseWork(WidgetTester tester) async {
     }
   }
   await tester.pumpAndSettle();
+}
+
+void _testRestoredTreePreparation() {
+  group('Restored TREE preparation', () {
+    final filter = find.byKey(const ValueKey('tree_filter_field'));
+    final controls = find.byType(ResponseBodyControls);
+    String output(WidgetTester tester) =>
+        tester.widget<ResponseBodyControls>(controls).getCopyableText();
+
+    testWidgets('PRETTY and TREE expose the same configured line endings', (
+      tester,
+    ) async {
+      final controller = CodeLineEditingController(
+        options: const CodeLineOptions(lineBreak: TextLineBreak.crlf),
+      );
+      addTearDown(controller.dispose);
+      await _pump(
+        tester,
+        body: '{\r"escaped":"\\u003c","n":1e+10\r\n}\n',
+        controller: controller,
+        restoreTree: true,
+      );
+      final copied = output(tester);
+      expect(copied, '{\r\n    "escaped": "\\u003c",\r\n    "n": 1e+10\r\n}');
+      expect(controller.text, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('body_toggle_PRETTY')));
+      await _settle(tester);
+      expect(controller.text, copied);
+    });
+
+    testWidgets('a failed decode prepares the actual editor and its text', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final body = '{\r\n"bad":"${'x' * kTreeInlineDecodeLimit}"\r?}';
+      await _pump(
+        tester,
+        body: body,
+        controller: controller,
+        restoreTree: true,
+        locale: const Locale('pt'),
+      );
+      expect(filter, findsNothing);
+      expect(find.byType(JsonCodeEditor).hitTestable(), findsOneWidget);
+      expect(find.text('Não é um objeto ou lista JSON'), findsOneWidget);
+      expect(
+        controller.text == body.replaceAll('\r\n', '\n').replaceAll('\r', '\n'),
+        isTrue,
+      );
+      expect(output(tester) == controller.text, isTrue);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets(
+      'text mode selected before decode wins even after replacement',
+      (tester) async {
+        final controller = createJsonCodeController();
+        addTearDown(controller.dispose);
+        final body = '{\r\n"old":"${'x' * kTreeInlineDecodeLimit}"\r}';
+        final harness = await _pump(
+          tester,
+          body: body,
+          controller: controller,
+          restoreTree: true,
+          settle: false,
+          locale: const Locale('es'),
+        );
+        expect(find.text('ÁRBOL'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('body_toggle_RAW')));
+        await tester.pump();
+        expect(output(tester) == body, isTrue);
+        const current = '{\r\n"nuevo":"reciente"\r}';
+        harness.tabs.push(
+          harness.tabs.state.copyWith(tabs: [_tabWith(current)]),
+        );
+        await tester.pump();
+        expect(output(tester), current);
+        await _settle(tester);
+        expect(filter, findsNothing);
+        expect(controller.text, '{\n"nuevo":"reciente"\n}');
+        expect(output(tester), current);
+        expect(controller.canUndo, isFalse);
+      },
+    );
+
+    testWidgets('a new opening abandons a pending restoration', (tester) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        body: '{"old":"${'x' * kTreeInlineDecodeLimit}"}',
+        controller: controller,
+        restoreTree: true,
+        settle: false,
+      );
+      harness.tabs.push(
+        harness.tabs.state.copyWith(
+          openings: {_tabId: Object()},
+          tabs: [_tabWith('{"latest":2}')],
+        ),
+      );
+      await tester.pump();
+      expect(filter, findsNothing);
+      await _settle(tester);
+      expect(output(tester), '{\n    "latest": 2\n}');
+      expect(controller.text, output(tester));
+      expect(controller.canUndo, isFalse);
+    });
+
+    testWidgets('expansion above the highlight cap keeps the full result', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final rows = List.filled(180000, '0').join(',');
+      final body = '{"outer":{"inner":{"items":[$rows]}}}';
+      expect(body.length, lessThan(kLargeResponseViewerChars));
+      await _pump(
+        tester,
+        body: body,
+        controller: controller,
+        restoreTree: true,
+      );
+      final viewer = find.byType(LargeResponseTextView);
+      for (var i = 0; i < 140 && viewer.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await _settleResponseWork(tester);
+      expect(filter, findsNothing);
+      expect(controller.text, isEmpty);
+      final full = output(tester);
+      expect(full.length, greaterThan(kMaxHighlightChars));
+      expect(full.endsWith(']\n        }\n    }\n}'), isTrue);
+      expect(tester.widget<LargeResponseTextView>(viewer).text == full, isTrue);
+    });
+  });
 }
 
 void _testDocumentReuse() {
@@ -452,6 +603,123 @@ void _testDocumentReuse() {
 }
 
 void _testReadOnlyHistory() {
+  group('Retiring response pages', () {
+    final large = 'next line\n' * 60000;
+    final timeout = _tabWith('RECEIVE_TIMEOUT', statusCode: 0);
+    for (final (kind, replacement) in [
+      ('a failure', timeout),
+      ('a large preview', _tabWith(large)),
+      (
+        'saved media',
+        _tabWith('[binary]', headers: const {'content-type': 'image/png'}),
+      ),
+    ]) {
+      testWidgets('an offstage switch to $kind releases the old lines', (
+        tester,
+      ) async {
+        final controller = createJsonCodeController();
+        final hidden = ValueNotifier(false);
+        addTearDown(controller.dispose);
+        addTearDown(hidden.dispose);
+        final body = 'synthetic line\n' * 20000;
+        final harness = await _pump(
+          tester,
+          controller: controller,
+          body: body,
+          offstage: hidden,
+        );
+        final pages = controller.codeLines;
+        expect(pages.length, 20001);
+        controller.selection = const CodeLineSelection(
+          baseIndex: 0,
+          baseOffset: 0,
+          extentIndex: 0,
+          extentOffset: 9,
+        );
+        hidden.value = true;
+        // Pending and interrupted sends still show the previous result.
+        for (final sending in [true, false]) {
+          harness.tabs.push(
+            TabsState(tabs: [_tabWith(body).copyWith(isSending: sending)]),
+          );
+          await tester.pump(Duration.zero);
+          expect(controller.codeLines, same(pages));
+          expect(controller.selectedText, 'synthetic');
+        }
+
+        final changes = <(int, int)>[];
+        void changed() {
+          final lines = controller.codeLines;
+          if (!identical(lines, pages)) {
+            changes.add((lines.length, lines[0].length));
+          }
+        }
+
+        controller.addListener(changed);
+        harness.tabs.push(TabsState(tabs: [replacement]));
+        await tester.pump(Duration.zero);
+        controller.removeListener(changed);
+        expect(find.byType(JsonCodeEditor, skipOffstage: false), findsNothing);
+        expect(controller.codeLines.length, 1);
+        expect(controller.text.isEmpty, isTrue);
+        // preValue is separate from Undo and can retain the entire old index.
+        expect(identical(controller.preValue?.codeLines, pages), isFalse);
+        expect(changes, [(1, 0)]);
+        expect(controller.canUndo, isFalse);
+        expect(controller.canRedo, isFalse);
+        hidden.value = false;
+        await tester.pump();
+        if (replacement.response?.body == large) {
+          final controls = tester.widget<ResponseBodyControls>(
+            find.byType(ResponseBodyControls),
+          );
+          expect(controls.getCopyableText() == large, isTrue);
+        }
+        harness.tabs.push(TabsState(tabs: [_tabWith(body)]));
+        await _settle(tester);
+        expect(controller.text == body, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a failure superseded before the frame keeps the result', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'previous',
+      );
+      final previous = controller.codeLines;
+      harness.tabs.push(TabsState(tabs: [timeout]));
+      await tester.idle();
+      harness.tabs.push(TabsState(tabs: [_tabWith('previous')]));
+      await tester.pump(Duration.zero);
+      await _settle(tester);
+      expect(controller.codeLines, same(previous));
+      expect(controller.text, 'previous');
+    });
+
+    testWidgets('a newer revision wins during teardown', (tester) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'previous',
+      );
+      harness.tabs.push(TabsState(tabs: [timeout]));
+      await tester.idle();
+      tester.binding.addPostFrameCallback((_) {
+        controller.value = CodeLineEditingValue(codeLines: 'new'.codeLines);
+      });
+      await tester.pump();
+      expect(controller.text, 'new');
+    });
+  });
+
   group('Read-only response history', () {
     testWidgets('resends and mode changes cannot undo to an older response', (
       tester,
@@ -465,10 +733,12 @@ void _testReadOnlyHistory() {
       );
       controller.selectAll();
       expect(controller.selectedText, contains('"old"'));
+      final oldPages = controller.codeLines;
 
       final next = '{"current":"${'x' * kTreeInlineDecodeLimit}"}';
       harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
       await _settle(tester);
+      expect(identical(controller.preValue?.codeLines, oldPages), isFalse);
       for (final mode in ['PRETTY', 'RAW', 'PRETTY']) {
         await tester.tap(find.byKey(ValueKey('body_toggle_$mode')));
         await _settle(tester);
@@ -792,6 +1062,86 @@ void _testResponseCopy() {
       }
       expect(files.length, before + 1);
     }
+
+    testWidgets('restored TREE copies formatted JSON without editor pages', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final clips = _mockClipboard(tester);
+      final files = mockFiles(tester);
+      final original = controller.codeLines;
+      final rows = List.filled(14000, '"item"');
+      final body =
+          '{\r\n"probe":"line-count",'
+          '\r"n":9223372036854775809,"literal":"\\u0061","items":['
+          '${rows.join(',\r\n')}]\n}\r\n';
+      final pretty =
+          '{\n    "probe": "line-count",\n    "n": 9223372036854775809,'
+          '\n    "literal": "\\u0061",\n    "items": [\n        '
+          '${rows.join(',\n        ')}\n    ]\n}';
+      await _pump(
+        tester,
+        body: body,
+        controller: controller,
+        restoreTree: true,
+        settle: false,
+      );
+      final controls = find.byType(ResponseBodyControls);
+      String output() =>
+          tester.widget<ResponseBodyControls>(controls).getCopyableText();
+      expect(output() == body, isTrue, reason: 'original during preparation');
+      await _settle(tester);
+      for (var i = 0; i < 100 && output() == body; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('items').hitTestable(), findsOneWidget);
+      expect(output() == pretty, isTrue);
+      await copyAndSave(tester, files);
+      expect(clips.single == pretty, isTrue);
+      expect(files.single == pretty, isTrue);
+      expect(
+        identical(controller.codeLines, original),
+        isTrue,
+        reason: 'opening a tree must not index editor lines just for Copy',
+      );
+
+      CodeLines? prepared;
+      for (final mode in ['PRETTY', 'TREE', 'RAW', 'TREE', 'PRETTY']) {
+        await tester.tap(find.byKey(ValueKey('body_toggle_$mode')));
+        await _settle(tester);
+        if (mode == 'TREE') {
+          expect(output() == controller.text, isTrue);
+          expect(find.text('items').hitTestable(), findsOneWidget);
+          continue;
+        }
+        final raw = mode == 'RAW';
+        final shown = raw
+            ? body.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
+            : pretty;
+        expect(controller.text == shown, isTrue);
+        expect(output() == (raw ? body : pretty), isTrue);
+        if (!raw) {
+          prepared ??= controller.codeLines;
+          expect(identical(controller.codeLines, prepared), isTrue);
+        }
+        final start = raw ? 1 : 5;
+        controller.selection = CodeLineSelection(
+          baseIndex: 1,
+          baseOffset: start,
+          extentIndex: 1,
+          extentOffset: start + 5,
+        );
+        await tester.pump();
+        expect(controller.selectedText, 'probe');
+        expect(output() == (raw ? body : pretty), isTrue);
+      }
+      expect(controller.canUndo, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     for (final editor in [false, true]) {
       testWidgets(
@@ -1325,6 +1675,7 @@ void main() {
   _testLargeBodyLabels();
   _testResponseCopy();
   _testDocumentReuse();
+  _testRestoredTreePreparation();
   _testReadOnlyHistory();
   _testResponseReplacement();
 
@@ -1346,6 +1697,29 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await _settleResponseWork(tester);
     }
+
+    testWidgets('same-frame reopen restarts a dismissed window search', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      await _pump(tester, controller: controller, body: large);
+      await tester.tap(findButton);
+      await tester.pump();
+      await tester.enterText(window, 'token');
+      await tester.tap(find.byKey(const ValueKey('large_find_close')));
+      await tester.tap(findButton);
+      await tester.pump(const Duration(milliseconds: 220));
+      for (var i = 0; i < 80 && find.text('1/1').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(tester.widget<TextField>(window).controller!.text, 'token');
+      expect(find.text('1/1').hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets('Tree round trip resumes the last unsubmitted find query', (
       tester,

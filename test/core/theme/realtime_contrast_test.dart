@@ -39,7 +39,7 @@ Color _background(Element node, ThemeData theme) {
   );
 }
 
-Widget _panel(BuildContext context) {
+Widget _panel(BuildContext context, {required bool live}) {
   final components = context.appComponents;
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,7 +59,11 @@ Widget _panel(BuildContext context) {
             context,
             lines: [
               for (final kind in AppLogLineKind.values)
-                AppLogLine(kind: kind, text: kind.name),
+                AppLogLine(
+                  kind: kind,
+                  text: kind.name,
+                  source: live ? kind : null,
+                ),
             ],
           ),
         ),
@@ -100,6 +104,54 @@ void main() {
     expect(find.text('DESCONECTADO').hitTestable(), findsOneWidget);
   });
 
+  testWidgets('Spanish log directions stay aligned at fractional text scales', (
+    tester,
+  ) async {
+    for (final id in [kClassicThemeId, kEditorialThemeId]) {
+      final theme = resolveThemeData(id, Brightness.light, isCompact: true);
+      for (final scale in [1.25, 1.35, 1.45, 1.5]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            themeAnimationDuration: Duration.zero,
+            locale: const Locale('es'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(
+              body: SizedBox(
+                width: 260,
+                child: MediaQuery(
+                  data: MediaQueryData(
+                    textScaler: TextScaler.linear(scale),
+                    disableAnimations: true,
+                  ),
+                  child: Builder(
+                    builder: (context) => context.appComponents.logView(
+                      context,
+                      lines: [
+                        for (final kind in AppLogLineKind.values)
+                          AppLogLine(kind: kind, text: kind.name),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final height = tester.getSize(find.text('IN')).height;
+        for (final word in ['ABIERTA', 'CERRADA']) {
+          expect(
+            tester.getSize(find.text(word)).height,
+            height,
+            reason: '$id $word at $scale',
+          );
+        }
+        expect(find.text('close').hitTestable(), findsOneWidget);
+      }
+    }
+  });
+
   for (final compact in [true, false]) {
     for (final mode in Brightness.values) {
       testWidgets('connection and log ink $mode compact=$compact', (
@@ -109,7 +161,11 @@ void main() {
         await tester.binding.setSurfaceSize(screen);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final failures = <String>[];
-        for (final id in appThemes.keys) {
+        // AURIS uses different interiors for the terminal and live log.
+        for (final (id, live) in [
+          for (final name in appThemes.keys) (name, false),
+          (kAurisThemeId, true),
+        ]) {
           final theme = resolveThemeData(
             id,
             mode,
@@ -123,14 +179,16 @@ void main() {
               locale: const Locale('pt'),
               supportedLocales: AppLocalizations.supportedLocales,
               localizationsDelegates: AppLocalizations.localizationsDelegates,
-              home: const Scaffold(
+              home: Scaffold(
                 body: MediaQuery(
-                  data: MediaQueryData(
+                  data: const MediaQueryData(
                     size: screen,
                     textScaler: TextScaler.linear(1.35),
                     disableAnimations: true,
                   ),
-                  child: Builder(builder: _panel),
+                  child: Builder(
+                    builder: (context) => _panel(context, live: live),
+                  ),
                 ),
               ),
             ),

@@ -2,12 +2,17 @@
 // switching tabs doesn't rebuild the editor tree from scratch; see class doc
 // below for the reconciliation algorithm and per-tab focus-scope handling.
 
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/domain/entities/auth_config.dart';
+import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_rows.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart'
     as re_editor
@@ -24,7 +29,8 @@ const int kMaxLiveTabViews = 5;
 /// Reconciliation runs synchronously on every `build` call:
 ///  1. Ids belonging to closed tabs are evicted.
 ///  2. The active tab is added to the live set when not already present.
-///  3. The oldest non-active tab is evicted when the live set exceeds the cap.
+///  3. Memory pressure can evict inactive editors without edits or work.
+///  4. The oldest non-active tab is evicted when the live set exceeds the cap.
 ///
 /// A [FocusScopeNode] is created per live id so that switching back to a tab
 /// restores focus to the same descendant widget that last had it. A
@@ -36,8 +42,8 @@ const int kMaxLiveTabViews = 5;
 /// [childBuilder] is exposed for testing — production code leaves it null so
 /// the default [RequestView] builder is used.
 class TabContentStack extends StatefulWidget {
-  const new({
-    required this.tabs,
+  new({
+    required List<HttpRequestTabEntity> tabs,
     required this.activeIndex,
     super.key,
     this.childBuilder,
@@ -46,8 +52,10 @@ class TabContentStack extends StatefulWidget {
     this.onActivate,
     this.tabSplitRatio = 0.5,
     this.onSplitResize,
-  });
-  final List<HttpRequestTabEntity> tabs;
+  }) : tabIds = [for (final tab in tabs) tab.tabId];
+
+  // Only IDs outlive a layout change. A tab snapshot also owns its payload.
+  final List<String> tabIds;
   final int activeIndex;
   final double tabSplitRatio;
   final ValueChanged<double>? onSplitResize;
@@ -60,13 +68,14 @@ class TabContentStack extends StatefulWidget {
   final Widget Function(String tabId)? childBuilder;
 
   String? get _activeId =>
-      tabs.isEmpty ? null : tabs[activeIndex.clamp(0, tabs.length - 1)].tabId;
+      tabIds.isEmpty ? null : tabIds[activeIndex.clamp(0, tabIds.length - 1)];
 
   @override
   State<TabContentStack> createState() => _TabContentStackState();
 }
 
-class _TabContentStackState extends State<TabContentStack> {
+class _TabContentStackState extends State<TabContentStack>
+    with WidgetsBindingObserver {
   /// Ordered list of ids that currently have a live child widget.
   /// Append-only (except evictions/removals) so that stable keys survive
   /// position shifts.
@@ -93,6 +102,14 @@ class _TabContentStackState extends State<TabContentStack> {
   // instances when a sibling opens, closes or moves, up to the live LRU cap.
   final _views = <String, RequestView>{};
 
+  // Undo and Redo belong to the mounted inputs. Remember only a number,
+  // never a request or its responses, to detect edits since first mount.
+  final _mountedRevision = <String, int>{};
+  bool _trimRequested = false;
+
+  // A pane can be narrower than the window, even without split view.
+  final _sizes = <String, ({Size pane, Size screen})>{};
+
   Widget _view(String id) {
     final custom = widget.childBuilder;
     if (custom != null) return custom(id);
@@ -100,6 +117,10 @@ class _TabContentStackState extends State<TabContentStack> {
     final cached = _views[id];
     if (cached != null && cached.independentSections == independent) {
       return cached;
+    }
+    if (cached == null) {
+      final tab = context.read<TabsBloc>().state.tabs.byId(id);
+      if (tab != null) _mountedRevision[id] = tab.requestRevision;
     }
     return _views[id] = RequestView(
       key: ValueKey('view_$id'),
@@ -113,7 +134,16 @@ class _TabContentStackState extends State<TabContentStack> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _focusAfterLayout();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    // Reconcile with the incoming selection, including a switch or split
+    // already dispatched but not painted yet. Coalesce repeated signals.
+    if (!mounted || _trimRequested || _liveIds.isEmpty) return;
+    setState(() => _trimRequested = true);
   }
 
   @override
@@ -136,9 +166,8 @@ class _TabContentStackState extends State<TabContentStack> {
     final replacement =
         previous != null &&
         oldId != null &&
-        !identical(previous.tabs, widget.tabs) &&
-        widget.tabs.byId(oldId) == null &&
-        previous.tabs.byId(target) != null;
+        !widget.tabIds.contains(oldId) &&
+        previous.tabIds.contains(target);
     final retained = replacement
         ? FocusScope.of(context, createDependency: false).focusedChild
         : null;
@@ -164,6 +193,7 @@ class _TabContentStackState extends State<TabContentStack> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _drag.dispose();
     for (final node in _scopeNodes.values) {
       node.dispose();
@@ -198,6 +228,8 @@ class _TabContentStackState extends State<TabContentStack> {
     _liveIds.remove(id);
     _lastUsed.remove(id);
     _views.remove(id);
+    _mountedRevision.remove(id);
+    _sizes.remove(id);
     final node = _scopeNodes.remove(id);
     if (node != null) {
       _pendingDispose[id] = node;
@@ -212,14 +244,29 @@ class _TabContentStackState extends State<TabContentStack> {
     _pendingDispose.clear();
   }
 
+  bool _canRelease(String id) {
+    if (widget.childBuilder != null) return true;
+    final tab = context.read<TabsBloc>().state.tabs.byId(id);
+    if (tab == null || tab.requestRevision != _mountedRevision[id]) {
+      return false;
+    }
+    // A running request needs its completion listener. An OAuth editor
+    // can own a live token request and a session composer has its own Undo.
+    return !tab.isSending &&
+        tab.config.auth['type'] != AuthType.oauth2.wire &&
+        tab.config.kind == RequestKind.http;
+  }
+
   /// Runs full reconciliation and returns the current active tab id, or null
-  /// when `widget.tabs` is empty.
+  /// when `widget.tabIds` is empty.
   ///
   /// Called once per `build` invocation (synchronous, no setState). Evicted
   /// [FocusScopeNode]s are collected for deferred disposal via a post-frame
   /// callback.
   String? _reconcile() {
-    final currentIds = {for (final t in widget.tabs) t.tabId};
+    final trim = _trimRequested;
+    _trimRequested = false;
+    final currentIds = widget.tabIds.toSet();
 
     // 1. Remove ids of closed tabs. Materialize with toList() first so _evict
     // can mutate _liveIds without a concurrent-modification error.
@@ -242,17 +289,22 @@ class _TabContentStackState extends State<TabContentStack> {
     // 3. Stamp the active id as most-recently used.
     _lastUsed[activeId] = ++_useCounter;
 
+    bool hidden(String id) =>
+        id != activeId && id != widget.splitLeftId && id != widget.splitRightId;
+    if (trim) {
+      _liveIds
+          .where((id) => hidden(id) && _canRelease(id))
+          .toList()
+          .forEach(_evict);
+    }
+
     // 4. Evict the LRU non-active tab when over the cap.
     while (_liveIds.length > kMaxLiveTabViews) {
       // Find the non-active id with the smallest last-use timestamp.
       String? lruId;
       var lruStamp = _useCounter + 1;
       for (final id in _liveIds) {
-        if (id == activeId ||
-            id == widget.splitLeftId ||
-            id == widget.splitRightId) {
-          continue;
-        }
+        if (!hidden(id)) continue;
         final stamp = _lastUsed[id] ?? 0;
         if (stamp < lruStamp) {
           lruStamp = stamp;
@@ -281,7 +333,14 @@ class _TabContentStackState extends State<TabContentStack> {
     }
 
     if (activeId == null) return const SizedBox.shrink();
-    return _layout(activeId);
+    return NotificationListener<RequestRowsEdited>(
+      onNotification: (edit) {
+        // An unchanged model cannot prove it is safe to lose local input.
+        _mountedRevision.remove(edit.tabId);
+        return true;
+      },
+      child: _layout(activeId),
+    );
   }
 
   Widget _layout(String activeId) {
@@ -292,10 +351,8 @@ class _TabContentStackState extends State<TabContentStack> {
     // direct children carry the ValueKey, Flutter's element reconciliation
     // matches by key and keeps existing subtrees alive across evictions and
     // list reorders.
-    // Offstage children skip paint and hit-testing but still participate in
-    // ancestor relayout — every resize or splitter drag lays out all live views
-    // (up to kMaxLiveTabViews). This is an intentional trade-off; the cap keeps
-    // the cost bounded.
+    // Offstage suppresses paint and hit testing. Reuse each hidden pane's
+    // geometry until reveal so resizing only lays out the visible editors.
     return LayoutBuilder(
       builder: (context, constraints) {
         final left = widget.splitLeftId;
@@ -328,49 +385,60 @@ class _TabContentStackState extends State<TabContentStack> {
                 : id == right
                 ? available - leftWidth
                 : leftWidth;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final id in _liveIds)
-                  Offstage(
-                    key: ValueKey('offstage_$id'),
-                    offstage: !visible(id),
-                    child: Align(
-                      alignment: id == right
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: SizedBox(
-                        width: widthFor(id),
-                        height: constraints.maxHeight,
-                        child: MediaQuery(
-                          data: split
-                              ? media.copyWith(
-                                  size: Size(
-                                    widthFor(id),
-                                    constraints.maxHeight,
-                                  ),
-                                )
-                              : media,
-                          child: Listener(
-                            onPointerDown: (_) => activate(id),
-                            child: ExcludeFocus(
-                              excluding: !visible(id),
-                              child: FocusScope(
-                                node: _scopeFor(id),
-                                onFocusChange: (focused) {
-                                  if (focused) activate(id);
-                                },
-                                child: TickerMode(
-                                  enabled: visible(id),
-                                  child: views[id]!,
-                                ),
-                              ),
-                            ),
-                          ),
+
+            Widget page(String id) {
+              final shown = visible(id);
+              final pane = Size(widthFor(id), constraints.maxHeight);
+              final screen = split ? pane : media.size;
+              var last = _sizes[id];
+              // Crossing the phone breakpoint replaces the panel that follows
+              // a completed send. Keep that listener active even offstage.
+              if (shown ||
+                  last == null ||
+                  (last.screen.width <= kPhoneMax) !=
+                      (screen.width <= kPhoneMax)) {
+                last = (pane: pane, screen: screen);
+                _sizes[id] = last;
+              }
+              return Offstage(
+                key: ValueKey('offstage_$id'),
+                offstage: !shown,
+                // A tight SizedBox under Align is still clamped by a shrinking
+                // parent. OverflowBox can hold the last offstage constraints.
+                child: OverflowBox(
+                  alignment: id == right
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  minWidth: last.pane.width,
+                  maxWidth: last.pane.width,
+                  minHeight: last.pane.height,
+                  maxHeight: last.pane.height,
+                  child: MediaQuery(
+                    data: last.screen == media.size
+                        ? media
+                        : media.copyWith(size: last.screen),
+                    child: Listener(
+                      onPointerDown: (_) => activate(id),
+                      child: ExcludeFocus(
+                        excluding: !shown,
+                        child: FocusScope(
+                          node: _scopeFor(id),
+                          onFocusChange: (focused) {
+                            if (focused) activate(id);
+                          },
+                          child: TickerMode(enabled: shown, child: views[id]!),
                         ),
                       ),
                     ),
                   ),
+                ),
+              );
+            }
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final id in _liveIds) page(id),
                 if (split)
                   Positioned(
                     left: leftWidth,

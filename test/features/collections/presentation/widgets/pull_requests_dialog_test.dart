@@ -8,6 +8,7 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/pull_request.dart';
+import 'package:getman/features/collections/domain/pull_request_service.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
@@ -15,6 +16,7 @@ import 'package:getman/features/collections/presentation/bloc/pull_requests_bloc
 import 'package:getman/features/collections/presentation/bloc/pull_requests_event.dart';
 import 'package:getman/features/collections/presentation/bloc/pull_requests_state.dart';
 import 'package:getman/features/collections/presentation/widgets/pull_requests_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockPrBloc extends MockBloc<PullRequestsEvent, PullRequestsState>
@@ -24,6 +26,84 @@ class _MockGitBloc extends MockBloc<GitSyncEvent, GitSyncState>
     implements GitSyncBloc;
 
 class _FakePrEvent extends Fake implements PullRequestsEvent;
+
+class _PrService extends Fake implements PullRequestService {
+  final creates = <CreatePullRequest>[];
+  final pending = <Completer<PullRequestRef>>[];
+  int lists = 0;
+  bool failRefresh = false;
+  Completer<void>? refresh;
+
+  @override
+  Future<GhAvailability> availability(String root) async =>
+      GhAvailability.available;
+
+  @override
+  Future<List<PullRequestEntity>> list(String root) async {
+    if (++lists > 1 && failRefresh) throw Exception('could not refresh');
+    if (lists > 1) await refresh?.future;
+    return const [];
+  }
+
+  @override
+  Future<String?> defaultBase(String root) async => 'main';
+
+  @override
+  Future<PullRequestRef> create(
+    String root, {
+    required String base,
+    required String title,
+    required String body,
+    required bool draft,
+  }) {
+    creates.add(
+      CreatePullRequest(
+        root,
+        base: base,
+        title: title,
+        body: body,
+        draft: draft,
+      ),
+    );
+    final response = Completer<PullRequestRef>();
+    pending.add(response);
+    return response.future;
+  }
+}
+
+CreatePullRequest _sentBy(_MockPrBloc bloc) {
+  final request =
+      verify(() => bloc.add(captureAny(that: isA<CreatePullRequest>())))
+              .captured
+              .single
+          as CreatePullRequest;
+  expect(request.canStart?.call(), isTrue);
+  expect(request.completion, isNotNull);
+  return CreatePullRequest(
+    request.root,
+    base: request.base,
+    title: request.title,
+    body: request.body,
+    draft: request.draft,
+  );
+}
+
+const _opened = PullRequestRef(number: 77, url: 'u/pull/77');
+const _connected = GitSyncState(
+  root: '/ws',
+  connection: 1,
+  branch: BranchStatus(isRepo: true, current: 'feature', branches: ['main']),
+);
+
+Finder _form(String name) => find.byKey(ValueKey('pr_form_$name'));
+
+TextEditingController _field(WidgetTester tester, String name) =>
+    tester.widget<TextField>(_form(name)).controller!;
+
+Future<void> _transition(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+}
 
 const _pr = PullRequestEntity(
   number: 77,
@@ -45,11 +125,21 @@ void main() {
     return git;
   }
 
-  Widget host(_MockPrBloc prBloc, {_MockGitBloc? gitBloc}) {
+  Widget host(
+    PullRequestsBloc prBloc, {
+    _MockGitBloc? gitBloc,
+    Locale? locale,
+    String path = root,
+  }) {
     // Use the caller's pre-stubbed git bloc as-is (stubbing here would clobber
     // the branches a test set up); synthesize a default only when none given.
     final git = gitBloc ?? defaultGit();
+    when(() => git.isClosed).thenReturn(false);
+    if (prBloc is _MockPrBloc) when(() => prBloc.isClosed).thenReturn(false);
     return MaterialApp(
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: brutalistTheme(Brightness.light),
       home: Scaffold(
         body: MultiBlocProvider(
@@ -59,7 +149,7 @@ void main() {
           ],
           child: Builder(
             builder: (context) => TextButton(
-              onPressed: () => PullRequestsDialog.show(context, root: root),
+              onPressed: () => PullRequestsDialog.show(context, root: path),
               child: const Text('open'),
             ),
           ),
@@ -67,6 +157,416 @@ void main() {
       ),
     );
   }
+
+  group('Create PR draft', () {
+    late _PrService service;
+    late PullRequestsBloc bloc;
+    late _MockGitBloc git;
+
+    void draftTest(String description, WidgetTesterCallback body) {
+      testWidgets(description, (tester) async {
+        service = _PrService();
+        bloc = PullRequestsBloc(service: service);
+        git = _MockGitBloc();
+        when(() => git.state).thenReturn(_connected);
+        addTearDown(bloc.close);
+        try {
+          await body(tester);
+        } finally {
+          await tester.pump();
+          if (service.refresh case final refresh?) {
+            if (!refresh.isCompleted) refresh.complete();
+          }
+          for (final pending in service.pending) {
+            if (!pending.isCompleted) pending.complete(_opened);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
+      });
+    }
+
+    Future<void> openForm(WidgetTester tester, {Locale? locale}) async {
+      await tester.pumpWidget(host(bloc, gitBloc: git, locale: locale));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pr_create')));
+      await tester.pumpAndSettle();
+      expect(_field(tester, 'base').text, 'main');
+    }
+
+    draftTest('failure retains all fields and selection for a single retry', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('base'), ' next ');
+      await tester.enterText(_form('title'), ' Ajuste ');
+      await tester.tap(_form('draft'));
+      const body = 'Um texto\n  保留 nomes  ';
+      await tester.enterText(_form('body'), body);
+      const selection = TextSelection(baseOffset: body.length, extentOffset: 3);
+      _field(tester, 'body').selection = selection;
+      await tester.pumpAndSettle();
+
+      final submit = tester.widget<FilledButton>(_form('submit')).onPressed!;
+      await tester.tap(_form('submit'));
+      submit();
+      await _transition(tester);
+      expect(_form('submit'), findsOneWidget);
+      expect(tester.widget<FilledButton>(_form('submit')).onPressed, isNull);
+      expect(tester.widget<TextField>(_form('body')).readOnly, isTrue);
+      expect(tester.widget<SwitchListTile>(_form('draft')).onChanged, isNull);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'CANCEL'))
+            .onPressed,
+        isNull,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.binding.handlePopRoute();
+      await tester.tapAt(const Offset(8, 8));
+      await _transition(tester);
+      expect(find.text('DISCARD'), findsNothing);
+      expect(_form('submit'), findsOneWidget);
+      expect(service.creates, [
+        const CreatePullRequest(
+          root,
+          base: 'next',
+          title: 'Ajuste',
+          body: body,
+          draft: true,
+        ),
+      ]);
+
+      service.pending.single.completeError(Exception('base unavailable'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('base unavailable'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pr_error_dialog')), findsNothing);
+      expect(_field(tester, 'base').text, ' next ');
+      expect(_field(tester, 'title').text, ' Ajuste ');
+      expect(_field(tester, 'body').text, body);
+      expect(_field(tester, 'body').selection, selection);
+      expect(tester.widget<SwitchListTile>(_form('draft')).value, isTrue);
+      verifyNever(() => git.add(const LoadBranchStatus(root)));
+
+      service.failRefresh = true;
+      await tester.enterText(_form('base'), 'stable');
+      await tester.pumpAndSettle();
+      await tester.tap(_form('submit'));
+      await _transition(tester);
+      expect(find.textContaining('base unavailable'), findsNothing);
+      expect(service.creates, hasLength(2));
+      expect(
+        service.creates.last,
+        const CreatePullRequest(
+          root,
+          base: 'stable',
+          title: 'Ajuste',
+          body: body,
+          draft: true,
+        ),
+      );
+      service.pending.last.complete(_opened);
+      await tester.pumpAndSettle();
+      expect(_form('title'), findsNothing);
+      expect(find.text('DISCARD'), findsNothing);
+      expect(find.textContaining('could not refresh'), findsNothing);
+      expect(find.text('PR #77 opened.'), findsOneWidget);
+      verify(() => git.add(const LoadBranchStatus(root))).called(1);
+    });
+
+    draftTest('implicit exit confirms changes, cancel is explicit', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('body'), 'preserve this text');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('KEEP EDITING'), findsOneWidget);
+      await tester.tap(find.text('KEEP EDITING'));
+      await tester.pumpAndSettle();
+      expect(_field(tester, 'body').text, 'preserve this text');
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
+      expect(find.text('DISCARD'), findsOneWidget);
+      await tester.tap(find.text('KEEP EDITING'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CANCEL'));
+      await tester.pumpAndSettle();
+      expect(find.text('DISCARD'), findsNothing);
+      expect(_form('body'), findsNothing);
+      expect(find.byKey(const ValueKey('pr_create')), findsOneWidget);
+      expect(service.creates, isEmpty);
+    });
+
+    draftTest('phone back guards the draft checkbox alone', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 750);
+      addTearDown(tester.view.reset);
+      await openForm(tester);
+      await tester.tap(_form('draft'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('KEEP EDITING'));
+      await tester.pumpAndSettle();
+      expect(_form('title'), findsOneWidget);
+      await tester.tap(find.byTooltip('BACK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('DISCARD'));
+      await tester.pumpAndSettle();
+      expect(_form('title'), findsNothing);
+      expect(find.byKey(const ValueKey('pr_create')), findsOneWidget);
+      expect(service.creates, isEmpty);
+    });
+
+    draftTest('returning to the initial form leaves without a prompt', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('base'), 'stable');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('KEEP EDITING'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_form('base'), 'main');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('DISCARD'), findsNothing);
+      expect(_form('base'), findsNothing);
+      expect(find.byKey(const ValueKey('pr_create')), findsOneWidget);
+    });
+
+    draftTest(
+      'late success after reconnect cannot close or submit the form again',
+      (tester) async {
+        await openForm(tester);
+        await tester.enterText(_form('title'), 'submitted');
+        await tester.pumpAndSettle();
+        await tester.tap(_form('submit'));
+        await _transition(tester);
+        when(() => git.state).thenReturn(
+          const GitSyncState(
+            root: root,
+            connection: 3,
+            branch: BranchStatus(isRepo: true, current: 'feature'),
+          ),
+        );
+        service.pending.single.complete(_opened);
+        await tester.pumpAndSettle();
+        expect(_field(tester, 'title').text, 'submitted');
+        expect(find.text('PR #77 opened.'), findsOneWidget);
+        expect(tester.widget<FilledButton>(_form('submit')).onPressed, isNull);
+        expect(service.creates, hasLength(1));
+        verifyNever(() => git.add(const LoadBranchStatus(root)));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('DISCARD'), findsNothing);
+        expect(_form('title'), findsNothing);
+      },
+    );
+
+    draftTest('an older operation cannot replace a newly opened repository', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('title'), 'previous');
+      await tester.pumpAndSettle();
+      await tester.tap(_form('submit'));
+      await _transition(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      const other = '/other';
+      when(() => git.state).thenReturn(
+        const GitSyncState(
+          root: other,
+          connection: 2,
+          branch: BranchStatus(isRepo: true, current: 'new'),
+        ),
+      );
+      await tester.pumpWidget(host(bloc, gitBloc: git, path: other));
+      await tester.tap(find.text('open'));
+      await _transition(tester);
+      service.pending.single.complete(_opened);
+      await tester.pumpAndSettle();
+      expect(bloc.state.root, other);
+      expect(bloc.state.lastCreated, isNull);
+      expect(find.text('PR #77 opened.'), findsNothing);
+      verifyNever(() => git.add(const LoadBranchStatus(root)));
+      await tester.tap(find.byKey(const ValueKey('pr_create')));
+      await tester.pumpAndSettle();
+      expect(_field(tester, 'title').text, isEmpty);
+    });
+
+    draftTest('covered success waits for the form before closing once', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('title'), 'submit once');
+      await tester.pumpAndSettle();
+      await tester.tap(_form('submit'));
+      await _transition(tester);
+      unawaited(
+        showDialog<void>(
+          context: tester.element(_form('title')),
+          builder: (context) => AlertDialog(
+            content: TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('cover'),
+            ),
+          ),
+        ),
+      );
+      await _transition(tester);
+      service.pending.single.complete(_opened);
+      await tester.pumpAndSettle();
+      expect(find.text('cover'), findsOneWidget);
+      expect(find.text('PR #77 opened.'), findsNothing);
+      await tester.tap(find.text('cover'));
+      await tester.pumpAndSettle();
+      expect(_form('title'), findsNothing);
+      expect(find.byKey(const ValueKey('pr_create')), findsOneWidget);
+      expect(find.text('PR #77 opened.'), findsOneWidget);
+      expect(find.text('DISCARD'), findsNothing);
+      verify(() => git.add(const LoadBranchStatus(root))).called(1);
+    });
+
+    draftTest(
+      'a different creation cannot close a draft or report its error there',
+      (tester) async {
+        await openForm(tester);
+        await tester.enterText(_form('title'), 'mine');
+        await tester.pumpAndSettle();
+        const foreign = CreatePullRequest(
+          root,
+          base: 'stable',
+          title: 'another',
+          body: '',
+          draft: false,
+        );
+        bloc.add(foreign);
+        await _transition(tester);
+        service.pending.single.completeError(Exception('other attempt'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('other attempt'), findsNothing);
+        expect(_field(tester, 'title').text, 'mine');
+        bloc.add(foreign);
+        await _transition(tester);
+        service.pending.last.complete(_opened);
+        await tester.pumpAndSettle();
+        expect(_field(tester, 'title').text, 'mine');
+        expect(find.text('PR #77 opened.'), findsNothing);
+        verifyNever(() => git.add(const LoadBranchStatus(root)));
+      },
+    );
+
+    draftTest(
+      'creation is acknowledged even while the list refresh is pending',
+      (tester) async {
+        await openForm(tester);
+        await tester.enterText(_form('title'), 'new PR');
+        await tester.pumpAndSettle();
+        await tester.tap(_form('submit'));
+        await _transition(tester);
+        final refresh = service.refresh = Completer<void>();
+        service.pending.single.complete(_opened);
+        await _transition(tester);
+        await _transition(tester);
+        expect(service.lists, 2);
+        expect(_form('submit'), findsNothing);
+        expect(find.text('PR #77 opened.'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('pr_create')))
+              .onPressed,
+          isNull,
+        );
+        refresh.complete();
+        await tester.pumpAndSettle();
+        verify(() => git.add(const LoadBranchStatus(root))).called(1);
+      },
+    );
+
+    draftTest('one more edit in the input frame cancels the stale press', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('title'), 'first');
+      await tester.pumpAndSettle();
+      tester.widget<FilledButton>(_form('submit')).onPressed!();
+      _field(tester, 'title').text = 'keep this instead';
+      await _transition(tester);
+      expect(service.creates, isEmpty);
+      expect(_field(tester, 'title').text, 'keep this instead');
+      expect(find.textContaining('draft changed'), findsOneWidget);
+      expect(tester.widget<FilledButton>(_form('submit')).onPressed, isNotNull);
+    });
+
+    for (final language in ['pt', 'es']) {
+      draftTest(
+        '$language keeps the failed selection after resizing above a keyboard',
+        (tester) async {
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(1100, 740);
+          addTearDown(tester.view.reset);
+          await openForm(tester, locale: Locale(language));
+          await tester.enterText(_form('title'), 'Título');
+          await tester.enterText(_form('body'), 'texto livre');
+          const selection = TextSelection(baseOffset: 2, extentOffset: 7);
+          _field(tester, 'body').selection = selection;
+          await tester.pumpAndSettle();
+          await tester.tap(_form('submit'));
+          await _transition(tester);
+          tester.view
+            ..physicalSize = const Size(350, 590)
+            ..viewInsets = const FakeViewPadding(bottom: 270);
+          await _transition(tester);
+          expect(
+            find.text(language == 'pt' ? 'CRIANDO…' : 'CREANDO…'),
+            findsOneWidget,
+          );
+          expect(
+            find
+                .byTooltip(language == 'pt' ? 'VOLTAR' : 'VOLVER')
+                .hitTestable(),
+            findsOneWidget,
+          );
+          await tester.binding.handlePopRoute();
+          await _transition(tester);
+          final cause = 'failure ${'details ' * 100}';
+          service.pending.single.completeError(Exception(cause));
+          await tester.pumpAndSettle();
+          expect(find.textContaining('failure details'), findsOneWidget);
+          expect(_field(tester, 'body').selection, selection);
+          expect(_form('submit').hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          tester.view
+            ..physicalSize = const Size(1100, 740)
+            ..resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(_field(tester, 'body').selection, selection);
+          expect(_field(tester, 'title').text, 'Título');
+        },
+      );
+    }
+
+    draftTest('a branch switch before the next frame blocks creation', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(_form('title'), 'do not send');
+      await tester.pumpAndSettle();
+      when(() => git.state).thenReturn(
+        _connected.copyWith(
+          branch: const BranchStatus(isRepo: true, current: 'another'),
+        ),
+      );
+      await tester.tap(_form('submit'));
+      await _transition(tester);
+      expect(service.creates, isEmpty);
+      expect(_field(tester, 'title').text, 'do not send');
+    });
+  });
 
   testWidgets('notInstalled shows the install prompt', (tester) async {
     final bloc = _MockPrBloc();
@@ -180,17 +680,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pr_form_submit')));
     await tester.pumpAndSettle();
 
-    verify(
-      () => bloc.add(
-        const CreatePullRequest(
-          root,
-          base: 'main',
-          title: 'my pr',
-          body: '',
-          draft: false,
-        ),
+    expect(
+      _sentBy(bloc),
+      const CreatePullRequest(
+        root,
+        base: 'main',
+        title: 'my pr',
+        body: '',
+        draft: false,
       ),
-    ).called(1);
+    );
   });
 
   testWidgets('the create form prefers state.defaultBase over the heuristic', (
@@ -219,17 +718,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pr_form_submit')));
     await tester.pumpAndSettle();
 
-    verify(
-      () => bloc.add(
-        const CreatePullRequest(
-          root,
-          base: 'develop',
-          title: 't',
-          body: '',
-          draft: false,
-        ),
+    expect(
+      _sentBy(bloc),
+      const CreatePullRequest(
+        root,
+        base: 'develop',
+        title: 't',
+        body: '',
+        draft: false,
       ),
-    ).called(1);
+    );
   });
 
   testWidgets('the draft toggle sends draft:true with the body', (
@@ -257,17 +755,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pr_form_submit')));
     await tester.pumpAndSettle();
 
-    verify(
-      () => bloc.add(
-        const CreatePullRequest(
-          root,
-          base: 'main',
-          title: 't',
-          body: 'desc',
-          draft: true,
-        ),
+    expect(
+      _sentBy(bloc),
+      const CreatePullRequest(
+        root,
+        base: 'main',
+        title: 't',
+        body: 'desc',
+        draft: true,
       ),
-    ).called(1);
+    );
   });
 
   testWidgets('a created PR nudges the chip once — not again on refresh', (

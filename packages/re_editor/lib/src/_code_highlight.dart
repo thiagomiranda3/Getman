@@ -56,8 +56,10 @@ class _CodeHighlighter extends ValueNotifier<List<_HighlightResult>> {
       index: index,
       textSpan: _buildSpan(index, style),
       style: style
-    ), maxWidth);
+    ), maxWidth, index);
   }
+
+  void retainVisible(List<CodeLineRenderParagraph> rows) => _provider.retainVisible(rows);
 
   void clearCache() {
     _provider.clearCache();

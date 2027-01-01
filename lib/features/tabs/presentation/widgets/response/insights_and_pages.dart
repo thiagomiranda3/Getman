@@ -45,6 +45,7 @@ Future<void> showInsights(
       : (list.fold(0, (v, e) => v + e.time) / list.length).round();
   await showResponsiveDialog<void>(
     context,
+    handleEscape: true,
     builder: (ctx) => ToolDialog(s.workInsights, [
       if (failures > 0) Text('${s.noHttp} · $failures'),
       if (entries.isEmpty) Text(s.workNoData),
@@ -124,6 +125,7 @@ Future<void> showPages(BuildContext context, HttpRequestTabEntity tab) async {
   if (!context.mounted) return;
   await showResponsiveDialog<void>(
     context,
+    handleEscape: true,
     builder: (ctx) => ToolDialog(s.workPages, [
       Text(links.isEmpty ? s.workNoPages : s.workPageHint),
       for (final e in links.entries)

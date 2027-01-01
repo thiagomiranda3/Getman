@@ -42,6 +42,11 @@ match the first supported language in preference order, regardless of region.
 English is the fallback for an empty or unsupported list. A saved language
 overrides that list until the user picks **System default** again.
 
+The automatic panel name uses the same locale resolution. DI reads the
+current settings and platform locales when the name is needed, so a
+running session can follow a language change. Never translate an existing
+name while restoring a workspace.
+
 Use `context.l10n` from `package:getman/l10n/l10n.dart` for UI text. Capture
 the strings before asynchronous work that can outlive the widget. Keep stable
 IDs, user content, protocol values, script source, and stored data independent
@@ -82,6 +87,20 @@ state to `ExitFlushGuard`, including after the Settings route is gone.
 The updater can retry once the old restore is no longer scheduled.
 
 ## History
+
+`HistoryListSession` holds a reading position for the complete history
+and another for the active query. A position consists of IDs and measured
+coordinates for visible entries only. Never store request bodies in the
+drawer session. Keep the filtered rows in the mounted History widget while
+the source list, stream status, query, current day and language agree.
+
+`history_position.dart` uses a variable-height sliver because long status
+messages, translated dates and local clocks can wrap. Reattach rows by
+entry ID. A change to the off-screen prefix shifts the sliver and the
+viewport together before paint. When the original entry is gone, keep a
+visible neighbour. Return to the top when none survive. The top itself
+always follows new entries. Test clicks, focus and the first frame after
+each change in `history_position_test.dart`.
 
 The **Recent values** menu looks up up to eight distinct literal values on
 demand for allowlisted query parameters and headers on the same endpoint.

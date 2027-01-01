@@ -39,16 +39,19 @@ FolderChain currentFolders(BuildContext context, HttpRequestTabEntity tab) =>
 Map<String, String> currentVariables(
   BuildContext ctx,
   HttpRequestTabEntity tab,
-) => RequestVariableResolver.variablesFor(
-  environments: ctx.read<EnvironmentsBloc>().state.environments,
-  activeEnvironmentId: ctx
-      .read<SettingsBloc>()
-      .state
-      .settings
-      .activeEnvironmentId,
-  collections: ctx.read<CollectionsBloc>().state.collections,
-  collectionNodeId: tab.variableNodeId,
-);
+) => currentVariablesForNode(ctx, tab.variableNodeId);
+
+Map<String, String> currentVariablesForNode(BuildContext ctx, String? nodeId) =>
+    RequestVariableResolver.variablesFor(
+      environments: ctx.read<EnvironmentsBloc>().state.environments,
+      activeEnvironmentId: ctx
+          .read<SettingsBloc>()
+          .state
+          .settings
+          .activeEnvironmentId,
+      collections: ctx.read<CollectionsBloc>().state.collections,
+      collectionNodeId: nodeId,
+    );
 
 /// Shared by all interactive send paths. Keep the check and explicit approval
 /// bound to this configuration, even if a later edit is queued in TabsBloc.
@@ -308,6 +311,7 @@ Future<_ReviewChoice?> _review(
   required bool send,
 }) => showResponsiveDialog<_ReviewChoice>(
   ctx,
+  handleEscape: true,
   builder: (dialog) {
     final s = dialog.l10n;
     void choose([CheckField? target]) {

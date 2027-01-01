@@ -100,6 +100,8 @@ class _ParagraphImpl extends IParagraph {
 
   @override
   Offset? getOffset(TextPosition position) {
+    // A hidden caret has no box. Do not keep a failed lookup per edit.
+    if (trucated && position.offset > length) return null;
     Offset? offset = _offsets?[position];
     if (offset != null) {
       return offset;
@@ -197,6 +199,7 @@ class _ParagraphImpl extends IParagraph {
 class _CodeParagraphProvider {
 
   final Map<TextSpan, _ParagraphImpl> _cachedParagraphs;
+  final Map<int, _ParagraphImpl> _previews = {};
 
   ui.TextStyle? _style;
   ui.ParagraphConstraints? _constraints;
@@ -241,13 +244,27 @@ class _CodeParagraphProvider {
     clearCache();
   }
 
-  IParagraph build(TextSpan span, double maxWidth) {
+  IParagraph build(TextSpan span, double maxWidth, int index) {
     if (maxWidth != _constraints?.width) {
       _constraints = ui.ParagraphConstraints(
         width: maxWidth
       );
       clearCache();
     }
+    // Plain oversized lines can change outside the painted range. Keep only
+    // the last clipped paragraph per row, never the entire span per edit.
+    final int? renderingLength = _maxLengthSingleLineRendering;
+    final String? text = span.text;
+    if (renderingLength != null && text != null && text.length > renderingLength &&
+        span.children == null && span.semanticsLabel == null) {
+      final _ParagraphImpl? preview = _previews[index];
+      if (preview != null && preview.span.style == span.style && text.startsWith(preview.text)) {
+        return preview;
+      }
+      final String prefix = text.substring(0, renderingLength);
+      return _previews[index] = _build(TextSpan(text: prefix, style: span.style), prefix, true);
+    }
+    if (_previews.isNotEmpty) _previews.remove(index);
     final _ParagraphImpl? cache = _cachedParagraphs[span];
     if (cache != null) {
       return cache;
@@ -255,7 +272,6 @@ class _CodeParagraphProvider {
     final _ParagraphImpl impl;
     // Trucate the span if it's too long.
     final String plainText = span.toPlainText();
-    final int? renderingLength = _maxLengthSingleLineRendering;
     if (renderingLength != null && plainText.length > renderingLength) {
       impl = _build(trucate(span, renderingLength), plainText.substring(0, renderingLength), true);
     } else {
@@ -302,8 +318,23 @@ class _CodeParagraphProvider {
     return truncateSpan(span);
   }
 
+  // Keep only current layouts for reuse across edits and responses.
+  // Drop cache references without disposing layouts held by a previous frame.
+  void retainVisible(List<CodeLineRenderParagraph> rows) {
+    if (_previews.isNotEmpty) {
+      _previews.removeWhere((row, _) => row < rows.first.index || row > rows.last.index);
+    }
+    if (_cachedParagraphs.isEmpty) return;
+    final Set<IParagraph> visible = Set.identity();
+    for (final CodeLineRenderParagraph row in rows) {
+      visible.add(row.paragraph);
+    }
+    _cachedParagraphs.removeWhere((_, paragraph) => !visible.contains(paragraph));
+  }
+
   void clearCache() {
     _cachedParagraphs.clear();
+    _previews.clear();
   }
 
   _ParagraphImpl _build(TextSpan span, String plainText, bool trucated) {

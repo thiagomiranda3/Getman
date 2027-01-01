@@ -42,15 +42,23 @@ FutureOr<String> generateRequestSnippet(
   Map<String, String>? variables,
   bool inheritedScripts = false,
 }) {
-  final size =
-      config.url.length +
-      config.body.length +
-      config.graphqlVariables.length +
-      config.formFields.fold<int>(
-        0,
-        (total, f) => total + f.name.length + f.value.length,
-      );
-  if (size < _workerThreshold) {
+  Iterable<String> sources() sync* {
+    yield config.url;
+    yield config.body;
+    yield config.graphqlVariables;
+    yield* config.enabledHeaders.values;
+    yield* config.auth.values;
+    for (final field in config.formFields) {
+      yield field.name;
+      yield field.value;
+    }
+  }
+
+  if (!EnvironmentResolver.reachesTextBudget(
+    sources(),
+    variables,
+    limit: _workerThreshold,
+  )) {
     return _generate((
       config: config,
       target: target,
@@ -62,7 +70,7 @@ FutureOr<String> generateRequestSnippet(
     config: config.copyWith(responseBody: null, responseHeaders: null),
     target: target,
     inheritedScripts: inheritedScripts,
-    variables: variables,
+    variables: kIsWeb && variables != null ? Map.of(variables) : variables,
   ), debugLabel: 'request.snippet');
 }
 

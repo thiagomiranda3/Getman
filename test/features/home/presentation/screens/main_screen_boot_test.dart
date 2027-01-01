@@ -3,11 +3,9 @@
 // main_screen_actions_test.dart (which still covers the Action-callback
 // logic in isolation). The recipe that makes it feasible:
 //
-//   1. Boot the real DI container per test —
-//      `di.init(storageDirectoryOverride: <fresh temp dir>)`, exactly like
-//      integration_test/support/app_harness.dart — but wrapped in
-//      `tester.runAsync` so Hive's real file IO completes despite the widget
-//      test's FakeAsync zone.
+//   1. Boot the real DI container in a fresh temporary directory on the VM
+//      or the Chrome test runner's disposable IndexedDB origin on Web.
+//      Use tester.runAsync so Hive IO completes outside the FakeAsync zone.
 //   2. Pump the real `MyApp` from lib/main.dart (full repository/bloc provider
 //      tree, go_router, root Shortcuts map), which routes to MainScreen.
 //   3. NEVER `pumpAndSettle` — theme ambient tickers may animate forever.
@@ -33,6 +31,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:dio/dio.dart'
+    show HttpClientAdapter, RequestOptions, ResponseBody;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -46,7 +47,10 @@ import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/mcp_service.dart';
+import 'package:getman/core/network/network_service.dart' show NetworkService;
 import 'package:getman/core/network/request_inspection.dart';
+import 'package:getman/core/storage/hive_boxes.dart';
+import 'package:getman/core/storage/storage_backend.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
@@ -86,6 +90,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:getman/main.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart' show Mock, verify, when;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:re_editor/re_editor.dart';
@@ -144,9 +149,14 @@ Future<T> _awaitWithPumps<T>(WidgetTester tester, Future<T> future) async {
   return await future;
 }
 
-/// Boots the REAL app (fresh temp-dir profile → real DI → real MyApp) sized
-/// at [window], and registers full teardown (unmount, DI reset, temp-dir
-/// delete, view reset) via addTearDown so it runs even on failure.
+// Hive on Web names IndexedDB databases after their boxes, ignoring paths.
+// Never open or delete a pre-existing profile on this test origin.
+const List<String> _bootBoxes = [
+  HiveBoxes.settings,
+  ...StorageBackend.boxNames,
+];
+
+/// Boot a fresh real app at [window] and register cleanup before opening Hive.
 Future<void> _bootGetman(
   WidgetTester tester, {
   Size window = _desktopSize,
@@ -154,14 +164,26 @@ Future<void> _bootGetman(
   ScriptRuntime? runtime,
   ExecuteRequestUseCase? execute,
   HistoryRepository? history,
+  List<String>? posts,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
-  final tempDir = (await tester.runAsync(
-    () => Directory.systemTemp.createTemp('getman_main_screen_boot'),
-  ))!;
+  final tempDir = kIsWeb
+      ? null
+      : (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('getman_main_screen_boot'),
+        ))!;
+  if (kIsWeb) {
+    // A pending restore could populate otherwise-empty stores on startup.
+    const beforeBoot = [..._bootBoxes, HiveBoxes.pendingRestore];
+    expect(
+      await tester.runAsync(() => Future.wait(beforeBoot.map(Hive.boxExists))),
+      everyElement(isFalse),
+      reason: 'Boot tests need a fresh browser profile.',
+    );
+  }
   addTearDown(() async {
     // Unmount first so every bloc/ticker/timer disposes with the tree, then
     // drain any in-flight fake-zone Hive writes before di.reset() calls
@@ -169,13 +191,17 @@ Future<void> _bootGetman(
     await tester.pumpWidget(const SizedBox.shrink());
     await _pumpBounded(tester, rounds: 4);
     await _awaitWithPumps(tester, di.reset());
-    if (tempDir.existsSync()) {
+    if (tempDir == null) {
+      await tester.runAsync(
+        () => Future.wait(_bootBoxes.map(Hive.deleteBoxFromDisk)),
+      );
+    } else if (tempDir.existsSync()) {
       await tester.runAsync(() => tempDir.delete(recursive: true));
     }
   });
 
   final settings = (await tester.runAsync(
-    () => di.init(storageDirectoryOverride: tempDir.path),
+    () => di.init(storageDirectoryOverride: tempDir?.path),
   ))!;
 
   // Mirror integration_test/support/app_harness.dart's
@@ -191,8 +217,20 @@ Future<void> _bootGetman(
     }
   });
 
-  if (runtime != null || execute != null || history != null) {
+  if (kIsWeb || runtime != null || execute != null || history != null) {
     di.sl.pushNewScope();
+    if (kIsWeb) {
+      final methods = posts ?? <String>[];
+      final dio = NetworkService.buildDio()
+        ..httpClientAdapter = _BrowserPostAdapter(methods);
+      di.sl.registerSingleton(
+        NetworkService(dio: dio),
+        dispose: (_) => dio.close(force: true),
+      );
+      if (posts == null) {
+        addTearDown(() => expect(methods, isEmpty));
+      }
+    }
     if (history != null) {
       di.sl.registerSingleton<HistoryRepository>(history);
     }
@@ -258,15 +296,58 @@ Future<void> _pressCtrl(
   await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
 }
 
-Future<({HttpServer server, List<String> methods})> _startLocalPost(
+// Browsers deliver Ctrl/Cmd+V through the DOM. The separate browser paste
+// tests cover that event. Exercise the URL's explicit Paste action here so
+// the asynchronous clipboard channel remains controlled by the test.
+Future<void> _pasteUrl(WidgetTester tester) async {
+  if (!kIsWeb) {
+    await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+    return;
+  }
+  final focused = find.byWidgetPredicate(
+    (w) =>
+        w is TextField &&
+        w.key == const ValueKey('url_field') &&
+        w.focusNode!.hasPrimaryFocus,
+  );
+  Actions.invoke(
+    tester.element(focused),
+    const PasteTextIntent(SelectionChangedCause.toolbar),
+  );
+}
+
+// Keep the normal send pipeline on the web. Only replace Dio's transport,
+// since Chrome cannot bind the loopback fixture used on the VM.
+class _BrowserPostAdapter implements HttpClientAdapter {
+  new(this.methods);
+
+  final List<String> methods;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    methods.add(options.method);
+    await requestStream?.drain<void>();
+    return ResponseBody.fromString('created', 201);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<({String origin, List<String> methods})> _startLocalPost(
   WidgetTester tester,
 ) async {
+  final methods = <String>[];
+  if (kIsWeb) return (origin: 'https://example.invalid', methods: methods);
   final previous = HttpOverrides.current;
   HttpOverrides.global = null;
   addTearDown(() {
     HttpOverrides.global = previous;
   });
-  final methods = <String>[];
   final server = (await tester.runAsync(() async {
     final api = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     api.listen((req) async {
@@ -281,7 +362,7 @@ Future<({HttpServer server, List<String> methods})> _startLocalPost(
     return api;
   }))!;
   addTearDown(() => server.close(force: true));
-  return (server: server, methods: methods);
+  return (origin: 'http://127.0.0.1:${server.port}', methods: methods);
 }
 
 void _oneTimeInputCases() {
@@ -419,7 +500,7 @@ void _oneTimeInputCases() {
       final target = await _startLocalPost(tester);
       final gate = Completer<ScriptOutput>();
       final runtime = ScriptRuntime()..run = (_) => gate.future;
-      await _bootGetman(tester, runtime: runtime);
+      await _bootGetman(tester, runtime: runtime, posts: target.methods);
       final bloc = di.sl<TabsBloc>();
       if (action == 'dismiss preview') {
         bloc.add(const AddTab());
@@ -427,7 +508,7 @@ void _oneTimeInputCases() {
       }
       final original = bloc.state.activeTab!;
       final config = original.config.copyWith(
-        url: 'http://127.0.0.1:${target.server.port}/ask',
+        url: '${target.origin}/ask',
         method: 'POST',
         headers: const {
           'X-Code': r'{{$prompt:OTP}}',
@@ -734,26 +815,43 @@ void main() {
       },
     );
 
-    testWidgets('MCP sharing starts disabled in diagnostics mode', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      await tool(tester, 'MCP server');
-      expect(find.text('Diagnostics only'), findsOneWidget);
-      expect(find.text('Start session'), findsOneWidget);
-      expect(find.text('Copy token'), findsNothing);
-      await tester.tap(find.text('Start session'));
-      await _pumpBounded(tester);
-      expect(find.text('Copy token'), findsOneWidget);
-      expect(find.text('tab-1'), findsOneWidget);
-      await tester.tap(find.text('CLOSE').hitTestable().last);
-      await _pumpBounded(tester);
-      expect(find.text('MCP server · Diagnostics only'), findsOneWidget);
-      await tester.tap(find.text('STOP').hitTestable().first);
-      await _pumpBounded(tester);
-      expect(find.text('MCP server · Diagnostics only'), findsNothing);
-    });
+    testWidgets(
+      kIsWeb
+          ? 'MCP sharing is unavailable in browser request tools'
+          : 'MCP sharing starts disabled in diagnostics mode',
+      (tester) async {
+        await _bootGetman(tester);
+        if (kIsWeb) {
+          // A browser cannot host the inbound listener (architecture/mcp.md).
+          await tester.tap(find.byTooltip('Request tools'));
+          await _pumpBounded(tester);
+          expect(find.text(english.workQuick).hitTestable(), findsOneWidget);
+          expect(find.text(english.workMcpServer), findsNothing);
+          final state = agentShellKey.currentContext!
+              .read<AgentServerCubit>()
+              .state;
+          expect(state.supported, isFalse);
+          expect(state.running, isFalse);
+          return;
+        }
+        await tool(tester, 'MCP server');
+        expect(find.text('Diagnostics only'), findsOneWidget);
+        expect(find.text('Start session'), findsOneWidget);
+        expect(find.text('Copy token'), findsNothing);
+        await tester.tap(find.text('Start session'));
+        await _pumpBounded(tester);
+        expect(find.text('Copy token'), findsOneWidget);
+        expect(find.text('tab-1'), findsOneWidget);
+        await tester.tap(find.text('CLOSE').hitTestable().last);
+        await _pumpBounded(tester);
+        expect(find.text('MCP server · Diagnostics only'), findsOneWidget);
+        await tester.tap(find.text('STOP').hitTestable().first);
+        await _pumpBounded(tester);
+        expect(find.text('MCP server · Diagnostics only'), findsNothing);
+      },
+    );
 
+    // Needs two native loopback sockets, including the app's MCP server.
     testWidgets('MCP full access drives the real editor and HTTP pipeline', (
       tester,
     ) async {
@@ -963,7 +1061,7 @@ void main() {
         hasLength(1),
       );
       await _awaitWithPumps(tester, server.stop());
-    });
+    }, skip: kIsWeb);
 
     testWidgets('opening a sibling keeps the background editor instance', (
       tester,
@@ -1117,7 +1215,7 @@ void main() {
       );
       Future<void> paste() async {
         await tester.tap(field);
-        await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+        await _pasteUrl(tester);
         await _pumpBounded(tester);
         expect(find.text('Smart Paste').hitTestable(), findsOneWidget);
       }
@@ -1162,7 +1260,7 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
-      await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+      await _pasteUrl(tester);
       await _pumpBounded(tester);
       expect(find.text('Smart Paste'), findsOneWidget);
       await tester.tap(find.text('Apply'));
@@ -1291,7 +1389,19 @@ void main() {
         await tester.tap(find.byTooltip('Exit split view'));
         await _pumpBounded(tester);
         expect(find.text('SEND').hitTestable(), findsOneWidget);
-        expect(_chipTabIds(tester), hasLength(2));
+        if (kIsWeb) {
+          // At this width the horizontal list can virtualize the adjacent
+          // chip. Check the active target now and both chips when they fit.
+          final state = di.sl<TabsBloc>().state;
+          expect(state.tabs.map((t) => t.tabId), orderedEquals(ids.reversed));
+          expect(
+            find.byKey(ValueKey('tab_${state.activeTab!.tabId}')).hitTestable(),
+            findsOneWidget,
+          );
+          tester.view.physicalSize = _desktopSize;
+          await _pumpBounded(tester);
+        }
+        expect(_chipTabIds(tester), ids.reversed.toList());
         expect(tester.takeException(), isNull);
       },
     );
@@ -1592,8 +1702,8 @@ void _sendAndSwitchTests() {
   testWidgets('a held Send shortcut issues one fast POST per physical press', (
     tester,
   ) async {
-    final (server: api, methods: received) = await _startLocalPost(tester);
-    await _bootGetman(tester);
+    final (:origin, methods: received) = await _startLocalPost(tester);
+    await _bootGetman(tester, posts: received);
     final bloc = di.sl<TabsBloc>();
     final current = bloc.state.activeTab!;
     bloc.add(
@@ -1601,7 +1711,7 @@ void _sendAndSwitchTests() {
         current.copyWith(
           config: current.config.copyWith(
             method: 'POST',
-            url: 'http://127.0.0.1:${api.port}/submit',
+            url: '$origin/submit',
           ),
         ),
       ),
@@ -1794,9 +1904,24 @@ void _requestToolsTests() {
       extentOffset: 8,
     );
     await tester.pump();
-    editable.showToolbar();
-    await _pumpBounded(tester);
-    await tester.tap(find.text('Developer Toolbox').hitTestable().last);
+    if (kIsWeb) {
+      // Chrome owns the URL's context menu. EditableText.showToolbar()
+      // leaves it alone. Exercise the Flutter action registered on the real
+      // field without changing that browser setting or reading its clipboard.
+      expect(BrowserContextMenu.enabled, isTrue);
+      expect(editable.showToolbar(), isFalse);
+      final menu = tester.widget<TextField>(field).contextMenuBuilder!(
+        editable.context,
+        editable,
+      ) as AdaptiveTextSelectionToolbar;
+      menu.buttonItems!
+          .singleWhere((item) => item.label == english.developerToolbox)
+          .onPressed!();
+    } else {
+      expect(editable.showToolbar(), isTrue);
+      await _pumpBounded(tester);
+      await tester.tap(find.text('Developer Toolbox').hitTestable().last);
+    }
     await _pumpBounded(tester);
     expect(find.text('Hello'), findsOneWidget);
   });
@@ -2310,7 +2435,7 @@ void _pendingPasteTests() {
       "-H 'Content-Type: text/plain' -d data";
   Finder url() => find.byKey(const ValueKey('url_field')).hitTestable();
   Future<void> paste(WidgetTester tester) async {
-    await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+    await _pasteUrl(tester);
     await tester.pump();
   }
 
@@ -3431,10 +3556,37 @@ void _windowTests() {
       expect(input.focusNode.hasFocus, isTrue);
       expect(input.controller.selection, selection);
       await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      if (kIsWeb) {
+        // Backspace in the browser comes back as a platform editing update.
+        // Use the selection actually exported after the tab or dialog switch.
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        final value = TextEditingValue.fromJSON(
+          tester.testTextInput.editingState!,
+        );
+        expect(value.text, 'sample');
+        expect(value.selection, selection);
+        final range = value.selection;
+        tester.testTextInput.updateEditingValue(
+          value.replaced(
+            range.isCollapsed
+                ? TextRange(start: range.start - 1, end: range.end)
+                : range,
+            '',
+          ),
+        );
+      }
       await tester.pump();
       final edited = selection.isCollapsed ? 'saple' : 'sple';
       expect(input.controller.text, edited);
       await _pressCtrl(tester, LogicalKeyboardKey.keyA);
+      if (kIsWeb) {
+        // Ctrl+A is also owned by the browser. Resolve Select All through
+        // the focused input's Actions instead of assigning its selection.
+        Actions.invoke(
+          FocusManager.instance.primaryFocus!.context!,
+          const SelectAllTextIntent(SelectionChangedCause.keyboard),
+        );
+      }
       await tester.pump();
       expect(
         input.controller.selection,
@@ -3784,6 +3936,72 @@ void _windowTests() {
 // The full app has two different request shells. Walk the real Focus tree
 // in each one, including a wrapped body selector and nested script tabs.
 void _keyboardRouteTests() {
+  testWidgets('phone tabs keep keyboard order after scrolling past PARAMS', (
+    tester,
+  ) async {
+    final platform = tester.binding.platformDispatcher
+      ..textScaleFactorTestValue = 1.3;
+    addTearDown(platform.clearTextScaleFactorTestValue);
+    await _bootGetman(tester, window: const Size(390, 680));
+    Finder section(String label) => find.widgetWithText(Tab, label);
+    final params = section('PARAMS');
+    final bar = find.ancestor(of: params, matching: find.byType(TabBar));
+    final controller = tester.widget<TabBar>(bar).controller!;
+    final scroll = tester.widget<TabBar>(bar).scrollController!;
+    await tester.drag(bar, const Offset(-480, 0));
+    await _pumpBounded(tester);
+    expect(params.hitTestable(), findsNothing);
+    final offset = scroll.offset;
+
+    // A manual scroll should survive normal URL editing. Only navigating
+    // into the strip should reveal its first tab.
+    final url = find.byKey(const ValueKey('url_field'));
+    const draft = 'https://example.invalid/edited';
+    await tester.enterText(url, draft);
+    await _pumpBounded(tester);
+    final field = tester.widget<TextField>(url);
+    expect(field.focusNode!.hasPrimaryFocus, isTrue);
+    expect(scroll.offset, offset);
+    expect(controller.index, 0);
+
+    Future<void> move({bool back = false}) async {
+      if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      try {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      } finally {
+        if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      await tester.pump();
+    }
+
+    Future<void> tabTo(String label, {bool back = false}) async {
+      await move(back: back);
+      final target = section(label);
+      expect(
+        Focus.of(tester.element(target)).hasPrimaryFocus,
+        isTrue,
+        reason: 'Expected tab $label',
+      );
+      expect(target.hitTestable(), findsOneWidget);
+      final bounds = tester.getRect(bar);
+      expect(tester.getRect(target).left, greaterThanOrEqualTo(bounds.left));
+      expect(tester.getRect(target).right, lessThanOrEqualTo(bounds.right));
+      expect(controller.index, 0);
+    }
+
+    const labels = ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS', 'RESPONSE'];
+    for (final label in labels) {
+      await tabTo(label);
+    }
+    expect(params.hitTestable(), findsNothing);
+    for (final label in labels.reversed.skip(1)) {
+      await tabTo(label, back: true);
+    }
+    await move(back: true);
+    expect(field.focusNode!.hasPrimaryFocus, isTrue);
+    expect(field.controller!.text, draft);
+  });
+
   for (final size in [const Size(1060, 610), const Size(390, 680)]) {
     testWidgets('keyboard path through body and scripts at $size', (
       tester,

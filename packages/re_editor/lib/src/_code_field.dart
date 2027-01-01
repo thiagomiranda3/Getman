@@ -149,6 +149,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
 
   double? _horizontalViewportSize;
   double? _verticalViewportSize;
+  double _lastVerticalOffset = 0;
   MouseCursor _cursor;
 
   final Paint _paint;
@@ -615,9 +616,18 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     return _selectWord(localPosition);
   }
 
+  // An off-screen row can still be revealed. Once the row is present,
+  // retrying a caret beyond its ellipsis only undoes later manual scrolls.
+  bool _beyondVisiblePreview(CodeLinePosition position) {
+    final int? limit = _maxLengthSingleLineRendering;
+    return limit != null && position.offset > limit &&
+      findDisplayParagraphByLineIndex(position.index) != null;
+  }
+
   void makePositionVisible(CodeLinePosition position, [int tryCount = 0]) {
     final Offset? offset = calculateTextPositionViewportOffset(position);
     if (offset == null) {
+      if (_beyondVisiblePreview(position)) return;
       if (_displayParagraphs.isNotEmpty) {
         final CodeLineRenderParagraph first = _displayParagraphs.first;
         if (position.index < first.index) {
@@ -665,6 +675,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
 
     final Offset? offset = calculateTextPositionViewportOffset(position);
     if (offset == null) {
+      if (_beyondVisiblePreview(position)) return;
       if (_displayParagraphs.isNotEmpty) {
         final CodeLineRenderParagraph first = _displayParagraphs.first;
         if (position.index < first.index) {
@@ -1031,18 +1042,26 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       }
       if (target < _displayParagraphs.first.top) {
         int startIndex = 0;
-        double delta = 0;
-        double offset = _displayParagraphs.first.top;
-        for (int i = _displayParagraphs.first.index - 1; i >= 0; i--) {
-          final IParagraph paragraph = _buildParagraph(i, effectiveWidth);
-          delta += paragraph.height - _preferredLineHeight;
-          offset -= paragraph.height;
-          if (target >= offset) {
-            startIndex = i;
-            break;
+        // A wrapped first row can start several screens above its viewport.
+        if (_lastVerticalOffset - target > size.height) {
+          // The viewports do not overlap. Offscreen rows contribute one
+          // estimated line each. Lay out wrapping at the destination only.
+          startIndex = max(0, ((target - paddingTop) / _preferredLineHeight).floor());
+        } else {
+          // Keep the visible rows anchored as taller lines enter from above.
+          double offset = _displayParagraphs.first.top;
+          double delta = 0;
+          for (int i = _displayParagraphs.first.index - 1; i >= 0; i--) {
+            final IParagraph paragraph = _buildParagraph(i, effectiveWidth);
+            delta += paragraph.height - _preferredLineHeight;
+            offset -= paragraph.height;
+            if (target >= offset) {
+              startIndex = i;
+              break;
+            }
           }
+          _verticalViewport.correctBy(delta);
         }
-        _verticalViewport.correctBy(delta);
         _displayParagraphs.clear();
         _displayParagraphs.addAll(_buildDisplayRenderParagraphs(startIndex, effectiveWidth));
       } else if (target > _displayParagraphs.last.bottom) {
@@ -1092,6 +1111,8 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       return;
     }
 
+    _lastVerticalOffset = _verticalViewport.pixels;
+    _highlighter.retainVisible(_displayParagraphs);
     _onRenderParagraphsChanged(_displayParagraphs.map((e) => e.copyWith(
       offset: Offset(e.offset.dx - (_horizontalViewport?.pixels ?? 0) , e.offset.dy - _verticalViewport.pixels)
     )).toList());

@@ -12,14 +12,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/response_media.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/binary_response_view.dart';
@@ -49,7 +48,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       buildWhen: (p, n) {
         final pr = p.tabs.byId(widget.tabId)?.response;
         final nr = n.tabs.byId(widget.tabId)?.response;
@@ -115,7 +114,16 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
                             url: fileName,
                             placeholderBody: missing ?? resp.body,
                           ))
-                  : _viewer(context, kind, bytes, contentType, fileName),
+                  : _Preview(
+                      bytes: bytes,
+                      child: _viewer(
+                        context,
+                        kind,
+                        bytes,
+                        contentType,
+                        fileName,
+                      ),
+                    ),
             ),
           ],
         );
@@ -271,4 +279,40 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
       ),
     );
   }
+}
+
+/// Do not start a parser, decoder or native document for an unseen reply.
+/// Keep an existing viewer mounted across visits for its scroll, zoom and
+/// playback position. A hidden replacement retires that viewer immediately.
+class _Preview extends StatefulWidget {
+  const new({required this.bytes, required this.child});
+
+  final Uint8List bytes;
+  final Widget child;
+
+  @override
+  State<_Preview> createState() => _PreviewState();
+}
+
+class _PreviewState extends State<_Preview> {
+  bool _opened = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _opened = _opened || MediaPreviewTab.onStage(context);
+  }
+
+  @override
+  void didUpdateWidget(_Preview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.bytes, widget.bytes) ||
+        !Widget.canUpdate(oldWidget.child, widget.child)) {
+      _opened = MediaPreviewTab.onStage(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _opened ? widget.child : const SizedBox.shrink();
 }

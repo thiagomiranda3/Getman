@@ -27,6 +27,7 @@ class CookieManagerDialog extends StatefulWidget {
     final store = context.read<CookieStore>();
     return showResponsiveDialog<void>(
       context,
+      handleEscape: true,
       builder: (_) => RepositoryProvider.value(
         value: store,
         child: const CookieManagerDialog(),

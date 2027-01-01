@@ -6,11 +6,15 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart'
+    show MatrixUtils, RenderAbstractViewport;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/suggestion_menu.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
@@ -24,6 +28,7 @@ import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_cont
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_editor_positions.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input_scroll.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -84,9 +89,14 @@ class BodyCodeEditor extends StatefulWidget {
 }
 
 class _BodyCodeEditorState extends State<BodyCodeEditor> {
-  final GlobalKey _stackKey = GlobalKey();
+  final GlobalKey _editorKey = GlobalKey();
   final GlobalKey _gutterKey = GlobalKey();
-  final _scroll = ScrollController();
+  final _portal = OverlayPortalController();
+  GlobalKey? _choicesKey;
+  late final _scroll = SuggestionScrollController(
+    itemCount: () => _suggestions.length,
+    selected: () => _selected,
+  );
   late final TabsBloc? _tabs;
   late final CodeScrollController _documentScroll;
   double _top = 0;
@@ -104,6 +114,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   late final FocusNode _focus;
   late CodeFindController _finder;
   CodeIndicatorValueNotifier? _indicator;
+  Rect? _documentCaret;
   BodyFieldLearning? _learning;
   late String _text;
   late CodeLines _lines;
@@ -117,7 +128,6 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   bool _explicit = false;
   bool _refreshScheduled = false;
   bool _showOnRefresh = true;
-  Rect? _caret;
   GraphAnalysis? _diagnostic;
 
   @override
@@ -144,7 +154,8 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       }
     }
     _documentScroll = CodeScrollController(
-      verticalScroller: ScrollController(
+      verticalScroller: RequestInputScrollController(
+        caret: () => _focus.hasPrimaryFocus ? _localCaret() : null,
         initialScrollOffset: _top,
         keepScrollOffset: false,
         onDetach: (p) {
@@ -182,21 +193,19 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onChanged);
-      _target = null;
-      _pending = null;
+      _retireMenu();
       _attach();
     } else if (oldWidget.fieldsEnabled != widget.fieldsEnabled ||
         oldWidget.dictionary != widget.dictionary) {
       _resetLearning();
-      _target = null;
-      _pending = null;
+      _retireMenu();
     }
     if (oldWidget.graph != widget.graph) {
       _diagnostic = widget.graph?.analyze(_text);
-      _target = null;
-      _pending = null;
+      _retireMenu();
     }
-    if (oldWidget.variableContext != widget.variableContext) {
+    if (oldWidget.variableContext != widget.variableContext &&
+        (_target != null || _pending != null)) {
       _target = null;
       _scheduleRefresh();
     }
@@ -205,31 +214,36 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled) {
-      _pending = null;
-      _target = null;
-      _explicit = false;
-    }
+    if (!TickerMode.valuesOf(context).enabled) _retireMenu();
   }
 
   void _onFocus() {
-    if (!_focus.hasFocus) {
-      _explicit = false;
+    if (!_focus.hasFocus) _retireMenu();
+  }
+
+  // Invalidate synchronously, even during build. Retire the portal
+  // outside the build phase unless another real edit has arrived.
+  void _retireMenu() {
+    _target = null;
+    _pending = null;
+    _explicit = false;
+    if (_refreshScheduled || _portal.isShowing || _diagnosticChanged) {
       _scheduleRefresh(show: false);
     }
   }
 
   void _onChanged() {
-    if (identical(_lines, widget.controller.codeLines)) {
-      _target = null;
-      _explicit = false;
-      _scheduleRefresh(show: false);
+    final lines = widget.controller.codeLines;
+    final text = identical(_lines, lines)
+        ? _text
+        : currentDocumentText(widget.controller);
+    _lines = lines;
+    // Restoring the same text can still move the caret, including before a
+    // key press or a held pointer is delivered to the outgoing menu.
+    if (text == _text) {
+      _retireMenu();
       return;
     }
-    _lines = widget.controller.codeLines;
-    _pending = null;
-    final text = currentDocumentText(widget.controller);
-    if (text == _text) return;
     _target = null;
     _text = text;
     final diagnostic = widget.graph?.analyze(text);
@@ -247,6 +261,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     if (_refreshScheduled) return;
     _refreshScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_refreshScheduled) return;
       _refreshScheduled = false;
       if (!mounted) return;
       if (_showOnRefresh) {
@@ -413,10 +428,12 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       _target = target;
       _targetCaret = caret;
       _suggestions = rows;
+      _choicesKey = GlobalKey();
       _selected = 0;
     });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-    _updateCaret();
+    _documentCaret = null;
+    _captureCaret();
+    _portal.show();
   }
 
   void _dismiss() {
@@ -429,9 +446,11 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
 
   void _clearSuggestions() {
     if (_suggestions.isEmpty && !_diagnosticChanged) return;
+    if (_portal.isShowing) _portal.hide();
     setState(() {
       _diagnosticChanged = false;
       _target = null;
+      _choicesKey = null;
       _suggestions = [];
     });
   }
@@ -448,12 +467,17 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
         completionModifier &&
         !keyboard.isMetaPressed &&
         !keyboard.isShiftPressed) {
-      _showOnRefresh = true;
+      _refreshScheduled = false;
+      if (_canSuggest && _localCaret() == null) {
+        widget.controller.makeCursorVisible();
+      }
       _explicit = true;
       _refresh();
       return KeyEventResult.handled;
     }
-    if (_pending != null && event.logicalKey == LogicalKeyboardKey.escape) {
+    if ((_pending != null ||
+            (_refreshScheduled && _showOnRefresh && _canSuggest)) &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
       _dismiss();
       return KeyEventResult.handled;
     }
@@ -466,6 +490,11 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       _dismiss();
+    } else if (_choicesKey?.currentContext != null && !_scroll.ready) {
+      // Geometry has settled but the menu cannot fit or its caret has
+      // left the viewport. A physical key belongs to the document now.
+      _dismiss();
+      return KeyEventResult.ignored;
     } else if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       setState(
@@ -473,26 +502,15 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
             (_selected + (key == LogicalKeyboardKey.arrowDown ? 1 : -1)) %
             _suggestions.length,
       );
-      if (_scroll.hasClients) {
-        final row = context.appLayout.treeRowExtent;
-        final top = _selected * row;
-        final bottom = top + row;
-        final position = _scroll.position;
-        if (top < position.pixels) {
-          _scroll.jumpTo(top);
-        } else if (bottom > position.pixels + position.viewportDimension) {
-          _scroll.jumpTo(
-            (bottom - position.viewportDimension).clamp(
-              0,
-              position.maxScrollExtent,
-            ),
-          );
-        }
-      }
+      _scroll.revealSelected();
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.tab) {
-      _accept(_selected);
+      if (event is! KeyRepeatEvent &&
+          _choicesKey?.currentContext != null &&
+          _scroll.ensureVisibleForAcceptance()) {
+        _accept(_selected);
+      }
     } else {
       return KeyEventResult.ignored;
     }
@@ -501,7 +519,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
 
   void _accept(int index) {
     final target = _target;
-    if (target == null) return;
+    if (target == null || !_canSuggest || _menuCaret() == null) return;
     final insertion = target.insertion(_suggestions[index].name);
     final start = _positionAt(target.replaceStart);
     final end = _positionAt(target.replaceEnd);
@@ -544,8 +562,8 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     CodeIndicatorValueNotifier notifier,
   ) {
     if (_indicator != notifier) {
-      _indicator?.removeListener(_queueCaret);
-      _indicator = notifier..addListener(_queueCaret);
+      _indicator?.removeListener(_captureCaret);
+      _indicator = notifier..addListener(_captureCaret);
     }
     return Row(
       key: _gutterKey,
@@ -561,51 +579,66 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     );
   }
 
-  void _queueCaret() {
-    if (_target == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _target != null) _updateCaret();
-    });
+  // A scroll can position the overlay before re_editor reports the new
+  // visible paragraphs. Cache just the caret in document coordinates.
+  void _captureCaret() {
+    final vertical = _documentScroll.verticalScroller;
+    if (_target == null || !vertical.hasClients) return;
+    final local = _localCaret(forMenu: _documentCaret == null);
+    if (local == null) return;
+    final next = local.shift(Offset(0, vertical.offset));
+    if (_documentCaret == next) return;
+    _documentCaret = next;
+    // A just-unfolded line can acquire its real text metrics only after
+    // the overlay's first layout. Re-anchor once those metrics arrive.
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _target != null && _documentCaret == next) {
+          setState(() {});
+        }
+      });
+    }
   }
 
-  void _updateCaret() {
-    final stack = _stackKey.currentContext?.findRenderObject();
-    final gutter = _gutterKey.currentContext?.findRenderObject();
-    if (stack is! RenderBox ||
-        gutter is! RenderBox ||
-        !stack.hasSize ||
-        !gutter.hasSize) {
-      return;
-    }
-    Rect? caret;
+  Rect? _localCaret({bool forMenu = false}) {
+    final selection = widget.controller.selection;
     for (final paragraph
         in _indicator?.value?.paragraphs ?? <CodeLineRenderParagraph>[]) {
-      if (paragraph.index != widget.controller.selection.extentIndex) continue;
-      final offset = paragraph.getOffset(
-        TextPosition(offset: widget.controller.selection.extentOffset),
-      );
-      if (offset != null) {
-        final origin = stack.globalToLocal(
-          gutter.localToGlobal(Offset(gutter.size.width, 0)),
-        );
-        final point = origin + paragraph.offset + offset;
-        caret = Rect.fromLTWH(
-          point.dx,
-          point.dy,
-          0,
-          paragraph.preferredLineHeight,
-        );
+      if (paragraph.index != selection.extentIndex) continue;
+      if (selection.extentOffset > paragraph.length) {
+        // A visible line can still be the previous folded paragraph or
+        // have an ellipsis instead of the tail of a long line.
+        if (forMenu) {
+          return Rect.fromLTWH(
+            0,
+            paragraph.chunkLongText ? 0 : paragraph.top,
+            0,
+            paragraph.preferredLineHeight,
+          );
+        }
+        return null;
       }
-      break;
+      final offset = paragraph.getOffset(
+        TextPosition(offset: selection.extentOffset),
+      );
+      if (offset == null) return null;
+      final point = paragraph.offset + offset;
+      return Rect.fromLTWH(
+        point.dx,
+        point.dy,
+        0,
+        paragraph.preferredLineHeight,
+      );
     }
-    if (_caret != caret) setState(() => _caret = caret);
+    return null;
   }
 
   @override
   void dispose() {
     _learning?.flush();
     widget.controller.removeListener(_onChanged);
-    _indicator?.removeListener(_queueCaret);
+    _indicator?.removeListener(_captureCaret);
     if (widget.findController == null) _finder.dispose();
     final positions = _positions;
     if (positions != null) {
@@ -647,98 +680,192 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     ],
   );
 
-  Widget _editor() => LayoutBuilder(
-    builder: (context, constraints) {
-      final layout = context.appLayout;
-      final width = math.min(layout.sideMenuWidth, constraints.maxWidth);
-      final height = math.min(
-        layout.quickListMaxHeight,
-        math.min(
-          _suggestions.length * layout.treeRowExtent,
-          constraints.maxHeight,
+  Widget _editor() => ListenableBuilder(
+    listenable: Listenable.merge([
+      if (_target != null) _documentScroll.verticalScroller,
+    ]),
+    builder: (context, child) => OverlayPortal.overlayChildLayoutBuilder(
+      controller: _portal,
+      // Distinguish an unpainted new query from one with no room. Also
+      // cancel any held gesture when the proposal under it changes.
+      overlayChildBuilder: (context, info) => SuggestionMenuViewport(
+        key: _choicesKey,
+        builder: (context) => _buildMenu(context, info),
+      ),
+      child: child,
+    ),
+    child: JsonCodeEditor(
+      key: _editorKey,
+      tabId: widget.tabId,
+      scrollController: _documentScroll,
+      controller: widget.controller,
+      findController: _finder,
+      focusNode: _focus,
+      indicatorBuilder: _indicatorBuilder,
+    ),
+  );
+
+  // Read the current paragraphs after editor layout. A GraphQL editor can
+  // itself be scrolled out of a second, stacked viewport.
+  ({Rect caret, Rect pane})? _menuCaret() {
+    final editor = _editorKey.currentContext?.findRenderObject();
+    final gutter = _gutterKey.currentContext?.findRenderObject();
+    final vertical = _documentScroll.verticalScroller;
+    if (!vertical.hasClients) return null;
+    final local = _documentCaret?.shift(Offset(0, -vertical.offset));
+    if (editor is! RenderBox ||
+        gutter is! RenderBox ||
+        !editor.hasSize ||
+        !gutter.hasSize ||
+        local == null) {
+      return null;
+    }
+    final origin = gutter.localToGlobal(
+      Offset(gutter.size.width, 0),
+      ancestor: editor,
+    );
+    final caret = local.shift(origin);
+    var pane = editor.paintBounds;
+    final viewport = RenderAbstractViewport.maybeOf(editor);
+    if (viewport != null) {
+      pane = pane.intersect(
+        MatrixUtils.transformRect(
+          viewport.getTransformTo(editor),
+          viewport.paintBounds,
         ),
       );
-      final caret =
-          _caret ??
-          Rect.fromLTWH(layout.foldGutterWidth, 0, 0, layout.fontSizeCode);
-      final top =
-          (caret.bottom + height <= constraints.maxHeight
-                  ? caret.bottom
-                  : caret.top - height)
-              .clamp(0.0, math.max(0, constraints.maxHeight - height));
-      return Stack(
-        key: _stackKey,
-        children: [
-          Positioned.fill(
-            child: JsonCodeEditor(
-              tabId: widget.tabId,
-              scrollController: _documentScroll,
-              controller: widget.controller,
-              findController: _finder,
-              focusNode: _focus,
-              indicatorBuilder: _indicatorBuilder,
+    }
+    return pane.contains(caret.center) ? (caret: caret, pane: pane) : null;
+  }
+
+  Widget _buildMenu(BuildContext context, OverlayChildLayoutInfo info) {
+    if (_target == null || !_canSuggest) return const SizedBox.shrink();
+    final local = _menuCaret();
+    if (local == null || info.childPaintTransform.determinant() == 0) {
+      return const SizedBox.shrink();
+    }
+    final caret = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      local.caret,
+    );
+    final layout = context.appLayout;
+    final bounds = MediaQuery.paddingOf(context).deflateRect(
+      MediaQuery.viewInsetsOf(context)
+          .deflateRect(Offset.zero & info.overlaySize),
+    );
+    if (!bounds.contains(caret.center)) return const SizedBox.shrink();
+    final pane = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      local.pane,
+    ).intersect(bounds);
+    // Stay in this pane whenever one readable option fits. A thin split
+    // may have less space than a line of text on both sides of the caret.
+    final gap = layout.panelMenuGap;
+    final line = MediaQuery.textScalerOf(context).scale(layout.fontSizeNormal);
+    final option = math.max(
+      layout.treeRowExtent,
+      line * 2 + layout.inputPaddingVertical * 2,
+    );
+    var below = pane.bottom - caret.bottom - gap;
+    var above = caret.top - pane.top - gap;
+    if (math.max(above, below) < option) {
+      below = bounds.bottom - caret.bottom - gap;
+      above = caret.top - bounds.top - gap;
+    }
+    final opensUp =
+        below <
+            math.min(layout.quickListMaxHeight, _suggestions.length * option) &&
+        above > below;
+    final height = math.min(layout.quickListMaxHeight, opensUp ? above : below);
+    if (height < option) return const SizedBox.shrink();
+    final horizontal = pane.width >= layout.panelMenuWidth ? pane : bounds;
+    final width = math.min(layout.sideMenuWidth, horizontal.width);
+    return Stack(
+      children: [
+        Positioned(
+          left: math.max(
+            horizontal.left,
+            math.min(caret.left, horizontal.right - width),
+          ),
+          width: width,
+          top: opensUp ? null : caret.bottom + gap,
+          bottom: opensUp ? info.overlaySize.height - caret.top + gap : null,
+          child: CodeEditorTapRegion(
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: Container(
+                decoration: context.appDecoration.panelBox(context),
+                clipBehavior: Clip.antiAlias,
+                constraints: BoxConstraints(maxHeight: height),
+                child: _buildChoices(context),
+              ),
             ),
           ),
-          if (_target != null)
-            Positioned(
-              top: top.toDouble(),
-              left: caret.left.clamp(
-                0.0,
-                math.max(0, constraints.maxWidth - width),
-              ),
-              width: width,
-              height: height,
-              child: Material(
-                color: Theme.of(context).colorScheme.surface,
-                child: DecoratedBox(
-                  decoration: context.appDecoration.panelBox(context),
-                  child: ListView.builder(
-                    controller: _scroll,
-                    padding: EdgeInsets.zero,
-                    itemExtent: layout.treeRowExtent,
-                    itemCount: _suggestions.length,
-                    itemBuilder: (context, index) => InkWell(
-                      canRequestFocus: false,
-                      onTap: () => _accept(index),
-                      child: Container(
-                        color: index == _selected
-                            ? Theme.of(context).colorScheme.primaryContainer
-                            : null,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: layout.inputPadding,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _suggestions[index].name,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: layout.fontSizeNormal,
-                                  fontWeight: context.appTypography.titleWeight,
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: layout.tabSpacing),
-                            Flexible(
-                              child: Text(
-                                _suggestions[index].detail,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: layout.fontSizeSmall,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChoices(BuildContext context) {
+    final layout = context.appLayout;
+    final rows = _suggestions;
+    final style = TextStyle(
+      fontSize: layout.fontSizeNormal,
+      fontWeight: context.appTypography.titleWeight,
+    );
+    return ListView.builder(
+      controller: _scroll,
+      padding: EdgeInsets.zero,
+      shrinkWrap: true,
+      prototypeItem: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: layout.treeRowExtent),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: layout.inputPaddingVertical),
+          child: Text(' ', style: style),
+        ),
+      ),
+      itemCount: rows.length,
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        final selected = index == _selected;
+        return Semantics(
+          selected: selected,
+          child: InkWell(
+            canRequestFocus: false,
+            onTap: () {
+              if (identical(rows, _suggestions)) _accept(index);
+            },
+            child: Container(
+              color: selected
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : null,
+              padding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      row.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
                     ),
                   ),
-                ),
+                  SizedBox(width: layout.tabSpacing),
+                  Flexible(
+                    child: Text(
+                      row.detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: layout.fontSizeSmall),
+                    ),
+                  ),
+                ],
               ),
             ),
-        ],
-      );
-    },
-  );
+          ),
+        );
+      },
+    );
+  }
 }

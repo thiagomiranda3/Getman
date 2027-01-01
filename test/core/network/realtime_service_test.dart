@@ -625,6 +625,26 @@ void main() {
       },
     );
 
+    test('truncating a large frame never splits a surrogate pair', () async {
+      final incoming = StreamController<dynamic>();
+      final sink = _MockWsSink();
+      final channel = _MockWsChannel();
+      when(() => channel.stream).thenAnswer((_) => incoming.stream);
+      when(() => channel.sink).thenReturn(sink);
+      when(sink.close).thenAnswer((_) async {});
+
+      final conn = RealtimeService(webSocketFactory: (_, _, _) => channel)
+          .connectWebSocket('wss://api.dev/socket');
+      final received = conn.frames.firstWhere(
+        (f) => f.direction == RealtimeDirection.incoming,
+      );
+      final prefix = '🐦${'a' * (kRealtimeMaxFrameTextChars - 3)}';
+      incoming.add('$prefix🚀${'b' * 98}');
+      expect((await received).text, '$prefix… [+100 B truncated]');
+      await conn.close();
+      await incoming.close();
+    });
+
     test('a text frame exactly at the cap passes through untouched', () async {
       final incoming = StreamController<dynamic>();
       final sink = _MockWsSink();

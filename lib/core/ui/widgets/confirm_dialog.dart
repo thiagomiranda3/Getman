@@ -43,6 +43,7 @@ class ConfirmDialog extends StatelessWidget {
   }) {
     return showResponsiveDialog<void>(
       context,
+      handleEscape: true,
       builder: (_) => ConfirmDialog(
         title: title,
         message: message,

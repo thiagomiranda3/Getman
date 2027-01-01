@@ -37,6 +37,22 @@ panel writes send just ids/name/order, avoiding a copy of every response.
 Mutable message graphs still have a transfer cost; isolates do not make that
 cost zero.
 
+On native platforms `CollectionTransfer` belongs to the connection so
+all repository proxies see the same pending writes. Only the most recent
+acknowledged read or save can establish its index of weak references.
+Unchanged, identical immutable roots can cross the port by ID. Replacing
+a child must replace its ancestors. Never mutate a shared subtree in place.
+The storage owner resolves omitted roots against its confirmed snapshot
+before calculating keyed writes and deletions. Missing or ambiguous
+references fail before writing. A changed folder always travels in full.
+
+Clear the index before a read, save or backup restore. A second save
+arriving during the first sends its entire tree immediately. A failure
+leaves no baseline to reuse. Duplicate root IDs require a full keyed
+replacement, keeping the last occurrence. Backup restore can write to
+the box directly and must invalidate the repository snapshot as well.
+The browser has no cross-isolate transfer and retains the full-list API.
+
 Why repository RPC instead of `IsolatedHive`: the pinned Hive CE 2.19.3 API
 explicitly excludes `HiveObject` and `HiveList` from `IsolatedHive`, while most
 existing models extend `HiveObject`. Keeping these objects entirely inside one

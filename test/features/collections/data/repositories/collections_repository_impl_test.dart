@@ -153,6 +153,28 @@ void main() {
     expect(ds.savedList?.map((node) => node.id), ['root']);
   });
 
+  test('unresolved root references cannot remove saved nodes', () async {
+    const a = CollectionNodeEntity(id: 'a', name: 'A');
+    const b = CollectionNodeEntity(id: 'b', name: 'B');
+    final ds = _FakeCollectionsDataSource([
+      CollectionNode.fromEntity(a),
+      CollectionNode.fromEntity(b),
+    ]);
+    final repo = CollectionsRepositoryImpl(ds);
+    for (final id in ['missing', 'a']) {
+      await repo.getCollections();
+      await expectLater(
+        repo.saveCollections([a.copyWith(name: 'new')], retainedIds: [id]),
+        throwsA(isA<PersistenceFailure>()),
+      );
+      expect(ds.putList, isNull);
+      expect(ds.deletedIds, isNull);
+      expect(ds.savedList, isNull);
+    }
+    await repo.saveCollections([a, b]);
+    expect(ds.savedList?.map((node) => node.id), ['a', 'b']);
+  });
+
   test('translates a PersistenceException into a PersistenceFailure', () async {
     final ds = _FakeCollectionsDataSource()..throwOnGet = true;
     final repo = CollectionsRepositoryImpl(ds);

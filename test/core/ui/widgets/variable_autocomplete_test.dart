@@ -302,6 +302,51 @@ void main() {
       expect(tester.getRect(find.text('v24')).bottom, lessThanOrEqualTo(115));
     });
 
+    testWidgets('an inset change updates only the open suggestion menu', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(700, 450);
+      addTearDown(tester.view.reset);
+      var queries = 0;
+      await pump(
+        tester,
+        suggestionsFor: (text) {
+          queries++;
+          return many(text);
+        },
+      );
+      // A fresh portal widget indicates the whole autocomplete rebuilt.
+      final portal = find.descendant(
+        of: find.byType(VariableAutocomplete),
+        matching: find.byType(OverlayPortal),
+      );
+      final original = tester.widget<OverlayPortal>(portal);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 100);
+      await tester.pump();
+      expect(tester.widget<OverlayPortal>(portal), same(original));
+      expect(queries, 0);
+      await tester.enterText(find.byType(TextField), '{{');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      visible(tester, 'v24');
+      final opened = queries;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 335);
+      await tester.pump();
+      visible(tester, 'v24');
+      expect(tester.getRect(find.text('v24')).bottom, lessThanOrEqualTo(115));
+      expect(queries, opened);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      final closed = tester.widget<OverlayPortal>(portal);
+      tester.view.resetViewInsets();
+      await tester.pump();
+      expect(tester.widget<OverlayPortal>(portal), same(closed));
+      expect(queries, opened);
+      expect(find.text('v24'), findsNothing);
+    });
+
     testWidgets(
       'filter and resize while scrolled preserve a usable selection',
       (tester) async {

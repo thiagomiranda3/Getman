@@ -67,6 +67,7 @@ class NamePromptDialog extends StatefulWidget {
   }) {
     return showResponsiveDialog<void>(
       context,
+      handleEscape: true,
       builder: (_) => NamePromptDialog(
         title: title,
         initialText: initialText,

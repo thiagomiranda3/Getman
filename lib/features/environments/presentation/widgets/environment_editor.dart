@@ -103,7 +103,8 @@ class _EnvironmentEditorState extends State<EnvironmentEditor> {
     final secrets = {...incoming.secretKeys}
       ..removeAll(before.secretKeys.difference(_draft.secretKeys))
       ..addAll(_draft.secretEditsSince(before));
-    if (_nameController.text == before.name) {
+    // Reassigning identical text clears the selection and IME composition.
+    if (incoming.name != before.name && _nameController.text == before.name) {
       _nameController.text = incoming.name;
     }
     final localOrderChanged = !_stringListEquality.equals(

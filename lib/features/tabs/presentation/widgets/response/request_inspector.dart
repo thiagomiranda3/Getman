@@ -20,6 +20,7 @@ Future<void> showRequestInspector(
   var reveal = false;
   await showResponsiveDialog<void>(
     context,
+    handleEscape: true,
     builder: (_) => StatefulBuilder(
       builder: (context, setState) {
         final layout = context.appLayout;
@@ -118,7 +119,7 @@ Future<void> showRequestInspector(
                 ),
               ),
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => dismissCurrentDialog(context),
               child: Text(s.close),
             ),
           ],

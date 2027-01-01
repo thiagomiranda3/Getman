@@ -80,11 +80,18 @@ extension _TabClosing on TabsBloc {
   ) async {
     final panel = state.panels.byId(event.panelId);
     if (panel == null) return;
+    final selected = event.selection;
+    final keepSelection =
+        selected != null &&
+        (selected.tabId != panel.activeTabId ||
+            panel.id == state.activePanelId &&
+                selected.visit != state.selectionRevision);
+    final confirmed = event.readConfirmed?.call();
     final ids = {
       for (final tab in panel.tabs)
         if (!tab.isPinned &&
-            (event.approvedConfigs == null ||
-                event.approvedConfigs![tab.tabId] == tab.config) &&
+            (!keepSelection || tab.tabId != panel.activeTabId) &&
+            (confirmed == null || confirmed.contains(openRevision(tab))) &&
             !_dirtyChecker(tab: tab, savedConfigs: event.savedConfigs))
           tab.tabId,
     };

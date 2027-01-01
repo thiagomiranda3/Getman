@@ -129,6 +129,7 @@ class _RpgBackground extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return AmbientMotion(
+      paceIdleFrames: true,
       animate: animate,
       period: const Duration(minutes: _minutes),
       fps: 30,

@@ -29,6 +29,30 @@ It uses the same runtime dependencies as 0.10.0.
   declines them. This lets Enter accept a completion. Leave read-only
   documents, composition and app shortcuts alone.
   `_consts.dart` reads the current mobile platform for each test variant.
+- `code_chunk.dart` validates collapsed parents in one walk through visible
+  rows and one through markers. On upgrade compare order, duplicates,
+  reversed selections, nested recovery and stale results with
+  `code_chunk_validation_test.dart`. Getman passes its own analyzer via
+  the package's public API. Keep `code_fold_analyzer_test.dart` aligned
+  with the upstream default when upgrading.
+- `_code_input.dart` checks auto-pairing with delimiter searches. Count
+  only complete graphemes and preserve the old inclusive cutoff for
+  unbalanced lines. `_code_field.dart` skips retries for a clipped caret
+  only after its row is visible. `_code_paragraph.dart` reuses the plain
+  displayed prefix of a clipped line. `_code_highlight.dart` passes the
+  row index so a scrolled-away preview can be released. Recheck
+  `long_line_editing_test.dart` before removing the dependency.
+- `_code_field.dart` passes the displayed rows through the highlighter
+  to `_code_paragraph.dart`. Drop references to paragraph layouts outside
+  this window. A selection overlay can still own an older layout.
+  Do not dispose it here. Recheck `code_paragraph_cache_test.dart`
+  with both wrapped and plain text.
+- On a long backward jump `_code_field.dart` estimates the first row
+  using the same preferred line height as the scroll extent. Compare
+  with the previous scroll offset because a wrapped row can start far
+  above the viewport. Preserve exact height correction for small moves.
+  Check wrapped lines, Unicode, Find, Undo and mobile keyboard behavior
+  when upgrading. See `code_jump_back_test.dart`.
 - The package uses URI part directives, `flutter_lints` 6.x, super parameters
   in the scrollbar, current Flutter color APIs and the SDK Material and
   Cupertino types used by the rest of the app. The unused debug trace

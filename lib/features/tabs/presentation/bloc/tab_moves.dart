@@ -6,6 +6,8 @@ extension _TabMoves on TabsBloc {
       tabs.takeWhile((tab) => tab.isPinned).length;
 
   Future<void> _onTogglePin(ToggleTabPin event, Emitter<TabsState> emit) async {
+    final origin = event.origin;
+    if (origin != null && !state.showsTabAction(event.tabId, origin)) return;
     final panel = state.panels.firstWhereOrNull(
       (p) => p.tabs.byId(event.tabId) != null,
     );
@@ -30,25 +32,21 @@ extension _TabMoves on TabsBloc {
   /// the indices stay valid for the strip they were captured on, so applying
   /// them there does exactly what the drop visually promised, whereas
   /// applying them to the now-active panel would silently reorder the wrong
-  /// panel's tabs (and persist it). A no-op only when the named panel has
-  /// vanished — then the indices point at nothing. Null panelId keeps the
-  /// legacy active-panel targeting for dispatch sites that can't race a
-  /// panel switch.
+  /// panel's tabs. A queued pin, reorder or close can leave both indices in
+  /// range while changing the tabs they refer to.
   Future<void> _onReorderTabs(
     ReorderTabs event,
     Emitter<TabsState> emit,
   ) async {
-    if (state.panels.isEmpty) return;
     final panelId = event.panelId;
-    final target = panelId == null ? _activePanel : state.panels.byId(panelId);
-    if (target == null) return;
+    final target = panelId == null
+        ? state.activePanel ?? state.panels.firstOrNull
+        : state.panels.byId(panelId);
+    if (target == null || !event.appliesTo(state, target.tabs.length)) {
+      event.accepted?.complete(false);
+      return;
+    }
     final tabs = [...target.tabs];
-    // A reorder enqueued behind a concurrent shrink (e.g. CLOSE OTHERS) can
-    // carry stale indices; bail rather than RangeError. Both indices use
-    // after-removal semantics (onReorderItem already adjusted newIndex), so on
-    // the post-removal list the valid insert range is 0..length-1.
-    if (event.oldIndex < 0 || event.oldIndex >= tabs.length) return;
-    if (event.newIndex < 0 || event.newIndex >= tabs.length) return;
     // newIndex is already adjusted for the removed item by the source
     // ReorderableListView.onReorderItem callback — no manual decrement.
     final item = tabs.removeAt(event.oldIndex);
@@ -61,6 +59,7 @@ extension _TabMoves on TabsBloc {
     );
     final updated = target.copyWith(tabs: tabs);
     emit(state.withPanel(updated));
+    event.accepted?.complete(true);
     await _writes.putPanel(updated);
   }
 
@@ -93,6 +92,8 @@ extension _TabMoves on TabsBloc {
     MoveTabToPanel event,
     Emitter<TabsState> emit,
   ) async {
+    final origin = event.origin;
+    if (origin != null && !state.showsTabAction(event.tabId, origin)) return;
     final target = state.panels.byId(event.targetPanelId);
     if (target == null) return;
     final detached = _detachTab(event.tabId);
@@ -123,6 +124,8 @@ extension _TabMoves on TabsBloc {
     MoveTabToNewPanel event,
     Emitter<TabsState> emit,
   ) async {
+    final origin = event.origin;
+    if (origin != null && !state.showsTabAction(event.tabId, origin)) return;
     final detached = _detachTab(event.tabId);
     if (detached == null) return;
     final newPanel = PanelEntity(

@@ -6,6 +6,7 @@
 // CloseSavedTabs bulk-closes every non-dirty tab of a panel onto that stack.
 import 'dart:async';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
@@ -24,7 +25,7 @@ import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart'
     show requestOnly;
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart'
-    show RequestDraft;
+    show PanelActionOrigin, RequestDraft, TabActionOrigin, TabsState;
 import 'package:uuid/uuid.dart';
 
 abstract class TabsEvent extends Equatable {
@@ -81,10 +82,11 @@ class AddTab extends TabsEvent {
 }
 
 class ToggleTabPin extends TabsEvent {
-  const new(this.tabId);
+  const new(this.tabId, {this.origin});
   final String tabId;
+  final TabActionOrigin? origin;
   @override
-  List<Object?> get props => [tabId];
+  List<Object?> get props => [tabId, origin];
 }
 
 /// Open a second editor beside the active one, or return to one editor.
@@ -96,10 +98,15 @@ class SetSplitView extends TabsEvent {
 }
 
 class ActivateTab extends TabsEvent {
-  const new(this.tabId);
+  const new(this.tabId, {this.opening});
   final String tabId;
+
+  /// A preview refers to one opening, even after the event is queued.
+  /// Commands without a preview can still select the live tab by ID.
+  final Object? opening;
+
   @override
-  List<Object?> get props => [tabId];
+  List<Object?> get props => [tabId, opening];
 }
 
 class RemoveTab extends TabsEvent {
@@ -157,13 +164,139 @@ class SetActiveIndex extends TabsEvent {
   List<Object?> get props => [index];
 }
 
-/// Position-based by design (position *is* the operation — see
-/// docs/architecture/tabs-and-panels.md), but anchored to the panel the drag
-/// happened in via [panelId].
-class ReorderTabs extends TabsEvent {
-  const new(this.oldIndex, this.newIndex, {this.panelId});
+/// Retain the original ordering through both the drop animation and the
+/// event queue. A row's name, active state or response may change meanwhile.
+sealed class WorkspaceOrder extends Equatable {
+  bool matches(TabsState state);
+
+  TabsEvent move(
+    int from,
+    int to, {
+    Completer<bool>? accepted,
+    bool Function()? current,
+  }) => switch (this) {
+    TabOrder tabs => ReorderTabs.fromOrder(
+      from,
+      to,
+      tabs,
+      accepted: accepted,
+      current: current,
+    ),
+    PanelOrder panels => ReorderPanels(
+      from,
+      to,
+      order: panels,
+      accepted: accepted,
+      current: current,
+    ),
+  };
+}
+
+class PanelOrder extends WorkspaceOrder {
+  new capture(TabsState state)
+    : _workspaceOpening = state.workspaceOpening,
+      _ids = List.unmodifiable(state.panels.map((p) => p.id));
+
+  final Object _workspaceOpening;
+  final List<String> _ids;
+
+  @override
+  bool matches(TabsState state) {
+    if (state.isLoading ||
+        !identical(state.workspaceOpening, _workspaceOpening) ||
+        state.panels.length != _ids.length) {
+      return false;
+    }
+    for (var i = 0; i < _ids.length; i++) {
+      if (state.panels[i].id != _ids[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  List<Object?> get props => [_workspaceOpening, _ids];
+}
+
+/// The positions in one panel have meaning only for this order, pin boundary
+/// and opening of each tab. Keep no requests, response bodies or active index.
+class TabOrder extends WorkspaceOrder {
+  new capture(TabsState state, PanelEntity panel)
+    : panelId = panel.id,
+      _pins = panel.tabs.takeWhile((tab) => tab.isPinned).length,
+      _rows = List.unmodifiable(
+        panel.tabs.map((tab) => (tab.tabId, state.openings[tab.tabId])),
+      );
+
+  final String panelId;
+  final int _pins;
+  final List<(String, Object?)> _rows;
+
+  // Pins always form a prefix. Observe its two edges in constant time
+  // while typing, even if all the tabs in a large panel are pinned.
+  bool sameBoundary(List<HttpRequestTabEntity> tabs) =>
+      _rows.length == tabs.length &&
+      (_pins == 0 || tabs[_pins - 1].isPinned) &&
+      (_pins == tabs.length || !tabs[_pins].isPinned);
+
+  @override
+  bool matches(TabsState state) {
+    if (state.isLoading) return false;
+    final tabs = state.panels.byId(panelId)?.tabs;
+    if (tabs == null || !sameBoundary(tabs)) return false;
+    for (var i = 0; i < tabs.length; i++) {
+      final tab = tabs[i];
+      final (id, opening) = _rows[i];
+      if (tab.tabId != id || !identical(state.openings[id], opening)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  List<Object?> get props => [panelId, _pins, _rows];
+}
+
+/// Both list callbacks use positions after removing the dragged item.
+abstract class _Reorder extends TabsEvent {
+  const new(
+    this.oldIndex,
+    this.newIndex, {
+    this.order,
+    this.accepted,
+    this.current,
+  });
+
   final int oldIndex;
   final int newIndex;
+  final WorkspaceOrder? order;
+  final Completer<bool>? accepted;
+  final bool Function()? current;
+
+  bool appliesTo(TabsState state, int length) =>
+      oldIndex >= 0 &&
+      oldIndex < length &&
+      newIndex >= 0 &&
+      newIndex < length &&
+      current?.call() != false &&
+      order?.matches(state) != false;
+
+  @override
+  List<Object?> get props => [oldIndex, newIndex, order, accepted, current];
+}
+
+/// The source panel owns both indices even after a switch.
+class ReorderTabs extends _Reorder {
+  const new(super.oldIndex, super.newIndex, {this.panelId});
+
+  new fromOrder(
+    super.oldIndex,
+    super.newIndex,
+    TabOrder order, {
+    super.accepted,
+    super.current,
+  }) : panelId = order.panelId,
+       super(order: order);
 
   /// The panel whose strip the indices were captured against. Null targets
   /// the active panel at processing time (the pre-panelId behavior, so
@@ -174,11 +307,11 @@ class ReorderTabs extends TabsEvent {
   /// Cmd+Shift+T reopen): the indices are only meaningful for the strip they
   /// were captured on, and reordering it is exactly what the user's drop
   /// visually promised — applying the same indices to whichever panel is now
-  /// active would silently scramble the wrong panel's tabs. The event is a
-  /// no-op only if the named panel has vanished (its indices point nowhere).
+  /// active would silently scramble the wrong panel's tabs. A drop from
+  /// [ReorderTabs.fromOrder] also requires that panel's order to match.
   final String? panelId;
   @override
-  List<Object?> get props => [oldIndex, newIndex, panelId];
+  List<Object?> get props => [...super.props, panelId];
 }
 
 class StartPlayground extends TabsEvent {
@@ -265,12 +398,56 @@ class EditTabBodyType extends EditTabInput {
   List<Object?> get props => [tabId, type];
 }
 
-class EditTabForm extends EditTabInput {
-  const new(super.tabId, this.fields);
+/// Only the fields backing this editor. A first save can link the same
+/// request. A different request, existing link or form must win over a
+/// delayed edit, even when the tab id is unchanged.
+class TabFormSource extends Equatable {
+  const new _(this._requestId, this._nodeId, this._type, this.fields);
+
+  new of(HttpRequestTabEntity tab)
+    : this._(
+        tab.config.id,
+        tab.collectionNodeId,
+        tab.config.bodyType,
+        tab.config.formFields,
+      );
+
+  final String _requestId;
+  final String? _nodeId;
+  final BodyType _type;
   final List<MultipartFieldEntity> fields;
 
+  TabFormSource withFields(List<MultipartFieldEntity> next) =>
+      TabFormSource._(_requestId, _nodeId, _type, next);
+
+  bool matches(HttpRequestTabEntity? tab) =>
+      tab != null &&
+      tab.config.id == _requestId &&
+      (_nodeId == null || tab.collectionNodeId == _nodeId) &&
+      tab.config.bodyType == _type &&
+      const ListEquality<MultipartFieldEntity>().equals(
+        tab.config.formFields,
+        fields,
+      );
+
   @override
-  List<Object?> get props => [tabId, fields];
+  List<Object?> get props => [_requestId, _nodeId, _type, fields];
+}
+
+class EditTabForm extends EditTabInput {
+  const new(super.tabId, this.fields, {this.origin, this.accepted});
+  final List<MultipartFieldEntity> fields;
+
+  // Only deletion needs a receipt to offer Undo. Never wait for storage.
+  final Completer<bool>? accepted;
+  final ({Object? opening, TabFormSource source})? origin;
+
+  bool appliesTo(HttpRequestTabEntity tab, Object? opening) =>
+      origin == null ||
+      identical(origin!.opening, opening) && origin!.source.matches(tab);
+
+  @override
+  List<Object?> get props => [tabId, fields, origin, accepted];
 }
 
 class EditTabAuth extends EditTabInput {
@@ -462,19 +639,30 @@ class AddPanel extends TabsEvent {
 }
 
 class RemovePanel extends TabsEvent {
-  const new(this.panelId, {this.approval});
+  const new(this.panelId, {this.approval, this.origin, this.accepted});
   final String panelId;
   final TabClosePlan? approval;
+  final PanelActionOrigin? origin;
+  final Completer<bool>? accepted;
   @override
-  List<Object?> get props => [panelId, approval];
+  List<Object?> get props => [panelId, approval, origin, accepted];
 }
 
 class RenamePanel extends TabsEvent {
-  const new(this.panelId, this.name);
+  const new(
+    this.panelId,
+    this.name, {
+    this.origin,
+    this.accepted,
+    this.current,
+  });
   final String panelId;
   final String name;
+  final PanelActionOrigin? origin;
+  final Completer<bool>? accepted;
+  final bool Function()? current;
   @override
-  List<Object?> get props => [panelId, name];
+  List<Object?> get props => [panelId, name, origin, accepted, current];
 }
 
 class SetActivePanel extends TabsEvent {
@@ -484,28 +672,32 @@ class SetActivePanel extends TabsEvent {
   List<Object?> get props => [panelId];
 }
 
-class ReorderPanels extends TabsEvent {
-  const new(this.oldIndex, this.newIndex);
-  final int oldIndex;
-  final int newIndex;
-  @override
-  List<Object?> get props => [oldIndex, newIndex];
+class ReorderPanels extends _Reorder {
+  const new(
+    super.oldIndex,
+    super.newIndex, {
+    PanelOrder? order,
+    super.accepted,
+    super.current,
+  }) : super(order: order);
 }
 
 class MoveTabToPanel extends TabsEvent {
-  const new(this.tabId, this.targetPanelId);
+  const new(this.tabId, this.targetPanelId, {this.origin});
   final String tabId;
+  final TabActionOrigin? origin;
   final String targetPanelId;
   @override
-  List<Object?> get props => [tabId, targetPanelId];
+  List<Object?> get props => [tabId, targetPanelId, origin];
 }
 
 class MoveTabToNewPanel extends TabsEvent {
-  const new(this.tabId, {this.name});
+  const new(this.tabId, {this.name, this.origin});
   final String tabId;
+  final TabActionOrigin? origin;
   final String? name;
   @override
-  List<Object?> get props => [tabId, name];
+  List<Object?> get props => [tabId, name, origin];
 }
 
 /// Restores the most recently closed tab (LIFO, in-memory, max 10 — see
@@ -523,15 +715,20 @@ class CloseSavedTabs extends TabsEvent {
   const new({
     required this.panelId,
     required this.savedConfigs,
-    this.approvedConfigs,
+    this.selection,
+    this.readConfirmed,
   });
   final String panelId;
   final Map<String, HttpRequestConfigEntity> savedConfigs;
 
-  /// Tab ids and versions captured before waiting on a local write.
-  final Map<String, HttpRequestConfigEntity>? approvedConfigs;
+  /// Focus when the menu action started, before any write or queued edit.
+  final ({String tabId, int visit})? selection;
+
+  /// Recheck the reviewed links against the live collection in event order.
+  /// A failed save leaves that draft open. Other clean tabs can still close.
+  final Set<OpenTabRevision> Function()? readConfirmed;
   @override
-  List<Object?> get props => [panelId, savedConfigs, approvedConfigs];
+  List<Object?> get props => [panelId, savedConfigs, selection, readConfirmed];
 }
 
 /// Identifies one open draft independently of focus, tab order and responses.

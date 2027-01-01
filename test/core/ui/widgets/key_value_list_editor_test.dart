@@ -1,4 +1,5 @@
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +68,7 @@ void main() {
   _rowContinuityTests();
   _rowActionTests();
   _heldActionTests();
+  _additionRowTests();
   _clearedKeyTests();
   _duplicateKeyTests();
   _layoutTests();
@@ -389,24 +391,24 @@ void _rowEditingTests() {
     expect(emissions.last, isEmpty);
     expect(find.widgetWithText(TextField, 'KEY'), findsOneWidget);
 
-    // Deleting the final remaining row re-adds an empty one.
-    await tester.tap(find.byIcon(Icons.delete_outline).first);
-    await tester.pump();
-    expect(find.widgetWithText(TextField, 'KEY'), findsOneWidget);
+    // The last remaining row is for entry and has no delete action.
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
   });
 
   testWidgets(
-    'deleting the trailing blank row (with a non-empty row remaining) '
+    'deleting a trailing value-only draft (with a non-empty row remaining) '
     'still leaves an "add new row" affordance',
     (tester) async {
-      // Repro (A2): rows [a=1, <blank>]; deleting the blank row must not
-      // strand the editor with zero blank rows to type a new one into.
+      // A2: clearing a draft must leave an insertion row.
       await _pump(tester, const _EchoHarness(initial: {'a': '1'}));
 
       // Two rows: 'a' and the trailing blank.
       expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(2));
 
-      // Delete the trailing (blank) row — it's the last one, index 1.
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('kv_val_1')), 'draft');
+      await tester.pump();
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
       await tester.tap(find.byIcon(Icons.delete_outline).last);
       await tester.pump();
 
@@ -565,7 +567,7 @@ void _rowEditingTests() {
         ),
       );
 
-      // TOKEN row + trailing empty row both show an open lock; tap TOKEN's.
+      // Only the named row shows an open lock.
       await tester.tap(find.byIcon(Icons.lock_open_outlined).first);
       await tester.pump();
 
@@ -820,6 +822,309 @@ void _heldActionTests() {
   });
 }
 
+void _additionRowTests() {
+  group('addition row', () {
+    const empty = _ReorderDuplicateHarness(initial: {}, disabledKeys: {});
+
+    for (final width in [390.0, 920.0]) {
+      testWidgets('Tab keeps a named key and its value together ($width)', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 800);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pump(tester, empty);
+        final key = _keyFieldAt(0);
+        final value = find.widgetWithText(TextField, 'VALUE').first;
+        await tester.enterText(key, 'name');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          tester.widget<TextField>(value).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        tester.testTextInput.enterText('São');
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(
+          tester.widget<TextField>(key).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        expect(_keyTextAt(tester, 0), 'name');
+        expect(_valTextAt(tester, 0), 'São');
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('reserves aligned fields through typing ($width)', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 800);
+        addTearDown(tester.view.reset);
+        await _pump(tester, empty);
+        final key = _keyFieldAt(0);
+        final value = find.widgetWithText(TextField, 'VALUE').first;
+        final before = [tester.getRect(key), tester.getRect(value)];
+        expect(find.byType(Checkbox), findsNothing);
+        expect(find.byType(IconButton), findsNothing);
+        expect(find.byIcon(Icons.drag_indicator), findsNothing);
+
+        await tester.tap(key);
+        await tester.pump();
+        final input = tester.widget<TextField>(key);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(tester.widget<TextField>(value).focusNode!.hasFocus, isTrue);
+        await tester.enterText(value, 'value first');
+        await tester.pump();
+        expect(find.byType(IconButton), findsOneWidget);
+        expect(find.byIcon(Icons.delete_outline).hitTestable(), findsOneWidget);
+        expect([tester.getRect(key), tester.getRect(value)], before);
+
+        await tester.enterText(key, 'name');
+        await tester.pump();
+        expect(tester.widget<TextField>(key).focusNode, same(input.focusNode));
+        expect(input.focusNode!.hasFocus, isTrue);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        expect(_valTextAt(tester, 0), 'value first');
+        expect(_duplicateStates(tester), [true]);
+        expect(_dragStates(tester), [true]);
+        expect(find.byType(Checkbox), findsOneWidget);
+        expect([tester.getRect(key), tester.getRect(value)], before);
+        expect(tester.getRect(_keyFieldAt(1)).width, before.first.width);
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('key-first input keeps its IME and focus while growing', (
+      tester,
+    ) async {
+      await _pump(tester, empty);
+      final key = _keyFieldAt(0);
+      await tester.showKeyboard(key);
+      await tester.pump();
+      final before = tester.widget<TextField>(key);
+      const composing = TextEditingValue(
+        text: 'ação',
+        selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 1, end: 4),
+      );
+      tester.testTextInput.updateEditingValue(composing);
+      await tester.pump();
+      final active = tester.widget<TextField>(key);
+      expect(active.focusNode, same(before.focusNode));
+      expect(active.focusNode!.hasPrimaryFocus, isTrue);
+      expect(active.controller!.value, composing);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(find.byType(Checkbox), findsOneWidget);
+      tester.testTextInput.enterText('nova');
+      await tester.pump();
+      expect(_keyTextAt(tester, 0), 'nova');
+      expect(_keyTextAt(tester, 1), isEmpty);
+    });
+
+    testWidgets('keeps the keyboard on the last row of a scrolling list', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _ReorderDuplicateHarness(
+          initial: {for (var i = 0; i < 40; i++) 'key$i': 'value'},
+        ),
+      );
+      final insertion = find.byKey(const ValueKey('kv_key_40'));
+      final scroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(insertion.hitTestable(), findsOneWidget);
+      await tester.tap(insertion);
+      await tester.pump();
+      tester.testTextInput.enterText('X');
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('X-Next');
+      await tester.pumpAndSettle();
+      expect(_keyTextAt(tester, 40), 'X-Next');
+      expect(insertion.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('the insertion fields cannot be moved', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(
+        tester,
+        const _ReorderDuplicateHarness(initial: {'a': '1', 'b': '2'}),
+      );
+      bool hasMoves(int row) => tester
+          .widgetList<Semantics>(
+            find.ancestor(
+              of: _keyFieldAt(row),
+              matching: find.byType(Semantics),
+            ),
+          )
+          .any((s) => s.properties.customSemanticsActions?.isNotEmpty ?? false);
+      expect(hasMoves(0), isTrue);
+      final list = tester.widget<ReorderableListView>(
+        find.byType(ReorderableListView),
+      );
+      if (kIsWeb) {
+        // Flutter web keeps the DOM input under the same parent. Browser
+        // keyboard tests in launch_test.cjs exercise the first keystroke.
+        expect(list.footer, isNull);
+        expect(list.itemCount, 3);
+      } else {
+        expect(hasMoves(2), isFalse);
+        expect(list.footer, isNotNull);
+      }
+      list.onReorderItem!(2, 0);
+      await tester.pump();
+      expect(_keyTextAt(tester, 0), 'a');
+      expect(_keyTextAt(tester, 1), 'b');
+      expect(_keyTextAt(tester, 2), isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('a cleared name cannot park or copy its local value', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const _ToggleHarness(
+          initial: {'a': '1', 'b': '2'},
+          initiallyDisabled: {},
+          readOnlyWhenDisabled: true,
+        ),
+      );
+      await tester.enterText(_keyFieldAt(0), '');
+      await tester.pump();
+      final box = find.byType(Checkbox).first;
+      await tester.tap(box);
+      await tester.pump();
+      expect(tester.widget<Checkbox>(box).onChanged, isNull);
+      expect(tester.widget<Checkbox>(box).value, isTrue);
+      expect(find.text('1').hitTestable(), findsOneWidget);
+      await tester.enterText(_keyFieldAt(0), 'back');
+      await tester.pump();
+      expect(tester.widget<Checkbox>(box).onChanged, isNotNull);
+    });
+
+    testWidgets('only named and unambiguous headers can be copied', (
+      tester,
+    ) async {
+      final copies = <int>[];
+      await _pump(
+        tester,
+        _ReorderDuplicateHarness(
+          initial: const {'a': '1', 'b': '2', 'c': '3'},
+          onDuplicateCalls: copies,
+        ),
+      );
+      await tester.enterText(_keyFieldAt(1), '');
+      await tester.pump();
+      final clearedCanCopy = _duplicateStates(tester).elementAt(1);
+      await tester.enterText(_keyFieldAt(1), 'a');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.content_copy).first);
+      await tester.pump();
+      expect(copies, isEmpty);
+      expect(clearedCanCopy, isFalse);
+      expect(_duplicateStates(tester), [false, false, true]);
+      expect(_valTextAt(tester, 0), '1');
+      expect(_valTextAt(tester, 1), '2');
+      await tester.enterText(_keyFieldAt(1), 'b');
+      await tester.pump();
+      expect(_duplicateStates(tester), [true, true, true]);
+    });
+
+    testWidgets('Tab reaches Delete only when there is a draft to remove', (
+      tester,
+    ) async {
+      await _pump(tester, empty);
+      final value = find.widgetWithText(TextField, 'VALUE').first;
+      await tester.enterText(value, 'draft');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(_valTextAt(tester, 0), isEmpty);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
+    });
+
+    testWidgets('a press in a reserved slot cannot delete a new row', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const _ReorderDuplicateHarness(initial: {'a': '1'}, disabledKeys: {}),
+      );
+      final key = _keyFieldAt(1);
+      await tester.tap(key);
+      await tester.pump();
+      final offset = tester.getCenter(key) - tester.getCenter(_keyFieldAt(0));
+      final slot =
+          tester.getCenter(find.byIcon(Icons.delete_outline).first) + offset;
+      // Hovering the slot must not advertise Delete before a row exists.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: slot);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byTooltip('DELETE'), findsOneWidget);
+      expect(find.text('DELETE'), findsNothing);
+      await mouse.removePointer();
+
+      final press = await tester.startGesture(slot);
+      // Chrome blurs the field on down. Deliver a late platform edit to
+      // the original editable even if it is no longer the active client.
+      tester
+          .state<EditableTextState>(
+            find.descendant(of: key, matching: find.byType(EditableText)),
+          )
+          .updateEditingValue(
+            const TextEditingValue(
+              text: 'new',
+              selection: TextSelection.collapsed(offset: 3),
+            ),
+          );
+      await tester.pump();
+      expect(tester.getCenter(find.byIcon(Icons.delete_outline).at(1)), slot);
+      await press.up();
+      await tester.pump();
+      expect(_keyTextAt(tester, 1), 'new');
+    });
+
+    testWidgets('the empty variable row never offers a dead lock or delete', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const _SecretHarness(initialVars: {}, initialSecrets: {}),
+      );
+      expect(find.byType(IconButton), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'VALUE').first,
+        'draft',
+      );
+      await tester.pump();
+      expect(find.byType(IconButton), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pump();
+      expect(find.byType(IconButton), findsNothing);
+      await tester.enterText(_keyFieldAt(0), 'TOKEN');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.lock_open_outlined));
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    });
+  });
+}
+
 void _rowActionTests() {
   group('per-row enable checkbox (B1)', () {
     testWidgets('no checkbox column when rowEnabled/onToggleEnabled are null', (
@@ -829,7 +1134,7 @@ void _rowActionTests() {
       expect(find.byType(Checkbox), findsNothing);
     });
 
-    testWidgets('the trailing blank row keeps a disabled checkbox', (
+    testWidgets('the trailing blank row reserves the checkbox space', (
       tester,
     ) async {
       await _pump(
@@ -840,10 +1145,11 @@ void _rowActionTests() {
         ),
       );
       expect(find.widgetWithText(TextField, 'KEY'), findsNWidgets(3));
-      expect(find.byType(Checkbox), findsNWidgets(3));
-      final draft = tester.widget<Checkbox>(find.byType(Checkbox).last);
-      expect(draft.value, isFalse);
-      expect(draft.onChanged, isNull);
+      expect(find.byType(Checkbox), findsNWidgets(2));
+      expect(
+        tester.getRect(_keyFieldAt(2)).left,
+        tester.getRect(_keyFieldAt(1)).left,
+      );
     });
 
     testWidgets('toggling reports index, key, value and the new state', (
@@ -968,20 +1274,19 @@ void _rowActionTests() {
       },
     );
 
-    testWidgets(
-      'the trailing blank row keeps disabled reorder and duplicate controls',
-      (tester) async {
-        await _pump(
-          tester,
-          const _ReorderDuplicateHarness(initial: {'a': '1', 'b': '2'}),
-        );
-        expect(find.byIcon(Icons.delete_outline), findsNWidgets(3));
-        expect(find.byIcon(Icons.drag_indicator), findsNWidgets(3));
-        expect(find.byIcon(Icons.content_copy), findsNWidgets(3));
-        expect(_dragStates(tester), [true, true, false]);
-        expect(_duplicateStates(tester), [true, true, false]);
-      },
-    );
+    testWidgets('the trailing blank row leaves action slots empty', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const _ReorderDuplicateHarness(initial: {'a': '1', 'b': '2'}),
+      );
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+      expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
+      expect(find.byIcon(Icons.content_copy), findsNWidgets(2));
+      expect(_dragStates(tester), [true, true]);
+      expect(_duplicateStates(tester), [true, true]);
+    });
 
     testWidgets(
       'dragging row 0 below row 1 reports onReorder(0, 1) and moves the '
@@ -1069,8 +1374,8 @@ void _rowActionTests() {
             disabledKeys: {'z'},
           ),
         );
-        expect(_dragStates(tester), [true, false, true, false]);
-        expect(_duplicateStates(tester), [true, false, true, false]);
+        expect(_dragStates(tester), [true, false, true]);
+        expect(_duplicateStates(tester), [true, false, true]);
         expect(
           tester.widget<Checkbox>(find.byType(Checkbox).at(1)).onChanged,
           isNotNull,
@@ -1622,10 +1927,10 @@ void _layoutTests() {
           ),
         );
 
-        expect(find.byType(Checkbox), findsNWidgets(3));
-        expect(_dragStates(tester), [true, false, false]);
-        expect(_duplicateStates(tester), [true, false, false]);
-        expect(find.byIcon(Icons.delete_outline), findsNWidgets(3));
+        expect(find.byType(Checkbox), findsNWidgets(2));
+        expect(_dragStates(tester), [true, false]);
+        expect(_duplicateStates(tester), [true, false]);
+        expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
       },
     );
 

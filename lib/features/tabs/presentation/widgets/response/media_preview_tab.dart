@@ -20,6 +20,11 @@ class MediaPreviewTab extends StatelessWidget {
       context.dependOnInheritedWidgetOfExactType<_Selection>()?.selected ??
       true;
 
+  // A visible split can contain two previews. Neither keyboard focus nor
+  // the user's reduced-motion preference determines which is on screen.
+  static bool onStage(BuildContext context) =>
+      TickerMode.valuesOf(context).enabled && selectedOf(context);
+
   @override
   Widget build(BuildContext context) {
     final parentSelected = selectedOf(context);

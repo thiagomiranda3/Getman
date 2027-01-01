@@ -33,6 +33,7 @@ for (const family of ['Roboto', 'GetmanShortcuts', 'GetmanMarks']) {
   assert(font?.fonts?.length, 'Missing web font family ' + family);
   for (const { asset } of font.fonts) required(join('assets', asset));
 }
+required('processing/json_projection.js');
 required('Roboto_LICENSE.txt');
 for (const name of ['inter', 'jetbrainsmono']) {
   required('assets/assets/google_fonts/licenses/OFL_' + name + '.txt');

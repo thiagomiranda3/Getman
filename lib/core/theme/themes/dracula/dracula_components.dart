@@ -13,6 +13,7 @@ import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/dracula/dracula_palette.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/response_data_row.dart';
+import 'package:getman/core/ui/widgets/rolling_log_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents draculaComponents({bool reduceEffects = false}) {
@@ -320,7 +321,7 @@ class ConsoleToggle extends StatelessWidget {
 
 /// REPL-style log view with colored prefix glyphs:
 /// `→` outgoing / `←` incoming / `⊕` open / `⊗` close / `✗` error.
-/// Uses [ListView.builder] — safe inside a bounded container.
+/// Uses [RollingLogList] — safe inside a bounded container.
 class DevConsoleLog extends StatelessWidget {
   const new({required this.lines, this.controller, super.key});
   final List<AppLogLine> lines;
@@ -328,16 +329,16 @@ class DevConsoleLog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
+    return RollingLogList(
       controller: controller,
-      itemCount: lines.length,
-      itemBuilder: (context, i) => _ConsoleRow(line: lines[i]),
+      lines: lines,
+      itemBuilder: _ConsoleRow.new,
     );
   }
 }
 
 class _ConsoleRow extends StatelessWidget {
-  const new({required this.line});
+  const new(this.line, int _);
   final AppLogLine line;
 
   @override

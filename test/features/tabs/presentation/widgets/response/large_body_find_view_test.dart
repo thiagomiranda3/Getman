@@ -5,6 +5,7 @@ import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
+import 'package:getman/features/tabs/presentation/widgets/find_bar.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 
 /// > 1 MiB fixture: first match deep in the A-region, second match followed
@@ -24,6 +25,7 @@ final String kOtherBigBody = '${'C' * 300000}needle${'D' * 500000}';
 Future<void> _pump(
   WidgetTester tester, {
   required String body,
+  String initialQuery = '',
   VoidCallback? onClose,
 }) async {
   await tester.pumpWidget(
@@ -32,6 +34,7 @@ Future<void> _pump(
       home: Scaffold(
         body: LargeBodyFindView(
           body: body,
+          initialQuery: initialQuery,
           fallback: const Text('FALLBACK_VIEW'),
           onClose: onClose ?? () {},
         ),
@@ -87,6 +90,48 @@ void _expectMatchOnScreen(WidgetTester tester) {
 }
 
 void main() {
+  for (final close in [false, true]) {
+    testWidgets(
+      'pending window search yields to ${close ? 'close' : 'new input'}',
+      (tester) async {
+        var closed = 0;
+        // A window can be prefilled on mount. Change the draft (or dismiss)
+        // after layout, before the asynchronous search returns to this view.
+        tester.binding.addPostFrameCallback((_) {
+          final bar = tester.widget<FindBar>(find.byType(FindBar));
+          if (close) {
+            bar.close();
+          } else {
+            bar.query.text = 'newest';
+          }
+        });
+        await _pump(
+          tester,
+          body: 'first-word${'x' * 600000}newest newest',
+          initialQuery: 'first-word',
+          onClose: () => closed++,
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 400)),
+        );
+        await tester.pump();
+        expect(closed, close ? 1 : 0);
+        if (close) {
+          expect(
+            find.byKey(const ValueKey('large_find_window_text')),
+            findsNothing,
+          );
+          expect(find.text('FALLBACK_VIEW'), findsOneWidget);
+        } else {
+          expect(find.text('1/2'), findsOneWidget);
+          _expectMatchOnScreen(tester);
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('Find reveals each distant match without taking focus', (
     tester,
   ) async {

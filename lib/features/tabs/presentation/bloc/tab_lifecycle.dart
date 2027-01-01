@@ -63,6 +63,10 @@ extension _TabLifecycle on TabsBloc {
     ActivateTab event,
     Emitter<TabsState> emit,
   ) async {
+    if (event.opening != null &&
+        !identical(state.openings[event.tabId], event.opening)) {
+      return;
+    }
     final panel = state.panels.firstWhereOrNull(
       (p) => p.tabs.byId(event.tabId) != null,
     );

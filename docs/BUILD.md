@@ -213,6 +213,18 @@ fvm flutter build linux --release
 
 #### Web
 
+The JSONPath filter loads an offline worker only for larger responses.
+After changing its Dart evaluator, protocol or SDK, regenerate the checked-in
+script and verify both the asset and its integration.
+
+```sh
+mkdir -p .dart_tool/projection
+fvm dart compile js -O2 --no-source-maps tool/performance/json_projection_worker.dart -o .dart_tool/projection/json_projection.js
+cp .dart_tool/projection/json_projection.js web/processing/json_projection.js
+node tool/performance/worker_test.mjs
+fvm flutter test --platform chrome test/core/processing/projection_session_test.dart
+```
+
 ```sh
 fvm flutter build web --release --no-web-resources-cdn
 node tool/performance/verify_web_bundle.mjs

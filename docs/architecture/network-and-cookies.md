@@ -175,6 +175,13 @@ WebSocket rides on `web_socket_channel`; SSE rides on a `dio` response stream vi
 
 `RealtimeBloc` holds one connection + frame log per tab; `realtime_panel.dart` is the live WS/SSE view (the composer is WS-only).
 
+The live panel uses separate selectors for the status, this tab's frame
+list and the WebSocket composer. A rejected SSE request can go straight
+from disconnected to error. Each batch replaces the frame list, including
+a rollover with the same length and last timestamp. Keep buttons on a
+status and identity projection so they cannot retain earlier log payloads
+or the state of other connections.
+
 The browser owns proxy, certificates and cookies. A settings change keeps
 the browser adapter in place. On desktop a change to adapter settings
 closes the old adapter after replacing it.
@@ -183,6 +190,18 @@ closes the old adapter after replacing it.
 line and the pending data fields. A final CR waits for the next chunk or
 `flush()`. Keep the pending-text limit in UTF-16 code units after scanning
 complete lines. The same parser handles MCP response streams.
+
+On JS, a short substring may keep the original packet alive even when a
+frame has been shortened. Detach a completed data field if a substantial
+prefix or suffix would remain pinned. Detach the displayed WebSocket
+prefix before appending its size marker. Joining two nonempty pieces
+also handles a boundary within a UTF-16 pair without decoding the string.
+
+Live log lines use the immutable frame instance as their source and the
+tab and connection as the viewport key. The typed log selector follows
+only this connection and its frame list. A batch must preserve object
+identity and order for its surviving events. See
+[log rendering](theming.md#rolling-log-rows) for the viewport contract.
 
 On shutdown, both realtime and MCP BLoCs stop accepting new opens, detach
 their current sessions and start each teardown before waiting. One slow

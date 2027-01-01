@@ -24,6 +24,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_edit_redo.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
+import 'package:getman/features/tabs/presentation/widgets/code_fold_analyzer.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/large_line_find_guard.dart';
@@ -378,6 +379,7 @@ class JsonCodeEditor extends StatelessWidget {
               ),
               controller: controller,
               findController: finder,
+              chunkAnalyzer: const CodeFoldAnalyzer(),
               scrollController: scrollController,
               readOnly: readOnly,
               // A touch selection stays available in a response without
@@ -436,10 +438,7 @@ class JsonCodeEditor extends StatelessWidget {
                         notifier,
                       );
                     }
-                    // Line numbers + JSON fold markers. re_editor's
-                    // DefaultCodeChunkAnalyzer (on by default) detects {}/[] regions; the
-                    // chunk indicator paints the collapse/expand chevrons in the gutter
-                    // and toggles them on tap.
+                    // The gutter toggles the editor's fold markers on tap.
                     final gutter = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

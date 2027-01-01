@@ -196,6 +196,26 @@ void main() {
     expect(p.flush(), isEmpty);
   });
 
+  test('small data fields survive large ignored prefixes and suffixes', () {
+    final p = SseParser();
+    final ignored = 'x' * (2 * 1024 * 1024);
+    final batch =
+        ':$ignored\r\ndata: 🚲漢字 café\r\n\r\ndata: x\n\n'
+        'data:\ndata:  keep the space\ndata\n\n:$ignored\n';
+    expect(p.addChunk(batch), ['🚲漢字 café', 'x', '\n keep the space\n']);
+    expect(p.flush(), isEmpty);
+  });
+
+  test(
+    'a field can start in a previous chunk and finish beside a large comment',
+    () {
+      final p = SseParser();
+      expect(p.addChunk('data: \ud83d'), isEmpty);
+      expect(p.addChunk('\ude80 launch\n:${'a' * 8192}\ndata: 二行目\r'), isEmpty);
+      expect(p.flush(), ['🚀 launch\n二行目']);
+    },
+  );
+
   test('a held CR counts towards the limit even after empty chunks', () {
     final p = SseParser(maxBufferedChars: 9);
     // The emoji takes two UTF-16 code units, so this exactly fills the cap.

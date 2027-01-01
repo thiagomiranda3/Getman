@@ -1,7 +1,7 @@
 // Widget tests for B2 host wiring in ParamsTabView and HeadersTabView:
 // drag-reorder rewrites the URL query / rebuilds the insertion-ordered
 // header map; duplicate inserts below (exact copy for params, '-copy' key
-// for headers); the trailing draft retains disabled controls. Real TabsBloc
+// for headers); the empty draft reserves action space. Real TabsBloc
 // over a mocked repository — harness style mirrors auth_tab_view_test.dart.
 //
 // Also covers the B1/B2 interaction: the params tab's composed display list
@@ -213,7 +213,7 @@ void main() {
     final prefix = header ? 'header' : 'param';
     for (final compact in [false, true]) {
       testWidgets(
-        '$prefix fields align and show draft controls (compact=$compact)',
+        '$prefix fields align and reserve draft slots (compact=$compact)',
         (tester) async {
           const tab = HttpRequestTabEntity(
             tabId: 'draft',
@@ -248,20 +248,19 @@ void main() {
               );
           void checkDraft(int index) {
             checkAlignment(index);
+            // Only the preceding data rows have actions. A blank row
+            // cannot be toggled, dragged, duplicated or deleted.
+            expect(field('enabled', index), findsNothing);
             expect(
-              tester.widget<Checkbox>(field('enabled', index)).onChanged,
-              isNull,
+              find.byType(ReorderableDragStartListener),
+              findsNWidgets(index),
             );
-            expect(
-              tester
-                  .widget<ReorderableDragStartListener>(
-                    find.byType(ReorderableDragStartListener).at(index),
-                  )
-                  .enabled,
-              isFalse,
-            );
-            expect(button(Icons.content_copy, index).onPressed, isNull);
-            expect(button(Icons.delete_outline, index).onPressed, isNull);
+            for (final icon in [Icons.content_copy, Icons.delete_outline]) {
+              expect(
+                find.widgetWithIcon(IconButton, icon),
+                findsNWidgets(index),
+              );
+            }
           }
 
           checkDraft(0);
@@ -269,6 +268,9 @@ void main() {
           await tester.enterText(field('val', 0), 'draft');
           await tester.pump();
           expect(button(Icons.delete_outline, 0).onPressed, isNotNull);
+          expect(field('enabled', 0), findsNothing);
+          expect(find.byIcon(Icons.content_copy), findsNothing);
+          expect(tester.getRect(field('key', 0)), original);
           await tester.enterText(field('val', 0), '');
           await tester.pump();
           checkDraft(0);
@@ -1491,7 +1493,8 @@ void _rowDeletionTests(
       await tester.pumpAndSettle();
       expect(current(bloc), next);
       expect(undo, findsNothing);
-      expect(find.byIcon(Icons.delete_outline), findsNWidgets(header ? 4 : 5));
+      // Only data rows offer Delete, including the parked parameter.
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(header ? 3 : 4));
     });
     for (final duplicate in [false, true]) {
       testWidgets(
@@ -1730,6 +1733,191 @@ void _retentionTests(Future<TabsBloc> Function() load) {
       )
       .controller;
 
+  Finder headerKey(int i) => find.byKey(ValueKey('header_key_$i'));
+  Finder headerValue(int i) => find.byKey(ValueKey('header_val_$i'));
+  final bulkHeaders = find.byKey(const ValueKey('header_bulk'));
+  const display = [
+    ('X', 'first'),
+    ('Other', 'keep'),
+    ('X', 'mid'),
+    ('X', 'last'),
+  ];
+
+  Future<TabsBloc> duplicateHeaders(WidgetTester tester) async {
+    final bloc = await mount(tester, header: true);
+    for (final (i, (name, value)) in display.indexed) {
+      await tester.enterText(headerKey(i), name);
+      await tester.pump();
+      await tester.enterText(headerValue(i), value);
+      await tester.pump();
+    }
+    expect(bloc.state.activeTab!.config.headers, {
+      'X': 'last',
+      'Other': 'keep',
+    });
+    return bloc;
+  }
+
+  for (final bulk in [true, false]) {
+    testWidgets(
+      'duplicate header draft survives ${bulk ? 'Bulk' : 'LRU eviction'}',
+      (tester) async {
+        final bloc = await duplicateHeaders(tester);
+        final original = bloc.state.activeTab!.config;
+        const selection = TextSelection(baseOffset: 4, extentOffset: 1);
+        controller(tester, headerValue(0)).selection = selection;
+        if (bulk) {
+          await tester.tap(find.text('Bulk edit'));
+          await tester.pumpAndSettle();
+          expect(controller(tester, bulkHeaders).text, 'X: last\nOther: keep');
+          await tester.tap(find.text('Edit as rows'));
+        } else {
+          for (var i = 0; i < kMaxLiveTabViews; i++) {
+            bloc.add(AddTab(config: HttpRequestConfigEntity(id: 'other-$i')));
+            await tester.pumpAndSettle();
+          }
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is HeadersTabView && w.tabId == 't',
+              skipOffstage: false,
+            ),
+            findsNothing,
+          );
+          bloc.add(const ActivateTab('t'));
+        }
+        await tester.pumpAndSettle();
+        expect(bloc.state.activeTab!.config, original);
+        for (final (i, (name, value)) in display.indexed) {
+          expect(controller(tester, headerKey(i)).text, name);
+          expect(controller(tester, headerValue(i)).text, value);
+        }
+        expect(controller(tester, headerValue(0)).selection, selection);
+        // A header name maps to one value. All occurrences stay editable
+        // and individually deletable, but only "Other" is unambiguous.
+        for (final i in [0, 1, 2, 3]) {
+          bool enabled(IconData icon) =>
+              tester
+                  .widget<IconButton>(
+                    find.widgetWithIcon(IconButton, icon).at(i),
+                  )
+                  .onPressed !=
+              null;
+          expect(enabled(Icons.content_copy), i == 1);
+          expect(enabled(Icons.delete_outline), isTrue);
+          expect(
+            tester
+                    .widget<Checkbox>(find.byKey(ValueKey('header_enabled_$i')))
+                    .onChanged !=
+                null,
+            i == 1,
+          );
+          expect(
+            tester
+                .widget<ReorderableDragStartListener>(
+                  find.byType(ReorderableDragStartListener).at(i),
+                )
+                .enabled,
+            i == 1,
+          );
+        }
+        await tester.enterText(headerKey(0), 'New');
+        await tester.pump();
+        final edited = bloc.state.activeTab!.config.headers;
+        expect(edited.keys, ['New', 'Other', 'X']);
+        expect(edited, {'New': 'first', 'Other': 'keep', 'X': 'last'});
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+  }
+
+  testWidgets('duplicate header draft follows a new mask beside unnamed rows', (
+    tester,
+  ) async {
+    final bloc = await duplicateHeaders(tester);
+    await tester.enterText(headerKey(1), '');
+    await tester.pump();
+    await tester.enterText(headerValue(4), 'trailing');
+    await tester.pump();
+    await tester.tap(find.text('Bulk edit'));
+    await tester.pumpAndSettle();
+    expect(controller(tester, bulkHeaders).text, 'X: last');
+    await tester.enterText(bulkHeaders, '//X: last');
+    await tester.pump();
+    await tester.tap(find.text('Edit as rows'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.activeTab!.config.disabledHeaderKeys, {'X'});
+    for (final i in [0, 2, 3]) {
+      expect(controller(tester, headerValue(i)).text, display[i].$2);
+      expect(
+        tester
+            .widget<Checkbox>(find.byKey(ValueKey('header_enabled_$i')))
+            .value,
+        isFalse,
+      );
+    }
+    expect(controller(tester, headerValue(1)).text, 'keep');
+    expect(controller(tester, headerValue(4)).text, 'trailing');
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets(
+    'duplicate header draft does not revive after a replacement in Bulk',
+    (tester) async {
+      final bloc = await duplicateHeaders(tester);
+      await tester.enterText(headerKey(1), '');
+      await tester.pump();
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      final original = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(
+          original.copyWith(
+            config: original.config.copyWith(headers: const {'X': 'different'}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller(tester, bulkHeaders).text, 'X: different');
+      bloc.add(UpdateTab(original));
+      await tester.pumpAndSettle();
+      expect(controller(tester, bulkHeaders).text, 'X: last');
+      await tester.tap(find.text('Edit as rows'));
+      await tester.pumpAndSettle();
+      expect(controller(tester, headerValue(0)).text, 'last');
+      expect(controller(tester, headerKey(1)).text, isEmpty);
+      expect(controller(tester, headerValue(1)).text, 'keep');
+      expect(headerKey(3), findsNothing);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
+  for (final reorder in [false, true]) {
+    testWidgets(
+      'duplicate header draft yields to ${reorder ? 'reorder' : 'edits'}',
+      (tester) async {
+        final bloc = await duplicateHeaders(tester);
+        await tester.tap(find.text('Bulk edit'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          bulkHeaders,
+          reorder ? 'Other: keep\nX: last' : 'X: updated\nOther: keep',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Edit as rows'));
+        await tester.pumpAndSettle();
+        final live = bloc.state.activeTab!.config.headers;
+        expect(live.keys, reorder ? ['Other', 'X'] : ['X', 'Other']);
+        expect(
+          controller(tester, headerValue(reorder ? 1 : 0)).text,
+          reorder ? 'last' : 'updated',
+        );
+        expect(controller(tester, headerKey(2)).text, isEmpty);
+        expect(headerKey(3), findsNothing);
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+  }
+
   testWidgets('Bulk draft alone leaves the original query spelling intact', (
     tester,
   ) async {
@@ -1776,6 +1964,96 @@ void _retentionTests(Future<TabsBloc> Function() load) {
     await tester.pump(const Duration(seconds: 11));
   });
 
+  for (final header in [true, false]) {
+    final section = header ? 'header' : 'param';
+    for (final action in [
+      'duplicate',
+      'toggle',
+      'move',
+      'delete',
+      'delete next',
+    ]) {
+      testWidgets(
+        'restored imported unnamed $section → $action uses the real slot',
+        (tester) async {
+          final bloc = await mount(tester, header: header);
+          final tab = bloc.state.activeTab!;
+          final source = tab.config.copyWith(
+            url: 'https://example.invalid/?Next=live&Tail=tail',
+            headers: {'': 'imported', 'Next': 'live', 'Tail': 'tail'},
+            disabledParams: [
+              const ParkedParamEntity(key: '', value: 'imported', rowIndex: 0),
+            ],
+          );
+          bloc.add(UpdateTab(tab.copyWith(config: source)));
+          await tester.pumpAndSettle();
+          bloc.add(const AddPanel());
+          await tester.pumpAndSettle();
+          bloc.add(const ActivateTab('t'));
+          await tester.pumpAndSettle();
+
+          List<String> visible() => [
+            for (var i = 0; i < 5; i++)
+              if (find
+                  .byKey(ValueKey('${section}_val_$i'))
+                  .evaluate()
+                  .isNotEmpty)
+                controller(
+                  tester,
+                  find.byKey(ValueKey('${section}_val_$i')),
+                ).text,
+          ];
+          expect(visible(), ['imported', 'live', 'tail', '']);
+          if (action == 'duplicate') {
+            await tester.tap(find.byIcon(Icons.content_copy).at(1));
+          } else if (action == 'toggle') {
+            await tester.tap(find.byKey(ValueKey('${section}_enabled_1')));
+          } else if (action == 'move') {
+            tester
+                .widget<ReorderableListView>(find.byType(ReorderableListView))
+                .onReorderItem!(1, 2);
+          } else {
+            final index = action == 'delete' ? 0 : 1;
+            await tester.tap(find.byIcon(Icons.delete_outline).at(index));
+          }
+          await tester.pumpAndSettle();
+          final config = bloc.state.activeTab!.config;
+          final expected = switch (action) {
+            'duplicate' => ['imported', 'live', 'live', 'tail'],
+            'toggle' => ['imported', 'live', 'tail'],
+            'move' => ['imported', 'tail', 'live'],
+            'delete' => ['live', 'tail'],
+            _ => ['imported', 'tail'],
+          };
+          expect(
+            header
+                ? config.headers.values.toList()
+                : [
+                    for (final row in config.disabledParams) row.value,
+                    for (final row in config.params) row.value,
+                  ],
+            expected,
+          );
+          expect(visible(), [...expected, '']);
+          if (action == 'toggle') {
+            if (header) {
+              expect(config.disabledHeaderKeys, {'Next'});
+            } else {
+              expect(config.disabledParams.map((p) => p.key), ['', 'Next']);
+            }
+          }
+          if (action.startsWith('delete')) {
+            await tester.tap(find.text('UNDO'));
+            await tester.pumpAndSettle();
+            expect(bloc.state.activeTab!.config, source);
+            expect(visible(), ['imported', 'live', 'tail', '']);
+          }
+          await tester.pump(const Duration(seconds: 11));
+        },
+      );
+    }
+  }
+
   testWidgets('an imported empty header name is not a second local row', (
     tester,
   ) async {
@@ -1799,6 +2077,34 @@ void _retentionTests(Future<TabsBloc> Function() load) {
       'live',
     );
     expect(bloc.state.activeTab!.config, source);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('clearing a renamed imported header makes it local again', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true);
+    final tab = bloc.state.activeTab!;
+    final source = tab.config.copyWith(headers: {'': 'draft', 'Next': 'live'});
+    bloc.add(UpdateTab(tab.copyWith(config: source)));
+    await tester.pumpAndSettle();
+    await tester.enterText(headerKey(0), 'Name');
+    await tester.pump();
+    await tester.enterText(headerKey(0), '');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.content_copy).at(1));
+    await tester.pumpAndSettle();
+    final current = bloc.state.activeTab!.config;
+    expect(current.headers, {'Next': 'live', 'Next-copy': 'live'});
+    expect(controller(tester, headerValue(0)).text, 'draft');
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+    expect(bloc.state.activeTab!.config, current);
+    expect(controller(tester, headerValue(0)).text, 'live');
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    expect(controller(tester, headerValue(0)).text, 'draft');
+    expect(bloc.state.activeTab!.config, current);
     await tester.pump(const Duration(seconds: 11));
   });
 

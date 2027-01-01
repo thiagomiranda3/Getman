@@ -41,6 +41,64 @@ void main() {
       }
     },
   );
+  test('large and malformed UTF-16 values keep Dart encoding semantics', () {
+    for (final value in [
+      '',
+      ' \t\n!?+/é 日本語 🐾' * 5000,
+      String.fromCharCodes(List.generate(65536, (i) => i)),
+      '\ud830',
+      'edge\udc00',
+    ]) {
+      final variables = {'chunk': value, 'source': '{{chunk}}'};
+      final expected = [
+        base64Encode(utf8.encode(value)),
+        Uri.encodeComponent(value),
+      ].join('|');
+      final resolved = EnvironmentResolver.resolve(
+        r'{{$base64:source}}|{{$url:source}}' * 2,
+        variables,
+      );
+      expect(resolved == expected * 2, isTrue);
+    }
+  });
+
+  test('repeated transformation resolves a fresh dynamic for each token', () {
+    const template = r'{{$base64:alias}}|{{$base64:alias}}';
+    const variables = {'alias': r'{{$guid}}'};
+    final values = [
+      for (var i = 0; i < 2; i++)
+        ...EnvironmentResolver.resolve(template, variables).split('|'),
+    ];
+    expect(values.toSet(), hasLength(4));
+    for (final value in values) {
+      expect(utf8.decode(base64Decode(value)), hasLength(36));
+    }
+  });
+
+  test('work estimates stop at the same depth as resolution', () {
+    final variables = {
+      for (var i = 0; i < 10; i++) 'key$i': '{{key${i + 1}}}',
+      'key10': 'x' * 65536,
+    };
+    expect(EnvironmentResolver.resolve('{{key0}}', variables), '{{key10}}');
+    expect(
+      EnvironmentResolver.reachesTextBudget(
+        ['{{key0}}'],
+        variables,
+        limit: 65536,
+      ),
+      isFalse,
+    );
+    expect(
+      EnvironmentResolver.reachesTextBudget(
+        ['{{key1}}'],
+        variables,
+        limit: 65536,
+      ),
+      isTrue,
+    );
+  });
+
   test('picker tracks a secret through an alias and offers encoded forms', () {
     const ctx = LayeredVariableContext(
       environmentVariables: vars,

@@ -678,6 +678,26 @@ void main() {
     });
   }
 
+  testWidgets('a new panel name retires its pending review save', (
+    tester,
+  ) async {
+    await mount(tester);
+    tree.hold = true;
+    await review(tester);
+    expect(tree.pending, isNotNull);
+    tabs.add(const RenamePanel('a', 'Latest'));
+    await tester.pump();
+    tree.resume();
+    await tester.pump();
+    expect(tabs.state.activePanel?.name, 'Latest');
+    expect(tabs.state.activeTab, _tab);
+    expect(tree.state.configById['node'], _original.config);
+    await tester.pumpAndSettle();
+    expect(find.text(english.panelCloseChanged).hitTestable(), findsOneWidget);
+    await tree.flushPendingSaves();
+    expect(store.writes, 0);
+  });
+
   testWidgets('an edit during pending SAVE keeps its panel open', (
     tester,
   ) async {
@@ -775,6 +795,8 @@ void main() {
       expect(tabs.state.activeTab, _tab);
     },
   );
+
+  _savedTabTests(mount, pauseWrites, closeViaMenu);
 
   testWidgets('Close saved tabs leaves failed drafts until Retry', (
     tester,
@@ -1119,6 +1141,185 @@ void main() {
     expect(await journal.baseline(linked.config.id), isNull);
     expect(await journal.baseline(_config.id), _response);
     await tabs.flushPendingSaves();
+  });
+}
+
+void _savedTabTests(
+  Future<_SaveSession> Function(WidgetTester, {void Function(_Tabs)? seed})
+  mount,
+  Completer<void> Function() pauseWrites,
+  Future<void> Function(WidgetTester, String) closeViaMenu,
+) {
+  const blank = HttpRequestTabEntity(
+    tabId: 'blank',
+    config: HttpRequestConfigEntity(id: 'blank'),
+  );
+  const dirty = HttpRequestTabEntity(
+    tabId: 'dirty',
+    config: HttpRequestConfigEntity(id: 'dirty', body: 'keep'),
+  );
+  Future<_SaveSession> start(WidgetTester tester) => mount(
+    tester,
+    seed: (db) {
+      db.requests.addAll({'blank': blank, 'dirty': dirty});
+      db.panels['a'] = _panel.copyWith(tabs: [_tab, blank, dirty]);
+    },
+  );
+
+  Future<Completer<void>> closing(WidgetTester tester, _SaveSession app) async {
+    final gate = pauseWrites();
+    expect(await saveTabToCollection(app.shell, 'tab'), isTrue);
+    await tester.pump();
+    await closeViaMenu(tester, 'CLOSE SAVED TABS');
+    expect(app.tree.unconfirmedRequestIds, contains('node'));
+    expect(app.tabs.state.tabs, [_tab, blank, dirty]);
+    return gate;
+  }
+
+  group('Close saved tabs', () {
+    for (final selection in [false, true]) {
+      testWidgets('the final queue respects a new '
+          '${selection ? 'selection' : 'collection edit'}', (tester) async {
+        final app = await start(tester);
+        expect(await saveTabToCollection(app.shell, 'tab'), isTrue);
+        await app.tree.flushPendingSaves();
+        showRequestTabMenu(app.shell, Offset.zero, 'tab', () {});
+        await tester.pumpAndSettle();
+        final item = tester.widget<PopupMenuItem<VoidCallback>>(
+          find.byKey(const ValueKey('tab_context_close_saved')).hitTestable(),
+        );
+        // Trigger the command before the queued event updates either bloc.
+        if (selection) {
+          app.tabs.add(const ActivateTab('blank'));
+        } else {
+          app.tree.add(UpdateNodeRequest('node', _config.copyWith(body: 'B')));
+        }
+        item.value!();
+        await tester.pump();
+        final kept = selection ? blank : _tab;
+        expect(app.tabs.state.tabs, [kept, dirty]);
+        expect(app.tabs.state.activeTab, kept);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await app.tree.flushPendingSaves();
+      });
+    }
+
+    testWidgets('a reopening survives even after leaving it', (tester) async {
+      final app = await start(tester);
+      final tabs = app.tabs;
+      final before = tabs.openRevision(_tab);
+      final gate = await closing(tester, app);
+      tabs.add(const RemoveTab('tab'));
+      await tester.pump();
+      expect(tabs.state.findTab('tab'), isNull);
+      tabs.add(const ReopenClosedTab());
+      await tester.pump();
+      expect(tabs.state.activeTab, _tab);
+      expect(tabs.openRevision(_tab), isNot(before));
+      tabs.add(const ActivateTab('dirty'));
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      expect(tabs.state.tabs, [_tab, dirty]);
+      expect(tabs.state.activeTab, dirty);
+      await tabs.flushPendingSaves();
+      expect(app.repository.requests.keys, unorderedEquals(['tab', 'dirty']));
+      tabs.add(const ReopenClosedTab());
+      await tester.pump();
+      expect(tabs.state.activeTab, blank);
+    });
+
+    testWidgets('undoing an edit keeps the new revision', (tester) async {
+      final app = await start(tester);
+      final gate = await closing(tester, app);
+      app.tabs
+        ..add(const EditTabText('tab', TabTextField.body, 'typed'))
+        ..add(EditTabText('tab', TabTextField.body, _config.body));
+      await tester.pump();
+      final edited = app.tabs.state.activeTab!;
+      expect(edited.config, _config);
+      expect(edited.requestRevision, 2);
+      gate.complete();
+      await tester.pump();
+      expect(app.tabs.state.tabs, [edited, dirty]);
+      expect(app.tabs.state.activeTab, edited);
+      await app.tabs.flushPendingSaves();
+    });
+
+    testWidgets('an identical destination is still a different link', (
+      tester,
+    ) async {
+      final app = await start(tester);
+      app.tree.add(const SaveRequestToCollection('B', _config, id: 'other'));
+      await app.tree.flushPendingSaves();
+      final gate = await closing(tester, app);
+      final relinked = _tab.copyWith(collectionNodeId: 'other');
+      app.tabs.add(UpdateTab(relinked));
+      await tester.pump();
+      expect(app.tabs.state.activeTab, relinked);
+      expect(app.tree.state.configById['other'], _config);
+      gate.complete();
+      await tester.pump();
+      expect(app.tabs.state.tabs, [relinked, dirty]);
+      await app.tabs.flushPendingSaves();
+    });
+
+    testWidgets('a fresh workspace protects only the linked tab', (
+      tester,
+    ) async {
+      final app = await start(tester);
+      final gate = await closing(tester, app);
+      app.tree.add(const CollectionWorkspaceChanged());
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      expect(app.tabs.state.tabs, [_tab, dirty]);
+    });
+
+    testWidgets('switching away and back preserves the new selection', (
+      tester,
+    ) async {
+      final app = await start(tester);
+      final gate = await closing(tester, app);
+      app.tabs
+        ..add(const ActivateTab('blank'))
+        ..add(const ActivateTab('tab'));
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      expect(app.tabs.state.tabs, [_tab, dirty]);
+      expect(app.tabs.state.activeTab, _tab);
+    });
+
+    testWidgets('switching panels keeps that panel and its last selection', (
+      tester,
+    ) async {
+      final app = await start(tester);
+      final gate = await closing(tester, app);
+      app.tabs
+        ..add(const ActivateTab('blank'))
+        ..add(const SetActivePanel('b'));
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      final from = app.tabs.state.panels.byId('a')!;
+      expect(from.tabs, [blank, dirty]);
+      expect(from.activeTabId, blank.tabId);
+      expect(app.tabs.state.activePanelId, 'b');
+    });
+
+    testWidgets('a response change keeps the request eligible', (tester) async {
+      final app = await start(tester);
+      final gate = await closing(tester, app);
+      app.tabs.add(UpdateTab(_tab.copyWith(response: null)));
+      await tester.pump();
+      expect(app.tabs.state.activeTab!.response, isNull);
+      gate.complete();
+      await tester.pump();
+      expect(app.tabs.state.tabs, [dirty]);
+      await app.tabs.flushPendingSaves();
+    });
   });
 }
 

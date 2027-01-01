@@ -134,6 +134,10 @@ class AppLayout extends ThemeExtension<AppLayout> {
   EdgeInsets kvRowInsets({required bool phone}) => phone
       ? const EdgeInsets.all(8)
       : const EdgeInsets.symmetric(horizontal: 4, vertical: 2);
+  double get fanfoldGutterWidth => 18;
+  EdgeInsets get fanfoldMarkerPadding =>
+      const EdgeInsets.symmetric(horizontal: 6, vertical: 4);
+  EdgeInsets get fanfoldTextPadding => const EdgeInsets.symmetric(vertical: 4);
   double get settingsNumberWidth => 96;
   double get settingsChoiceWidth => isCompact ? 168 : 192;
   double get settingsDividerThickness => 1;
@@ -187,9 +191,11 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// The longest PT/ES log direction is seven characters. Leave room for
   /// the payload at high magnification or in a narrow split.
   double get logLabelTracking => 1.5;
-  double logLabelWidth(TextScaler scaler, {bool spaced = false}) {
-    final tracking = spaced ? logLabelTracking : 0;
-    return math.min(112, (scaler.scale(fontSizeSmall) + tracking) * 7);
+  double logLabelWidth(TextScaler scaler, {required double letterSpacing}) {
+    // Include the inherited spacing and round the whole column up. Keep
+    // the payload visible even if a large label must use a second line.
+    final advance = scaler.scale(fontSizeSmall) + letterSpacing;
+    return math.min(120, (advance * 7).ceilToDouble());
   }
 
   /// AurisPanel wraps its scrollable terminal with a heading in 15 pt

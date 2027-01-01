@@ -6,6 +6,7 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_filter.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_reading_position.dart';
 
 Widget _host(Object? data) => MaterialApp(
   theme: brutalistTheme(Brightness.light),
@@ -22,6 +23,153 @@ Finder _row(String text) =>
     find.descendant(of: find.byType(ListView), matching: find.text(text));
 
 void main() {
+  group('TREE reading positions', () {
+    final field = find.byKey(const ValueKey('tree_filter_field'));
+    Widget tree(
+      Object data,
+      ResponseTreePosition reading, {
+      bool pending = false,
+      String? source,
+    }) => MaterialApp(
+      theme: brutalistTheme(Brightness.light),
+      home: Scaffold(
+        body: JsonTreeView(
+          data: data,
+          reading: reading,
+          source: source,
+          pending: pending,
+        ),
+      ),
+    );
+
+    for (final wide in [true, false]) {
+      testWidgets('bounded paths on a ${wide ? 'wide tree' : 'long key'}', (
+        tester,
+      ) async {
+        final data = {
+          for (var i = 0; i < (wide ? 129 : 1); i++)
+            (wide ? 'group$i' : 'x' * 4096): {'child$i': 'match'},
+        };
+        final reading = ResponseTreePosition();
+        await tester.pumpWidget(tree(data, reading));
+        await tester.pumpWidget(const SizedBox());
+        expect(reading.expanded, isNull);
+        await tester.pumpWidget(tree(data, reading));
+        expect(_row('child0'), findsOneWidget);
+        await tester.enterText(field, 'match');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('tree_collapse_all')));
+        await tester.pump();
+        expect(_row('child0'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        expect(reading.expanded, isEmpty);
+        expect(reading.collapsed, isEmpty);
+        expect(reading.filter?.text, 'match');
+      });
+    }
+
+    testWidgets('does not save retired rows into a pending replacement', (
+      tester,
+    ) async {
+      const data = {
+        'list': {'other': true},
+      };
+      final next = ResponseTreePosition();
+      await tester.pumpWidget(tree(data, ResponseTreePosition()));
+      await tester.enterText(field, 'other');
+      await tester.pump();
+      await tester.pumpWidget(tree(data, next, pending: true));
+      expect(_row('other'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      expect(next.filter, isNull);
+      expect(next.expanded, isNull);
+    });
+
+    testWidgets('typing wins over a recovered filter and its scroll', (
+      tester,
+    ) async {
+      final data = {
+        for (var i = 0; i < 120; i++) 'row$i': 'previous',
+        'next': true,
+        'pad': 'x' * 68000,
+      };
+      final position = ResponseTreePosition()
+        ..top = 620
+        ..filter = const TextEditingValue(text: 'previous');
+      await tester.pumpWidget(tree(data, position, source: jsonEncode(data)));
+      await tester.enterText(field, 'next');
+      await tester.pump();
+      for (var i = 0; i < 120 && _row('next').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(_row('next'), findsOneWidget);
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).controller!.offset,
+        0,
+      );
+      await tester.pumpWidget(const SizedBox());
+      expect(position.filter?.text, 'next');
+      expect(position.top, 0);
+    });
+  });
+
+  group('TREE row ownership', () {
+    const data = {
+      'before': {'one': true, 'two': true},
+      'target': {'original': true},
+      'next': {'other': true},
+    };
+
+    testWidgets('never transfer a held toggle to another path', (tester) async {
+      await tester.pumpWidget(_host(data));
+      final press = await tester.startGesture(tester.getCenter(_row('target')));
+      await tester.tap(_row('before'));
+      await tester.pump();
+      expect(_row('one'), findsNothing);
+      await press.up();
+      await tester.pump();
+      expect(_row('other').hitTestable(), findsOneWidget);
+      expect(_row('original').hitTestable(), findsOneWidget);
+      await tester.tap(_row('target'));
+      await tester.pump();
+      expect(_row('original'), findsNothing);
+      expect(_row('other').hitTestable(), findsOneWidget);
+    });
+
+    for (final menu in [false, true]) {
+      testWidgets(
+        'keep keyboard focus when an earlier branch folds (menu=$menu)',
+        (tester) async {
+          await tester.pumpWidget(_host(data));
+          final target = menu
+              ? find.descendant(
+                  of: find.byKey(const ValueKey(r'tree_menu_$.target')),
+                  matching: find.byIcon(Icons.more_vert),
+                )
+              : _row('target');
+          Focus.of(tester.element(target)).requestFocus();
+          await tester.pumpAndSettle();
+          expect(Focus.of(tester.element(target)).hasPrimaryFocus, isTrue);
+          await tester.tap(_row('before'));
+          await tester.pump();
+          expect(_row('one'), findsNothing);
+          expect(Focus.of(tester.element(target)).hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          if (menu) {
+            expect(find.text('Copy path'), findsOneWidget);
+          } else {
+            expect(_row('original'), findsNothing);
+            expect(_row('other').hitTestable(), findsOneWidget);
+          }
+        },
+      );
+    }
+  });
+
   group('TREE reading position across new responses', () {
     testWidgets('preserves deep expansions and explicit top-level collapses', (
       tester,

@@ -12,6 +12,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/response_data_row.dart';
+import 'package:getman/core/ui/widgets/rolling_log_list.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:shimmer/shimmer.dart';
 
@@ -247,17 +248,17 @@ class _DefaultLogView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    return ListView.builder(
+    return RollingLogList(
       controller: controller,
       padding: EdgeInsets.all(layout.isCompact ? 8 : 12),
-      itemCount: lines.length,
-      itemBuilder: (context, i) => _LogLineRow(line: lines[i]),
+      lines: lines,
+      itemBuilder: _LogLineRow.new,
     );
   }
 }
 
 class _LogLineRow extends StatelessWidget {
-  const new({required this.line});
+  const new(this.line, int _);
   final AppLogLine line;
 
   @override
@@ -288,7 +289,11 @@ class _LogLineRow extends StatelessWidget {
         children: [
           Icon(icon, size: layout.smallIconSize, color: color),
           SizedBox(
-            width: layout.logLabelWidth(MediaQuery.textScalerOf(context)),
+            width: layout.logLabelWidth(
+              MediaQuery.textScalerOf(context),
+              letterSpacing:
+                  DefaultTextStyle.of(context).style.letterSpacing ?? 0,
+            ),
             child: Text(
               logKindLabel(context, line.kind),
               style: TextStyle(

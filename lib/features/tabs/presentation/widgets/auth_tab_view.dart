@@ -26,6 +26,7 @@ import 'package:getman/features/tabs/domain/usecases/acquire_oauth2_token.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input_scroll.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -59,6 +60,7 @@ class _AuthTabViewState extends State<AuthTabView> {
     AuthType.apiKey => context.l10n.apiKey,
   };
 
+  final _scroll = RequestInputScrollController();
   late AuthType _type;
   late bool _pkce;
   late bool _basic;
@@ -138,6 +140,7 @@ class _AuthTabViewState extends State<AuthTabView> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     if (_syncFrame case final frame?) {
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
     }
@@ -234,6 +237,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   Widget _form(BuildContext context, LayeredVariableContext varContext) {
     final layout = context.appLayout;
     return ListView(
+      controller: widget.folderAuth == null ? _scroll : null,
       padding: EdgeInsets.all(layout.pagePadding),
       children: [
         _label(context, context.l10n.authType),

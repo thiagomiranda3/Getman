@@ -8,6 +8,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -222,6 +223,82 @@ void main() {
     expect(find.textContaining('private'), findsNothing);
   });
 
+  testWidgets('a delayed history removal cannot replace a newer Undo', (
+    tester,
+  ) async {
+    await boot(tester);
+    final pending = Completer<void>();
+    when(() => repo.deleteHistoryEntry(first.id))
+        .thenAnswer((_) => pending.future);
+    snapshots.add([first]);
+    await _frame(tester);
+    await tester.tap(delete);
+    await _frame(tester);
+
+    var undone = 0;
+    showAppSnackBar(
+      tester.element(search),
+      'Second deletion',
+      actionLabel: english.undo,
+      duration: const Duration(seconds: 5),
+      onAction: () => undone++,
+    );
+    await tester.pumpAndSettle();
+    pending.complete();
+    await _frame(tester);
+    expect(find.text('Second deletion').hitTestable(), findsOneWidget);
+    await tester.tap(find.text(english.undo));
+    await tester.pumpAndSettle();
+    expect(undone, 1);
+    expect(find.byType(SnackBar), findsNothing);
+    verifyNever(() => repo.restoreHistoryEntries([first]));
+  });
+
+  for (final lateFailure in [true, false]) {
+    testWidgets('Retry and a newer Undo both act on the right removal '
+        '(late failure: $lateFailure)', (tester) async {
+      await boot(tester);
+      final pending = Completer<void>();
+      when(() => repo.deleteHistoryEntry(first.id)).thenAnswer((_) async {});
+      when(() => repo.deleteHistoryEntry(newer.id)).thenAnswer((_) async {});
+      when(() => repo.restoreHistoryEntries([first]))
+          .thenAnswer((_) => pending.future);
+      when(() => repo.restoreHistoryEntries([newer])).thenAnswer((_) async {});
+      snapshots.add([newer, first]);
+      await _frame(tester);
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.undo));
+      await tester.pumpAndSettle();
+
+      void fail() => pending.completeError(StateError('private'));
+      if (!lateFailure) {
+        fail();
+        await tester.pumpAndSettle();
+        expect(
+          find.text(english.persistenceRetry).hitTestable(),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('history_delete_b')));
+      await tester.pumpAndSettle();
+      if (lateFailure) {
+        fail();
+        await _frame(tester);
+      }
+      expect(find.text(english.undo).hitTestable(), findsOneWidget);
+      await tester.tap(find.text(english.undo));
+      await tester.pumpAndSettle();
+      verify(() => repo.restoreHistoryEntries([newer])).called(1);
+      expect(find.text(english.persistenceRetry).hitTestable(), findsOneWidget);
+      when(() => repo.restoreHistoryEntries([first])).thenAnswer((_) async {});
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pumpAndSettle();
+      verify(() => repo.restoreHistoryEntries([first])).called(2);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  }
+
   testWidgets('confirm cannot clear an interrupted history watch', (
     tester,
   ) async {
@@ -283,8 +360,15 @@ void main() {
       pending.complete();
       await tester.pumpAndSettle();
       await tester.tap(find.text('UNDO'));
-      await tester.pumpAndSettle();
-      expect(find.text('Could not restore history.'), findsOneWidget);
+      // A failed action can show its own retry immediately, with just one
+      // entrance animation. Do not wait for an already-consumed Undo.
+      await _frame(tester);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(
+        find.text('Could not restore history.').hitTestable(),
+        findsOneWidget,
+      );
       expect(find.textContaining('private'), findsNothing);
       snapshots.add([newer]);
       await _frame(tester);

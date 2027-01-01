@@ -29,6 +29,26 @@ try {
   assert.ok(pretty.includes('\n    {'));
   assert.equal(await run(2,pretty),large);
   assert.equal(await run(1,'[01]'),null);
+  const nested = (depth, leaf) => '['.repeat(depth) + leaf + ']'.repeat(depth);
+  const expansion = nested(128, input);
+  const expanded = await run(1, expansion);
+  assert.ok(expanded.length > Math.max(4096, expansion.length * 4));
+  assert.equal(await run(2, expanded), expansion);
+  assert.deepEqual(await run(11, expansion), new Uint32Array([1]));
+  assert.equal(await run(11, expansion + '!'), null);
+  assert.equal(await run(1, nested(255, '0' + ',0'.repeat(16000)) + '!'), null);
+  // One UTF-16 unit over the pretty limit, counting the final bracket.
+  // The compact input remains valid for diagnostics and RAW.
+  const room = 64 * 1024 * 1024 - 4 * 256 * 257 - '"🍐"'.length;
+  const leaf = '"🍐' + 'x'.repeat(room % 1027 + 1) + '"' +
+    ',0'.repeat(Math.floor(room / 1027));
+  const over = nested(256, leaf);
+  assert.equal(await run(1, over), null);
+  assert.equal(await run(13, over), '');
+  assert.equal(await run(13, expansion + '!'), '');
+  assert.equal(await run(13, expansion), expanded);
+  assert.deepEqual(await run(11, over), new Uint32Array([1]));
+  assert.equal(await run(2, over), over);
   assert.deepEqual(await run(3,'a'.repeat(4095)+'🚀'),new Uint32Array([4095,4097]));
   assert.deepEqual(await run(4,'🚀AAAAA','aa'),new Uint32Array([2,4]));
   const unicode = 'İ 🚀 To.Ken!\r\nİ to.ken! toXken';
@@ -59,4 +79,30 @@ try {
   assert.equal(await run(9,'latin1','',null,new Uint8Array([0x80,0xff])),'\x80ÿ');
 } finally {
   await worker.terminate();
+}
+
+// Exercise the shipped JSONPath entry point, including repeated calls in
+// the same snapshot. Keep the generated asset separate from the WASM ABI.
+const projection = await readFile(new URL('../../web/processing/json_projection.js', import.meta.url), 'utf8');
+const session = new Worker(
+  "const { parentPort } = require('node:worker_threads');" +
+  "globalThis.self = globalThis; globalThis.postMessage = msg => parentPort.postMessage(msg);\n" +
+  projection +
+  "\nparentPort.on('message', data => self.onmessage({data}));",
+  { eval: true },
+);
+async function evaluate(path, caret = null) {
+  const received = once(session, 'message', { signal: AbortSignal.timeout(10000) });
+  session.postMessage([path, caret]);
+  return (await received)[0];
+}
+try {
+  session.postMessage(JSON.stringify({ rows: [{ id: 1 }, {}, { id: null }], body: '🚀'.repeat(80000) }));
+  assert.deepEqual(await evaluate('$.rows[*].', 10), [null, [['id', '$.rows[*].id', 12]]]);
+  assert.deepEqual(await evaluate('$.rows[*].id'), [['[1,\nnull]', 2, false], []]);
+  assert.deepEqual(await evaluate('$'), [['[]', 0, true], []]);
+  assert.deepEqual(await evaluate('$.rows['), [null, []]);
+  assert.deepEqual(await evaluate('$.rows[0].id'), [['[1]', 1, false], []]);
+} finally {
+  await session.terminate();
 }

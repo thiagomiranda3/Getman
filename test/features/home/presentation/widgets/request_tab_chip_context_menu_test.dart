@@ -172,10 +172,12 @@ void main() {
       await openContextMenu(tester);
 
       expect(find.text('REOPEN CLOSED TAB'), findsOneWidget);
-      final item = tester.widget<PopupMenuItem<void>>(
+      final item = tester.widget<PopupMenuItem<VoidCallback>>(
         find.ancestor(
           of: find.text('REOPEN CLOSED TAB'),
-          matching: find.byWidgetPredicate((w) => w is PopupMenuItem<void>),
+          matching: find.byWidgetPredicate(
+            (w) => w is PopupMenuItem<VoidCallback>,
+          ),
         ),
       );
       expect(item.enabled, isFalse);
@@ -267,6 +269,28 @@ void main() {
       },
     );
 
+    testWidgets('CLOSE SAVED TABS keeps both blanks already queued', (
+      tester,
+    ) async {
+      final tabs = await pumpTab(tester, _emptyTab());
+      await openContextMenu(tester, title: 'NEW REQUEST');
+      final item = tester.widget<PopupMenuItem<VoidCallback>>(
+        find.byKey(const ValueKey('tab_context_close_saved')).hitTestable(),
+      );
+      // Only the second blank will be selected when the close arrives.
+      tabs
+        ..add(const AddTab())
+        ..add(const AddTab());
+      item.value!();
+      await tester.pump();
+      expect(tabs.state.tabs, hasLength(2));
+      expect(tabs.state.activeTab, tabs.state.tabs.last);
+      expect(tabs.state.tabs, isNot(contains(_emptyTab())));
+      verify(() => tabsRepo.deleteTabs([_emptyTab().tabId])).called(1);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('REVERT CHANGES appears only for a DIRTY linked tab, confirms, '
         'and reverts', (tester) async {
       // Seed collections so the linked node exists with a DIFFERENT config →
@@ -341,6 +365,19 @@ void main() {
   });
 
   group('context-menu actions', () {
+    testWidgets('held menu selection cannot target a reopened tab', (
+      tester,
+    ) async {
+      final tabs = await pumpTab(tester, _linkedTab());
+      await openContextMenu(tester);
+      tabs.add(const LoadTabs());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('DUPLICATE'));
+      await tester.pumpAndSettle();
+      expect(tabs.state.tabs, hasLength(1));
+      expect(find.text('Tab duplicated'), findsNothing);
+    });
+
     testWidgets('DUPLICATE dispatches DuplicateTab and shows a snackbar', (
       tester,
     ) async {
@@ -410,10 +447,12 @@ void main() {
         expect(tabsBloc.canReopenClosedTab, isTrue);
 
         await openContextMenu(tester);
-        final item = tester.widget<PopupMenuItem<void>>(
+        final item = tester.widget<PopupMenuItem<VoidCallback>>(
           find.ancestor(
             of: find.text('REOPEN CLOSED TAB'),
-            matching: find.byWidgetPredicate((w) => w is PopupMenuItem<void>),
+            matching: find.byWidgetPredicate(
+              (w) => w is PopupMenuItem<VoidCallback>,
+            ),
           ),
         );
         expect(item.enabled, isTrue);

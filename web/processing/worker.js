@@ -105,7 +105,11 @@ self.onmessage = async ({data: [id, ...args]}) => {
   try {
     const [op, text, , , bytes] = args;
     let result;
-    if (op === 10) {
+    if (op === 13) {
+      // A declined preview needs no second parse on the UI thread.
+      // Failure to load or run the kernel still returns null below.
+      result = run(await kernels(), 1, text, '') ?? '';
+    } else if (op === 10) {
       result = filterTree(text,args[2]);
     } else if (op === 8) {
       result = new TextEncoder().encode(text);

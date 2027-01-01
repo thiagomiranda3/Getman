@@ -139,16 +139,32 @@ class CodeChunkController extends ValueNotifier<List<CodeChunk>> {
   @pragma('vm:entry-point')
   static _CodeChunkAnalyzeResult _run(_CodeChunkAnalyzePayload payload) {
     final List<CodeChunk> chunks = payload.analyzer.run(payload.codeLines);
-    final List<int> invalidCollapsedChunkIndexes = [];
-    for (int i = 0; i < payload.codeLines.length; i++) {
-      if (!payload.codeLines[i].chunkParent) {
-        continue;
-      }
-      final int index = chunks.indexWhere((e) => e.index == i);
-      if (index < 0 || chunks[index].canCollapse) {
-        invalidCollapsedChunkIndexes.add(i);
+    // Keep only visible parent rows, in document order. Looking up each
+    // row through CodeLines would walk its pages again for every index.
+    final Map<int, CodeChunk?> folded = {};
+    int row = 0;
+    for (final CodeLineSegment page in payload.codeLines.segments) {
+      for (final CodeLine line in page.codeLines) {
+        if (line.chunkParent) {
+          folded[row] = null;
+        }
+        row++;
       }
     }
+    if (folded.isNotEmpty) {
+      // Custom analyzers can return duplicate or unordered markers. Keep
+      // the first match without changing the list published to listeners.
+      for (final CodeChunk chunk in chunks) {
+        final int index = chunk.index;
+        if (folded.containsKey(index)) {
+          folded[index] ??= chunk;
+        }
+      }
+    }
+    final List<int> invalidCollapsedChunkIndexes = [
+      for (final entry in folded.entries)
+        if (entry.value?.canCollapse ?? true) entry.key,
+    ];
     return _CodeChunkAnalyzeResult(chunks, invalidCollapsedChunkIndexes);
   }
 

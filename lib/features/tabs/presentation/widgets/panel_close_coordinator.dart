@@ -6,6 +6,8 @@
 // Gotcha: call with a context BELOW MaterialApp (the root navigator's) —
 // dismissing the panel-selector overlay unmounts the row's own context,
 // which would abort the awaited dialog sequence after the first step.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
@@ -14,6 +16,7 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_request_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_close_review.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -29,22 +32,38 @@ import 'package:getman/l10n/l10n.dart';
 ///      CANCEL REVIEW). On CANCEL REVIEW the panel is NOT removed.
 Future<void> closePanelWithSavePrompt(
   BuildContext context,
-  String panelId,
-) async {
+  String panelId, {
+  PanelActionOrigin? origin,
+}) async {
   final tabsBloc = context.read<TabsBloc>();
 
   // --- 1. Resolve panel -----------------------------------------------
   final panel = tabsBloc.state.panels.byId(panelId);
-  if (panel == null) return;
+  if (tabsBloc.isClosed ||
+      panel == null ||
+      tabsBloc.state.isLoading ||
+      origin != null && tabsBloc.state.panelOrigin(panel) != origin) {
+    return;
+  }
   if (tabsBloc.state.panels.length <= 1) return; // last panel: no-op
 
   // --- 2. Compute dirty tabs ------------------------------------------
   final review = TabCloseReview(context, panel);
   final dirty = panel.tabs.where((t) => review.isDirty(t.tabId)).toList();
   Future<void> close() async {
-    if (await review.canClose() && context.mounted) {
-      tabsBloc.add(RemovePanel(panelId, approval: review.plan));
+    if (!await review.canClose() || !context.mounted || tabsBloc.isClosed) {
+      return;
     }
+    final accepted = Completer<bool>();
+    tabsBloc.add(
+      RemovePanel(
+        panelId,
+        approval: review.plan,
+        origin: review.origin,
+        accepted: accepted,
+      ),
+    );
+    if (!await accepted.future && context.mounted) review.reportChange();
   }
 
   // --- 3. No dirty tabs → simple confirm -------------------------------------
@@ -69,6 +88,7 @@ Future<void> closePanelWithSavePrompt(
   // --- 4. Dirty tabs → summary dialog ----------------------------------------
   final action = await showResponsiveDialog<_SummaryAction>(
     context,
+    handleEscape: true,
     builder: (dialogContext) {
       final theme = Theme.of(dialogContext);
       return ResponsiveDialogScaffold(
@@ -79,17 +99,17 @@ Future<void> closePanelWithSavePrompt(
         actions: [
           TextButton(
             onPressed: () =>
-                Navigator.pop(dialogContext, _SummaryAction.cancel),
+                dismissCurrentDialog(dialogContext, _SummaryAction.cancel),
             child: Text(context.l10n.cancel),
           ),
           TextButton(
             onPressed: () =>
-                Navigator.pop(dialogContext, _SummaryAction.review),
+                dismissCurrentDialog(dialogContext, _SummaryAction.review),
             child: Text(context.l10n.reviewSave),
           ),
           TextButton(
             onPressed: () =>
-                Navigator.pop(dialogContext, _SummaryAction.discardAll),
+                dismissCurrentDialog(dialogContext, _SummaryAction.discardAll),
             style: TextButton.styleFrom(
               foregroundColor: theme.colorScheme.error,
             ),
@@ -123,6 +143,7 @@ Future<void> closePanelWithSavePrompt(
     final title = tab.titleWithFallback(context.l10n.newRequest);
     final perTabAction = await showResponsiveDialog<_PerTabAction>(
       context,
+      handleEscape: true,
       builder: (dialogContext) {
         final theme = Theme.of(dialogContext);
         return ResponsiveDialogScaffold(
@@ -130,20 +151,23 @@ Future<void> closePanelWithSavePrompt(
           content: Text(context.l10n.howToHandle),
           actions: [
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _PerTabAction.cancelReview),
+              onPressed: () => dismissCurrentDialog(
+                dialogContext,
+                _PerTabAction.cancelReview,
+              ),
               child: Text(context.l10n.cancelReview),
             ),
             TextButton(
               onPressed: () =>
-                  Navigator.pop(dialogContext, _PerTabAction.discard),
+                  dismissCurrentDialog(dialogContext, _PerTabAction.discard),
               style: TextButton.styleFrom(
                 foregroundColor: theme.colorScheme.error,
               ),
               child: Text(context.l10n.discard),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, _PerTabAction.save),
+              onPressed: () =>
+                  dismissCurrentDialog(dialogContext, _PerTabAction.save),
               child: Text(context.l10n.save),
             ),
           ],

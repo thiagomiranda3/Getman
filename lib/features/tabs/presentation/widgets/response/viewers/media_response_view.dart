@@ -158,6 +158,7 @@ class _MediaResponseViewState extends State<MediaResponseView>
   bool _failed = false;
   int _generation = 0;
   bool _onStage = false;
+  bool _needsFile = true;
   bool _fullscreen = false;
   bool _windowVisible = true;
 
@@ -174,7 +175,6 @@ class _MediaResponseViewState extends State<MediaResponseView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _windowVisible = _isVisible(WidgetsBinding.instance.lifecycleState);
-    unawaited(_start());
   }
 
   // Inactive can mean moving focus to a different desktop window while
@@ -188,15 +188,30 @@ class _MediaResponseViewState extends State<MediaResponseView>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _windowVisible = _isVisible(state);
     _player?.setVisible(visible: _visible);
+    if (_visible && _needsFile) {
+      // A reply may have been replaced while frames were suspended.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startWhenVisible();
+      });
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _onStage =
-        TickerMode.valuesOf(context).enabled &&
-        MediaPreviewTab.selectedOf(context);
+    _refreshVisibility();
+  }
+
+  void _refreshVisibility() {
+    _onStage = MediaPreviewTab.onStage(context);
     _player?.setVisible(visible: _visible);
+    _startWhenVisible();
+  }
+
+  void _startWhenVisible() {
+    if (!_needsFile || !_visible) return;
+    _needsFile = false;
+    unawaited(_start());
   }
 
   @override
@@ -207,9 +222,12 @@ class _MediaResponseViewState extends State<MediaResponseView>
     if (!identical(oldWidget.bytes, widget.bytes) ||
         oldWidget.isVideo != widget.isVideo ||
         oldWidget.source != widget.source) {
+      // Invalidate the old load even if its replacement stays offstage.
+      _generation++;
       _discard(oldWidget.source);
       _failed = false;
-      unawaited(_start());
+      _needsFile = true;
+      _refreshVisibility();
     }
   }
 
@@ -237,7 +255,7 @@ class _MediaResponseViewState extends State<MediaResponseView>
   }
 
   Future<void> _start() async {
-    final generation = ++_generation;
+    final generation = _generation;
     bool current() => mounted && generation == _generation;
     final source = widget.source;
     String? path;
@@ -250,6 +268,12 @@ class _MediaResponseViewState extends State<MediaResponseView>
       );
       path = await source.write(widget.bytes, ext);
       if (!current()) return;
+      if (!_visible) {
+        // The file write cannot be cancelled. Release it in finally and
+        // leave the decoder unopened unless the user returns.
+        _needsFile = true;
+        return;
+      }
       player = source.createPlayer();
       final vc = widget.isVideo ? source.createVideoController(player) : null;
       await player.open(Media(Uri.file(path).toString()), play: false);

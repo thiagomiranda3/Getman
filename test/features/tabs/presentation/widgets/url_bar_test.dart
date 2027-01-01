@@ -56,6 +56,7 @@ import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.da
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/realtime_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1440,6 +1441,50 @@ void _urlEditingTests() {
 }
 
 void _layoutAndAutocompleteTests() {
+  testWidgets('CONNECT uses the live variable scope until the tab disappears', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'socket',
+      config: HttpRequestConfigEntity(
+        id: 'socket',
+        url: 'wss://{{host}}',
+        kind: RequestKind.webSocket,
+      ),
+      collectionNodeId: 'leaf',
+    );
+    const parent = CollectionNodeEntity(
+      id: 'scope',
+      name: 'Parent',
+      variables: {'host': 'original.invalid'},
+      children: [
+        CollectionNodeEntity(id: 'leaf', name: 'Leaf', isFolder: false),
+      ],
+    );
+    final collections = _defaultCollectionsBloc();
+    when(() => collections.state)
+        .thenReturn(CollectionsState(collections: const [parent]));
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc, tab.tabId, collectionsBloc: collections);
+    final variables = tester
+        .widget<RealtimeButton>(find.byType(RealtimeButton))
+        .activeVars;
+    expect(variables()['host'], 'original.invalid');
+
+    // A live tab without a link has no collection scope.
+    bloc.add(UpdateTab(tab.copyWith(collectionNodeId: null)));
+    await tester.pump();
+    expect(variables(), isNot(contains('host')));
+
+    // Keep the existing fallback between removal and the next frame.
+    final removed = bloc.stream.firstWhere((state) => state.tabs.isEmpty);
+    bloc.add(RemoveTab(tab.tabId));
+    await removed;
+    expect(variables()['host'], 'original.invalid');
+    await tester.pump();
+  });
+
   testWidgets('WS kind shows RealtimeButton (CONNECT) instead of SEND', (
     tester,
   ) async {

@@ -550,7 +550,7 @@ class _SmartTextEditingDelta {
       if (delta.textInserted != symbol) {
         continue;
       }
-      if (!_shouldAutoQuoted(delta.oldText, symbol, delta.insertionOffset)) {
+      if (!_shouldAutoQuoted(delta.oldText, symbol)) {
         break;
       }
       return TextEditingDeltaInsertion(
@@ -588,30 +588,36 @@ class _SmartTextEditingDelta {
     );
   }
 
-  bool _shouldAutoClosed(String text, int offset, _ClosureSymbol symbol) {
-    final Characters characters = text.characters;
-    if (characters.isEmpty) {
-      return true;
+  // ASCII delimiters can belong to larger graphemes (e.g. a combining
+  // mark on a quote). Check those boundaries only near non-ASCII text.
+  // Repeated Characters.elementAt(i) walked the line from the start.
+  int _countSymbols(String text, String symbol, [int start = 0]) {
+    int count = 0;
+    for (int i = text.indexOf(symbol, start); i >= 0; i = text.indexOf(symbol, i + 1)) {
+      if ((i > 0 && text.codeUnitAt(i - 1) > 0x7f) ||
+          (i + 1 < text.length && text.codeUnitAt(i + 1) > 0x7f)) {
+        if (CharacterRange.at(text, i, i + 1).current.length != 1) continue;
+      }
+      count++;
     }
-    int leftSymbolCount = 0;
-    int rightSymbolCount = 0;
-    for (int i = 0; i < characters.length; i++) {
-      final String character = characters.elementAt(i);
-      if (i <= offset) {
-        if (character == symbol.left) {
-          leftSymbolCount++;
-        } else if (character == symbol.right) {
-          leftSymbolCount--;
-        }
-      } else {
-        if (character == symbol.left) {
-          rightSymbolCount--;
-        } else if (character == symbol.right) {
-          rightSymbolCount++;
-        }
+    return count;
+  }
+
+  bool _shouldAutoClosed(String text, int offset, _ClosureSymbol symbol) {
+    // max(0, opensLeft - closesLeft) >= closesRight - opensRight
+    // holds when either the whole line or its suffix has enough openers.
+    bool enoughOpeners(int from) =>
+      _countSymbols(text, symbol.left, from) >= _countSymbols(text, symbol.right, from);
+    if (offset >= text.length - 1 || enoughOpeners(0)) return true;
+    // Preserve the original inclusive grapheme cutoff on unbalanced lines.
+    // Printable ASCII and the mobile input prefix each stand alone.
+    for (int i = 0; i <= offset + 1; i++) {
+      final int unit = text.codeUnitAt(i);
+      if ((unit < 0x20 || unit > 0x7e) && unit != _kPrefix.codeUnitAt(0)) {
+        return enoughOpeners(text.characters.take(offset + 1).string.length);
       }
     }
-    return max(0, leftSymbolCount) >= rightSymbolCount;
+    return enoughOpeners(offset + 1);
   }
 
   bool _shouldSkipClosed(String text, int offset, _ClosureSymbol symbol) {
@@ -624,36 +630,8 @@ class _SmartTextEditingDelta {
     return text.substring(offset, offset + 1) == symbol.right;
   }
 
-  bool _shouldAutoQuoted(String text, String symbol, int offset) {
-    final Characters characters = text.characters;
-    if (characters.isEmpty) {
-      return true;
-    }
-    int leftSymbolCount = 0;
-    int rightSymbolCount = 0;
-    for (int i = 0; i < characters.length; i++) {
-      final String character = characters.elementAt(i);
-      if (i < offset) {
-        if (character == symbol) {
-          leftSymbolCount++;
-        }
-      } else {
-        if (character == symbol) {
-          rightSymbolCount++;
-        }
-      }
-    }
-    if (leftSymbolCount == 0 && rightSymbolCount == 0) {
-      return true;
-    }
-    if (rightSymbolCount == 0) {
-      return leftSymbolCount % 2 == 0;
-    }
-    if (leftSymbolCount == 0) {
-      return rightSymbolCount % 2 == 0;
-    }
-    return leftSymbolCount % 2 == rightSymbolCount % 2;
-  }
+  // Equal parity on each side means an even count on the entire line.
+  bool _shouldAutoQuoted(String text, String symbol) => _countSymbols(text, symbol).isEven;
 
 }
 

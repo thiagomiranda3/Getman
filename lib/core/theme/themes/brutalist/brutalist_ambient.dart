@@ -42,6 +42,7 @@ class _BrutalistAmbient extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AmbientMotion(
+      paceIdleFrames: true,
       animate: animate,
       period: const Duration(seconds: 48),
       fps: 30,

@@ -7,6 +7,7 @@ import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/cupertino.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/response_data_row.dart';
+import 'package:getman/core/ui/widgets/rolling_log_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents glassComponents({bool reduceEffects = false}) {
@@ -227,17 +228,17 @@ class GlassLog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    return ListView.builder(
+    return RollingLogList(
       controller: controller,
       padding: EdgeInsets.all(layout.isCompact ? 8 : 12),
-      itemCount: lines.length,
-      itemBuilder: (context, i) => _TerminalRow(line: lines[i]),
+      lines: lines,
+      itemBuilder: _TerminalRow.new,
     );
   }
 }
 
 class _TerminalRow extends StatelessWidget {
-  const new({required this.line});
+  const new(this.line, int _);
   final AppLogLine line;
 
   @override

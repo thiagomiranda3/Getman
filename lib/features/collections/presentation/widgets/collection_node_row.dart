@@ -46,6 +46,7 @@ class CollectionNodeRow extends StatelessWidget {
     required this.rowHeight,
     this.isSelected = false,
     this.origin,
+    this.canOpen,
     super.key,
   });
   final CollectionNodeEntity node;
@@ -60,6 +61,7 @@ class CollectionNodeRow extends StatelessWidget {
   /// node their active tab came from.
   final bool isSelected;
   final CollectionActionOrigin? origin;
+  final bool Function()? canOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +116,11 @@ class _NodeInteractionState extends State<_NodeInteraction> {
   CollectionNodeEntity get node => widget.row.node;
   void _open() {
     final config = node.config;
-    if (config == null || widget.row.origin?.current() == false) return;
+    if (config == null ||
+        widget.row.origin?.current() == false ||
+        widget.row.canOpen?.call() == false) {
+      return;
+    }
     context.read<TabsBloc>().add(
       AddTab(
         config: config,

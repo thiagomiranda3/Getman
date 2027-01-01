@@ -223,6 +223,52 @@ locations, wall clock timestamps and loopback telemetry are omitted.
 `workspace-pilot-macos.json` uses the same format for the prior comparison,
 before sorted child lists carried their ordering marker across isolates.
 
+## Submitting workspace searches
+
+Use synthetic data only. For the desktop submission measurement,
+prepare 200 tabs with current and previous response text. In four tabs,
+attach two 1 MiB buffers each and a 12-hop inspection with 12 headers
+per hop. The displayed response also heads its timeline. Time input
+construction and `SendPort.send` to a warm isolate, stopping the watch
+before waiting for its reply. Assert 200 matches for
+`in:tab status:201 "invoice archived" x-recent`. Alternate the original
+and projected input, discard 24 pairs and measure 71 pairs twice.
+
+On the development Mac, the original submission medians with 8 MiB
+were 1,143 and 910 µs. The projected medians were 113 and 107 µs.
+With no buffers or inspection the medians were 94 and 95 µs before,
+95 and 96 µs after. These are local measurements of submission alone.
+
+For filter order, use an AOT build with 32 status-200 tabs containing
+256 KiB of uppercase text each. Over 21 alternating samples after eight
+warm-up pairs, `missed status:4xx` took a median 21,380 µs before and
+12 µs after. A single phrase at the end of one response with a passing
+`status:2xx` filter still required a full scan, about 21.5 ms in both.
+Use matching and excluded rows as regression tests. Timing depends on
+the machine and the contents.
+
+## Browser search responsiveness
+
+Compile the synthetic probe with
+`fvm dart compile js -O2 tool/performance/workspace_search_web.dart -o /tmp/getman-search.js`.
+Load the result in an empty local HTML page with
+`<body><script src="getman-search.js"></script></body>` in the same directory.
+Keep the page in the foreground. The title becomes `done` or `error` and
+the page shows the samples or failure. The probe needs no network access.
+
+Each run alternates a synchronous scan and the web dialog's search job,
+checks the order of the 16 expected matches, discards two pairs and reports
+seven. The 64 tabs each have three 256 Ki UTF-16 code unit strings with
+mixed-case Unicode and emoji, plus a short JSON wrapper. The last field
+of the third response on every fourth tab contains the phrase.
+
+On the development Mac in headless Chrome the median time to the first
+timer tick fell from 249.1 to 4.1 ms. The median longest gap fell from
+249.1 to 11.6 ms. Total search time went from 248.9 to 255.7 ms. A timer
+tick measures when the event loop can run other tasks. Physical input,
+rendering and the initial search debounce are outside this measurement.
+A single expensive record can still occupy the browser until it finishes.
+
 ## Retained evidence
 
 All samples are retained; there is no outlier filtering. Do not infer p95

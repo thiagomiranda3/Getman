@@ -136,6 +136,113 @@ void main() {
     },
   );
 
+  group('creation receipt', () {
+    late PullRequestsBloc bloc;
+    late Completer<PullRequestRef> response;
+    late Completer<PrCreationResult?> result;
+
+    CreatePullRequest submit({bool Function()? canStart}) => CreatePullRequest(
+      root,
+      base: 'main',
+      title: 'hello',
+      body: 'body',
+      draft: false,
+      completion: result,
+      canStart: canStart,
+    );
+
+    Future<PullRequestRef> create() => service.create(
+      root,
+      base: 'main',
+      title: 'hello',
+      body: 'body',
+      draft: false,
+    );
+
+    setUp(() {
+      response = Completer<PullRequestRef>();
+      result = Completer<PrCreationResult?>();
+      when(create).thenAnswer((_) => response.future);
+      when(() => service.list(root)).thenAnswer((_) async => const []);
+      bloc = PullRequestsBloc(service: service);
+    });
+
+    tearDown(() async {
+      if (!response.isCompleted) {
+        response.complete(const PullRequestRef(number: 8, url: 'u/8'));
+      }
+      if (!bloc.isClosed) await bloc.close();
+    });
+
+    test('queue rechecks the target before invoking the service', () async {
+      var valid = true;
+      bloc.add(submit(canStart: () => valid));
+      valid = false;
+      expect(await result.future, isNull);
+      verifyNever(create);
+    });
+
+    test(
+      'the same data has distinct attempts and a busy one resolves immediately',
+      () async {
+        final first = submit();
+        final sent = result;
+        bloc.add(first);
+        await bloc.stream.firstWhere((s) => s.status == PrStatus.creating);
+        result = Completer<PrCreationResult?>();
+        expect(submit(), isNot(first));
+        bloc.add(submit());
+        expect(await result.future, isNull);
+        expect(sent.isCompleted, isFalse);
+        response.completeError(Exception('cannot push'));
+        final failed = await sent.future;
+        expect(failed?.created, isNull);
+        expect(bloc.state.status, PrStatus.error);
+        expect(failed?.errorMessage, contains('cannot push'));
+        verify(create).called(1);
+      },
+    );
+
+    test(
+      'close releases a pending attempt without starting a refresh',
+      () async {
+        bloc.add(submit());
+        await bloc.stream.firstWhere((s) => s.status == PrStatus.creating);
+        final closed = bloc.close();
+        expect(await result.future, isNull);
+        response.complete(const PullRequestRef(number: 8, url: 'u/8'));
+        await closed;
+        verifyNever(() => service.list(root));
+      },
+    );
+
+    test('closing before the queued event starts also releases it', () async {
+      bloc.add(submit());
+      await bloc.close();
+      expect(await result.future, isNull);
+      verifyNever(create);
+    });
+  });
+
+  test('a missing base never inherits the previous repository', () async {
+    when(() => service.availability(any()))
+        .thenAnswer((_) async => GhAvailability.available);
+    when(() => service.list(any())).thenAnswer((_) async => const []);
+    when(() => service.defaultBase('/other')).thenAnswer((_) async => null);
+    final bloc = PullRequestsBloc(service: service);
+    addTearDown(bloc.close);
+    bloc.add(const LoadPullRequests(root));
+    final first = await bloc.stream.firstWhere(
+      (s) => s.status == PrStatus.ready,
+    );
+    expect(first.defaultBase, 'main');
+    bloc.add(const LoadPullRequests('/other'));
+    final second = await bloc.stream.firstWhere(
+      (s) => s.status == PrStatus.ready,
+    );
+    expect(second.defaultBase, isNull);
+  });
+
   test('a second load is dropped while the first is in flight', () async {
     // Non-vacuous: gate the first load open so it's still busy when the second
     // arrives. Removing the `_dropWhileBusy` guard makes availability() run

@@ -30,6 +30,7 @@ class ExampleRow extends StatefulWidget {
     required this.rowWidth,
     required this.rowHeight,
     this.origin,
+    this.canOpen,
     super.key,
   });
   final String nodeId;
@@ -39,6 +40,7 @@ class ExampleRow extends StatefulWidget {
   final double rowWidth;
   final double rowHeight;
   final CollectionActionOrigin? origin;
+  final bool Function()? canOpen;
 
   @override
   State<ExampleRow> createState() => _ExampleRowState();
@@ -48,7 +50,9 @@ class _ExampleRowState extends State<ExampleRow> {
   bool _isHovered = false;
 
   void _open(BuildContext context) {
-    if (widget.origin?.current() == false) return;
+    if (widget.origin?.current() == false || widget.canOpen?.call() == false) {
+      return;
+    }
     final cfg = widget.example.config;
     final response = cfg.statusCode != null
         ? HttpResponseEntity(

@@ -22,6 +22,7 @@ class SidebarScrollController extends ScrollController {
   new(this._session) : super(keepScrollOffset: false) {
     addListener(() {
       if (hasClients && position.hasContentDimensions && !position.outOfRange) {
+        _restoreRow = false;
         _session._offset = offset / rowExtent;
       }
     });
@@ -29,6 +30,17 @@ class SidebarScrollController extends ScrollController {
 
   final SidebarListSession _session;
   double rowExtent = 1;
+  bool _restoreRow = false;
+  double get rowOffset => _session._offset;
+
+  /// Reposition an item that moved in the next projection. Resolve pixels
+  /// only when its new height and scroll bounds are known. A manual scroll
+  /// in the meantime supersedes this request.
+  void restoreRowOffset(double rows) {
+    if (rows == rowOffset) return;
+    _session._offset = rows;
+    _restoreRow = true;
+  }
 
   @override
   ScrollPosition createScrollPosition(
@@ -64,9 +76,14 @@ class _SidebarPosition extends ScrollPositionWithSingleContext {
     // layout has no previous dimensions for Flutter's resize correction.
     // Ask TreeView to lay out the corrected rows in this same frame.
     final extent = _controller.rowExtent;
-    final restore = !hasContentDimensions || extent != _extent;
+    final rows = _controller._restoreRow ? _controller.rowOffset : null;
+    _controller._restoreRow = false;
+    final restore = rows != null || !hasContentDimensions || extent != _extent;
     final next = restore
-        ? (pixels / _extent * extent).clamp(minScrollExtent, maxScrollExtent)
+        ? ((rows ?? pixels / _extent) * extent).clamp(
+            minScrollExtent,
+            maxScrollExtent,
+          )
         : pixels;
     _extent = extent;
     final moved = next != pixels;

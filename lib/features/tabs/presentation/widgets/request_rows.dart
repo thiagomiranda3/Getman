@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/bulk_kv_editor.dart';
@@ -15,7 +16,17 @@ import 'package:getman/features/tabs/domain/recent_values.dart';
 import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/bulk_mode_toggle.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_layout.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input_scroll.dart';
 import 'package:getman/l10n/l10n.dart';
+
+// Editing a shadowed header or a partial Bulk line can leave the request
+// unchanged. The stack must still protect this editor's local text and Undo.
+class RequestRowsEdited extends Notification {
+  const new(this.tabId);
+
+  final String tabId;
+}
 
 // Weakly scoped to this opening, never the tab id which Reopen can reuse.
 // Saving a copy can replace the request without closing the tab.
@@ -106,6 +117,20 @@ class RequestRows<T extends Object> extends StatefulWidget {
 
 class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
   late final _RowDraft _draft;
+  final _scroll = RequestInputScrollController();
+  bool _edited = false;
+
+  void _recordEdit() {
+    if (_edited) return;
+    _edited = true;
+    RequestRowsEdited(widget.tabId).dispatch(context);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -151,6 +176,7 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
   List<BulkKvRow>? _lastBulk;
 
   Widget _bulkEditor() {
+    _draft.rows.reconcile(widget.items, widget.equals);
     const equality = ListEquality<BulkKvRow>();
     final rows = widget.bulkRows();
     final initial = BulkKvCodec.serializeRows(rows);
@@ -166,6 +192,7 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
       canonicalize: (raw) =>
           BulkKvCodec.serializeRows(BulkKvCodec.parseRows(raw)),
       onChanged: (text) {
+        _recordEdit();
         final before = previous ?? BulkKvCodec.parseRows(initial);
         final after = BulkKvCodec.parseRows(text);
         previous = _lastBulk = after;
@@ -186,34 +213,42 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
         }),
       ),
       Expanded(
-        child: _draft.bulk
-            ? _bulkEditor()
-            : TabVariableContextBuilder(
-                tabId: widget.tabId,
-                builder: (context, variables) => KeyValueListEditor<T>(
-                  draft: _draft.rows,
-                  variableContext: variables,
-                  fieldPrefix: _prefix,
-                  disabledRowsReadOnly: !widget.header,
-                  supportsRecentValues: (key) =>
-                      RecentValues.supports(key, header: widget.header),
-                  recentValues: _recent,
-                  items: widget.items,
-                  decode: widget.decode,
-                  encode: widget.encode,
-                  equals: widget.equals,
-                  rowEnabled: widget.rowEnabled,
-                  disabledKeys: widget.disabledKeys,
-                  onToggleEnabled: (index, key, _, enabled) =>
-                      widget.onToggleEnabled(index, key, enabled: enabled),
-                  onChanged: widget.onChanged,
-                  onDeleteRow: (index, key) => unawaited(_delete(index, key)),
-                  onReorder: widget.onReorder,
-                  onDuplicate: widget.onDuplicate,
+        child: RequestEditorLayout(
+          controls: widget.footer,
+          below: true,
+          reserve: 2 * context.appLayout.controlHeight,
+          child: _draft.bulk
+              ? _bulkEditor()
+              : TabVariableContextBuilder(
+                  tabId: widget.tabId,
+                  builder: (context, variables) => KeyValueListEditor<T>(
+                    scrollController: _scroll,
+                    draft: _draft.rows,
+                    variableContext: variables,
+                    fieldPrefix: _prefix,
+                    disabledRowsReadOnly: !widget.header,
+                    supportsRecentValues: (key) =>
+                        RecentValues.supports(key, header: widget.header),
+                    recentValues: _recent,
+                    items: widget.items,
+                    decode: widget.decode,
+                    encode: widget.encode,
+                    equals: widget.equals,
+                    rowEnabled: widget.rowEnabled,
+                    disabledKeys: widget.disabledKeys,
+                    onToggleEnabled: (index, key, _, enabled) =>
+                        widget.onToggleEnabled(index, key, enabled: enabled),
+                    onChanged: (rows) {
+                      _recordEdit();
+                      widget.onChanged(rows);
+                    },
+                    onDeleteRow: (index, key) => unawaited(_delete(index, key)),
+                    onReorder: widget.onReorder,
+                    onDuplicate: widget.onDuplicate,
+                  ),
                 ),
-              ),
+        ),
       ),
-      ?widget.footer,
     ],
   );
 }

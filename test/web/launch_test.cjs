@@ -336,3 +336,230 @@ for (const semantics of [false, true]) {
     assert.deepEqual(external, []);
   });
 }
+
+// Flutter's web accessibility bridge owns real DOM inputs. Widget tests
+// can preserve FocusNode and the test input client even as Chrome detaches
+// the active input on the first letter. Let Flutter render between keys.
+// Browser focus can move independently of the active Flutter focus node
+// when changing layout moves a parent in the accessibility tree.
+async function openRequest(t, semantics, compact = false) {
+  const external = [];
+  const page = await launch(t, 'pt-BR', async () => false, { desktop: true, external });
+  await checkHandoff(page);
+  if (compact) await page.setViewportSize({ width: 390, height: 745 });
+  if (semantics) {
+    await page.locator('flt-semantics-placeholder').evaluate(el => el.click());
+    await page.locator('flt-semantics-host input[type=url]').waitFor({ state: 'attached' });
+  }
+  const render = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+  async function editing(value, start = value.length) {
+    await render();
+    const active = await page.evaluate(() => {
+      const field = document.activeElement;
+      return field instanceof HTMLInputElement
+        ? [field.value, field.selectionStart, field.selectionEnd] : [field.tagName];
+    });
+    assert.deepEqual(active, [value, start, value.length], 'width ' + page.viewportSize().width);
+  }
+  await render();
+  return { page, render, editing, external };
+}
+
+for (const semantics of [false, true]) {
+  for (const compact of [false, true]) {
+    test('typing a parameter keeps key and value together, compact ' + compact +
+        ', semantics ' + semantics, async t => {
+      const { page, render, editing, external } = await openRequest(t, semantics, compact);
+      // Centers of the first parameter name at the two tested layouts.
+      await page.mouse.click(...(compact ? [170, 294] : [441, 252]));
+      await editing('');
+      await page.keyboard.press('n');
+      await editing('n');
+      await page.keyboard.type('ome');
+      await editing('nome');
+      await page.keyboard.press('Tab');
+      await editing('');
+      await page.keyboard.insertText('São');
+      await editing('São');
+      await page.keyboard.press('Shift+Tab');
+      await editing('nome');
+      await page.mouse.click(...(compact ? [152, 144] : [649, 98]));
+      await render();
+      assert.equal(await page.evaluate(() => document.activeElement.value),
+        'https://httpbin.org/get?nome=S%C3%A3o');
+      assert.deepEqual(external, []);
+    });
+  }
+
+  test('resizing a parameter sends the next key to the same field, semantics ' +
+      semantics, async t => {
+    const { page, render, editing, external } = await openRequest(t, semantics);
+    await page.mouse.click(664, 98);
+    await page.waitForFunction(() => document.activeElement?.value === 'https://httpbin.org/get');
+    await page.mouse.click(441, 252);
+    await editing('');
+    await page.keyboard.insertText('ano');
+    await editing('ano');
+    await page.keyboard.press('Tab');
+    await editing('');
+    await page.keyboard.insertText('São');
+    await editing('São');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await editing('São', 2);
+    for (const width of [880, 760, 700, 590, 390]) {
+      await page.setViewportSize({ width, height: 760 });
+      await editing('São', 2);
+    }
+    await page.keyboard.press('x');
+    await editing('Sãx');
+    await page.keyboard.press('Shift+Tab');
+    await editing('ano');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await editing('ano', 2);
+    for (const width of [680, 760, 920, 1280]) {
+      await page.setViewportSize({ width, height: 760 });
+      await editing('ano', 2);
+    }
+    await page.keyboard.press('a');
+    await editing('ana');
+    await page.mouse.click(649, 98);
+    await render();
+    assert.equal(await page.evaluate(() => document.activeElement.value),
+      'https://httpbin.org/get?ana=S%C3%A3x');
+    assert.deepEqual(external, []);
+  });
+
+  test('URL focus and selection survive width changes, semantics ' + semantics, async t => {
+    const { page, render, editing, external } = await openRequest(t, semantics);
+    await page.mouse.click(664, 98);
+    await page.waitForFunction(() => document.activeElement?.value === 'https://httpbin.org/get');
+    const url = 'https://example.invalid/pure';
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.keyboard.insertText(url);
+    await editing(url);
+    await page.keyboard.press('Shift+ArrowLeft');
+    await editing(url, url.length - 1);
+    // Cross mobile, tablet and desktop, then resize only the wide layout.
+    for (const width of [880, 730, 590, 390, 765, 920, 1280, 920, 1280]) {
+      await page.setViewportSize({ width, height: 760 });
+      await editing(url, url.length - 1);
+    }
+    await page.keyboard.press('x');
+    await editing('https://example.invalid/purx');
+
+    // A later click owns the keyboard across subsequent width changes.
+    await page.mouse.click(441, 252);
+    await editing('');
+    await page.setViewportSize({ width: 920, height: 760 });
+    await editing('');
+    await page.keyboard.press('k');
+    await editing('k');
+
+    if (semantics) {
+      // Move to a second tab. A command palette opened over this address
+      // must keep its own text input, including as the sidebar reappears.
+      await page.setViewportSize({ width: 1280, height: 760 });
+      await editing('k');
+      const add = await page.getByRole('button', { name: /^Nova aba/ }).boundingBox();
+      await page.mouse.click(add.x + add.width / 2, add.y + add.height / 2);
+      await render();
+      await page.mouse.click(650, 98);
+      await page.waitForFunction(() => {
+        const field = document.activeElement;
+        return field instanceof HTMLInputElement && field.type === 'url' && field.value === '';
+      }, null, { timeout: 5000 });
+      await render();
+      const next = 'https://example.invalid/two';
+      await page.keyboard.insertText(next);
+      await editing(next);
+      await page.keyboard.press('Shift+ArrowLeft');
+      await editing(next, next.length - 1);
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+      await page.waitForFunction(() => {
+        const field = document.activeElement;
+        return field instanceof HTMLInputElement && field.type === 'text' && field.value === '';
+      }, null, { timeout: 5000 });
+      await render();
+      const command = '>Dividir tela';
+      await page.keyboard.insertText(command);
+      await editing(command);
+      for (const width of [880, 920, 1280]) {
+        await page.setViewportSize({ width, height: 760 });
+        await editing(command);
+      }
+
+      // Split the two real editors. The selected URL on the right is
+      // still the one typed into, with two splitters or just one.
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() =>
+        document.querySelectorAll('flt-semantics-host input[type=url]').length === 2,
+        null, { timeout: 5000 });
+      for (const width of [920, 1200, 1690, 1280]) {
+        await page.setViewportSize({ width, height: 760 });
+        await editing(next, next.length - 1);
+      }
+      await page.keyboard.press('x');
+      await editing('https://example.invalid/twx');
+    }
+    assert.deepEqual(external, []);
+  });
+}
+
+test('compact keyboard help returns to the URL before a single send', async t => {
+  const external = [];
+  let sends = 0;
+  const page = await launch(t, 'pt-BR', async (file, route) => {
+    if (file !== 'exemplo') return false;
+    sends++;
+    await route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ city: 'São Paulo' }) });
+    return true;
+  }, { desktop: true, external });
+  await checkHandoff(page);
+  await page.setViewportSize({ width: 390, height: 778 });
+  await page.locator('flt-semantics-placeholder').evaluate(el => el.click());
+  const host = page.locator('flt-semantics-host');
+  const url = host.locator('input[type=url]');
+  // Desktop semantics and the compact layout take separate frames to attach
+  // the editable input. Let Flutter finish that handoff before typing.
+  const render = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+  await url.waitFor({ state: 'attached' });
+  await render();
+  const field = await url.boundingBox();
+  await page.mouse.click(field.x + field.width / 2, field.y + field.height / 2);
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const example = new URL('exemplo', base).href;
+  await page.waitForFunction(() => {
+    const field = document.activeElement;
+    return field?.type === 'url' && field.value === 'https://httpbin.org/get';
+  });
+  await render();
+  await page.keyboard.press(mod + '+a');
+  await render();
+  await page.keyboard.insertText(example);
+  await render();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await render();
+  assert.deepEqual(await page.evaluate(() => {
+    const field = document.activeElement;
+    return [field.value, field.selectionStart, field.selectionEnd];
+  }), [example, example.length - 1, example.length]);
+  await page.keyboard.press(mod + '+/');
+  await host.getByText('ATALHOS DE TECLADO', { exact: true }).waitFor({ state: 'attached' });
+  assert.match(await host.innerText(), /Use Nova aba \(\+\)/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(example => {
+    const field = document.activeElement;
+    return field?.value === example && field.selectionStart === example.length - 1 &&
+      field.selectionEnd === example.length;
+  }, example, { timeout: 5000 });
+  assert.equal(sends, 0);
+  await page.keyboard.press(mod + '+Enter');
+  await page.waitForFunction(() =>
+    document.querySelector('flt-semantics-host')?.innerText.includes('São Paulo'),
+    null, { timeout: 5000 });
+  assert.equal(sends, 1);
+  assert.deepEqual(external, []);
+});

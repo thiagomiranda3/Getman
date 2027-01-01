@@ -11,6 +11,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/features/tabs/domain/logic/json_body_validation.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_layout.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -149,46 +150,47 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
     final error = _error;
     final layout = context.appLayout;
     final color = Theme.of(context).colorScheme.error;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(child: widget.child),
-        if (error != null)
-          InkWell(
-            key: const ValueKey('body-json-validation-error'),
-            onTap: () => _goToError(error),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: layout.inputPadding,
-                vertical: layout.inputPaddingVertical,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    color: color,
-                    size: layout.smallIconSize,
-                  ),
-                  SizedBox(width: layout.tabSpacing),
-                  Expanded(
-                    child: Text(
-                      context.l10n.syntax(
-                        error.column,
-                        error.line,
-                        _description(context.l10n, error),
-                      ),
-                      style: TextStyle(
-                        color: color,
-                        fontSize: layout.fontSizeSmall,
-                        fontWeight: context.appTypography.bodyWeight,
+    return RequestEditorLayout(
+      below: true,
+      reserve: layout.controlHeight,
+      minControlsHeight: layout.smallIconSize + layout.tabSpacing,
+      controls: error == null
+          ? null
+          : InkWell(
+              key: const ValueKey('body-json-validation-error'),
+              onTap: () => _goToError(error),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: layout.inputPadding,
+                  vertical: layout.inputPaddingVertical,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      color: color,
+                      size: layout.smallIconSize,
+                    ),
+                    SizedBox(width: layout.tabSpacing),
+                    Expanded(
+                      child: Text(
+                        context.l10n.syntax(
+                          error.column,
+                          error.line,
+                          _description(context.l10n, error),
+                        ),
+                        style: TextStyle(
+                          color: color,
+                          fontSize: layout.fontSizeSmall,
+                          fontWeight: context.appTypography.bodyWeight,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-      ],
+      child: widget.child,
     );
   }
 }

@@ -15,6 +15,7 @@ import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/theme/themes/rpg/rpg_palette.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/response_data_row.dart';
+import 'package:getman/core/ui/widgets/rolling_log_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents rpgComponents({bool reduceEffects = false}) {
@@ -460,16 +461,16 @@ class GrimoireLog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
+    return RollingLogList(
       controller: controller,
-      itemCount: lines.length,
-      itemBuilder: (context, i) => _GrimoireRow(line: lines[i]),
+      lines: lines,
+      itemBuilder: _GrimoireRow.new,
     );
   }
 }
 
 class _GrimoireRow extends StatelessWidget {
-  const new({required this.line});
+  const new(this.line, int _);
   final AppLogLine line;
 
   @override

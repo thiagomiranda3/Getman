@@ -12,7 +12,8 @@
 // or disabledKeys for headers. Flags are seeded on every
 // controller rebuild and tracked internally between rebuilds so they follow
 // rows through deletes. Header flags can change without a text edit and
-// are refreshed by key. The trailing draft keeps its controls disabled.
+// are refreshed by key. The insertion row reserves the same slots without
+// painting or announcing inert controls. A value-first draft can be deleted.
 // Optional onReorder/onDuplicate (B2) add a drag handle + duplicate button.
 // On a parked row only the checkbox and delete stay live.
 //
@@ -53,9 +54,8 @@
 // _hostIndexFor therefore counts map-host rows through the host's own codec
 // (decode(encode(prefix)).length — first-occurrence + canonicalization for
 // free); `auto` infers map hosts from the runtime type of items, so list
-// hosts (params) count each real slot. Both distinguish existing unnamed
-// request rows from fields that belong only to the editor.
-import 'package:flutter/foundation.dart' show setEquals;
+// hosts (params) keep the original every-non-empty-key-counts rule.
+import 'package:flutter/foundation.dart' show kIsWeb, setEquals;
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_editor_row.dart';
@@ -83,7 +83,7 @@ enum KeyValueHostIndexing {
 
   /// List-backed host (params): every non-empty-key row is one host row,
   /// duplicate keys included (duplicates are legal in a query string).
-  /// A stored nameless parked parameter still owns a position.
+  /// Matches the original empty-key-skipping translation exactly.
   list,
 
   /// Insertion-ordered-map-backed host (headers / env vars): encode collapses
@@ -107,8 +107,18 @@ final class KeyValueListDraft {
   List<
     ({int index, TextEditingValue key, TextEditingValue value, bool enabled})
   >
-  _unnamed = const [];
+  _local = const [];
+  Map<String, String>? _projection;
   TextEditingValue? _trailing;
+
+  /// Check the ordered header projection while the row editor is away.
+  /// A replacement invalidates only repeated names, never unnamed input.
+  void reconcile<T extends Object>(T items, bool Function(T, T) equals) {
+    final Object? previous = _projection;
+    if (previous == null || previous is T && equals(previous, items)) return;
+    _projection = null;
+    _local.removeWhere((row) => row.key.text.isNotEmpty);
+  }
 }
 
 /// Generic editable key/value row list backing the params, headers, and
@@ -131,6 +141,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     required this.equals,
     super.key,
     this.shrinkWrap = false,
+    this.scrollController,
     this.draft,
     this.recentValues,
     this.supportsRecentValues,
@@ -163,6 +174,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
 
   /// Size the editor to the visible rows in a bounded dialog.
   final bool shrinkWrap;
+  final ScrollController? scrollController;
   final KeyValueListDraft? draft;
   final bool Function(String key)? supportsRecentValues;
   final List<String> Function(String key)? recentValues;
@@ -205,8 +217,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   final String? fieldPrefix;
 
   /// Seed-time enabled flag per decoded row index. When this and
-  /// [onToggleEnabled] are both non-null every row shows a checkbox. The
-  /// trailing draft cannot be toggled. Flags are re-seeded
+  /// [onToggleEnabled] are both non-null data rows show a checkbox. The
+  /// insertion row reserves its space. Flags are re-seeded
   /// from this callback whenever the controllers are rebuilt from [items];
   /// between rebuilds the editor tracks them itself (toggle flips, delete
   /// removes, new rows default to enabled) so they stay aligned with rows.
@@ -365,7 +377,19 @@ class _KeyValueListEditorState<T extends Object>
       widget.rowEnabled?.call(index) ??
       !(widget.disabledKeys?.contains(key) ?? false);
 
-  // Save only unnamed rows, once while leaving the tree. Deactivation runs
+  // Headers collapse equal names into one slot with the last value. Keep
+  // all occurrences of a repeated name, including the displaced first value.
+  Set<String> _repeatedNames(int last) {
+    final seen = <String>{};
+    final repeated = <String>{};
+    for (var i = 0; i < last; i++) {
+      final key = _keyControllers[i].text;
+      if (key.isNotEmpty && !seen.add(key)) repeated.add(key);
+    }
+    return repeated;
+  }
+
+  // Save only rows not represented by the model. Deactivation runs
   // before a replacement editor mounts at the phone breakpoint. Dispose
   // runs too late. A new input connection cannot reuse the old IME session.
   @override
@@ -375,9 +399,19 @@ class _KeyValueListEditorState<T extends Object>
       final last = _keyControllers.length - 1;
       // Imported data can already contain an empty name. Never duplicate
       // such a row or revive it after the model removes it.
-      draft._unnamed = [
+      final items = _lastEmitted ?? widget.items;
+      var repeated = const <String>{};
+      draft._projection = null;
+      if (items is Map<String, String> &&
+          _useMapHostIndexing &&
+          last > items.length) {
+        repeated = _repeatedNames(last);
+        if (repeated.isNotEmpty) draft._projection = items;
+      }
+      draft._local = [
         for (var i = 0; i < last; i++)
-          if (_localDraft(_keyControllers[i]))
+          if (repeated.contains(_keyControllers[i].text) ||
+              _localDraft(_keyControllers[i]))
             (
               index: i,
               key: _keyControllers[i].value,
@@ -391,7 +425,22 @@ class _KeyValueListEditorState<T extends Object>
     super.deactivate();
   }
 
-  void _initControllers(List<(String, String)> rows) {
+  void _initControllers(List<(String, String)> canonical) {
+    final draft = widget.secretKeys == null ? widget.draft : null;
+    // An edit or reorder in Bulk wins. If only the mask changed, keep
+    // the local text and use the current enabled flag for each name.
+    draft?.reconcile(widget.items, widget.equals);
+    var rows = canonical;
+    if (draft != null && draft._projection != null) {
+      final repeated = {
+        for (final row in draft._local)
+          if (row.key.text.isNotEmpty) row.key.text,
+      };
+      rows = [
+        for (final row in canonical)
+          if (!repeated.contains(row.$1)) row,
+      ];
+    }
     _keyControllers = [];
     _valControllers = [];
     _rowEnabledFlags = [];
@@ -405,20 +454,26 @@ class _KeyValueListEditorState<T extends Object>
       next++;
     }
 
-    final draft = widget.secretKeys == null ? widget.draft : null;
     if (draft != null) {
-      for (final row in draft._unnamed) {
+      for (final row in draft._local) {
+        final key = row.key.text;
         while (next < rows.length && _keyControllers.length < row.index) {
           appendRow();
         }
-        _keyControllers.add(TextEditingController.fromValue(row.key));
+        _keyControllers.add(
+          TextEditingController.fromValue(
+            row.key.copyWith(composing: TextRange.empty),
+          ),
+        );
         _valControllers.add(
           _newValueController('')
             ..value = row.value.copyWith(composing: TextRange.empty),
         );
-        _rowEnabledFlags.add(row.enabled);
+        _rowEnabledFlags.add(key.isEmpty ? row.enabled : _enabled(next, key));
       }
-      draft._unnamed = const [];
+      draft
+        .._projection = null
+        .._local = const [];
     }
     while (next < rows.length) {
       appendRow();
@@ -619,12 +674,7 @@ class _KeyValueListEditorState<T extends Object>
     final trailing = index == _keyControllers.length - 1;
     final after = trailing ? null : _keyControllers[index + 1];
     final host = widget.onDeleteRow;
-    final canonical =
-        host != null &&
-        !_localDraft(row) &&
-        (key.isEmpty ||
-            !_useMapHostIndexing ||
-            !_keyControllers.any((c) => c != row && c.text == key));
+    final canonical = host != null && !_localDraft(row) && !_ambiguous(row);
     final hostIndex = canonical ? _hostIndexFor(index) : -1;
     setState(() {
       _unnamedInHost.remove(row);
@@ -737,8 +787,8 @@ class _KeyValueListEditorState<T extends Object>
   /// interior key doesn't eat the row mid-edit) — after a clear, raw editor
   /// indices sit one past the host's for everything below it, and
   /// index-based host ops (reorder / duplicate / params' toggle) would hit
-  /// the wrong row. Keep unnamed slots decoded from the request until
-  /// a text edit omits them. Map hosts additionally collapse duplicate /
+  /// the WRONG row. List hosts skip unnamed drafts but count imported
+  /// unnamed slots. Map hosts additionally collapse duplicate /
   /// canonically-equal keys, counted via [_canonicalPrefixCount] — see
   /// [KeyValueHostIndexing].
   int _hostIndexFor(int editorIndex) {
@@ -751,9 +801,12 @@ class _KeyValueListEditorState<T extends Object>
   }
 
   /// Whether the editor row at [editorIndex] has a canonical counterpart the
-  /// host can operate on. List hosts count all rows except local drafts.
-  /// A map row must grow the canonical prefix count. A collapsed duplicate
-  /// or an unnamed draft has no slot. Acting on it could target a neighbor.
+  /// host can operate on. Lists skip only local drafts. For maps the row
+  /// must grow the canonical prefix count, i.e. be stored AND the
+  /// first occurrence of its canonical key; a collapsed duplicate (or, for
+  /// env, whitespace-only key) row exists only in this editor, exactly like
+  /// a local draft, so reorder/duplicate sourced from it must not reach the
+  /// host (the index would point at some OTHER row's entry).
   bool _rowCountsInHost(int editorIndex) {
     if (_useMapHostIndexing) {
       return _canonicalPrefixCount(editorIndex + 1) >
@@ -762,12 +815,19 @@ class _KeyValueListEditorState<T extends Object>
     return !_localDraft(_keyControllers[editorIndex]);
   }
 
+  // A header's first occurrence supplies its position, the last its value.
+  // Neither occurrence alone is a safe target for a map operation. Recheck
+  // on activation to cover a sibling renamed before the next frame.
+  bool _ambiguous(TextEditingController row) =>
+      _useMapHostIndexing &&
+      row.text.isNotEmpty &&
+      _keyControllers.any((c) => c != row && c.text == row.text);
+
   void _toggleEnabled(TextEditingController row) {
     final index = _keyControllers.indexOf(row);
     if (index < 0 || index == _keyControllers.length - 1) return;
-    // An unnamed draft must stay editable. A nameless parked parameter
-    // cannot be enabled until it has a name.
-    if (row.text.isEmpty) return;
+    // Never park a local draft: read-only hosts would lock it out of editing.
+    if (row.text.isEmpty || _ambiguous(row)) return;
     final next = !_rowEnabledFlags[index];
     setState(() => _rowEnabledFlags[index] = next);
     // A restore can cancel this toggle before the next frame. Map-backed
@@ -793,6 +853,9 @@ class _KeyValueListEditorState<T extends Object>
     if (host == null || _variableConflict) return;
     final blankIndex = _keyControllers.length - 1;
     if (oldIndex < 0 || oldIndex >= blankIndex) return;
+    if (!_rowEnabledFlags[oldIndex] || _ambiguous(_keyControllers[oldIndex])) {
+      return;
+    }
     var target = newIndex;
     if (target >= blankIndex) target = blankIndex - 1;
     if (target < 0) target = 0;
@@ -874,96 +937,120 @@ class _KeyValueListEditorState<T extends Object>
     final onDuplicate = widget.onDuplicate;
     final secretNames = widget.secretKeys == null ? null : _lockedNames;
     final conflicts = _conflictingNames;
+    final count = _keyControllers.length - 1;
+    final projection = _lastEmitted ?? widget.items;
+    final repeated =
+        _useMapHostIndexing && projection is Map && count > projection.length
+        ? _repeatedNames(count)
+        : const <String>{};
 
+    Widget row(BuildContext context, int index) {
+      final keyController = _keyControllers[index];
+      final keyText = keyController.text.trim();
+      final isTrailingBlankRow = index == count;
+      final named = keyController.text.isNotEmpty;
+      final repeatedName = repeated.contains(keyController.text);
+      final canAct = !isTrailingBlankRow && named && !repeatedName;
+
+      final showToggles =
+          (widget.rowEnabled != null || widget.disabledKeys != null) &&
+          widget.onToggleEnabled != null;
+
+      return KeyValueEditorRow(
+        key: GlobalObjectKey(keyController),
+        insertion: isTrailingBlankRow,
+        recentValues: widget.recentValues,
+        supportsRecentValues: widget.supportsRecentValues,
+        rowIndex: index,
+        keyError:
+            _variableConflict &&
+                conflicts.contains(keyText) &&
+                (keyText.isNotEmpty || _requiresName(index))
+            ? context.l10n.variableNameConflict
+            : null,
+        showToggleColumn: showToggles,
+        isRowEnabled: _rowEnabledFlags[index],
+        onToggleEnabled: showToggles && canAct
+            ? () => _toggleEnabled(keyController)
+            : null,
+        readOnlyWhenDisabled: widget.disabledRowsReadOnly,
+        fieldPrefix: widget.fieldPrefix,
+        keyController: _keyControllers[index],
+        valController: _valControllers[index],
+
+        showSecretToggle: secretNames != null,
+        isSecret:
+            _locked.contains(keyController) ||
+            (secretNames?.contains(keyText) ?? false),
+        onToggleSecret:
+            secretNames == null ||
+                keyText.isEmpty ||
+                conflicts.contains(keyText)
+            ? null
+            : () => _toggleSecret(keyController),
+        variableContext: widget.variableContext,
+        // Gate on the TRACKED flags (not widget.rowEnabled, whose indices
+        // are decoded-space and drift from editor rows after an interior
+        // key is cleared — flags follow rows through every local edit).
+        showDragHandle: widget.onReorder != null,
+        showDuplicate: onDuplicate != null,
+        dragEnabled:
+            !_variableConflict &&
+            !isTrailingBlankRow &&
+            !repeatedName &&
+            _rowEnabledFlags[index],
+        onDuplicate:
+            _variableConflict ||
+                onDuplicate == null ||
+                !canAct ||
+                !_rowEnabledFlags[index]
+            ? null
+            : () {
+                // A row without a canonical counterpart (keyless, or a map
+                // host's collapsed duplicate — see _rowCountsInHost) has
+                // nothing to duplicate; translate the rest into decoded
+                // space (_hostIndexFor).
+                final current = _keyControllers.indexOf(keyController);
+                if (_variableConflict ||
+                    current < 0 ||
+                    !_rowEnabledFlags[current] ||
+                    _ambiguous(keyController) ||
+                    !_rowCountsInHost(current)) {
+                  return;
+                }
+                onDuplicate(_hostIndexFor(current));
+              },
+        onKeyChanged: (val) {
+          if (identical(_keyControllers.last, keyController) &&
+              (widget.requireVariableNames ? val.trim() : val).isNotEmpty) {
+            setState(_addEmptyRow);
+          } else if (named != val.isNotEmpty) {
+            // The host need not publish a change for an unnamed draft.
+            setState(() {});
+          }
+          _emit();
+        },
+        onValChanged: (_) => _emit(),
+        onDelete: () => _delete(keyController),
+      );
+    }
+
+    // Native readers expose Flutter's custom Move actions, so the empty
+    // row lives outside the reorderable items. On the web, moving an
+    // active input between slivers detaches its DOM node and interrupts
+    // typing with accessibility enabled. Keep its browser parent stable.
+    // _handleReorder rejects any move from or beyond the draft.
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
+      scrollController: widget.scrollController,
       buildDefaultDragHandles: false,
       // onReorder is deprecated in this Flutter version (superseded by
       // onReorderItem, which reports newIndex already adjusted for the
       // removed slot) — see _handleReorder's doc comment.
       onReorderItem: _handleReorder,
-      itemCount: _keyControllers.length,
-      itemBuilder: (context, index) {
-        final keyController = _keyControllers[index];
-        final keyText = keyController.text.trim();
-        final isTrailingBlankRow = index == _keyControllers.length - 1;
-
-        final showToggles =
-            (widget.rowEnabled != null || widget.disabledKeys != null) &&
-            widget.onToggleEnabled != null;
-
-        return KeyValueEditorRow(
-          key: ValueKey(_keyControllers[index]),
-          recentValues: widget.recentValues,
-          supportsRecentValues: widget.supportsRecentValues,
-          rowIndex: index,
-          keyError:
-              _variableConflict &&
-                  conflicts.contains(keyText) &&
-                  (keyText.isNotEmpty || _requiresName(index))
-              ? context.l10n.variableNameConflict
-              : null,
-          showToggleColumn: showToggles,
-          isRowEnabled: _rowEnabledFlags[index],
-          onToggleEnabled: showToggles && !isTrailingBlankRow
-              ? () => _toggleEnabled(keyController)
-              : null,
-          readOnlyWhenDisabled: widget.disabledRowsReadOnly,
-          fieldPrefix: widget.fieldPrefix,
-          keyController: _keyControllers[index],
-          valController: _valControllers[index],
-
-          showSecretToggle: secretNames != null,
-          isSecret:
-              _locked.contains(keyController) ||
-              (secretNames?.contains(keyText) ?? false),
-          onToggleSecret:
-              secretNames == null ||
-                  keyText.isEmpty ||
-                  conflicts.contains(keyText)
-              ? null
-              : () => _toggleSecret(keyController),
-          variableContext: widget.variableContext,
-          // Gate on the TRACKED flags (not widget.rowEnabled, whose indices
-          // are decoded-space and drift from editor rows after an interior
-          // key is cleared — flags follow rows through every local edit).
-          showDragHandle: widget.onReorder != null,
-          showDuplicate: onDuplicate != null,
-          dragEnabled:
-              !_variableConflict &&
-              !isTrailingBlankRow &&
-              _rowEnabledFlags[index],
-          onDuplicate:
-              _variableConflict ||
-                  onDuplicate == null ||
-                  isTrailingBlankRow ||
-                  !_rowEnabledFlags[index]
-              ? null
-              : () {
-                  // A row without a canonical counterpart (keyless, or a map
-                  // host's collapsed duplicate — see _rowCountsInHost) has
-                  // nothing to duplicate; translate the rest into decoded
-                  // space (_hostIndexFor).
-                  final current = _keyControllers.indexOf(keyController);
-                  if (_variableConflict ||
-                      current < 0 ||
-                      !_rowEnabledFlags[current] ||
-                      !_rowCountsInHost(current)) {
-                    return;
-                  }
-                  onDuplicate(_hostIndexFor(current));
-                },
-          onKeyChanged: (val) {
-            if (identical(_keyControllers.last, keyController) &&
-                (widget.requireVariableNames ? val.trim() : val).isNotEmpty) {
-              setState(_addEmptyRow);
-            }
-            _emit();
-          },
-          onValChanged: (_) => _emit(),
-          onDelete: () => _delete(keyController),
-        );
-      },
+      itemCount: kIsWeb ? count + 1 : count,
+      itemBuilder: row,
+      footer: kIsWeb ? null : row(context, count),
     );
   }
 }

@@ -21,11 +21,13 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
+import 'package:getman/core/ui/widgets/app_focus_outline.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_path_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_filter.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_reading_position.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// A collapsible, virtualized tree view of decoded JSON. Each node offers
@@ -39,6 +41,7 @@ class JsonTreeView extends StatefulWidget {
     this.onExtract,
     this.source,
     this.filterFocusNode,
+    this.reading,
     this.pending = false,
     @visibleForTesting this.maxDepth = kTreeMaxDepth,
     super.key,
@@ -59,6 +62,10 @@ class JsonTreeView extends StatefulWidget {
   /// the body mode is TREE. Owned (created/disposed) by the caller.
   final FocusNode? filterFocusNode;
 
+  /// The parent supplies this only for the lifetime of one result. A mounted
+  /// tree reconciles new data itself, without consulting a saved position.
+  final ResponseTreePosition? reading;
+
   /// Recursion ceiling threaded into every walk (flatten / filter /
   /// expand-all planning). Production always uses [kTreeMaxDepth]; tests
   /// override it so the "[nested too deep]" marker is reachable on a
@@ -72,15 +79,27 @@ class JsonTreeView extends StatefulWidget {
 /// A single visible row in the JSON tree.
 class JsonTreeNode {
   new({
-    required this.path,
-    required this.label,
+    required String this._path,
+    required String label,
     required this.value,
     required this.depth,
     this.isDepthTruncation = false,
-  });
+  }) : _part = label,
+       _parent = null;
 
-  final String path;
-  final String label;
+  new _child(this._parent, this._part, this.value, this.depth)
+    : isDepthTruncation = false;
+
+  // A wide array can have tens of thousands of leaves. Only a laid-out
+  // leaf needs its own index label or a copy of the entire parent path.
+  final String? _parent;
+  final Object _part;
+  (String, Object) get _identity => (_parent ?? path, _part);
+  String? _path;
+  String get path => _path ??= _part is int
+      ? JsonPathBuilder.appendIndex(_parent!, _part)
+      : JsonPathBuilder.appendKey(_parent!, _part as String);
+  String get label => _part is int ? '[$_part]' : _part as String;
   final Object? value;
   final int depth;
 
@@ -166,77 +185,73 @@ List<JsonTreeNode> flattenVisibleJsonTree({
 }) {
   final out = <JsonTreeNode>[];
 
-  void flatten(
+  void children(
     Object? value,
-    String path,
-    String label,
+    String parent,
     int depth, {
     required bool underMatch,
   }) {
-    final kept =
-        filter == null ||
-        underMatch ||
-        filter.matchedPaths.contains(path) ||
-        filter.ancestorPaths.contains(path);
-    if (!kept) return;
-    out.add(JsonTreeNode(path: path, label: label, value: value, depth: depth));
-    if (!expanded.contains(path)) return;
-    final hasChildren = value is Map
-        ? value.isNotEmpty
-        : value is List && value.isNotEmpty;
-    if (hasChildren && depth + 1 >= maxDepth) {
-      // Depth guard (kTreeMaxDepth): don't recurse — stand in for the whole
-      // subtree with one marker leaf.
-      out.add(
-        _depthTruncationNode(localizations ?? english, path, value, depth + 1),
-      );
-      return;
+    final lens = underMatch ? null : filter;
+    void add(Object key, Object? child) {
+      final node = JsonTreeNode._child(parent, key, child, depth);
+      final matched = lens?.matchedPaths.contains(node.path) ?? false;
+      if (lens != null && !matched && !lens.ancestorPaths.contains(node.path)) {
+        return;
+      }
+      out.add(node);
+      if (!node.isContainer || !expanded.contains(node.path)) return;
+      if (depth + 1 >= maxDepth) {
+        if (child is Map ? child.isNotEmpty : (child! as List).isNotEmpty) {
+          out.add(
+            _depthTruncationNode(
+              localizations ?? english,
+              node.path,
+              child,
+              depth + 1,
+            ),
+          );
+        }
+        return;
+      }
+      children(child, node.path, depth + 1, underMatch: underMatch || matched);
     }
-    final childUnderMatch =
-        underMatch || (filter?.matchedPaths.contains(path) ?? false);
+
+    // A scan already counted the matches. For wide siblings, select only
+    // possible children from its bounded paths. The exact path check in add
+    // is still authoritative, including keys containing dots or brackets.
+    final count = value is Map ? value.length : (value! as List).length;
+    final paths =
+        lens != null &&
+            count > lens.matchedPaths.length + lens.ancestorPaths.length
+        ? lens.matchedPaths.followedBy(lens.ancestorPaths)
+        : null;
     if (value is Map) {
-      for (final e in value.entries) {
-        flatten(
-          e.value,
-          JsonPathBuilder.appendKey(path, e.key.toString()),
-          e.key.toString(),
-          depth + 1,
-          underMatch: childUnderMatch,
-        );
+      if (paths == null) {
+        for (final e in value.entries) {
+          add(e.key.toString(), e.value);
+        }
+      } else {
+        final names = _candidateKeys(parent, paths);
+        for (final key in value.keys) {
+          final name = key.toString();
+          if (names.contains(name)) add(name, value[key]);
+        }
       }
     } else if (value is List) {
-      for (var i = 0; i < value.length; i++) {
-        flatten(
-          value[i],
-          JsonPathBuilder.appendIndex(path, i),
-          '[$i]',
-          depth + 1,
-          underMatch: childUnderMatch,
-        );
+      if (paths == null) {
+        for (var i = 0; i < value.length; i++) {
+          add(i, value[i]);
+        }
+      } else {
+        for (final index in _candidateIndices(parent, paths)) {
+          if (index >= 0 && index < count) add(index, value[index]);
+        }
       }
     }
   }
 
-  if (data is Map) {
-    for (final e in data.entries) {
-      flatten(
-        e.value,
-        JsonPathBuilder.appendKey(JsonPathBuilder.root, e.key.toString()),
-        e.key.toString(),
-        0,
-        underMatch: false,
-      );
-    }
-  } else if (data is List) {
-    for (var i = 0; i < data.length; i++) {
-      flatten(
-        data[i],
-        JsonPathBuilder.appendIndex(JsonPathBuilder.root, i),
-        '[$i]',
-        0,
-        underMatch: false,
-      );
-    }
+  if (data is Map || data is List) {
+    children(data, JsonPathBuilder.root, 0, underMatch: false);
   } else if (filter == null ||
       filter.matchedPaths.contains(JsonPathBuilder.root)) {
     out.add(
@@ -251,14 +266,42 @@ List<JsonTreeNode> flattenVisibleJsonTree({
   return out;
 }
 
-/// Keying the list to its document creates a fresh position. Seed that
-/// position before layout so inserted rows never cause a one-frame jump,
+Set<String> _candidateKeys(String parent, Iterable<String> paths) {
+  final dot = '$parent.';
+  final quoted = '$parent[';
+  return {
+    for (final path in paths)
+      if (path.startsWith(dot))
+        path.substring(dot.length)
+      else if (path.startsWith(quoted) && path.length >= parent.length + 4)
+        path.substring(parent.length + 2, path.length - 2),
+  };
+}
+
+List<int> _candidateIndices(String parent, Iterable<String> paths) {
+  final prefix = '$parent[';
+  final indices = <int>{};
+  for (final path in paths) {
+    if (!path.startsWith(prefix) || !path.endsWith(']')) continue;
+    final index = int.tryParse(path.substring(prefix.length, path.length - 1));
+    if (index != null) indices.add(index);
+  }
+  return indices.toList()..sort();
+}
+
+typedef _Anchor = ({Object part, double displacement});
+
+/// Keying the list to its document and query creates a fresh position.
+/// Seed it before layout so inserted rows never cause a one-frame jump,
 /// even in an offstage tab. A removed top row can fall back to its neighbor.
 class _TreeScrollController extends ScrollController {
   new() : super(keepScrollOffset: false);
 
-  final _visible = <String, double>{};
+  final _visible = <String, _Anchor>{};
+  final _beforeFilter = <String, _Anchor>{};
   double _start = 0;
+  double _unfilteredTop = 0;
+  double get currentTop => hasClients ? math.max(0, offset) : _start;
   double _extent = 0;
   double _padding = 0;
 
@@ -270,14 +313,50 @@ class _TreeScrollController extends ScrollController {
     _visible.clear();
   }
 
+  // Keep only the visible paths and their offsets, never the old document.
+  // A new query starts at zero. Clearing it returns to the manual tree.
+  void changeFilter(
+    List<JsonTreeNode>? rows, {
+    required bool entering,
+    required bool leaving,
+  }) {
+    if (entering) {
+      _unfilteredTop = currentTop;
+      remember(rows);
+      _beforeFilter.addAll(_visible);
+    }
+    resetAnchor();
+    if (leaving) {
+      // An evicted tree knows the unfiltered offset for this exact document.
+      // A mounted tree can use the more precise path anchors as usual.
+      if (_beforeFilter.isEmpty) _start = _unfilteredTop;
+      _unfilteredTop = 0;
+      _visible.addAll(_beforeFilter);
+      _beforeFilter.clear();
+    }
+  }
+
+  void reconcile(Object? data, {required bool waiting}) {
+    _unfilteredTop = 0;
+    bool removed(String path, _Anchor _) => !JsonPath.lookup(data, path).found;
+    _beforeFilter.removeWhere(removed);
+    // An inline refresh consumes visible anchors in prepare. A pending
+    // search might be replaced again before its rows are ever built.
+    if (waiting) _visible.removeWhere(removed);
+  }
+
   void remember(List<JsonTreeNode>? rows) {
     if (rows == null || !hasClients || _extent == 0) return;
     resetAnchor();
-    if (offset <= _padding || !position.hasViewportDimension) return;
-    final start = ((offset - _padding) / _extent).floor();
+    if (offset <= 0 || !position.hasViewportDimension) return;
+    final start = math.max(0, ((offset - _padding) / _extent).floor());
     final end = start + (position.viewportDimension / _extent).ceil();
     for (var i = start; i < end && i < rows.length; i++) {
-      _visible[rows[i].path] = offset - i * _extent;
+      final row = rows[i];
+      _visible[row.path] = (
+        part: row._part,
+        displacement: offset - i * _extent,
+      );
     }
   }
 
@@ -285,10 +364,15 @@ class _TreeScrollController extends ScrollController {
     _extent = extent;
     _padding = padding;
     if (_visible.isEmpty) return;
+    // Avoid materializing every preceding JSONPath just to find a few
+    // visible siblings when reading near the end of a large array.
+    final parts = {for (final anchor in _visible.values) anchor.part};
     for (var i = 0; i < rows.length; i++) {
-      final displacement = _visible[rows[i].path];
-      if (displacement == null) continue;
-      _start = math.max(0, i * extent + displacement);
+      final row = rows[i];
+      if (!parts.contains(row._part)) continue;
+      final anchor = _visible[row.path];
+      if (anchor == null) continue;
+      _start = math.max(0, i * extent + anchor.displacement);
       break;
     }
     _visible.clear();
@@ -299,17 +383,27 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   final _scroll = _TreeScrollController();
   Set<String> _expanded = {};
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _flat = null;
-  }
-
-  // Cached flattened rows; invalidated only when data, expansion, or the
-  // filter changes — not on theme/hover-driven rebuilds.
+  // Invalidate on changes to data, expansion, filter or the localized
+  // depth marker. Theme and hover rebuilds can reuse the same rows.
+  AppLocalizations? _strings;
   List<JsonTreeNode>? _flat;
 
+  // Only the focused row needs to move to a new index. A held pointer on
+  // another row must not activate whatever moved under it. Keep the path
+  // parts without retaining either the old document or an index of it.
+  (String, Object)? _focusedRow;
+
+  void _trackFocus(JsonTreeNode node, bool focused) {
+    if (focused) {
+      _focusedRow = node._identity;
+    } else if (_focusedRow == node._identity) {
+      _focusedRow = null;
+    }
+  }
+
   int _generation = 0;
+  bool _filterRequested = false;
+  bool _filterInFlight = false;
   // Large filters run in workers. Their ancestorPaths are unioned into
   // the effective expansion (a transient lens; the user's own expansion set
   // is restored untouched when the filter clears).
@@ -333,11 +427,80 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   JsonTreeFilterResult? _filter;
   final Set<String> _filterCollapsedOverrides = {};
 
+  bool get _loading =>
+      widget.pending || (_lastFilterText.isNotEmpty && _filter == null);
+
+  late JsonTreeInk _ink;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ink = context.appPalette.jsonTreeInk(
+      Theme.of(context),
+      highContrast: MediaQuery.highContrastOf(context),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    final reading = widget.reading;
+    final expanded = reading?.expanded;
+    if (expanded == null) {
+      _seedExpansion();
+    } else {
+      _expanded = expanded.toSet();
+    }
+    if (reading != null) {
+      _scroll
+        .._start = reading.top
+        .._unfilteredTop = reading.unfilteredTop;
+      if (reading.filter case final input?) {
+        _filterQuery.value = input;
+        _lastFilterText = input.text.trim().toLowerCase();
+        _filterCollapsedOverrides.addAll(reading.collapsed);
+        _filter = _requestFilter(_lastFilterText);
+      }
+    }
     _filterQuery.addListener(_onFilterChanged);
-    _seedExpansion();
+  }
+
+  // Never walk an unbounded set at memory pressure or retain a document
+  // through substrings. Partial sets could collapse unvisited branches.
+  static Set<String>? _boundedPaths(Set<String> paths) {
+    if (paths.length > 128) return null;
+    var remaining = 4096;
+    final result = <String>{};
+    for (final path in paths) {
+      remaining -= path.length;
+      if (remaining < 0) return null;
+      result.add(String.fromCharCodes(path.codeUnits));
+    }
+    return result;
+  }
+
+  @override
+  void deactivate() {
+    final reading = widget.reading;
+    if (reading != null && !widget.pending) {
+      final input = _filterQuery.value;
+      final keep = input.text.length <= 4096;
+      final filtered = _lastFilterText.isNotEmpty;
+      reading
+        ..expanded = _boundedPaths(_expanded)
+        ..filter = keep && input.text.isNotEmpty
+            ? input.copyWith(
+                text: String.fromCharCodes(input.text.codeUnits),
+                composing: TextRange.empty,
+              )
+            : null
+        ..collapsed = keep && filtered
+            ? _boundedPaths(_filterCollapsedOverrides) ?? const {}
+            : const {}
+        ..top = filtered && !keep ? _scroll._unfilteredTop : _scroll.currentTop
+        ..unfilteredTop = keep && filtered ? _scroll._unfilteredTop : 0;
+    }
+    super.deactivate();
   }
 
   @override
@@ -358,6 +521,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
       _filter = null;
       if (widget.pending) {
         _generation++;
+        _filterRequested = false;
         return;
       }
       if (oldWidget.maxDepth != widget.maxDepth) {
@@ -368,6 +532,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         _seedExpansion(oldWidget.data);
       }
       _filter = _requestFilter(_lastFilterText);
+      _scroll.reconcile(widget.data, waiting: _loading);
       if (_filter != null) {
         _filterCollapsedOverrides.retainAll(_filter!.ancestorPaths);
       }
@@ -375,18 +540,34 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   }
 
   JsonTreeFilterResult? _requestFilter(String query) {
-    final generation = ++_generation;
+    _generation++;
+    _filterRequested = false;
     if (query.isEmpty || widget.pending) return null;
     final source = widget.source;
     if (source != null && source.length > kTreeInlineDecodeLimit) {
-      unawaited(_loadMatches(source, query, generation));
-      return _filter;
+      _filterRequested = true;
+      if (!_filterInFlight) unawaited(_drainFilters());
+      return null;
     }
     return filterJsonTree(
       data: widget.data,
       query: query,
       maxDepth: widget.maxDepth,
     );
+  }
+
+  // At most one scan per viewer. Read the newest request when the current
+  // worker finishes, skipping intermediate keystrokes and retired responses.
+  Future<void> _drainFilters() async {
+    _filterInFlight = true;
+    try {
+      while (mounted && _filterRequested) {
+        _filterRequested = false;
+        await _loadMatches(widget.source!, _lastFilterText, _generation);
+      }
+    } finally {
+      _filterInFlight = false;
+    }
   }
 
   Future<void> _loadMatches(String source, String query, int generation) async {
@@ -398,6 +579,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         source,
         jsonEncode([query, depth, kTreeFilterMaxRevealedNodes]),
       );
+      if (!mounted || generation != _generation) return;
       if (raw != null) {
         final row = jsonDecode(raw) as List;
         result = JsonTreeFilterResult(
@@ -430,8 +612,12 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   void _onFilterChanged() {
     final query = _filterQuery.text.trim().toLowerCase();
     if (query == _lastFilterText) return;
+    _scroll.changeFilter(
+      _flat,
+      entering: _lastFilterText.isEmpty,
+      leaving: query.isEmpty,
+    );
     _lastFilterText = query;
-    _scroll.resetAnchor();
     setState(() {
       final next = _requestFilter(query);
       // The override layer is scoped to "the currently active filter" — ANY
@@ -463,7 +649,9 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   void _collapseAll() {
     setState(() {
       _expanded.clear();
-      _filterCollapsedOverrides.clear();
+      _filterCollapsedOverrides
+        ..clear()
+        ..addAll(_filter?.ancestorPaths ?? const {});
       _flat = null;
     });
   }
@@ -474,8 +662,11 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   void _seedExpansion([Object? previous]) {
     final root = widget.data;
     final next = <String>{};
-    void seed(Object? value, Object? old, String path) {
+    void seed(Object? value, Object? old, Object part) {
       if (value is! Map && value is! List) return;
+      final path = part is int
+          ? JsonPathBuilder.appendIndex(JsonPathBuilder.root, part)
+          : JsonPathBuilder.appendKey(JsonPathBuilder.root, part as String);
       if (old is! Map && old is! List || _expanded.contains(path)) {
         next.add(path);
       }
@@ -486,7 +677,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         seed(
           e.value,
           previous is Map ? previous[e.key] : null,
-          JsonPathBuilder.appendKey(JsonPathBuilder.root, e.key.toString()),
+          e.key.toString(),
         );
       }
     } else if (root is List) {
@@ -494,7 +685,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
         seed(
           root[i],
           previous is List && i < previous.length ? previous[i] : null,
-          JsonPathBuilder.appendIndex(JsonPathBuilder.root, i),
+          i,
         );
       }
     }
@@ -545,11 +736,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
   Widget build(BuildContext context) {
     final palette = context.appPalette;
     final layout = context.appLayout;
-    final theme = Theme.of(context);
     final filter = _filter;
-    final loading =
-        widget.pending || (_lastFilterText.isNotEmpty && filter == null);
-
     return ColoredBox(
       color: palette.codeBackground,
       child: Column(
@@ -564,12 +751,12 @@ class _JsonTreeViewState extends State<JsonTreeView> {
                 key: const ValueKey('tree_filter_truncated'),
                 style: TextStyle(
                   fontSize: layout.fontSizeSmall,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                  color: _ink.control,
                 ),
               ),
             ),
           Expanded(
-            child: loading
+            child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : LayoutBuilder(builder: _buildRows),
           ),
@@ -580,13 +767,19 @@ class _JsonTreeViewState extends State<JsonTreeView> {
 
   Widget _buildRows(BuildContext context, BoxConstraints constraints) {
     final layout = context.appLayout;
+    final strings = context.l10n;
+    if (!identical(_strings, strings)) {
+      _strings = strings;
+      _flat = null;
+    }
     final filter = _filter;
     final effectiveExpanded = filter == null
         ? _expanded
         : ({..._expanded, ...filter.ancestorPaths}
             ..removeAll(_filterCollapsedOverrides));
+    final focus = _flat == null ? _focusedRow : null;
     final nodes = _flat ??= flattenVisibleJsonTree(
-      localizations: context.l10n,
+      localizations: strings,
       data: widget.data,
       expanded: effectiveExpanded,
       filter: filter,
@@ -598,12 +791,24 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     );
     _scroll.prepare(nodes, extent, layout.tabSpacing);
     return ListView.builder(
-      key: ObjectKey(widget.data),
+      key: ValueKey(_generation),
       controller: _scroll,
       itemExtent: extent,
       padding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
       itemCount: nodes.length,
+      findChildIndexCallback: focus == null
+          ? null
+          : (key) {
+              if (key != ValueKey(focus)) return null;
+              final i = nodes.indexWhere(
+                (node) => node._part == focus.$2 && node._identity == focus,
+              );
+              return i < 0 ? null : i;
+            },
       itemBuilder: (context, i) => _TreeRow(
+        key: ValueKey(nodes[i]._identity),
+        onFocusChange: (focused) => _trackFocus(nodes[i], focused),
+        ink: _ink,
         node: nodes[i],
         width: constraints.maxWidth,
         expanded: effectiveExpanded.contains(nodes[i].path),
@@ -627,6 +832,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
     final width = math.max<double>(0, bounds.maxWidth - 2 * gap);
     final action = math.max(layout.treeRowExtent, context.touchTargetMin);
     final stacked = width < 5 * action;
+    final style = AppFocusOutline.iconStyle(context, color: _ink.key);
     return Padding(
       padding: EdgeInsets.fromLTRB(gap, layout.tabSpacing, gap, 0),
       child: Wrap(
@@ -670,20 +876,26 @@ class _JsonTreeViewState extends State<JsonTreeView> {
             dimension: action,
             child: IconButton(
               key: const ValueKey('tree_expand_all'),
+              style: style,
+              color: _ink.control,
+              disabledColor: _ink.disabled,
               tooltip: context.l10n.expandAll,
               visualDensity: VisualDensity.compact,
               icon: Icon(Icons.unfold_more, size: layout.iconSize),
-              onPressed: widget.pending ? null : _expandAll,
+              onPressed: _loading ? null : _expandAll,
             ),
           ),
           SizedBox.square(
             dimension: action,
             child: IconButton(
               key: const ValueKey('tree_collapse_all'),
+              style: style,
+              color: _ink.control,
+              disabledColor: _ink.disabled,
               tooltip: context.l10n.collapseAll,
               visualDensity: VisualDensity.compact,
               icon: Icon(Icons.unfold_less, size: layout.iconSize),
-              onPressed: widget.pending ? null : _collapseAll,
+              onPressed: _loading ? null : _collapseAll,
             ),
           ),
         ],
@@ -694,6 +906,9 @@ class _JsonTreeViewState extends State<JsonTreeView> {
 
 class _TreeRow extends StatefulWidget {
   const new({
+    required super.key,
+    required this.onFocusChange,
+    required this.ink,
     required this.node,
     required this.width,
     required this.expanded,
@@ -704,6 +919,8 @@ class _TreeRow extends StatefulWidget {
   });
 
   final JsonTreeNode node;
+  final JsonTreeInk ink;
+  final ValueChanged<bool> onFocusChange;
   final double width;
   final bool expanded;
   final VoidCallback onToggle;
@@ -720,9 +937,8 @@ class _TreeRowState extends State<_TreeRow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final layout = context.appLayout;
-    final palette = context.appPalette;
+    final ink = widget.ink;
     final typography = context.appTypography;
     final node = widget.node;
     // Reserve the menu target and at least 40% of the rest for key + value.
@@ -741,74 +957,66 @@ class _TreeRowState extends State<_TreeRow> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: InkWell(
+        onFocusChange: widget.onFocusChange,
         onTap: node.isContainer ? widget.onToggle : null,
-        child: Padding(
-          padding: EdgeInsets.only(left: indent, right: inset),
-          child: Row(
-            children: [
-              SizedBox(
-                width: arrow,
-                child: node.isContainer
-                    ? Icon(
-                        widget.expanded
-                            ? Icons.arrow_drop_down
-                            : Icons.arrow_right,
-                        size: arrow,
-                        color: theme.colorScheme.onSurface,
-                      )
-                    : null,
-              ),
-              SizedBox(width: gap),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: node.isDepthTruncation
-                      ? labelWidth
-                      : labelWidth / 2,
+        child: AppFocusOutline(
+          color: ink.key,
+          child: Padding(
+            padding: EdgeInsets.only(left: indent, right: inset),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: arrow,
+                  child: node.isContainer
+                      ? Icon(
+                          widget.expanded
+                              ? Icons.arrow_drop_down
+                              : Icons.arrow_right,
+                          size: arrow,
+                          color: ink.control,
+                        )
+                      : null,
                 ),
-                child: Text(
-                  node.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: typography.codeFontFamily,
-                    fontSize: layout.fontSizeCode,
-                    color: theme.colorScheme.primary,
-                    fontWeight: typography.titleWeight,
+                SizedBox(width: gap),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: node.isDepthTruncation
+                        ? labelWidth
+                        : labelWidth / 2,
+                  ),
+                  child: Text(
+                    node.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: typography.codeFontFamily,
+                      fontSize: layout.fontSizeCode,
+                      color: ink.key,
+                      fontWeight: typography.titleWeight,
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(width: gap),
-              Flexible(
-                child: Text(
-                  node.preview,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: typography.codeFontFamily,
-                    fontSize: layout.fontSizeCode,
-                    color: node.isContainer
-                        ? theme.colorScheme.secondary
-                        : palette.variableResolved,
+                SizedBox(width: gap),
+                Flexible(
+                  child: Text(
+                    node.preview,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: typography.codeFontFamily,
+                      fontSize: layout.fontSizeCode,
+                      color: node.isContainer ? ink.summary : ink.value,
+                    ),
                   ),
                 ),
-              ),
-              // The depth-truncation marker is informational only: it has no
-              // value to copy and no JSONPath, so it gets no actions menu.
-              if (!node.isDepthTruncation)
-                CopyFeedback(
-                  source: node,
-                  builder: (copy, status) => AnimatedOpacity(
-                    opacity: _hovered || status != null ? 1 : 0.25,
-                    duration: const Duration(milliseconds: 120),
-                    child: PopupMenuButton<String>(
+                // The depth-truncation marker is informational only: it has no
+                // value to copy and no JSONPath, so it gets no actions menu.
+                if (!node.isDepthTruncation)
+                  CopyFeedback(
+                    source: node,
+                    builder: (copy, status) => PopupMenuButton<String>(
                       key: ValueKey('tree_menu_${node.path}'),
                       tooltip: context.l10n.nodeActions,
-                      icon: Icon(
-                        status ?? Icons.more_vert,
-                        size: layout.iconSize,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      padding: EdgeInsets.zero,
                       onSelected: (action) {
                         switch (action) {
                           case 'value':
@@ -840,10 +1048,31 @@ class _TreeRowState extends State<_TreeRow> {
                             Icons.data_object,
                           ),
                       ],
+                      child: AppFocusOutline(
+                        color: ink.key,
+                        child: Semantics(
+                          button: true,
+                          child: SizedBox.square(
+                            dimension: kMinInteractiveDimension,
+                            child: Builder(
+                              builder: (context) => Icon(
+                                status ?? Icons.more_vert,
+                                size: layout.iconSize,
+                                color:
+                                    _hovered ||
+                                        status != null ||
+                                        Focus.of(context).hasPrimaryFocus
+                                    ? ink.control
+                                    : ink.menu,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

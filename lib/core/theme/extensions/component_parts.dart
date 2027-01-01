@@ -3,6 +3,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/motion/motion_state.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/utils/large_response_text.dart';
 import 'package:getman/l10n/l10n.dart';
 
 String metricText(String value, String? unit, String? delta) =>
@@ -47,12 +48,72 @@ class LogPayload extends StatelessWidget {
   const new(this.text, {super.key});
   final String text;
   @override
-  Widget build(BuildContext context) => SelectableText(
-    text,
-    style: TextStyle(
+  Widget build(BuildContext context) {
+    final style = TextStyle(
       fontFamily: context.appTypography.codeFontFamily,
       fontSize: context.appLayout.fontSizeCode,
       color: Theme.of(context).colorScheme.onSurface,
+    );
+    if (text.length <= 2 * kResponseTextChunkChars) {
+      return SelectableText(text, style: style);
+    }
+    return DefaultTextStyle.merge(
+      style: style,
+      child: _LongLogText(text, key: ValueKey(text)),
+    );
+  }
+}
+
+// A single huge, unbroken paragraph is expensive to wrap, especially when
+// resizing a split view. Keep the text subtree while newer messages arrive.
+// A replacement gets a fresh selection via the payload key above.
+class _LongLogText extends StatefulWidget {
+  const new(this.text, {required super.key});
+  final String text;
+  @override
+  State<_LongLogText> createState() => _LongLogTextState();
+}
+
+class _LongLogTextState extends State<_LongLogText> {
+  late final Widget _body = _logParagraphs(widget.text);
+  @override
+  Widget build(BuildContext context) => _body;
+}
+
+// Only break within a long line. Ending a separate Text at a newline would
+// render an extra blank line. SelectionArea joins its children verbatim.
+Widget _logParagraphs(String text) {
+  const limit = kResponseTextChunkChars;
+  final children = <Widget>[];
+  final breaks = RegExp(r'[\r\n\u2028\u2029]');
+  var start = 0;
+  var line = 0;
+  while (line < text.length) {
+    final found = text.indexOf(breaks, line);
+    final end = found < 0 ? text.length : found;
+    while (end - line > limit) {
+      final target =
+          line + ((end - line) > 2 * limit ? limit : (end - line) ~/ 2);
+      // Keep emoji, flags and combining marks together. A single unusually
+      // long grapheme still makes progress.
+      final boundary = CharacterRange.at(text, target);
+      final before = boundary.stringBeforeLength;
+      final cut = before > line
+          ? before
+          : text.length - boundary.stringAfterLength;
+      if (cut == end) break;
+      children.add(Text(text.substring(start, cut)));
+      start = line = cut;
+    }
+    line = end + 1;
+  }
+  if (children.isEmpty) return SelectableText(text);
+  children.add(Text(text.substring(start)));
+  return SelectionArea(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
     ),
   );
 }

@@ -18,6 +18,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
@@ -250,7 +251,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
   Widget build(BuildContext context) {
     super.build(context);
     final folders = watchTabFolders(context, widget.tabId);
-    return BlocConsumer<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       listenWhen: _scriptsChanged,
       listener: (_, state) => _sync(),
       buildWhen: _scriptsChanged,

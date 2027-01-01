@@ -6,6 +6,15 @@ import 'package:getman/core/ui/material.dart';
 
 typedef StatusColors = ({Color success, Color warning, Color error});
 
+typedef JsonTreeInk = ({
+  Color key,
+  Color summary,
+  Color value,
+  Color control,
+  Color menu,
+  Color disabled,
+});
+
 class AppPalette extends ThemeExtension<AppPalette> {
   const new({
     required this.methodColors,
@@ -108,6 +117,34 @@ class AppPalette extends ThemeExtension<AppPalette> {
       if (ink / base >= minimum || base / ink >= minimum) return color;
     }
     return fallback;
+  }
+
+  /// Resolve once for the tree. The code background can differ from
+  /// the panel, especially when a theme uses translucent surfaces.
+  JsonTreeInk jsonTreeInk(ThemeData theme, {required bool highContrast}) {
+    final colors = theme.colorScheme;
+    final surface = Color.alphaBlend(
+      colors.surface,
+      theme.dialogTheme.backgroundColor ?? theme.scaffoldBackgroundColor,
+    );
+    final code = Color.alphaBlend(codeBackground, surface);
+    final fallback = onColor(code);
+    Color text(Color ink) =>
+        readableInk(ink, code, fallback, minimum: highContrast ? 7 : 4.5);
+    final quiet = readableInk(
+      colors.onSurface.withValues(alpha: .25),
+      code,
+      fallback,
+      minimum: 3,
+    );
+    return (
+      key: text(colors.primary),
+      summary: text(colors.secondary),
+      value: text(variableResolved),
+      control: highContrast ? fallback : text(colors.onSurface),
+      menu: highContrast ? fallback : quiet,
+      disabled: quiet,
+    );
   }
 
   /// Non-text focus indicators need contrast against the actual panel.

@@ -13,8 +13,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 /// The leading kind (HTTP / WS / SSE) + HTTP-method selector cluster of the URL
 /// bar. The method dropdown only shows for HTTP requests.
 class RequestKindMethodSelector extends StatelessWidget {
-  const new({required this.tab, required this.isNarrow, super.key});
-  final HttpRequestTabEntity tab;
+  new({required HttpRequestTabEntity tab, required this.isNarrow, super.key})
+    : _id = tab.tabId,
+      _kind = tab.config.kind,
+      _method = tab.config.method;
+  final String _id;
+  final RequestKind _kind;
+  final String _method;
   final bool isNarrow;
 
   @override
@@ -28,9 +33,9 @@ class RequestKindMethodSelector extends StatelessWidget {
     // ASSERTS when its value isn't among the items, so append the current
     // method for this build only — never mutate HttpMethods.all (canonical
     // order). The extra entry vanishes once the user picks a listed method.
-    final methods = HttpMethods.all.contains(tab.config.method)
+    final methods = HttpMethods.all.contains(_method)
         ? HttpMethods.all
-        : [...HttpMethods.all, tab.config.method];
+        : [...HttpMethods.all, _method];
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -51,7 +56,7 @@ class RequestKindMethodSelector extends StatelessWidget {
             child: DropdownButton<RequestKind>(
               key: const ValueKey('request_kind_selector'),
               dropdownColor: theme.colorScheme.surface,
-              value: tab.config.kind,
+              value: _kind,
               style: theme.textTheme.labelMedium!.copyWith(
                 color: theme.colorScheme.onSurface,
                 fontWeight: context.appTypography.displayWeight,
@@ -68,17 +73,17 @@ class RequestKindMethodSelector extends StatelessWidget {
               ],
               onChanged: (k) {
                 if (k == null) return;
-                context.read<TabsBloc>().add(EditTabKind(tab.tabId, k));
+                context.read<TabsBloc>().add(EditTabKind(_id, k));
               },
             ),
           ),
-          if (tab.config.kind == RequestKind.http) ...[
+          if (_kind == RequestKind.http) ...[
             SizedBox(width: smallGap),
             DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 key: const ValueKey('method_selector'),
                 dropdownColor: theme.colorScheme.surface,
-                value: tab.config.method,
+                value: _method,
                 style: theme.textTheme.labelMedium!.copyWith(
                   color: theme.colorScheme.onSurface,
                   fontWeight: context.appTypography.displayWeight,
@@ -124,7 +129,7 @@ class RequestKindMethodSelector extends StatelessWidget {
                 onChanged: (val) {
                   if (val == null) return;
                   context.read<TabsBloc>().add(
-                    EditTabText(tab.tabId, TabTextField.method, val),
+                    EditTabText(_id, TabTextField.method, val),
                   );
                 },
               ),

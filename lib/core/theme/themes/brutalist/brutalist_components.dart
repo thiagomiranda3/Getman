@@ -11,6 +11,7 @@ import 'package:getman/core/theme/extensions/app_components_defaults.dart';
 import 'package:getman/core/theme/extensions/component_parts.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/response_data_row.dart';
+import 'package:getman/core/ui/widgets/rolling_log_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 AppComponents brutalistComponents({bool reduceEffects = false}) {
@@ -290,18 +291,18 @@ class BrutalFanfoldLog extends StatelessWidget {
   final ScrollController? controller;
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
+    return RollingLogList(
       controller: controller,
-      itemCount: lines.length,
-      itemBuilder: (context, i) => _FanfoldRow(line: lines[i], even: i.isEven),
+      lines: lines,
+      itemBuilder: _FanfoldRow.new,
     );
   }
 }
 
 class _FanfoldRow extends StatelessWidget {
-  const new({required this.line, required this.even});
+  const new(this.line, this.sequence);
   final AppLogLine line;
-  final bool even;
+  final int sequence;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -330,40 +331,48 @@ class _FanfoldRow extends StatelessWidget {
       AppLogLineKind.error => mark(Icons.close),
     };
     return ColoredBox(
-      color: even
+      color: sequence.isEven
           ? theme.cardColor
           : theme.dividerColor.withValues(alpha: 0.08),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Tractor-feed hole margin.
-            Container(
-              width: 18,
+      // Stretch the gutter after the text sets the row height. Measuring
+      // the intrinsic height first wraps every large paragraph twice.
+      child: Stack(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: layout.fanfoldGutterWidth),
+              Padding(padding: layout.fanfoldMarkerPadding, child: glyph),
+              Expanded(
+                child: Padding(
+                  padding: layout.fanfoldTextPadding,
+                  child: LogPayload(line.text),
+                ),
+              ),
+            ],
+          ),
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: layout.fanfoldGutterWidth,
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                border: Border(
-                  right: BorderSide(
+                border: BorderDirectional(
+                  end: BorderSide(
                     color: theme.dividerColor,
                     width: layout.borderThin,
                   ),
                 ),
               ),
-              child: Center(
-                child: Text('•', style: TextStyle(color: theme.dividerColor)),
+              child: ExcludeSemantics(
+                child: Center(
+                  child: Text('•', style: TextStyle(color: theme.dividerColor)),
+                ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: glyph,
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: LogPayload(line.text),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

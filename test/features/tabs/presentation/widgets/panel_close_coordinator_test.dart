@@ -5,6 +5,7 @@
 //   (d) dirty + "REVIEW & SAVE…" → "CANCEL REVIEW" → no RemovePanel
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -133,6 +134,7 @@ void main() {
 
     when(() => tabsBloc.add(any())).thenAnswer((call) {
       final event = call.positionalArguments.single;
+      if (event is RemovePanel) event.accepted!.complete(true);
       if (event is PrepareTabSave && event.newLink == null) {
         event.ready.complete(tabsBloc.state.findTab(event.tabId)?.config);
       }
@@ -144,6 +146,17 @@ void main() {
     // CollectionsState with no nodes → configById is empty.
     when(() => collectionsBloc.state).thenReturn(CollectionsState());
   });
+
+  void expectRemoval(PanelEntity panel) {
+    final action =
+        verify(() => tabsBloc.add(captureAny(that: isA<RemovePanel>())))
+                .captured
+                .single
+            as RemovePanel;
+    expect(action.panelId, panel.id);
+    expect(action.origin, tabsBloc.state.panelOrigin(panel));
+    expect(action.approval, TabClosePlan(panel));
+  }
 
   // First inspect the queued draft. Only acceptance by the tree can link it.
   Future<HttpRequestTabEntity> acceptNew(
@@ -252,6 +265,56 @@ void main() {
       verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
       expect(find.text('Tabs changed. Review before closing.'), findsOneWidget);
     }
+
+    for (final review in [false, true]) {
+      testWidgets(
+        'Escape leaves the dirty panel open on a phone, review=$review',
+        (tester) async {
+          tester.view.physicalSize = const Size(390, 760);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await open(tester, [first, second]);
+          if (review) await choose(tester, 'REVIEW & SAVE…');
+          final discard = find.text(review ? 'DISCARD' : 'DISCARD ALL & CLOSE');
+          expect(discard, findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(discard, findsNothing);
+          expect(
+            find.byKey(const ValueKey('close_panel_trigger')).hitTestable(),
+            findsOneWidget,
+          );
+          verifyNever(() => tabsBloc.add(any()));
+          verifyNever(() => collectionsBloc.add(any()));
+        },
+      );
+    }
+
+    testWidgets('a late discard after cancel cannot close the panel', (
+      tester,
+    ) async {
+      await open(tester, [first]);
+      final discard = tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'DISCARD ALL & CLOSE'),
+          )
+          .onPressed!;
+      final cancel = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'CANCEL'))
+          .onPressed!;
+      cancel();
+      discard();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('close_panel_trigger')).hitTestable(),
+        findsOneWidget,
+      );
+      verifyNever(() => tabsBloc.add(any()));
+      verifyNever(() => collectionsBloc.add(any()));
+    });
 
     testWidgets('a pristine panel acquires an edit before confirmation', (
       tester,
@@ -387,14 +450,7 @@ void main() {
       );
       await choose(tester, 'DISCARD');
       expect(find.text('DISCARD'), findsNothing);
-      verify(
-        () => tabsBloc.add(
-          RemovePanel(
-            _panelId,
-            approval: TabClosePlan(_panel(_panelId, [first, second])),
-          ),
-        ),
-      ).called(1);
+      expectRemoval(_panel(_panelId, [first, second]));
       expect(find.byType(SnackBar), findsNothing);
     });
 
@@ -461,9 +517,7 @@ void main() {
     await tester.tap(find.text('CLOSE'));
     await tester.pumpAndSettle();
 
-    verify(
-      () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
-    ).called(1);
+    expectRemoval(p1);
     verifyNever(() => collectionsBloc.add(any()));
   });
 
@@ -528,9 +582,7 @@ void main() {
       await tester.tap(find.text('DISCARD ALL & CLOSE'));
       await tester.pumpAndSettle();
 
-      verify(
-        () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
-      ).called(1);
+      expectRemoval(p1);
       verifyNever(() => collectionsBloc.add(any()));
     },
   );
@@ -623,9 +675,7 @@ void main() {
           .called(1);
 
       // Panel closed
-      verify(
-        () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
-      ).called(1);
+      expectRemoval(p1);
     },
   );
 
@@ -660,9 +710,7 @@ void main() {
     await tester.pumpAndSettle();
 
     verifyNever(() => collectionsBloc.add(any()));
-    verify(
-      () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
-    ).called(1);
+    expectRemoval(p1);
   });
 
   // (d) dirty + REVIEW & SAVE → CANCEL REVIEW → no RemovePanel -------------
@@ -797,14 +845,7 @@ void main() {
     expect(saved.config, tab1.config);
 
     // Panel must be closed
-    verify(
-      () => tabsBloc.add(
-        RemovePanel(
-          _panelId,
-          approval: TabClosePlan(_panel(_panelId, [saved])),
-        ),
-      ),
-    ).called(1);
+    expectRemoval(_panel(_panelId, [saved]));
   });
 
   // (new) unlinked tab: SAVE → CANCEL name prompt → panel stays ------------

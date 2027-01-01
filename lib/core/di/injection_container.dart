@@ -10,6 +10,7 @@
 // between-test isolation; registered adapters intentionally survive (Hive
 // can't unregister them).
 
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:get_it/get_it.dart';
 import 'package:getman/core/git/gh_service.dart';
 import 'package:getman/core/git/git_service.dart';
@@ -100,6 +101,7 @@ import 'package:getman/features/updates/data/datasources/github_release_data_sou
 import 'package:getman/features/updates/data/repositories/update_repository_impl.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
 final GetIt sl = GetIt.instance;
@@ -356,6 +358,17 @@ Future<void> _registerTabs(StorageConnection storage) async {
         repository: sl(),
         sendRequestUseCase: sl(),
         executeRequestUseCase: sl(),
+        // Only new names follow the current language. Existing labels can
+        // be user text even if they happen to look like an automatic name.
+        panelName: (number) {
+          final locale =
+              languageOverride(currentSettings().languageCode) ??
+              resolveLanguage(
+                WidgetsBinding.instance.platformDispatcher.locales,
+                AppLocalizations.supportedLocales,
+              );
+          return lookupAppLocalizations(locale).automaticPanelName(number);
+        },
         timelinePreferences: () {
           final settings = currentSettings();
           return (
