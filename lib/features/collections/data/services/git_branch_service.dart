@@ -78,19 +78,16 @@ class GitBranchService implements BranchService {
 
   /// Flushes the pending mirror, then runs [action] with mirroring **gated
   /// off**. Order matters: the flush lands the write armed *before* the op (or
-  /// aborts), and the suspension drops any edit made *during* it — whose
-  /// debounce would otherwise fire after the checkout and mirror the old
-  /// branch's tree onto the new one. The suspension is lifted even if git
-  /// throws. Generic so callers that need the action's result (e.g. `pull`'s
-  /// [PullOutcome]) don't need a second helper.
-  Future<T> _runOnTree<T>(Future<T> Function() action) async {
+  /// aborts). Concurrent edits stay local and pause automatic reloads so
+  /// neither the edited tree nor the checked-out files are overwritten.
+  Future<T> _runOnTree<T>(String root, Future<T> Function() action) async {
     await _flushOrThrow();
-    return await _sync.withMirroringSuspended(action);
+    return await _sync.withGitTreeChange(root, action);
   }
 
   @override
   Future<void> switchTo(String root, String branch) =>
-      _runOnTree(() => _git.switchBranch(root, branch));
+      _runOnTree(root, () => _git.switchBranch(root, branch));
 
   // No suspension here: `git switch -c` creates the branch at HEAD, it never
   // rewrites the working tree — an edit made mid-create belongs on disk (on
@@ -117,6 +114,7 @@ class GitBranchService implements BranchService {
     String? authorName,
     String? authorEmail,
   }) => _runOnTree(
+    root,
     () => _git.pull(root, authorName: authorName, authorEmail: authorEmail),
   );
 
@@ -130,11 +128,11 @@ class GitBranchService implements BranchService {
 
   @override
   Future<void> stash(String root, String message) =>
-      _runOnTree(() => _git.stashPush(root, message));
+      _runOnTree(root, () => _git.stashPush(root, message));
 
   @override
   Future<void> popStash(String root, int index) =>
-      _runOnTree(() => _git.stashPop(root, index));
+      _runOnTree(root, () => _git.stashPop(root, index));
 
   // No flush here, deliberately: `git stash drop` only mutates the stash ref —
   // it never touches the working tree — so a pending mirror write cannot race

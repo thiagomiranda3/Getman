@@ -147,6 +147,78 @@ void main() {
     );
   }
 
+  for (final choose in [false, true]) {
+    testWidgets('Git owns the folder during ${choose ? 'choose' : 'reload'}', (
+      tester,
+    ) async {
+      mockDirectoryPicker(tester, '/picked/ws');
+      await pump(tester);
+      await sync.withMirroringSuspended(() async {
+        await tester.tap(
+          find.text(choose ? english.chooseFolder : english.reloadDisk),
+        );
+        await tester.pumpAndSettle();
+        expect(sync.calls, isEmpty);
+        expect(find.text(english.gitBusy), findsOneWidget);
+      });
+      verifyNever(() => collectionsBloc.add(any()));
+      verifyNever(() => settingsBloc.add(any()));
+      expect(sync.scheduledMirrors, isEmpty);
+    });
+  }
+
+  testWidgets('a pending confirmation cannot replace a busy workspace', (
+    tester,
+  ) async {
+    sync
+      ..pauseWorkspace('/tmp/ws')
+      ..onDisk = [const CollectionNodeEntity(id: 'disk', name: 'Disk')];
+    await pump(tester);
+    await tester.tap(find.text(english.reloadDisk));
+    await tester.pumpAndSettle();
+    await sync.withMirroringSuspended(() async {
+      await tester.tap(find.text(english.importAction));
+      await tester.pumpAndSettle();
+      expect(find.text(english.gitBusy), findsOneWidget);
+      expect(sync.calls, isEmpty);
+    });
+    expect(sync.isPaused('/tmp/ws'), isTrue);
+    verifyNever(() => collectionsBloc.add(any()));
+  });
+
+  testWidgets('reload rechecks Git and pauses after flushing local edits', (
+    tester,
+  ) async {
+    final saved = Completer<void>();
+    when(collectionsBloc.flushPendingSaves).thenAnswer((_) => saved.future);
+    await pump(tester);
+    await tester.tap(find.text(english.reloadDisk));
+    await tester.pumpAndSettle();
+    await sync.withMirroringSuspended(() async {
+      saved.complete();
+      await tester.pumpAndSettle();
+      expect(sync.calls, ['flushPending']);
+      expect(find.text(english.gitBusy), findsOneWidget);
+    });
+    verifyNever(() => collectionsBloc.add(any()));
+  });
+
+  testWidgets('a newly paused workspace needs fresh reload consent', (
+    tester,
+  ) async {
+    final saved = Completer<void>();
+    when(collectionsBloc.flushPendingSaves).thenAnswer((_) => saved.future);
+    await pump(tester);
+    await tester.tap(find.text(english.reloadDisk));
+    await tester.pumpAndSettle();
+    sync.pauseWorkspace('/tmp/ws');
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(sync.isPaused('/tmp/ws'), isTrue);
+    expect(sync.calls, ['flushPending']);
+    verifyNever(() => collectionsBloc.add(any()));
+  });
+
   testWidgets('a failed workspace read on RELOAD FROM DISK replaces nothing '
       'and shows an error', (tester) async {
     sync.readError = const FormatException('conflict markers in a.req.json');

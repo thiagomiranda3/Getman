@@ -167,11 +167,21 @@ class WorkspaceSettingsTile extends StatelessWidget {
     return true;
   }
 
-  Future<void> _choose(BuildContext context) async {
-    final picked = await pickWorkspaceDirectory();
-    if (picked == null || !context.mounted) return;
+  // Git may start during the folder picker, a confirmation or a save.
+  // Check again at every handoff before inspecting or replacing either copy.
+  static bool _busy(BuildContext context, WorkspaceSyncService sync) {
+    if (!context.mounted) return true;
+    if (!sync.isMirroringSuspended) return false;
+    showAppSnackBar(context, context.l10n.gitBusy);
+    return true;
+  }
 
+  Future<void> _choose(BuildContext context) async {
     final sync = context.read<WorkspaceSyncService>();
+    if (_busy(context, sync)) return;
+    final picked = await pickWorkspaceDirectory();
+    if (picked == null || !context.mounted || _busy(context, sync)) return;
+
     final collections = context.read<CollectionsBloc>();
     final settings = context.read<SettingsBloc>();
     final messenger = ScaffoldMessenger.of(context);
@@ -194,6 +204,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     }
 
     if (!await _saveLocal(collections, messenger, strings)) return;
+    if (!context.mounted || _busy(context, sync)) return;
     final before = collections.state.collections;
     List<CollectionNodeEntity> onDisk;
     try {
@@ -209,10 +220,10 @@ class WorkspaceSettingsTile extends StatelessWidget {
       showAppSnackBarVia(messenger, strings.folderFailed);
       return;
     }
-    if (!context.mounted) return;
+    if (!context.mounted || _busy(context, sync)) return;
 
     bool isCurrent() {
-      if (!context.mounted ||
+      if (_busy(context, sync) ||
           currentPath != settings.state.settings.workspacePath) {
         return false;
       }
@@ -296,6 +307,22 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final settings = context.read<SettingsBloc>();
     final before = collections.state.collections;
     final paused = sync.isPaused(path);
+
+    bool available() {
+      if (_busy(context, sync) ||
+          settings.state.settings.workspacePath != path) {
+        return false;
+      }
+      // A pause that appeared after the original click needs its own
+      // review. A prior unpaused reload did not authorize replacing edits.
+      if (!paused && sync.isPaused(path)) {
+        showAppSnackBarVia(messenger, strings.persistenceChanged);
+        return false;
+      }
+      return true;
+    }
+
+    if (!available()) return;
     if (paused) {
       var accepted = false;
       await ConfirmDialog.show(
@@ -305,7 +332,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
         confirmLabel: strings.importAction,
         onConfirm: () => accepted = true,
       );
-      if (!accepted || !context.mounted) return;
+      if (!accepted || !available()) return;
     }
     // Land any pending mirror write first, or abort: reading while a
     // debounced/in-flight write is still rewriting the tree would import a
@@ -316,6 +343,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
       return;
     }
     if (!await _saveLocal(collections, messenger, strings)) return;
+    if (!available()) return;
     // The disk read + ReplaceCollections dispatch run with mirroring gated
     // off, same as BranchSyncListener's post-git reload: an edit landing
     // while `read` walks the workspace would arm a mirror of the pre-reload

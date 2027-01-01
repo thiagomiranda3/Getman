@@ -393,6 +393,20 @@ void main() {
     },
   );
 
+  test('no checkout starts during a suspended folder read', () async {
+    when(() => git.switchBranch(root, any())).thenAnswer((_) async {});
+    await sync.withMirroringSuspended(() async {
+      await expectLater(
+        service.switchTo(root, 'feat/x'),
+        throwsA(isA<GitException>()),
+      );
+      verifyNever(() => git.switchBranch(root, any()));
+      expect(sync.isMirroringSuspended, isTrue);
+    });
+    await service.switchTo(root, 'feat/x');
+    verify(() => git.switchBranch(root, 'feat/x')).called(1);
+  });
+
   group('mirroring is suspended while git mutates the working tree', () {
     // The flush closes the race from one side (a write armed *before* the op);
     // the suspension closes it from the other (an edit made *during* the op,
@@ -442,11 +456,30 @@ void main() {
 
         await invoke();
 
-        // Nothing may be left armed: a later flush must find a quiet tree.
-        await sync.flushPending();
+        // Neither copy is safe to overwrite until the user reviews the
+        // folder. A later change must not silently overwrite the new tree.
+        expect(sync.isPaused(root), isTrue);
+        sync.scheduleMirror(root, const [
+          CollectionNodeEntity(id: 'x', name: 'New'),
+        ]);
+        expect(await sync.flushPending(), isFalse);
         verifyNever(() => ds.write(any(), any()));
       });
     }
+
+    test(
+      'a previous connection cannot pause a new visit to the same path',
+      () async {
+        when(() => git.switchBranch(root, any())).thenAnswer((_) async {
+          sync
+            ..workspaceChanged(null)
+            ..workspaceChanged(root)
+            ..scheduleMirror(root, const []);
+        });
+        await service.switchTo(root, 'feat/x');
+        expect(sync.isPaused(root), isFalse);
+      },
+    );
 
     test('create: an edit made mid-op IS still mirrored', () async {
       // The inverse of the cases above, and deliberately so: `git switch -c`

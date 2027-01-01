@@ -68,7 +68,22 @@ Commit-creating ops (`commit`, `pull`'s autostash replay, `rebaseContinue`) take
 
 ### Mirror-race discipline
 
-Every op that reads or mutates the working tree first flushes the pending Hive → disk mirror (`_flushOrThrow`) and **aborts if the write failed** (a stale tree must never be handed to git). Ops that also *rewrite* the tree (switch/pull/stash/pop, and the conflict resolve/continue) additionally suspend mirroring for their duration and the reload that follows (`_runOnTree` / `WorkspaceSyncService.withMirroringSuspended`), so an edit made mid-checkout can't fire its debounce afterward and write the old branch's tree onto the new branch. Ops that don't touch the tree (create/push/addRemote/dropStash/fetch) deliberately skip suspension.
+Before branch operations that depend on the working tree,
+`GitBranchService._flushOrThrow` drains pending writes and refuses to use a
+stale mirror. Switching, pulling, stashing, applying a stash and writing
+conflict resolutions use `WorkspaceSyncService.withGitTreeChange`. It
+rejects a rewrite during a folder read, holds the gate through the last
+collection notification and releases it on errors. Creating a branch at
+HEAD, pushing, adding a remote, dropping a stash and fetching do not
+rewrite the working tree.
+
+A mirror notification during a Git rewrite belongs to an edit in this
+connection. Pause the workspace, keep the local collection and preserve
+the files on disk. Check for queued edits at both handoffs, from the flush
+to Git and from Git to `BranchSyncListener`. The automatic reload returns
+early on a pause. In contrast, a disk import under `withMirroringSuspended`
+must ignore its own collection notification. The import checks its tree
+snapshot for subsequent edits.
 
 ### Pull outcomes
 

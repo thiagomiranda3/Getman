@@ -52,6 +52,10 @@ class BranchSyncListener extends StatelessWidget {
         final sync = context.read<WorkspaceSyncService>();
         final collections = context.read<CollectionsBloc>();
         final tabs = context.read<TabsBloc>();
+        // A local save during the command predates the snapshot below.
+        // Only an explicit, reviewed import may replace that version.
+        sync.protectPendingEdit(path);
+        if (sync.isPaused(path)) return;
         // Captured before the awaits below — the listener context may be gone
         // by the time a failed read needs to surface its snackbar. maybeOf,
         // NOT of: this listener mounts ABOVE MaterialApp in main.dart, so no

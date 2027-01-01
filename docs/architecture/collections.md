@@ -77,8 +77,8 @@ invalidates late completions from the previous connection.
 `WorkspaceSyncListener` records a failed mirror in the local collection
 library. Successful writes clear that flag. On restart, a pending pause
 keeps both versions intact and retains the folder in Settings. Edits during
-boot import or a branch reload also pause sync instead of replacing the
-newer local tree. The notice and Settings use the same **RELOAD FROM DISK**
+boot import, a [Git rewrite](git-sync.md#mirror-race-discipline) or a
+branch reload pause sync to preserve the newer local tree. The notice and Settings use the same **RELOAD FROM DISK**
 confirmation. Cancel keeps the pause. To preserve the local version
 separately, choose a different empty folder before importing. An accepted
 reload replaces the local tree, preserving app-only data on matching nodes,

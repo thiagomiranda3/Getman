@@ -866,6 +866,7 @@ void main() {
       when(() => git.writeWorkingFile(root, 'a.req.json', any()))
           .thenAnswer((_) async {
             expect(sync.isMirroringSuspended, isTrue);
+            sync.scheduleMirror(root, const []);
           });
       when(() => git.add(root, 'a.req.json')).thenAnswer((_) async {
         expect(sync.isMirroringSuspended, isTrue);
@@ -876,6 +877,7 @@ void main() {
         FileResolution(path: 'a.req.json', wholeFile: FileSide.incoming),
       ]);
       expect(sync.isMirroringSuspended, isFalse);
+      expect(sync.isPaused(root), isTrue);
     });
   });
 
@@ -946,6 +948,7 @@ void main() {
         ),
       ).thenAnswer((_) async {
         expect(sync.isMirroringSuspended, isTrue);
+        sync.scheduleMirror(root, const []);
       });
       when(() => git.isRebaseInProgress(root)).thenAnswer((_) async => false);
       when(() => git.conflictedPaths(root)).thenAnswer((_) async => const []);
@@ -953,6 +956,7 @@ void main() {
       expect(sync.isMirroringSuspended, isFalse);
       await svc.continueRebase(root);
       expect(sync.isMirroringSuspended, isFalse);
+      expect(sync.isPaused(root), isTrue);
     });
   });
 
