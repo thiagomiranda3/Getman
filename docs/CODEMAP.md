@@ -370,6 +370,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Variable highlighting | `lib/core/ui/widgets/variable_highlight_controller.dart` |
 | Variable hover popover | `lib/core/ui/widgets/variable_hover_popover.dart` |
 | WebSocket | `lib/core/network/realtime_service.dart`, `lib/features/realtime/presentation/bloc/realtime_bloc.dart`, `lib/features/realtime/presentation/widgets/realtime_panel.dart` |
+| Restoring workspace access on macOS | `_resumeWorkspaceAccess` in `lib/main.dart`, `lib/core/utils/workspace/workspace_bookmark.dart`, `WorkspaceAccessResolved` in `lib/features/settings/presentation/bloc/settings_event.dart`, `lib/features/collections/presentation/widgets/workspace_read_message.dart` |
 | Workspace mirror (git-friendly) | `lib/features/collections/data/services/workspace_sync_service.dart`, `lib/features/collections/data/datasources/workspace_collections_data_source.dart` |
 
 ---

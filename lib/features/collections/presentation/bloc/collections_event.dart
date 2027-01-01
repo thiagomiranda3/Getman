@@ -57,17 +57,27 @@ class UpdateFolderDefaults extends CollectionDialogEdit {
 }
 
 class SetWorkspacePaused extends CollectionsEvent {
-  const new(this.paused);
+  const new(this.paused, {this.preferencesSaved = false});
   final bool paused;
 
+  /// A completed preference write can cover only an announced connection.
+  final bool preferencesSaved;
+
   @override
-  List<Object> get props => [paused];
+  List<Object> get props => [paused, preferencesSaved];
 }
 
 /// Connecting an empty folder or disconnecting keeps the local tree, but
 /// actions offered in the previous connection no longer target this one.
 class CollectionWorkspaceChanged extends CollectionsEvent {
-  const new();
+  const new({this.pauseOnEdit = false});
+
+  /// A saved connection without access may return at the next launch.
+  /// Preserve a clean boot until a local change actually needs protection.
+  final bool pauseOnEdit;
+
+  @override
+  List<Object> get props => [pauseOnEdit];
 }
 
 class LoadCollections extends CollectionsEvent {
@@ -320,6 +330,7 @@ class ReplaceCollections extends CollectionsEvent {
     this.expected,
     this.applied,
     this.keepWorkspace = false,
+    this.protectUntilConnected = false,
   });
   final List<CollectionNodeEntity> rootNodes;
 
@@ -333,8 +344,17 @@ class ReplaceCollections extends CollectionsEvent {
 
   /// Local bulk edits use the same review and write barrier as a reload.
   final bool keepWorkspace;
+
+  /// A different folder may still be selected on the next launch.
+  final bool protectUntilConnected;
   @override
-  List<Object?> get props => [rootNodes, expected, applied, keepWorkspace];
+  List<Object?> get props => [
+    rootNodes,
+    expected,
+    applied,
+    keepWorkspace,
+    protectUntilConnected,
+  ];
 }
 
 /// Re-inserts a previously deleted node — with its full subtree, saved

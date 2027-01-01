@@ -527,6 +527,42 @@ void main() {
       expect(sync.issue.value, isNull);
     });
 
+    for (final invalid in [false, true]) {
+      testWidgets('Git reload explains recovery, invalid data=$invalid', (
+        tester,
+      ) async {
+        setupSession();
+        when(() => ds.read(root)).thenThrow(
+          invalid
+              ? const FormatException('synthetic-detail')
+              : StateError('synthetic-detail: malformed file'),
+        );
+        await tester.pumpWidget(connected());
+        git.add(const ConflictsResolved(root));
+        await tester.pumpAndSettle();
+        expect(sync.isReloadBlocked(root), isTrue);
+        verifyNever(() => collections.add(any()));
+        verifyNever(() => ds.write(any(), any()));
+        expect(find.textContaining('Git succeeded'), findsOneWidget);
+        expect(
+          tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+          const Duration(seconds: 7),
+        );
+        expect(find.textContaining('paused'), findsOneWidget);
+        expect(find.textContaining('RELOAD FROM DISK'), findsOneWidget);
+        expect(find.textContaining('synthetic-detail'), findsNothing);
+        expect(find.textContaining('remove'), findsNothing);
+        expect(
+          find.textContaining('JSON'),
+          invalid ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining('folder'),
+          invalid ? findsNothing : findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('a repeated reload signal cannot race the active scan', (
       tester,
     ) async {

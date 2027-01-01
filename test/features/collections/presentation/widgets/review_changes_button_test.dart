@@ -4,6 +4,7 @@
 //  - with no workspace connected it routes to the WORKSPACE settings pane
 //    instead of dead-ending as a disabled control.
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -85,6 +86,21 @@ void main() {
         ),
       ),
     );
+  }
+
+  if (kIsWeb) {
+    testWidgets('the browser hides review and ignores mirror events', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(path: root));
+      await tester.pumpAndSettle();
+      sync.scheduleMirror(root, const <CollectionNodeEntity>[]);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('review_changes_button')), findsNothing);
+      verifyNever(() => service.review(any()));
+    });
+    return;
   }
 
   testWidgets('badges the number of uncommitted changes', (tester) async {

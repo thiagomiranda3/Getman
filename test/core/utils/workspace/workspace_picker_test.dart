@@ -2,7 +2,7 @@
 //
 // pickWorkspaceDirectory routing: the macOS security-scoped-bookmark path
 // vs. the plain file_picker directory dialog elsewhere, plus cancel and
-// error fallbacks. (The kIsWeb early-return is untestable on the VM.)
+// error fallbacks. Browsers must not contact either native picker.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +32,28 @@ void main() {
         .setMockMethodCallHandler(channel, handler);
   }
 
+  if (kIsWeb) {
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      test(
+        'a browser on ${platform.name} avoids both native pickers',
+        () async {
+          debugDefaultTargetPlatformOverride = platform;
+          final calls = <String>[];
+          for (final channel in [_pickerChannel, _bookmarkChannel]) {
+            mockChannel(channel, (call) async {
+              calls.add(call.method);
+              return null;
+            });
+          }
+
+          expect(await pickWorkspaceDirectory(), isNull);
+          expect(calls, isEmpty);
+        },
+      );
+    }
+    return;
+  }
+
   group('non-macOS platforms (tests default to android)', () {
     test('returns the file_picker directory with no bookmark', () async {
       var nativePickerTouched = false;
@@ -55,11 +77,17 @@ void main() {
     });
 
     test('returns null when the picker throws a PlatformException', () async {
+      final previous = debugPrint;
+      final messages = <String>[];
+      debugPrint = (message, {wrapWidth}) => messages.add(message ?? '');
+      addTearDown(() => debugPrint = previous);
       mockChannel(
         _pickerChannel,
-        (call) async => throw PlatformException(code: 'denied'),
+        (call) async =>
+            throw PlatformException(code: 'denied', message: 'synthetic-path'),
       );
       expect(await pickWorkspaceDirectory(), isNull);
+      expect(messages.join(), isNot(contains('synthetic-path')));
     });
 
     test('returns null when the picker throws an unexpected error', () async {

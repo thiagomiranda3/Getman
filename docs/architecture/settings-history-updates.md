@@ -15,6 +15,24 @@ the current theme's method badge, status badge and code palette. It does
 not send a request or access history. Fullscreen dialogs use the opaque
 surface color to cover the workspace when the window shrinks.
 
+### Restoring a macOS folder
+
+`WorkspaceAccessResolved` applies the actual folder path and the current
+bookmark together. An explicit `UpdateWorkspacePath` supersedes a late
+resolution, even for the same folder. A move can leave the bookmark
+unchanged. A refresh can leave the path unchanged. The live settings record
+owns both values so the next preference edit and Retry use the same pair.
+If resolution fails, retain the stored location for reconnection in
+Settings. The session flag `workspaceAccessFailed` is never persisted.
+
+`workspaceChangePending` also lives only in the session. Disconnect
+drops the active path at once. Replacing an existing path or grant
+also sets this flag, even if the directory name stays the same.
+Resolving the original bookmark at startup is a separate case.
+A save checkpoint clears the flag after the latest queued snapshot
+succeeds. Until then the library protects local changes in case the
+old path reappears on restart.
+
 ### Language and localization
 
 **SETTINGS → GENERAL → LANGUAGE** dispatches `UpdateLanguageCode`. A null

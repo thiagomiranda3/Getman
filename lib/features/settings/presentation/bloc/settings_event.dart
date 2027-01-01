@@ -197,6 +197,20 @@ class UpdateProxyUrl extends SettingsEvent {
   List<Object?> get props => [url];
 }
 
+/// The single startup attempt to resume a saved connection. A null result
+/// needs user attention but must not disconnect the folder.
+class WorkspaceAccessResolved extends SettingsEvent {
+  const new(this.location);
+
+  final ({String path, String bookmark})? location;
+
+  @override
+  bool get stringify => false;
+
+  @override
+  List<Object?> get props => [location];
+}
+
 class UpdateWorkspacePath extends SettingsEvent {
   const new(this.path, {this.bookmark});
   final String? path;
@@ -205,6 +219,8 @@ class UpdateWorkspacePath extends SettingsEvent {
   /// Always set alongside [path]: a non-null path with its bookmark on connect,
   /// both `null` on disconnect.
   final String? bookmark;
+  @override
+  bool get stringify => false;
   @override
   List<Object?> get props => [path, bookmark];
 }

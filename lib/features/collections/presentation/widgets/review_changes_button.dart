@@ -48,7 +48,7 @@ class _ReviewChangesButtonState extends State<ReviewChangesButton> {
     _mirrorSub = context.read<WorkspaceSyncService>().mirrored.listen(_refresh);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final root = context.read<SettingsBloc>().state.settings.workspacePath;
+      final root = context.read<SettingsBloc>().state.activeWorkspacePath;
       if (root != null && root.isNotEmpty) _refresh(root);
     });
   }
@@ -60,7 +60,10 @@ class _ReviewChangesButtonState extends State<ReviewChangesButton> {
   }
 
   void _refresh(String root) {
-    if (!mounted) return;
+    if (!mounted ||
+        context.read<SettingsBloc>().state.activeWorkspacePath != root) {
+      return;
+    }
     context.read<ReviewBloc>().add(LoadReview(root));
   }
 
@@ -69,17 +72,15 @@ class _ReviewChangesButtonState extends State<ReviewChangesButton> {
     if (kIsWeb) return const SizedBox.shrink();
 
     return BlocListener<SettingsBloc, SettingsState>(
-      listenWhen: (p, n) =>
-          p.settings.workspacePath != n.settings.workspacePath,
+      listenWhen: (p, n) => p.activeWorkspacePath != n.activeWorkspacePath,
       listener: (context, state) {
-        final root = state.settings.workspacePath;
+        final root = state.activeWorkspacePath;
         if (root != null && root.isNotEmpty) _refresh(root);
       },
       child: BlocBuilder<SettingsBloc, SettingsState>(
-        buildWhen: (p, n) =>
-            p.settings.workspacePath != n.settings.workspacePath,
+        buildWhen: (p, n) => p.activeWorkspacePath != n.activeWorkspacePath,
         builder: (context, settingsState) {
-          final root = settingsState.settings.workspacePath;
+          final root = settingsState.activeWorkspacePath;
           final connected = root != null && root.isNotEmpty;
           final collections = context.read<CollectionsBloc?>();
           if (connected &&

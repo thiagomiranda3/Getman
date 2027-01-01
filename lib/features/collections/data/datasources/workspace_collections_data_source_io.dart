@@ -293,13 +293,27 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
     return (forest: forest, revision: revision.toString());
   }
 
+  // Restrict format errors to decoding. Filesystem errors can mean an
+  // offline drive or a lost grant. Never return parsed text in an exception.
+  static T _decode<T>(T Function() decode) {
+    try {
+      return decode();
+    } on Object catch (error) {
+      // A valid JSON value can still have the wrong shape for Getman.
+      if (error is! FormatException && error is! TypeError) rethrow;
+      throw const FormatException('Invalid workspace data');
+    }
+  }
+
   Future<Map<String, dynamic>> _object(
     File file,
     Map<String, String>? files,
   ) async {
     final bytes = await file.readAsBytes();
     if (files != null) files[file.path] = sha256.convert(bytes).toString();
-    return (jsonDecode(utf8.decode(bytes)) as Map).cast<String, dynamic>();
+    return _decode<Map<String, dynamic>>(
+      () => jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>,
+    );
   }
 
   Future<List<CollectionNodeEntity>> _read(
@@ -318,8 +332,12 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
     var order = const <String>[];
     final manifest = File('$root/$_metaDir/$_manifest');
     if (manifest.existsSync()) {
-      order = WorkspaceCollectionSerializer.rootOrder(
-        await _object(manifest, files),
+      final data = await _object(manifest, files);
+      // The serializer returns a lazy cast. Validate it inside the decoder.
+      order = _decode(
+        () =>
+            WorkspaceCollectionSerializer.rootOrder(data)
+                .toList(growable: false),
       );
     }
     return await _readNodes(root, order, <String>{}, files);
@@ -346,7 +364,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
         final slug = name.substring(0, name.length - _reqExt.length);
         final json = await _object(entity, files);
         byKey['f:$slug'] = _claimUniqueId(
-          WorkspaceCollectionSerializer.requestFromJson(json),
+          _decode(() => WorkspaceCollectionSerializer.requestFromJson(json)),
           seenIds,
         );
         discovered.add('f:$slug');
@@ -355,7 +373,11 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
         if (metaFile.existsSync()) {
           _checkChild(entity.path);
           final meta = await _object(metaFile, files);
-          final childOrder = WorkspaceCollectionSerializer.childOrder(meta);
+          final childOrder = _decode(
+            () =>
+                WorkspaceCollectionSerializer.childOrder(meta)
+                    .toList(growable: false),
+          );
           final children = await _readNodes(
             entity.path,
             childOrder,
@@ -363,7 +385,10 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
             files,
           );
           byKey['d:$name'] = _claimUniqueId(
-            WorkspaceCollectionSerializer.folderFromJson(meta, children),
+            _decode(
+              () =>
+                  WorkspaceCollectionSerializer.folderFromJson(meta, children),
+            ),
             seenIds,
           );
           discovered.add('d:$name');
