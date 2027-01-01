@@ -44,6 +44,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q145 | If the branch changes while STASHES is open, a pending POP should not apply a stash to the new branch. Invalidate the action when Getman detects a different target or an active rebase. Allow a new, deliberate POP on the selected branch. | StashListDialog, GitSyncBloc | M |
 | Q147 | A fresh web build from the release ZIP cannot start when gstatic is unavailable, even though CanvasKit is in the package. Use the local engine and fallback font in builds, guard the published bundle and test the root and Pages subpath with external requests blocked. | Web builds, Pages, release packaging | M |
 | Q148 | Avoid unnecessary downloads of fallback fonts for the app's own shortcut symbols on cold web launches. Keep keyboard hints legible and preserve non-Latin text. Measure real browser requests with and without accessibility enabled. | Theme typography, shortcut hints, web startup | M |
+| Q151 | A native URL Enter test missed the second request in one full run. Observe field focus, IME attachment and the server count across fresh and repeated sends. Prove exactly one request per deliberate submit while preserving repeat-key and in-flight suppression. | UrlField, request preflight, integration test harness | M |
 
 ### M8 — Receiving and revisiting a response
 
@@ -181,6 +182,7 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q149 | A new web session shows an empty white page while assets load. Give delayed launches quiet, accessible feedback and explain an actual startup failure with a way to retry. Match the installed app name, description, orientation and icon to Getman. Exercise a slow load, an unavailable engine, reduced motion, a narrow window and a Pages subpath. | Web entry point and manifest | M |
 | Q150 | Verify the first launch, empty workspace, command hints, empty result and recovery text on small and wide screens. Test keyboard and pointer paths, translated copy, text scaling and system motion. Remove dead ends and visual noise without adding a walkthrough. | Empty state widgets and workspace chrome | M |
+| Q152 | A fresh session marks the built-in HTTP sample as an unsaved change. Let the untouched example close without a warning, while making edits, explicit saves and restored real drafts behave as expected. Verify that launch and closing an untouched example send no traffic. | TabsBloc, tab dirty state and close prompts | M |
 
 ## 🪶 Lightweight & Privacy
 
