@@ -43,6 +43,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q131 | A delayed clipboard result must not open Smart Paste on top of a different editor that has taken focus. Preserve text, selection and new focus, keeping the explicit Send interaction intact. | URL field and SmartPasteAction | S |
 | Q133 | When a prompt is interrupted, keep its no-send explanation visible in the originating tab even in a unified panel with no prior response or an older response selected. Preserve the section, timeline and deliberate cancellation behavior. | UnifiedRequestPanel and response origin | M |
 | Q140 | Check how a real browser paste reaches Smart Paste. Preserve explicit review for structured headers and JSON without reading the clipboard outside a user gesture. Cover IME input, URL selection, regular pasting and a stale focus. | UrlField, Smart Paste and browser tests | M |
+| Q171 | The response panel moves on a repeated send with a wide fallback font. Keep the toolbar, timing button and body position stable at 340 and 800 px as typical time and size values grow, including Portuguese labels, larger text and a font without tabular digits. Avoid clipping values or shrinking accessible labels. | ResponseSummary, metric widths and compact layout | M |
 
 ### M10 — Trustworthy command and collection navigation
 
