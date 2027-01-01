@@ -17,6 +17,7 @@ class NamePromptDialog extends StatefulWidget {
     this.hintText,
     this.confirmLabel,
     this.cancelLabel,
+    this.beforeConfirm,
     this.allowEmpty = false,
     this.multiline = false,
     this.obscureText = false,
@@ -27,6 +28,10 @@ class NamePromptDialog extends StatefulWidget {
   final String? confirmLabel;
   final String? cancelLabel;
   final ValueChanged<String> onConfirm;
+
+  /// Optionally validate or apply a draft first. An error keeps the text
+  /// here. Only an accepted value may close the dialog and run [onConfirm].
+  final Future<String?> Function(String)? beforeConfirm;
 
   /// When true, an empty value is allowed (confirm stays enabled) — used by
   /// free-text fields like a description that can legitimately be cleared.
@@ -45,6 +50,7 @@ class NamePromptDialog extends StatefulWidget {
     String? hintText,
     String? confirmLabel,
     String? cancelLabel,
+    Future<String?> Function(String)? beforeConfirm,
     bool allowEmpty = false,
     bool multiline = false,
     bool obscureText = false,
@@ -57,6 +63,7 @@ class NamePromptDialog extends StatefulWidget {
         hintText: hintText,
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
+        beforeConfirm: beforeConfirm,
         allowEmpty: allowEmpty,
         multiline: multiline,
         obscureText: obscureText,
@@ -71,6 +78,8 @@ class NamePromptDialog extends StatefulWidget {
 
 class _NamePromptDialogState extends State<NamePromptDialog> {
   late final TextEditingController _controller;
+  bool _submitting = false;
+  String? _error;
 
   @override
   void initState() {
@@ -84,11 +93,24 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
     super.dispose();
   }
 
-  void _submit() {
-    if (!mounted) return;
+  Future<void> _submit() async {
+    if (!mounted || _submitting || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final value = _controller.text;
     if (!widget.allowEmpty && value.trim().isEmpty) {
       return; // matches the disabled-confirm guard
+    }
+    final check = widget.beforeConfirm;
+    if (check != null) {
+      _submitting = true;
+      final error = await check(value);
+      _submitting = false;
+      if (!mounted || _controller.text != value) return;
+      if (error != null) {
+        setState(() => _error = error);
+        return;
+      }
     }
     if (dismissCurrentDialog(context)) widget.onConfirm(value);
   }
@@ -108,7 +130,10 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
         minLines: widget.multiline ? 3 : 1,
         maxLines: widget.multiline ? 6 : 1,
         keyboardType: widget.multiline ? TextInputType.multiline : null,
-        decoration: InputDecoration(hintText: widget.hintText),
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          error: _error == null ? null : Text(_error!),
+        ),
         // Multiline fields use Enter for newlines; submit via the button.
         onSubmitted: widget.multiline ? null : (_) => _submit(),
       ),

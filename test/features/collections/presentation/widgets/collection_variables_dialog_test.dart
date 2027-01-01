@@ -26,6 +26,11 @@ void main() {
   ) async {
     final bloc = MockCollectionsBloc();
     when(() => bloc.state).thenReturn(CollectionsState());
+    when(() => bloc.isClosed).thenReturn(false);
+    when(() => bloc.add(any())).thenAnswer((call) {
+      final event = call.positionalArguments.single;
+      if (event is UpdateNodeVariables) event.accepted?.complete(true);
+    });
 
     await tester.pumpWidget(
       MaterialApp(

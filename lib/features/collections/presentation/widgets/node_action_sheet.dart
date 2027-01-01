@@ -22,7 +22,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_menu.dart'
-    show renameOpenTabsForNode;
+    show renameOpenTabsForNode, showNodeDescriptionDialog;
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
@@ -166,24 +166,8 @@ class _SheetBody extends StatelessWidget {
             icon: Icons.description_outlined,
             label: context.l10n.editDescription,
             onTap: () {
-              final bloc = context.read<CollectionsBloc>();
               Navigator.of(context).pop();
-              unawaited(
-                NamePromptDialog.show(
-                  context,
-                  title: context.l10n.description,
-                  initialText: node.description ?? '',
-                  hintText: context.l10n.notes(
-                    node.isFolder
-                        ? context.l10n.folder
-                        : context.l10n.requestNoun,
-                  ),
-                  allowEmpty: true,
-                  multiline: true,
-                  onConfirm: (text) =>
-                      bloc.add(UpdateNodeDescription(node.id, text.trim())),
-                ),
-              );
+              showNodeDescriptionDialog(context, node, notify: false);
             },
           ),
           if (node.isFolder)

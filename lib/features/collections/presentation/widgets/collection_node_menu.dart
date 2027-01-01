@@ -174,7 +174,7 @@ void _handleSelection(
     case 'rename':
       _showRenameDialog(context, node);
     case 'describe':
-      _showDescriptionDialog(context, node);
+      showNodeDescriptionDialog(context, node);
     case 'folder_defaults':
       unawaited(showFolderDefaults(context, node));
     case 'variables':
@@ -247,9 +247,13 @@ void renameOpenTabsForNode(TabsBloc tabsBloc, String nodeId, String name) {
   }
 }
 
-void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
+void showNodeDescriptionDialog(
+  BuildContext context,
+  CollectionNodeEntity node, {
+  bool notify = true,
+}) {
   final bloc = context.read<CollectionsBloc>();
-  final messenger = ScaffoldMessenger.of(context);
+  final messenger = notify ? ScaffoldMessenger.of(context) : null;
   final strings = context.l10n;
   unawaited(
     NamePromptDialog.show(
@@ -261,8 +265,21 @@ void _showDescriptionDialog(BuildContext context, CollectionNodeEntity node) {
       ),
       allowEmpty: true,
       multiline: true,
-      onConfirm: (text) {
-        bloc.add(UpdateNodeDescription(node.id, text.trim()));
+      beforeConfirm: (text) async {
+        if (bloc.isClosed) return strings.collectionDraftConflict;
+        final accepted = Completer<bool>();
+        bloc.add(
+          UpdateNodeDescription(
+            node.id,
+            text.trim(),
+            expected: (isFolder: node.isFolder, text: node.description ?? ''),
+            accepted: accepted,
+          ),
+        );
+        return await accepted.future ? null : strings.collectionDraftConflict;
+      },
+      onConfirm: (_) {
+        if (messenger == null) return;
         showAppSnackBarVia(
           messenger,
           strings.descriptionUpdated,

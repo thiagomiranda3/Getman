@@ -44,6 +44,15 @@ live tree by id to preserve current names and unfiltered children.
 
 Nodes carry an optional free-text `description` (folders and requests). Edited via "EDIT DESCRIPTION" in both the phone `NodeActionSheet` and the desktop popup menu → `UpdateNodeDescription` → `CollectionsTreeHelper.describeInTree`. An empty string clears it. The prompt uses `NamePromptDialog.show(..., allowEmpty: true, multiline: true)`.
 
+The desktop and phone editors pass the original node type and edited
+field to `CollectionsBloc`. Check the node by ID in event order in
+`_commitDraft`. A rename or a change to another field survives. Compare
+folder defaults as one group and compare both variable values and secret
+flags. A change queued before Save must win. Missing nodes and changed
+fields leave the editor open with a localized explanation. Treat an
+already applied draft as success. The receipt is for application to the
+in-memory tree. The existing persistence queue handles the disk write.
+
 ## Delete with UNDO (A1)
 
 Both node deletion (`delete_node_with_undo.dart`, shared by the desktop node menu and the phone action sheet) and saved-example deletion (`example_menu.dart`) follow the same pattern: single request nodes and saved examples delete **instantly** with a 5s UNDO snackbar; folders keep the `ConfirmDialog` (bulk destruction) and gain the same UNDO snackbar after. Before dispatching `DeleteNode`/`DeleteExample`, the caller captures a restore snapshot from **live** bloc state (not the row's build-time copy): the node/example itself, its ancestor folder-id chain (`CollectionsTreeHelper.ancestorFolderIds`), and its sibling index (`siblingIndexOf`). Pressing UNDO dispatches `RestoreNodeSubtree`/`RestoreExample`, which re-inserts under the nearest **surviving** ancestor (root if none survived) at the captured sibling index — `_commit` re-sorts, so the node lands back in its original visual position. Only the latest snackbar is undoable — a newer delete replaces the previous one instantly (`showAppSnackBar`/`showAppSnackBarVia` call `removeCurrentSnackBar()` before showing an action-carrying snackbar; `ScaffoldMessenger` itself just queues, it does not replace — accepted loss per spec).
@@ -59,7 +68,13 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 - Expansion is tracked by `CollectionNodeEntity.id` in a `Set<String>` (`_expandedIds`) seeded into each `TreeViewNode(expanded:)` on rebuild. Tapping a node updates the set in `onNodeToggle`. **Don't switch to value-keyed expansion** — it collapses on every mutation (the H2 regression).
 - Rows use `TreeViewIndentationType.none` + manual `depthPaddingMultiplier` padding, a **fixed** `AppLayout.treeRowExtent` (no content-sizing in the 2D viewport — size via the layout field, never a literal), and a viewport-width `SizedBox` (rows have unbounded cross-axis width in the 2D viewport, so this restores the `Expanded` layout + neutralizes horizontal scroll).
 - **Search** uses `_CollectionFilter.filter` in `collection_filter.dart` to match tags, names, request URLs and HTTP methods. An `Expando` caches lowercase fields by immutable node identity so removed nodes can be collected. Matching descendants keep their ancestors visible. Entering search snapshots expansion IDs and clearing it restores them. The shared `SidebarSearchController` debounces trimmed queries, ignores selection changes and cancels pending work on clear. The tree keeps its root drag target mounted when resizing across the phone breakpoint so two trees never attach to the same controller.
-- **Tree reuse** applies to unfiltered collection changes. An unchanged node instance can reuse its subtree under the same parent. Expansion changes rebuild from the ID set. Each request row selects its own active state from `TabsBloc`.
+- **Tree reuse** remembers only the current sidebar projection. A longer
+  normalized prefix searches the previous matches if both the source tree
+  and private tag map are unchanged. Widening the query or changing either
+  input searches the complete tree. Reuse equal visible lists only within
+  the same immutable source. A new imported order clears cached sibling
+  ordering. Rebuild from the manual ID set for expansion changes. Each
+  request row selects its own active state from `TabsBloc`.
 - **Collapse-all** (D2): clears the manual `_expandedIds` set (and the pre-search snapshot, so clearing the query afterward lands on a fully collapsed tree instead of restoring old expansion) — **disabled while a search is active** (tooltip explains why), since searching force-expands matching folders by design and a collapse would fight it.
 
 ### Revealing the active request

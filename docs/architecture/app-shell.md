@@ -64,15 +64,29 @@ A leading `>` restricts the search to actions. Dialog commands return a callback
 that runs after the palette pops. MainScreenActions passes its focus context below
 Actions, keeping Send, Save all and keyboard help on the same shortcut paths.
 
-`_CommandCatalog` builds the command list when the dialog's dependencies
-change. `FuzzyIndex` normalizes search strings once per catalog. Arrow keys
-update row highlights while reusing the tile contents. Enter uses the visible
-results unless the input has changed during the debounce interval, in which
-case it searches the current input and runs the first match.
+`_CommandCatalog` takes one snapshot per opening and language. Resizing
+keeps the active search, including switches to and from a full-screen
+dialog. `FuzzyIndex` normalizes the small catalog once. A large search
+shares one ranking job between the debounced query and any early submission.
+Use a generation check for every result. A new query discards any pending
+arrow moves. Enter during ranking follows the arrows for that query. A
+composing IME keeps its own candidate navigation and confirmation.
 
-Filtering resets palette scroll position even if the selected index was
-already zero. A pointer selection must still match both the rendered query
-and the command pressed. Ignore releases over a replacement result.
+The prototype tile gives every result an equal, scalable height. Keys
+reveal the selected row immediately with a themed outline and merged
+selection semantics. Manual scrolling leaves the viewport under pointer
+control. Query changes return to the top match. Keep the static tile as the
+builder child and key it by command so a press cannot land on a new result.
+
+Resolve saved requests, history entries, open tabs and environments by ID
+when selected. A missing target makes `_Command.resolve` return null. Keep
+the route, query and focus, refresh the catalog and announce the changed
+results. Defer a new choice until the refreshed rows have had a frame to
+appear. A fresh edit releases this guard and starts the ordinary search.
+Bind tab actions to the draft and visit that supplied the row.
+Recheck the execution and environment for Send, pin state for a pin toggle
+and the two split IDs for layout changes. Accept a single activation before
+dismissal, including keyboard and pointer events in the same frame.
 
 ### Developer Toolbox
 

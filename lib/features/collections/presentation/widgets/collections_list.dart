@@ -79,8 +79,11 @@ class _CollectionsListState extends State<CollectionsList> {
   /// when the query is cleared — searching force-expands matching folders,
   /// and that must not permanently overwrite the manual state.
   Set<String>? _preSearchExpandedIds;
+  final _filter = _CollectionFilter();
   String _query = '';
-  late final _searchController = SidebarSearchController((query) {
+  late final _searchController = SidebarSearchController((input) {
+    final query = input.toLowerCase();
+    if (query == _query) return;
     _query = query;
     _rebuildTree();
   });
@@ -133,12 +136,14 @@ class _CollectionsListState extends State<CollectionsList> {
   /// Expand the ancestor folders of [id] and scroll its row into view. No-op if
   /// the node isn't in the current tree.
   void _revealAndScrollTo(String id) {
-    final collections = context.read<CollectionsBloc>().state.collections;
+    // Focus can move to a request outside the current search. Only reveal
+    // ancestor folders that actually belong to the displayed result.
+    final collections = _filter.matches;
     if (CollectionsTreeHelper.findNode(collections, id) == null) return;
     final ancestors = CollectionsTreeHelper.ancestorFolderIds(collections, id);
     final before = _expandedIds.length;
     _expandedIds.addAll(ancestors);
-    if (_expandedIds.length != before) _rebuildTree();
+    if (_expandedIds.length != before) _rebuildTree(expansionChanged: true);
     if (!_treeLayoutPending) {
       unawaited(_scrollToNode(id));
       return;
@@ -215,13 +220,22 @@ class _CollectionsListState extends State<CollectionsList> {
       ? context.appLayout.treeRowExtent
       : context.touchTargetMin;
 
+  // Imported siblings may have an explicit order. Sort each immutable
+  // list once, and release it when the list or its order is replaced.
+  Map<String, int> _sourceOrder = const {};
+  var _ordered = Expando<List<CollectionNodeEntity>>();
+
   /// Recompute the tree from the current collections state + search query, and
   /// force-expand matching folders while searching. Called outside of `build`
   /// to avoid mutating state during paint.
-  Map<String, int> _sourceOrder = const {};
-  void _rebuildTree({bool reuse = false}) {
-    _sourceOrder = context.read<CollectionsBloc>().state.library.sourceOrder;
-    final collections = context.read<CollectionsBloc>().state.collections;
+  void _rebuildTree({bool reuse = false, bool expansionChanged = false}) {
+    final state = context.read<CollectionsBloc>().state;
+    final orderChanged = !identical(_sourceOrder, state.library.sourceOrder);
+    if (orderChanged) {
+      _sourceOrder = state.library.sourceOrder;
+      _ordered = Expando<List<CollectionNodeEntity>>();
+    }
+    final collections = state.collections;
     // Startup reads run in parallel. If the tab arrived first, reveal it
     // once the tree exists. Later mutations must respect manual scrolling.
     if (_waitingForTree && collections.isNotEmpty) {
@@ -231,22 +245,28 @@ class _CollectionsListState extends State<CollectionsList> {
       );
     }
     final query = _query;
-    final filtered = query.isEmpty
-        ? collections
-        : _CollectionFilter(
-            query,
-            context.read<CollectionsBloc>().state.library.tags,
-          ).filter(collections);
+    final previous = _filter.matches;
+    final filtered = _filter.filter(collections, state.library.tags, query);
     if (query.isNotEmpty) {
       _preSearchExpandedIds ??= {..._expandedIds};
+      final expanded = _expandedIds.length;
       _collectFolderIds(filtered, _expandedIds);
+      if (!expansionChanged &&
+          !orderChanged &&
+          identical(filtered, previous) &&
+          _expandedIds.length == expanded) {
+        return;
+      }
     } else if (_preSearchExpandedIds != null) {
       _expandedIds
         ..clear()
         ..addAll(_preSearchExpandedIds!);
       _preSearchExpandedIds = null;
     }
-    final next = _buildItems(filtered, previous: reuse ? _tree : const []);
+    final next = _buildItems(
+      filtered,
+      previous: reuse && !orderChanged ? _tree : const [],
+    );
     if (!_treeLayoutPending) {
       _treeLayoutPending = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -274,10 +294,10 @@ class _CollectionsListState extends State<CollectionsList> {
       for (final item in previous)
         if (item.content case _NodeItem(:final node)) node.id: item,
     };
-    return [
-      for (final node in inSourceOrder(nodes, _sourceOrder))
-        _item(node, old[node.id]),
-    ];
+    final ordered = _sourceOrder.isEmpty || nodes.length < 2
+        ? nodes
+        : _ordered[nodes] ??= inSourceOrder(nodes, _sourceOrder);
+    return [for (final node in ordered) _item(node, old[node.id])];
   }
 
   TreeViewNode<_TreeItem> _item(
@@ -335,6 +355,7 @@ class _CollectionsListState extends State<CollectionsList> {
         BlocListener<CollectionsBloc, CollectionsState>(
           listenWhen: (prev, next) =>
               prev.collections != next.collections ||
+              prev.library.sourceOrder != next.library.sourceOrder ||
               (_query.isNotEmpty && prev.library.tags != next.library.tags),
           listener: (_, _) => _rebuildTree(
             reuse: _query.isEmpty && _preSearchExpandedIds == null,
@@ -385,6 +406,7 @@ class _CollectionsListState extends State<CollectionsList> {
           // Expanded layout + makes horizontal scroll a no-op). Row
           // height is fixed (the TreeView has no content-sized extent).
           final rowHeight = _rowHeight();
+          final row = TreeRow(extent: FixedTreeRowExtent(rowHeight));
           return LayoutBuilder(
             builder: (context, constraints) {
               final rowWidth = constraints.maxWidth;
@@ -398,8 +420,7 @@ class _CollectionsListState extends State<CollectionsList> {
                 // CollectionNodeRow) so the hover/drag highlight spans
                 // the full row width.
                 indentation: TreeViewIndentationType.none,
-                treeRowBuilder: (node) =>
-                    TreeRow(extent: FixedTreeRowExtent(rowHeight)),
+                treeRowBuilder: (_) => row,
                 onNodeToggle: (node) {
                   final item = node.content;
                   if (item is! _NodeItem) return;

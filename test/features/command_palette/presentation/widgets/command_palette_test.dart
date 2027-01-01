@@ -83,10 +83,22 @@ void main() {
     when(() => settings.add(any())).thenReturn(null);
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Brightness brightness = Brightness.light,
+    bool reduceMotion = false,
+    double scale = 1,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: brutalistTheme(Brightness.light),
+        theme: brutalistTheme(brightness),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: reduceMotion,
+          ),
+          child: child!,
+        ),
         home: Scaffold(
           body: CommandPalette(
             tabsBloc: tabs,
@@ -195,6 +207,45 @@ void main() {
     expect(added.config?.url, first);
   });
 
+  testWidgets('a submitted match is not accepted over a new IME composition', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), 'needle/2048');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    // Some platforms begin conversion without changing the current text.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'needle/2048',
+        selection: TextSelection.collapsed(offset: 11),
+        composing: TextRange(start: 7, end: 11),
+      ),
+    );
+    await waitForResult(tester, 'https://test.dev/needle/2048');
+    verifyNever(() => tabs.add(any()));
+  });
+
+  testWidgets('Enter during ranking chooses the newest matching query once', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await pump(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'needle/2047');
+    await tester.pump(const Duration(milliseconds: 41));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.enterText(field, 'needle/2048');
+    await tester.pump(const Duration(milliseconds: 41));
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    const label = 'https://test.dev/needle/2048';
+    await waitForResult(tester, label);
+    await tester.pumpAndSettle();
+    final open = verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(open.config?.url, label);
+  });
+
   testWidgets('a stale result cannot run or cancel a pending large search', (
     tester,
   ) async {
@@ -266,11 +317,182 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  Finder result(int index) => find.byKey(ValueKey('palette_result_$index'));
+
+  Future<void> move(WidgetTester tester, int steps) async {
+    for (var i = 0; i < steps.abs(); i++) {
+      await tester.sendKeyEvent(
+        steps < 0 ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowDown,
+      );
+      await tester.pump();
+    }
+  }
+
+  testWidgets('keyboard choice has a visible edge and selection semantics', (
+    tester,
+  ) async {
+    await pump(tester, brightness: Brightness.dark);
+    expect(
+      tester.getSemantics(find.text('Login')),
+      isSemantics(isSelected: true),
+    );
+    final outline = tester.widget<Material>(result(0)).shape;
+    expect(outline, isA<OutlinedBorder>());
+    final edge = (outline! as OutlinedBorder).side;
+    expect(edge.width, greaterThan(0));
+
+    await move(tester, 1);
+    expect(
+      tester.getSemantics(find.text('Login')),
+      isSemantics(isSelected: false),
+    );
+    expect(
+      tester.getSemantics(find.text('No Environment')),
+      isSemantics(isSelected: true),
+    );
+    final selected =
+        tester.widget<Material>(result(1)).shape! as OutlinedBorder;
+    expect(selected.side, edge);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('arrows during ranking belong to the new matches', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), 'needle');
+    await move(tester, 3);
+    await move(tester, -1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    const label = 'https://test.dev/needle/2';
+    await waitForResult(tester, label);
+    final open = verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(open.config?.url, label);
+  });
+
+  testWidgets('changing the query clears any queued arrow moves', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await pump(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'needle');
+    await move(tester, 3);
+    await tester.enterText(field, 'needle/204');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    const label = 'https://test.dev/needle/204';
+    await waitForResult(tester, label);
+    final open = verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(open.config?.url, label);
+  });
+
+  testWidgets('an arrow at the first row after manual scrolling reveals it', (
+    tester,
+  ) async {
+    seedHistory(40);
+    await pump(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -450));
+    await tester.pumpAndSettle();
+    expect(result(0).hitTestable(), findsNothing);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+    await move(tester, -1);
+    await tester.pumpAndSettle();
+    expect(result(0).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('resizing to a phone keeps the active match in view', (
+    tester,
+  ) async {
+    seedHistory(40);
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), 'needle');
+    await move(tester, 12);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize =
+        const Size(390, 700) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpAndSettle();
+    expect(result(12).hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    final open = verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(open.config?.url, 'https://test.dev/needle/12');
+  });
+
+  testWidgets('rapidly reversing arrows leaves the chosen command visible', (
+    tester,
+  ) async {
+    seedHistory(40);
+    await pump(tester);
+    await move(tester, 14);
+    await move(tester, -14);
+    await tester.pumpAndSettle();
+    expect(result(0).hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets('reduced motion reveals the selection on the very next frame', (
+    tester,
+  ) async {
+    seedHistory(40);
+    await pump(tester, reduceMotion: true);
+    await move(tester, 16);
+    expect(result(16).hitTestable(), findsOneWidget);
+    final view = tester.getRect(find.byType(ListView));
+    expect(tester.getRect(result(16)).bottom, lessThanOrEqualTo(view.bottom));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('text scaling and resizing keep the selected match in view', (
+    tester,
+  ) async {
+    seedHistory(40);
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), 'needle');
+    await tester.pump();
+    await move(tester, 12);
+    await tester.pumpAndSettle();
+    final initial = tester.getSize(result(12));
+    tester.view.physicalSize =
+        const Size(940, 760) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await pump(tester, scale: 2);
+    expect(result(12).hitTestable(), findsOneWidget);
+    final bounds = tester.getRect(result(12));
+    expect(bounds.height, greaterThan(initial.height));
+    expect(
+      bounds.bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(ListView)).bottom),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    final added =
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(added.config?.url, 'https://test.dev/needle/12');
+  });
+
+  testWidgets('phone landscape leaves room to scroll the results', (
+    tester,
+  ) async {
+    tester.view.physicalSize =
+        const Size(630, 345) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    seedHistory(40);
+    await pump(tester, scale: 1.3);
+    await move(tester, 14);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(result(14).hitTestable(), findsOneWidget);
+  });
+
   testWidgets('moving the highlight preserves the result tiles', (
     tester,
   ) async {
     await pump(tester);
-    final row = find.byType(ListTile).first;
+    final row = find.descendant(of: result(0), matching: find.byType(ListTile));
     final before = tester.widget<ListTile>(row);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
@@ -294,6 +516,101 @@ void main() {
     verify(() => settings.add(any(that: isA<UpdateActiveEnvironmentId>())))
         .called(1);
     verifyNever(() => tabs.add(any()));
+  });
+
+  for (final change in ['removed', 'now a folder', 'updated']) {
+    testWidgets('saved request $change while the palette was open', (
+      tester,
+    ) async {
+      await pump(tester);
+      when(() => collections.state).thenReturn(
+        CollectionsState(
+          collections: [
+            if (change != 'removed')
+              CollectionNodeEntity(
+                id: 'r1',
+                name: 'Current',
+                isFolder: change == 'now a folder',
+                config: change == 'updated'
+                    ? const HttpRequestConfigEntity(
+                        id: 'c1',
+                        url: 'https://current.invalid',
+                      )
+                    : null,
+              ),
+          ],
+        ),
+      );
+      await tester.tap(find.text('Login'));
+      await tester.pumpAndSettle();
+      if (change == 'updated') {
+        final added =
+            verify(() => tabs.add(captureAny())).captured.single as AddTab;
+        expect(added.collectionNodeId, 'r1');
+        expect(added.collectionName, 'Current');
+        expect(added.config?.url, 'https://current.invalid');
+      } else {
+        verifyNever(() => tabs.add(any()));
+        expect(find.text('Login'), findsNothing);
+      }
+    });
+  }
+
+  testWidgets('a missing environment is never selected', (tester) async {
+    await pump(tester);
+    when(() => environments.state).thenReturn(const EnvironmentsState());
+    await tester.tap(find.text('Production'));
+    await tester.pumpAndSettle();
+    verifyNever(() => settings.add(any()));
+    expect(find.text('Production'), findsNothing);
+  });
+
+  for (final key in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+  ]) {
+    testWidgets('composing text cannot choose a result with $key', (
+      tester,
+    ) async {
+      await pump(tester);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'Login',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      verifyNever(() => tabs.add(any()));
+      await tester.enterText(find.byType(TextField), 'Login');
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      verify(() => tabs.add(any())).called(1);
+    });
+
+    testWidgets('Enter held in the palette opens one tab with $key', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.sendKeyDownEvent(key);
+      await tester.pump();
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+      verify(() => tabs.add(any())).called(1);
+    });
+  }
+
+  testWidgets('two activations before dismissal open a single result', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.tap(find.text('Login'));
+    await tester.pumpAndSettle();
+    verify(() => tabs.add(any())).called(1);
   });
 
   testWidgets('tapping a request opens it as a tab', (tester) async {
@@ -459,6 +776,151 @@ void main() {
     },
   );
 
+  Future<void> openRoute(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: brutalistTheme(Brightness.light),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => CommandPalette(
+                tabsBloc: tabs,
+                collectionsBloc: collections,
+                environmentsBloc: environments,
+                settingsBloc: settings,
+                historyBloc: history,
+              ),
+            ),
+            child: const Text('Show'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Show'));
+    await tester.pumpAndSettle();
+  }
+
+  for (final mouse in [false, true]) {
+    testWidgets('replaced History keeps the query, mouse=$mouse', (
+      tester,
+    ) async {
+      const entry = HttpRequestConfigEntity(
+        id: 'old',
+        method: 'POST',
+        url: 'https://example.test/uniqueorder',
+        responseBody: 'initial',
+        statusCode: 201,
+      );
+      when(() => history.state)
+          .thenReturn(const HistoryState(history: [entry]));
+      await openRoute(tester);
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'uniqueorder');
+      await tester.pumpAndSettle();
+      final before = tester.widget<TextField>(field).controller!.value;
+      final updated = entry.withId('new').copyWith(responseBody: 'updated');
+      when(() => history.state).thenReturn(HistoryState(history: [updated]));
+      if (mouse) {
+        await tester.tap(find.text(entry.url));
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      // A second event in this frame still belongs to the old list.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandPalette), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.value, before);
+      expect(find.text('Results updated'), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasPrimaryFocus,
+        isTrue,
+      );
+      expect(find.text(entry.url), findsOneWidget);
+      verifyNever(() => tabs.add(any()));
+      if (mouse) {
+        await tester.tap(find.text(entry.url));
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandPalette), findsNothing);
+      final event =
+          verify(() => tabs.add(captureAny())).captured.single as AddTab;
+      expect(event.historyEntryId, 'new');
+      expect(event.response?.body, 'updated');
+    });
+  }
+
+  testWidgets('refreshing a large list waits for a fresh choice', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await openRoute(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'needle/2048');
+    await tester.pump(const Duration(milliseconds: 41));
+    const previous = 'https://test.dev/needle/2048';
+    await waitForResult(tester, previous);
+    final rows = List.of(history.state.history);
+    const current = 'https://test.dev/needle/2048-new';
+    rows[2048] = const HttpRequestConfigEntity(id: 'fresh', url: current);
+    when(() => history.state).thenReturn(HistoryState(history: rows));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await waitForResult(tester, current);
+    expect(find.text(previous), findsNothing);
+    expect(find.text('Results updated'), findsOneWidget);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode
+          .hasPrimaryFocus,
+      isTrue,
+    );
+    verifyNever(() => tabs.add(any()));
+    await tester.enterText(field, 'needle/2048-new');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    for (
+      var i = 0;
+      i < 100 && find.byType(CommandPalette).evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(CommandPalette), findsNothing);
+    final event =
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(event.historyEntryId, 'fresh');
+  });
+
+  testWidgets('a missing History row keeps the query for the next edit', (
+    tester,
+  ) async {
+    seedHistory(1);
+    await openRoute(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'needle');
+    await tester.pumpAndSettle();
+    when(() => history.state).thenReturn(const HistoryState());
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Results updated'), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'needle');
+    expect(find.text('https://test.dev/needle/0'), findsNothing);
+    await tester.enterText(field, 'Logi');
+    await tester.pumpAndSettle();
+    expect(find.text('Results updated'), findsNothing);
+    expect(find.text('Login').hitTestable(), findsOneWidget);
+    verifyNever(() => tabs.add(any()));
+  });
+
   for (final removed in [false, true]) {
     testWidgets('Enter rechecks the saved history result (removed: $removed)', (
       tester,
@@ -562,7 +1024,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
       }
-      // Let the scroll-into-view animation finish.
+      // A later frame must not pull the selection out of the viewport.
       await tester.pumpAndSettle();
 
       final row12 = find.byKey(const ValueKey('palette_result_12'));

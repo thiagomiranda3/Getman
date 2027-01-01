@@ -19,6 +19,28 @@ bool dismissCurrentDialog<T extends Object>(BuildContext context, [T? result]) {
   return true;
 }
 
+/// A dialog-local ScaffoldMessenger needs a surface above the desktop
+/// barrier to show validation and Undo. The full-screen dialog already has
+/// one. Place this inside the state that owns the draft and tab controller.
+class DialogFeedbackSurface extends StatelessWidget {
+  const new({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.isDialogFullscreen) return child;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          ModalBarrier(onDismiss: () => dismissCurrentDialog(context)),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
 /// Renders its children as either an [AlertDialog] or a full-screen [Scaffold]
 /// page based on `BuildContext.isDialogFullscreen`.
 ///

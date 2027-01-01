@@ -27,17 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M10 — Trustworthy command and collection navigation
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q49 | Resolve saved requests and environments by live ID on palette selection. Never send a different request, undo a newer pin or change an unrelated split after a tab or panel changed while the palette was open. | CommandCatalog, palette action callback | M |
-| Q50 | Keep the highlighted command visible while reversing arrow keys, scrolling or changing text size. Respect reduced motion and let the user identify the selected row without relying on a subtle color difference. | CommandPalette scroll and selection | M |
-| Q51 | A choice in the palette must run at most once, including fast Enter, numpad, pointer and overlapping search completion. Do not accept a command while Enter finishes composing input. Keep intentional arrow-key repeat. | CommandPalette shortcuts and dismissal | M |
-| Q52 | Measure large local collection and command searches. Target proven stalls, repeated work and lost keystrokes without changing matches, order, expansion or retaining old documents. Check realistic short and large workspaces, repeated typing and late results. | CollectionFilter, CollectionsList, CommandCatalog, FuzzyMatcher | L |
-| Q112 | If a history result has been replaced before activation, keep the command palette open with its query, refresh the options, and wait for a deliberate choice. Verify mouse and keyboard on a real route. | CommandPalette, CommandCatalog | M |
-| Q114 | When a palette result targets a deleted request, closed tab or missing environment, refresh just on use. Keep the current query and keyboard focus. A second event in the same frame must not run the replacement, even during async ranking. | CommandCatalog, CommandPalette | M |
-
 ### M11 — Keep live sessions attached to their tabs
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -155,13 +144,13 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
 | Q172 | After replacing an entire body or script by pasting, selecting all and typing again, Undo can skip the pasted text. Keep explicit replacement as its own revision for single and multiple lines, while retaining normal typing and IME grouping. | Editor revision grouping, paste and selection | M |
+| Q174 | Holding Backspace or Delete on a long line can retain a full text revision per repeated character. Group a continuous deletion gesture without losing the ability to Undo each separate action. Stop at a selection, direction change, pause, focus change, line boundary, IME or unrelated edit. Verify single actions and memory with a 2 MiB line. | Editable code history, key repeat and cursor movement | M |
 
 ### M24 — Protect unsaved dialog edits
 
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
-| Q169 | If a folder or its defaults, variables or notes changed while its editor was open, verify Save cannot silently replace the newer copy, recreate a deleted folder or dismiss a draft as saved. Preserve unrelated edits and treat explicit Cancel as a discard. | Collection editors, stable node identity, CollectionsBloc | M |
 
 ### M25 — Keep reading large responses responsive
 

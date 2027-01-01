@@ -26,11 +26,15 @@ class SetSharedTags extends CollectionsEvent {
 }
 
 class UpdateFolderDefaults extends CollectionsEvent {
-  const new(this.id, this.defaults);
+  const new(this.id, this.defaults, {this.expected, this.accepted});
   final String id;
   final FolderDefaults defaults;
+  // A dialog compares just what it opened, independent of other node edits.
+  // Acknowledgement covers the in-memory change, like UpdateNodeRequest.
+  final FolderDefaults? expected;
+  final Completer<bool>? accepted;
   @override
-  List<Object> get props => [id, defaults];
+  List<Object?> get props => [id, defaults, expected, accepted];
 }
 
 class SetWorkspacePaused extends CollectionsEvent {
@@ -107,21 +111,40 @@ class RenameNode extends CollectionsEvent {
 
 /// Sets the free-text description on a node. An empty string clears it.
 class UpdateNodeDescription extends CollectionsEvent {
-  const new(this.id, this.description);
+  const new(this.id, this.description, {this.expected, this.accepted});
   final String id;
   final String description;
+  final ({bool isFolder, String text})? expected;
+  final Completer<bool>? accepted;
   @override
-  List<Object?> get props => [id, description];
+  List<Object?> get props => [id, description, expected, accepted];
 }
 
 /// Sets the collection-scoped variables (and their secret flags) on a folder.
 class UpdateNodeVariables extends CollectionsEvent {
-  const new(this.id, this.variables, this.secretKeys);
+  const new(
+    this.id,
+    this.variables,
+    this.secretKeys, {
+    this.expectedVariables,
+    this.expectedSecretKeys,
+    this.accepted,
+  });
   final String id;
   final Map<String, String> variables;
   final Set<String> secretKeys;
+  final Map<String, String>? expectedVariables;
+  final Set<String>? expectedSecretKeys;
+  final Completer<bool>? accepted;
   @override
-  List<Object?> get props => [id, variables, secretKeys];
+  List<Object?> get props => [
+    id,
+    variables,
+    secretKeys,
+    expectedVariables,
+    expectedSecretKeys,
+    accepted,
+  ];
 }
 
 class ToggleFavorite extends CollectionsEvent {

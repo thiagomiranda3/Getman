@@ -2,9 +2,12 @@
 // secret toggles (KeyValueListEditor). Local state is only committed to
 // CollectionsBloc via UpdateNodeVariables when SAVE is pressed; stale
 // secret flags for removed keys are pruned before dispatch.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/equality.dart';
@@ -25,7 +28,7 @@ class CollectionVariablesDialog extends StatefulWidget {
       context,
       builder: (dialogContext) => BlocProvider<CollectionsBloc>.value(
         value: collectionsBloc,
-        child: CollectionVariablesDialog(node: node),
+        child: ScaffoldMessenger(child: CollectionVariablesDialog(node: node)),
       ),
     );
   }
@@ -38,6 +41,7 @@ class CollectionVariablesDialog extends StatefulWidget {
 class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
   late Map<String, String> _variables;
   late Set<String> _secretKeys;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -46,22 +50,39 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
     _secretKeys = Set<String>.from(widget.node.secretKeys);
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!mounted || _saving || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final bloc = context.read<CollectionsBloc>();
-    Navigator.pop(context);
-    bloc.add(
-      UpdateNodeVariables(
-        widget.node.id,
-        _variables,
-        // Never persist secret flags for variables that no longer exist.
-        _secretKeys.intersection(_variables.keys.toSet()),
-      ),
-    );
+    if (!bloc.isClosed) {
+      _saving = true;
+      final accepted = Completer<bool>();
+      bloc.add(
+        UpdateNodeVariables(
+          widget.node.id,
+          _variables,
+          // Never persist secret flags for variables that no longer exist.
+          _secretKeys.intersection(_variables.keys.toSet()),
+          expectedVariables: widget.node.variables,
+          expectedSecretKeys: widget.node.secretKeys,
+          accepted: accepted,
+        ),
+      );
+      final saved = await accepted.future;
+      _saving = false;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (saved) {
+        dismissCurrentDialog(context);
+        return;
+      }
+    }
+    showAppSnackBar(context, context.l10n.collectionDraftConflict);
   }
 
   @override
   Widget build(BuildContext context) {
-    return ResponsiveDialogScaffold(
+    final dialog = ResponsiveDialogScaffold(
       title: DialogHeading(
         Icons.data_object,
         context.l10n.variablesTitle(widget.node.name),
@@ -94,11 +115,12 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => dismissCurrentDialog(context),
           child: Text(context.l10n.cancel),
         ),
         TextButton(onPressed: _save, child: Text(context.l10n.save)),
       ],
     );
+    return DialogFeedbackSurface(child: dialog);
   }
 }
