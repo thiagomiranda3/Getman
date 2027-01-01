@@ -136,6 +136,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q120 | Exercise keyboard-only editing, navigation and dismissal in a real request, scripts and a dialog. Verify the new focus is visible in short viewports, stays on the current route, skips hidden panes, and never activates a control, changes text or sends. Keep the shortcuts guide accurate. | Focus traversal, keyboard help, integration tests | M |
 | Q123 | Verify editor context menus survive a real pointer press, a painted frame and release. Select All and selection tools must act once on their original text, while Escape, focus loss and an outside click still dismiss safely. | ToolboxCodeMenu, CodeEditorTapRegion | M |
 | Q125 | Starting at the URL, Tab on a short split currently zigzags between section tabs, wrapped body types and the editor. Keep adjacent controls together in visual groups. Check both directions, script toolbars and the unified layout without changing the request or stealing focus across panes. | RequestConfigSection, UnifiedRequestPanel, scripts and body toolbar | M |
+| Q173 | Escape in the focused Find field should close just Find and return focus to the originating code editor. Preserve the draft and outer dialog, honor composition and suggestions, and verify repeated Escape, Tab, Undo and reopen. | CodeFindPanel, folder scripts, editor keyboard routing | M |
 
 ### M19 — Dismiss obsolete overlays
 
@@ -171,6 +172,7 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
+| Q172 | After replacing an entire body or script by pasting, selecting all and typing again, Undo can skip the pasted text. Keep explicit replacement as its own revision for single and multiple lines, while retaining normal typing and IME grouping. | Editor revision grouping, paste and selection | M |
 
 ### M24 — Protect unsaved dialog edits
 
