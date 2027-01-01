@@ -122,20 +122,7 @@ extension _CollectionsCommands on _Editor {
         collections.add(RenameExample(id, example.id, name));
       case 'delete_example':
         if (example == null) throw const FormatException('Missing example');
-        final bloc = collections..add(DeleteExample(id, example.id));
-        showAppSnackBar(
-          ctx,
-          ctx.l10n.deletedNamed(example.name),
-          actionLabel: ctx.l10n.undo,
-          duration: const Duration(seconds: 5),
-          onAction: () => bloc.add(
-            RestoreExample(
-              nodeId: id,
-              example: example,
-              exampleIndex: n.examples.indexOf(example),
-            ),
-          ),
-        );
+        deleteExampleWithUndo(ctx, id, example.id);
     }
     return _Editor.ok;
   }
@@ -184,6 +171,7 @@ extension _CollectionsCommands on _Editor {
       tabs: tabs,
       collections: collections,
       source: tabs.openRevision(t),
+      workspaceOpening: collections.state.workspaceOpening,
       expected: collections.state.configById[existing],
       name: copy ? name : null,
       parentId: copy ? _parent() : null,

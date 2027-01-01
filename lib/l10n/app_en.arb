@@ -201,6 +201,7 @@
   "acceptDelete": "Accept the deletion",
   "keepEdited": "Keep the edited request",
   "noLongerExists": "\"{name}\" no longer exists",
+  "collectionDeleteChanged": "The collection changed. Nothing was deleted.",
   "deletedNamed": "Deleted \"{name}\"",
   "undo": "UNDO",
   "deleteFolder": "Delete folder?",

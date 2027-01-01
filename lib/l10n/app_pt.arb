@@ -201,6 +201,7 @@
   "acceptDelete": "Aceitar a exclusão",
   "keepEdited": "Manter a requisição editada",
   "noLongerExists": "\"{name}\" não existe mais",
+  "collectionDeleteChanged": "A coleção mudou. Nada foi excluído.",
   "deletedNamed": "Exclusão de \"{name}\" concluída",
   "undo": "DESFAZER",
   "deleteFolder": "Excluir pasta?",

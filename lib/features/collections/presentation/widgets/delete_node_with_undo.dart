@@ -1,19 +1,7 @@
-// Shared delete-with-UNDO flow for a collections-tree node, used by both the
-// desktop node menu (collection_node_menu.dart) and the phone action sheet
-// (node_action_sheet.dart): single request nodes delete INSTANTLY with a 5s
-// UNDO snackbar; folders/collection roots keep the ConfirmDialog (bulk
-// destruction) and gain the same UNDO snackbar after. Captures the live
-// subtree + ancestor chain + sibling index AT DELETE TIME (inside the
-// confirm callback, right before dispatching DeleteNode — A10: the tree can
-// mutate while the confirm dialog is up via a background git-pull reload or
-// Cmd+S saving into the folder, so a dialog-open-time snapshot would make
-// UNDO silently drop those interim changes) so RestoreNodeSubtree can put
-// everything back — restoring under the nearest surviving ancestor (or root)
-// if the parent vanishes meanwhile. If the node itself vanished while the
-// dialog was open, the delete is a no-op with an informational snackbar.
-//
-// Gotcha: only the LATEST snackbar is undoable — a newer delete replaces the
-// previous snackbar. Older deletions can still be restored through Trash.
+// One deletion path for the tree, phone sheet and desktop commands. The
+// workspace is captured before confirmation. The bloc captures the actual
+// removed item in event order, before persistence. Trash stays independent
+// of the temporary Undo action.
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -24,73 +12,115 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
-/// Undoable-snackbar window (matches the Wave-1 snackbar action convention).
-const Duration _undoDuration = Duration(seconds: 5);
-
-/// Deletes [node] with an UNDO snackbar. Folders confirm first; single
-/// request nodes delete instantly (A1). [onDeleted] runs right after the
-/// delete dispatch — e.g. the phone action sheet pops itself there.
+/// Single requests delete instantly. Folders confirm before dispatch.
+/// The phone action sheet closes on dispatch, independently of the receipt.
 void deleteNodeWithUndo(
   BuildContext context,
   CollectionNodeEntity node, {
   VoidCallback? onDeleted,
 }) {
-  final bloc = context.read<CollectionsBloc>();
-  final strings = context.l10n;
-  final messenger = ScaffoldMessenger.of(context);
-
-  void deleteAndOfferUndo() {
-    // Capture from LIVE bloc state at delete time — NOT at dialog-open time
-    // and NOT the row's build-time copy (A10): for folders the ConfirmDialog
-    // await sits between this function being created and being called, and
-    // the tree can mutate meanwhile. Snapshotting here guarantees UNDO
-    // restores exactly what CONFIRM deleted.
-    final collections = bloc.state.collections;
-    final snapshot = CollectionsTreeHelper.findNode(collections, node.id);
-    if (snapshot == null) {
-      // The node vanished while the confirm dialog was up (e.g. a background
-      // git pull removed it) — nothing to delete, nothing to offer UNDO for.
-      showAppSnackBarVia(messenger, strings.noLongerExists(node.name));
-      onDeleted?.call();
-      return;
-    }
-    final ancestorIds = CollectionsTreeHelper.ancestorFolderIds(
-      collections,
-      node.id,
+  final deletion = _Deletion(context);
+  void remove() {
+    if (deletion.bloc.isClosed) return;
+    final result = Completer<RestoreNodeSubtree?>();
+    deletion.bloc.add(
+      DeleteNode(node.id, canApply: deletion.current, undo: result),
     );
-    final siblingIndex = CollectionsTreeHelper.siblingIndexOf(
-      collections,
-      node.id,
-    );
-    bloc.add(DeleteNode(node.id));
-    showAppSnackBarVia(
-      messenger,
-      strings.deletedNamed(node.name),
-      actionLabel: strings.undo,
-      duration: _undoDuration,
-      onAction: () => bloc.add(
-        RestoreNodeSubtree(
-          node: snapshot,
-          ancestorIds: ancestorIds,
-          siblingIndex: siblingIndex,
-        ),
-      ),
-    );
+    unawaited(deletion.offer(result.future, target: node));
     onDeleted?.call();
   }
 
   if (!node.isFolder) {
-    deleteAndOfferUndo();
+    remove();
     return;
   }
   unawaited(
     ConfirmDialog.show(
       context,
-      title: strings.deleteFolder,
-      message: strings.deleteContents(node.name),
-      onConfirm: deleteAndOfferUndo,
+      title: context.l10n.deleteFolder,
+      message: context.l10n.deleteContents(node.name),
+      onConfirm: remove,
     ),
   );
+}
+
+void deleteExampleWithUndo(
+  BuildContext context,
+  String nodeId,
+  String exampleId,
+) {
+  final deletion = _Deletion(context);
+  if (deletion.bloc.isClosed) return;
+  final result = Completer<RestoreExample?>();
+  deletion.bloc.add(
+    DeleteExample(nodeId, exampleId, canApply: deletion.current, undo: result),
+  );
+  unawaited(deletion.offer(result.future));
+}
+
+class _Deletion {
+  new(BuildContext context)
+    : bloc = context.read<CollectionsBloc>(),
+      _settings = context.read<SettingsBloc?>(),
+      _strings = context.l10n,
+      _messenger = ScaffoldMessenger.of(context) {
+    _opening = bloc.state.workspaceOpening;
+    _path = _settings?.state.settings.workspacePath;
+  }
+
+  final CollectionsBloc bloc;
+  final SettingsBloc? _settings;
+  final AppLocalizations _strings;
+  final ScaffoldMessengerState _messenger;
+  late final Object _opening;
+  late final String? _path;
+
+  // Settings can publish a new path before the workspace listener has
+  // delivered its change to CollectionsBloc. Check both in the handler.
+  bool current() =>
+      !bloc.isClosed &&
+      identical(bloc.state.workspaceOpening, _opening) &&
+      _settings?.state.settings.workspacePath == _path;
+
+  Future<void> offer(
+    Future<CollectionsEvent?> result, {
+    CollectionNodeEntity? target,
+  }) async {
+    final order = reserveAppUndo(_messenger);
+    final event = await result;
+    if (bloc.isClosed || !_messenger.mounted) return;
+    if (event == null) {
+      final gone =
+          target != null &&
+          CollectionsTreeHelper.findNode(bloc.state.collections, target.id) ==
+              null;
+      showAppSnackBarVia(
+        _messenger,
+        gone
+            ? _strings.noLongerExists(target.name)
+            : _strings.collectionDeleteChanged,
+      );
+      return;
+    }
+    if (!current()) return;
+    final name = switch (event) {
+      RestoreNodeSubtree(:final node) => node.name,
+      RestoreExample(:final example) => example.name,
+      _ => throw StateError('Unexpected collection deletion receipt'),
+    };
+    showAppSnackBarVia(
+      _messenger,
+      _strings.deletedNamed(name),
+      actionOwner: _opening,
+      undoOrder: order,
+      actionLabel: _strings.undo,
+      duration: const Duration(seconds: 5),
+      onAction: () {
+        if (current()) bloc.add(event);
+      },
+    );
+  }
 }

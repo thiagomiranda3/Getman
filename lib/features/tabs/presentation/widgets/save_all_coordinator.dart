@@ -99,7 +99,7 @@ String saveAllSnackBarMessage({
 
 // A second shortcut can see the optimistic tree as clean before the first
 // write lands. Coalesce repeats but still allow a newly edited draft to save.
-final _saving = Expando<List<SaveAllEntry>>();
+final _saving = Expando<({Object workspace, List<SaveAllEntry> entries})>();
 
 void saveAllTabs(BuildContext context) => unawaited(_saveAll(context));
 
@@ -109,6 +109,8 @@ Future<void> _saveAll(BuildContext context) async {
   final checker = context.read<TabDirtyChecker>();
   // Wait for queued edits to the draft, while keeping the destination the
   // user saw at the time of the shortcut.
+  final workspace = collections.state.workspaceOpening;
+  bool current() => identical(workspace, collections.state.workspaceOpening);
   final saved = collections.state.configById;
   final ready = Completer<List<PanelEntity>>();
   tabs.add(PrepareSaveAll(ready));
@@ -120,7 +122,14 @@ Future<void> _saveAll(BuildContext context) async {
     dirtyChecker: checker,
   );
   final entries = plan.toSave;
-  final pending = _saving[collections];
+  if (!current()) {
+    _report(context, plan, 0, destinationChanged: true);
+    return;
+  }
+  final saving = _saving[collections];
+  final pending = identical(saving?.workspace, workspace)
+      ? saving?.entries
+      : null;
   if (entries.isEmpty) {
     if (pending == null && !collections.state.saveFailed) {
       _report(context, plan, 0);
@@ -129,7 +138,7 @@ Future<void> _saveAll(BuildContext context) async {
   }
   // Some requests may have reached the tree already while others wait.
   if (pending != null && pending.toSet().containsAll(entries)) return;
-  _saving[collections] = entries;
+  _saving[collections] = (workspace: workspace, entries: entries);
   try {
     final results = await Future.wait(
       entries.map((entry) {
@@ -139,6 +148,7 @@ Future<void> _saveAll(BuildContext context) async {
             entry.nodeId,
             entry.config,
             expectedConfig: saved[entry.nodeId],
+            canSave: current,
             accepted: accepted,
           ),
         );
@@ -157,7 +167,14 @@ Future<void> _saveAll(BuildContext context) async {
         })) {
       return;
     }
-    if (!context.mounted || !identical(_saving[collections], entries)) return;
+    if (!context.mounted ||
+        !identical(_saving[collections]?.entries, entries)) {
+      return;
+    }
+    if (!current()) {
+      _report(context, plan, 0, destinationChanged: true);
+      return;
+    }
     final configs = collections.state.configById;
     final count = accepted.where((e) => configs[e.nodeId] == e.config).length;
     // A deleted destination now counts as unlinked, once per original tab.
@@ -175,7 +192,9 @@ Future<void> _saveAll(BuildContext context) async {
         );
     _report(context, summary, count, destinationChanged: destinationChanged);
   } finally {
-    if (identical(_saving[collections], entries)) _saving[collections] = null;
+    if (identical(_saving[collections]?.entries, entries)) {
+      _saving[collections] = null;
+    }
   }
 }
 

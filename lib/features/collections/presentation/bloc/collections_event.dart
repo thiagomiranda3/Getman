@@ -45,6 +45,12 @@ class SetWorkspacePaused extends CollectionsEvent {
   List<Object> get props => [paused];
 }
 
+/// Connecting an empty folder or disconnecting keeps the local tree, but
+/// actions offered in the previous connection no longer target this one.
+class CollectionWorkspaceChanged extends CollectionsEvent {
+  const new();
+}
+
 class LoadCollections extends CollectionsEvent {
   const new();
 }
@@ -112,10 +118,12 @@ class UpdateNodeRequest extends CollectionsEvent {
 }
 
 class DeleteNode extends CollectionsEvent {
-  const new(this.id);
+  const new(this.id, {this.canApply, this.undo});
   final String id;
+  final bool Function()? canApply;
+  final Completer<RestoreNodeSubtree?>? undo;
   @override
-  List<Object?> get props => [id];
+  List<Object?> get props => [id, canApply, undo];
 }
 
 class RenameNode extends CollectionsEvent {
@@ -182,11 +190,13 @@ class SaveExampleToNode extends CollectionsEvent {
 
 /// Removes a saved example from a node.
 class DeleteExample extends CollectionsEvent {
-  const new(this.nodeId, this.exampleId);
+  const new(this.nodeId, this.exampleId, {this.canApply, this.undo});
   final String nodeId;
   final String exampleId;
+  final bool Function()? canApply;
+  final Completer<RestoreExample?>? undo;
   @override
-  List<Object?> get props => [nodeId, exampleId];
+  List<Object?> get props => [nodeId, exampleId, canApply, undo];
 }
 
 /// Renames a saved example.
@@ -237,7 +247,12 @@ class ApplyOpenApiSync extends CollectionsEvent {
 
 /// Replaces the entire collection tree (used when opening a workspace folder).
 class ReplaceCollections extends CollectionsEvent {
-  const new(this.rootNodes, {this.expected, this.applied});
+  const new(
+    this.rootNodes, {
+    this.expected,
+    this.applied,
+    this.keepWorkspace = false,
+  });
   final List<CollectionNodeEntity> rootNodes;
 
   /// Only replace the exact tree the caller reviewed, including edits that
@@ -247,8 +262,11 @@ class ReplaceCollections extends CollectionsEvent {
   /// Identity of the emitted, sorted tree. Null if the baseline changed.
   /// This acknowledges the in-memory change, independently of disk I/O.
   final Completer<List<CollectionNodeEntity>?>? applied;
+
+  /// Local bulk edits use the same review and write barrier as a reload.
+  final bool keepWorkspace;
   @override
-  List<Object?> get props => [rootNodes, expected, applied];
+  List<Object?> get props => [rootNodes, expected, applied, keepWorkspace];
 }
 
 /// Re-inserts a previously deleted node — with its full subtree, saved
@@ -262,12 +280,14 @@ class RestoreNodeSubtree extends CollectionsEvent {
     required this.node,
     required this.ancestorIds,
     required this.siblingIndex,
+    this.canApply,
   });
   final CollectionNodeEntity node;
   final List<String> ancestorIds;
   final int siblingIndex;
+  final bool Function()? canApply;
   @override
-  List<Object?> get props => [node, ancestorIds, siblingIndex];
+  List<Object?> get props => [node, ancestorIds, siblingIndex, canApply];
 }
 
 /// Re-inserts a previously deleted saved example at its original index — the
@@ -278,12 +298,14 @@ class RestoreExample extends CollectionsEvent {
     required this.nodeId,
     required this.example,
     required this.exampleIndex,
+    this.canApply,
   });
   final String nodeId;
   final SavedExampleEntity example;
   final int exampleIndex;
+  final bool Function()? canApply;
   @override
-  List<Object?> get props => [nodeId, example, exampleIndex];
+  List<Object?> get props => [nodeId, example, exampleIndex, canApply];
 }
 
 class SetNodeTags extends CollectionsEvent {

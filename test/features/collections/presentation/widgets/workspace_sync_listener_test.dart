@@ -34,6 +34,8 @@ import 'package:getman/features/collections/domain/repositories/collections_repo
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
+import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
@@ -205,6 +207,101 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     return (collectionsBloc, sync);
   }
+
+  for (final replace in [false, true]) {
+    testWidgets('a workspace ${replace ? 'import' : 'connection'} retires '
+        'only its prior tree Undo and keeps Trash', (tester) async {
+      final bloc = buildCollectionsBloc();
+      addTearDown(bloc.close);
+      final settings = buildSettingsBloc(const SettingsEntity());
+      addTearDown(settings.close);
+      final sync = WorkspaceSyncService(
+        ds,
+        debounce: const Duration(milliseconds: 20),
+      );
+      addTearDown(sync.dispose);
+      await tester.pumpWidget(
+        host(bloc, settings, sync, child: const Text('active workspace')),
+      );
+      bloc.add(const ReplaceCollections([onlyInHive, pulledByGit]));
+      await tester.pump();
+      final context = tester.element(find.text('active workspace'));
+      deleteNodeWithUndo(context, onlyInHive);
+      await tester.pumpAndSettle();
+      expect(find.text(english.undo).hitTestable(), findsOneWidget);
+      final old = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
+      if (replace) {
+        final changed = replaceReviewedCollections(
+          bloc,
+          before: bloc.state.collections,
+          next: diskForest,
+        );
+        await tester.pumpAndSettle();
+        expect(await changed, isTrue);
+      } else {
+        // Both actions reach the queue before the listener can retire Undo.
+        settings.add(const UpdateWorkspacePath(root));
+        old.onPressed();
+        await tester.pumpAndSettle();
+      }
+      expect(bloc.state.collections, isNot(contains(onlyInHive)));
+      expect(find.text(english.undo), findsNothing);
+      expect(bloc.state.library.trash[onlyInHive.id]?.node, onlyInHive);
+
+      deleteNodeWithUndo(context, pulledByGit);
+      await tester.pumpAndSettle();
+      old.onPressed();
+      await tester.pump();
+      expect(bloc.state.collections, isNot(contains(onlyInHive)));
+      await tester.tap(find.text(english.undo).hitTestable());
+      await tester.pumpAndSettle();
+      expect(bloc.state.collections, contains(pulledByGit));
+      final discarded = bloc.state.library.trash[onlyInHive.id]!;
+      bloc.add(
+        RestoreNodeSubtree(
+          node: discarded.node,
+          ancestorIds: discarded.ancestors,
+          siblingIndex: discarded.index,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(bloc.state.collections, contains(onlyInHive));
+      expect(bloc.state.library.trash, isEmpty);
+    });
+  }
+
+  testWidgets('leaving and reconnecting the same folder cannot revive Undo', (
+    tester,
+  ) async {
+    final bloc = buildCollectionsBloc();
+    addTearDown(bloc.close);
+    final settings = buildSettingsBloc(const SettingsEntity());
+    addTearDown(settings.close);
+    final sync = WorkspaceSyncService(ds);
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(
+      host(bloc, settings, sync, child: const Text('active workspace')),
+    );
+    bloc.add(const ReplaceCollections([onlyInHive]));
+    await tester.pump();
+    settings.add(const UpdateWorkspacePath(root));
+    await tester.pump();
+    final context = tester.element(find.text('active workspace'));
+    deleteNodeWithUndo(context, onlyInHive);
+    await tester.pumpAndSettle();
+    final old = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
+    settings
+      ..add(const UpdateWorkspacePath('/other'))
+      ..add(const UpdateWorkspacePath(root));
+    old.onPressed();
+    await tester.pumpAndSettle();
+    old.onPressed();
+    await tester.pump();
+    expect(settings.state.settings.workspacePath, root);
+    expect(bloc.state.collections, isEmpty);
+    expect(bloc.state.library.trash, contains(onlyInHive.id));
+    expect(find.text(english.undo), findsNothing);
+  });
 
   test('legacy libraries load without a false pause', () {
     final library = BackupCodec.decodeLibrary(

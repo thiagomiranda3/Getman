@@ -430,6 +430,79 @@ void main() {
       },
     );
 
+    testWidgets('workspace replacement expires panel Save for an equal node', (
+      tester,
+    ) async {
+      await mount(tester);
+      await reviewPrompt(tester);
+      tree.add(ReplaceCollections([_original]));
+      await tree.flushPendingSaves();
+      await tester.pump();
+      await choose(tester, 'SAVE');
+      expect(tree.state.configById['node'], _original.config);
+      expect(tabs.state.activeTab, _tab);
+      expect(find.text(reviewChanged).hitTestable(), findsOneWidget);
+      await tree.flushPendingSaves();
+      expect(store.disk.single.config, _original.config);
+    });
+
+    for (final origin in ['editor', 'shell', 'all']) {
+      testWidgets('$origin Save stays in the workspace that received it', (
+        tester,
+      ) async {
+        await mount(tester);
+        tree.hold = true;
+        switch (origin) {
+          case 'editor':
+            unawaited(saveTabToCollection(shell, 'tab'));
+          case 'shell':
+            saveFromShell(shell, _tab);
+          case 'all':
+            saveAllTabs(shell);
+        }
+        await tester.pump();
+        expect(tree.pending, isNotNull);
+        final opening = tree.state.workspaceOpening;
+        tree.add(ReplaceCollections([_original]));
+        await tree.flushPendingSaves();
+        expect(tree.state.workspaceOpening, isNot(same(opening)));
+        tree.resume();
+        await tester.pumpAndSettle();
+        expect(tree.state.configById['node'], _original.config);
+        expect(tabs.state.activeTab, _tab);
+        expect(find.text(changed).hitTestable(), findsOneWidget);
+        await tree.flushPendingSaves();
+        expect(store.disk.single.config, _original.config);
+
+        // Saving explicitly in this workspace is still possible.
+        expect(await saveTabToCollection(shell, 'tab'), isTrue);
+        await tree.flushPendingSaves();
+        expect(store.disk.single.config, _config);
+      });
+    }
+
+    testWidgets('a workspace change while naming never creates a copy', (
+      tester,
+    ) async {
+      await mount(tester, deleted: true);
+      final result = saveTabToCollection(shell, 'tab');
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('name_prompt_field')),
+        'Copy',
+      );
+      tree.add(const ReplaceCollections([]));
+      await tree.flushPendingSaves();
+      await tester.pump();
+      await choose(tester, 'SAVE');
+      expect(await result, isFalse);
+      expect(tree.state.collections, isEmpty);
+      expect(tabs.state.activeTab, _tab);
+      expect(find.text(changed).hitTestable(), findsOneWidget);
+      await tree.flushPendingSaves();
+      expect(store.disk, isEmpty);
+    });
+
     for (final origin in ['editor', 'shell', 'all']) {
       testWidgets('$origin preserves a changed version before acceptance', (
         tester,

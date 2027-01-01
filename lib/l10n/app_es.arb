@@ -201,6 +201,7 @@
   "acceptDelete": "Aceptar la eliminación",
   "keepEdited": "Conservar la solicitud editada",
   "noLongerExists": "\"{name}\" ya no existe",
+  "collectionDeleteChanged": "La colección cambió. No se eliminó nada.",
   "deletedNamed": "Se eliminó \"{name}\"",
   "undo": "DESHACER",
   "deleteFolder": "¿Eliminar carpeta?",

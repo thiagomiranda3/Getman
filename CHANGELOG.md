@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Changing workspaces or reloading collections retires the previous
+  deletion notice. An old **UNDO**, folder confirmation or pending save
+  cannot change a replacement collection, even if it contains identical
+  requests. Explicit restores from **Trash** remain available.
 - Saving checks the open tab and collection again. Closing and reopening
   a tab during a save keeps the new draft separate. If a copy was
   saved but could no longer be linked, Getman tells you where it went.

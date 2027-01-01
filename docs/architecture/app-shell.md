@@ -135,6 +135,12 @@ its immutable snapshot after the worker acknowledges the write.
 
 `showAppSnackBar` / `showAppSnackBarVia` (`core/ui/widgets/app_snack_bar.dart`) take an optional `actionLabel` + `onAction` pair — pass both together to render a themed `SnackBarAction` (colors ride the theme, never hardcoded), or neither for a plain message. This is what every Wave-2 UNDO flow rides on: collections node/example delete, environment delete, history delete/clear. `showAppSnackBarVia` takes a captured `ScaffoldMessengerState` instead of a `BuildContext`, for callers firing after an `await`/dialog dismissal where the original context may already be deactivated.
 
+A delayed deletion reserves a position with `reserveAppUndo` before
+awaiting its result. Passing that order to `showAppSnackBarVia` keeps
+an earlier operation from displacing a newer action. An `actionOwner`
+can retire its own notice through `dismissAppAction`. The callback
+checks the active owner again after the frame.
+
 ## Save recovery and shutdown
 
 `ExitFlushGuard` wraps the app. Its `SaveFailureNotice` lives inside the shell
