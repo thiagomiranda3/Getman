@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/binary_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/csv_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/response_media_panel.dart';
+import 'package:getman/l10n/l10n.dart';
 
 import '../../../../../support/saved_collections_bloc.dart';
 import '../../../../../support/test_file_picker.dart';
@@ -180,7 +182,7 @@ void main() {
         call,
       ) async {
         calls.add(call);
-        return null; // user cancelled — no real file I/O
+        return null; // browser download request or native cancellation
       });
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -201,7 +203,12 @@ void main() {
       expect(args['fileName'], 'response.csv');
       expect(args['allowedExtensions'], ['csv']);
       expect(args['bytes'], csvBytes);
-      expect(find.byType(SnackBar), findsNothing);
+      if (kIsWeb) {
+        expect(find.text(english.fileDownloadRequested), findsOneWidget);
+        expect(find.textContaining('Saved to'), findsNothing);
+      } else {
+        expect(find.byType(SnackBar), findsNothing);
+      }
     });
   });
 }

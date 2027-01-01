@@ -3,9 +3,11 @@
 // verifies the right CollectionsBloc event is dispatched (or that the right
 // dialog appears).
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -673,17 +675,27 @@ void main() {
     });
 
     testWidgets(
-      'EXPORT TO POSTMAN writes the collection JSON to the picked path and '
-      'confirms with a snackbar',
+      'EXPORT TO POSTMAN hands off the collection and confirms the outcome',
       (tester) async {
-        // Mock the file_picker channel: the "save" dialog picks a temp path.
-        final dir = Directory.systemTemp.createTempSync('getman_sheet_export');
-        addTearDown(() => dir.deleteSync(recursive: true));
-        final savePath = '${dir.path}/my_folder.postman_collection.json';
+        // Native pickers provide a path. A browser receives only the bytes
+        // and file name, with no indication of the user's eventual choice.
+        const name = 'my_folder.postman_collection.json';
+        String? savePath;
+        if (!kIsWeb) {
+          final dir = Directory.systemTemp.createTempSync(
+            'getman_sheet_export',
+          );
+          addTearDown(() => dir.deleteSync(recursive: true));
+          savePath = '${dir.path}/$name';
+        }
+        final calls = <MethodCall>[];
         const channel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           channel,
-          (call) async => call.method == 'save' ? savePath : null,
+          (call) async {
+            calls.add(call);
+            return savePath;
+          },
         );
         addTearDown(
           () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -713,12 +725,20 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.textContaining('Exported to'), findsOneWidget);
-        expect(
-          File(savePath).readAsStringSync(),
-          contains('My Folder'),
-          reason: 'the exported Postman JSON should carry the node name',
-        );
+        final save = calls.single;
+        expect(save.method, 'save');
+        final args = save.arguments as Map;
+        expect(args['fileName'], name);
+        final bytes = args['bytes'] as Uint8List;
+        final json = jsonDecode(utf8.decode(bytes)) as Map;
+        expect((json['info'] as Map)['name'], 'My Folder');
+        if (kIsWeb) {
+          expect(find.text(english.fileDownloadRequested), findsOneWidget);
+          expect(find.textContaining('Exported to'), findsNothing);
+        } else {
+          expect(find.textContaining('Exported to'), findsOneWidget);
+          expect(File(savePath!).readAsBytesSync(), bytes);
+        }
       },
     );
   });
