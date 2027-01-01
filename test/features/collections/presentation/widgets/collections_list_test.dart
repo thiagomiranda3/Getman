@@ -152,6 +152,8 @@ void main() {
     );
   }
 
+  _sidebarSearchTests(build, host);
+
   group('selection reveal', () {
     late StreamController<TabsState> updates;
     late CollectionsBloc collections;
@@ -1151,5 +1153,213 @@ paths:
     await tester.pumpAndSettle();
 
     expect(find.text('IMPORT API SPEC'), findsOneWidget);
+  });
+}
+
+void _sidebarSearchTests(
+  CollectionsBloc Function() build,
+  Widget Function(
+    CollectionsBloc,
+    MockTabsBloc, {
+    required TabsState tabsInitial,
+    Stream<TabsState>? updates,
+  })
+  host,
+) {
+  group('sidebar search updates', () {
+    const pause = Duration(milliseconds: 250);
+    final search = find.byKey(const ValueKey('collections_search_field'));
+    TreeView<dynamic> tree(WidgetTester tester) =>
+        tester.widget<TreeView<dynamic>>(
+          find.byWidgetPredicate((w) => w is TreeView<dynamic>),
+        );
+    CollectionNodeEntity request(String id, {String method = 'GET'}) =>
+        CollectionNodeEntity(
+          id: id,
+          name: id,
+          isFolder: false,
+          config: HttpRequestConfigEntity(id: id, method: method),
+        );
+    late CollectionsBloc bloc;
+
+    Future<void> mount(
+      WidgetTester tester,
+      List<CollectionNodeEntity> children, {
+      String? active,
+      Stream<TabsState>? updates,
+    }) async {
+      bloc = build();
+      addTearDown(bloc.close);
+      final tabs = MockTabsBloc();
+      addTearDown(tabs.close);
+      bloc.add(
+        ReplaceCollections([
+          CollectionNodeEntity(
+            id: 'folder',
+            name: 'Endpoints',
+            children: children,
+          ),
+        ]),
+      );
+      await bloc.stream.first;
+      await tester.pumpWidget(
+        host(
+          bloc,
+          tabs,
+          tabsInitial: _stateWith(_tab('tab', linkedNodeId: active)),
+          updates: updates,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> type(WidgetTester tester, String query) async {
+      await tester.enterText(search, query);
+      await tester.pump(pause);
+    }
+
+    testWidgets('unchanged matches keep the tree, focus and selection', (
+      tester,
+    ) async {
+      await mount(tester, [
+        for (var i = 0; i < 50; i++)
+          request('Read ${i.toString().padLeft(2, '0')}'),
+        request('Write', method: 'POST'),
+      ], active: 'Read 06');
+      await type(tester, 'g');
+      final first = tree(tester);
+      final scroll = first.verticalDetails.controller!..jumpTo(107.5);
+      await tester.pump();
+      final selected = find.byKey(const ValueKey('Read 06')).hitTestable();
+      final row = tester.widget<CollectionNodeRow>(selected);
+      expect(row.isSelected, isTrue);
+      final focus = FocusManager.instance.primaryFocus;
+      for (final query in ['ge', 'get', 'GET', 'ge', 'g', 'get']) {
+        await type(tester, query);
+        expect(tree(tester), same(first));
+        expect(tester.widget<CollectionNodeRow>(selected), same(row));
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        expect(scroll.offset, 107.5);
+      }
+      bloc.add(const SetNodeTags('Write', {'internal'}));
+      await bloc.stream.first;
+      await tester.pump();
+      expect(tree(tester), same(first));
+      bloc.add(const RenameNode('Read 06', 'Read 06 updated'));
+      await bloc.stream.first;
+      await tester.pump();
+      expect(find.text('Read 06 updated').hitTestable(), findsOneWidget);
+      expect(tester.widget<CollectionNodeRow>(selected).isSelected, isTrue);
+      await type(tester, 'post');
+      expect(find.text('Write').hitTestable(), findsOneWidget);
+      expect(find.text('Read 06 updated'), findsNothing);
+    });
+
+    testWidgets(
+      'switching to a hidden request preserves the filtered viewport',
+      (tester) async {
+        final changes = StreamController<TabsState>.broadcast(sync: true);
+        addTearDown(changes.close);
+        await mount(tester, [
+          request('Read'),
+          CollectionNodeEntity(
+            id: 'nested',
+            name: 'Hidden',
+            children: [request('Write', method: 'POST')],
+          ),
+        ], updates: changes.stream);
+        await type(tester, 'get');
+        final before = tree(tester);
+        changes.add(_stateWith(_tab('hidden', linkedNodeId: 'Write')));
+        await tester.pump();
+        expect(tree(tester), same(before));
+        expect(find.text('Read').hitTestable(), findsOneWidget);
+        expect(find.text('Write'), findsNothing);
+        await tester.tap(find.text('Endpoints'));
+        await tester.pumpAndSettle();
+        expect(find.text('Read'), findsNothing);
+        changes.add(_stateWith(_tab('visible', linkedNodeId: 'Read')));
+        await tester.pump();
+        final selected = find.byKey(const ValueKey('Read')).hitTestable();
+        expect(tester.widget<CollectionNodeRow>(selected).isSelected, isTrue);
+      },
+    );
+
+    testWidgets('clearing a pending search leaves the current tree attached', (
+      tester,
+    ) async {
+      await mount(tester, [request('Read')]);
+      final before = tree(tester);
+      await tester.enterText(search, 'missing');
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(tree(tester), same(before));
+      await tester.pump(pause);
+      expect(tree(tester), same(before));
+      expect(find.text('Endpoints').hitTestable(), findsOneWidget);
+      expect(find.text('Read'), findsNothing);
+    });
+
+    testWidgets(
+      'pending refinements incorporate renamed rows and changed tags',
+      (tester) async {
+        await mount(tester, [request('alpha'), request('beta')]);
+        await type(tester, 'alp');
+        expect(find.text('alpha').hitTestable(), findsOneWidget);
+        await tester.enterText(search, 'alpha2');
+        bloc.add(const RenameNode('beta', 'alpha2 extra'));
+        await bloc.stream.first;
+        await tester.pump();
+        expect(find.text('alpha2 extra').hitTestable(), findsOneWidget);
+        await tester.pump(pause);
+        expect(find.text('alpha'), findsNothing);
+        expect(find.text('alpha2 extra').hitTestable(), findsOneWidget);
+
+        await type(tester, '#pri');
+        expect(find.text('NO RESULTS FOUND'), findsOneWidget);
+        await tester.enterText(search, '#priority');
+        bloc.add(const SetNodeTags('folder', {'priority'}));
+        await bloc.stream.first;
+        await tester.pump();
+        expect(find.text('alpha').hitTestable(), findsOneWidget);
+        await tester.pump(pause);
+        expect(find.text('alpha2 extra').hitTestable(), findsOneWidget);
+        bloc.add(const SetNodeTags('folder', {}));
+        await bloc.stream.first;
+        await tester.pump();
+        expect(find.text('NO RESULTS FOUND'), findsOneWidget);
+        await type(tester, '');
+        expect(find.text('Endpoints').hitTestable(), findsOneWidget);
+        expect(find.text('alpha2 extra'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'fresh import order reaches reused descendants and search results',
+      (tester) async {
+        await mount(tester, [request('alpha'), request('beta')]);
+        await tester.tap(find.text('Endpoints'));
+        await tester.pumpAndSettle();
+        double top(String text) =>
+            tester.getTopLeft(find.text(text).hitTestable()).dy;
+        expect(top('alpha'), lessThan(top('beta')));
+        bloc.add(
+          const ImportCollections(
+            [CollectionNodeEntity(id: 'other', name: 'Other')],
+            sourceOrder: {'alpha': 1, 'beta': 0},
+          ),
+        );
+        await bloc.stream.first;
+        await tester.pump();
+        expect(top('beta'), lessThan(top('alpha')));
+        await type(tester, 'get');
+        expect(top('beta'), lessThan(top('alpha')));
+        await type(tester, '');
+        expect(top('beta'), lessThan(top('alpha')));
+      },
+    );
   });
 }

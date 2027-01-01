@@ -1,4 +1,6 @@
 // Local draft of a folder's HTTP defaults. Nothing is sent or trusted here.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/folder_defaults.dart';
@@ -25,7 +27,7 @@ Future<void> showFolderDefaults(
   final bloc = context.read<CollectionsBloc>();
   return showResponsiveDialog<void>(
     context,
-    builder: (_) => _DefaultsEditor(node, bloc),
+    builder: (_) => ScaffoldMessenger(child: _DefaultsEditor(node, bloc)),
   );
 }
 
@@ -38,6 +40,7 @@ class _DefaultsEditor extends StatefulWidget {
 }
 
 class _DefaultsEditorState extends State<_DefaultsEditor> {
+  bool _saving = false;
   late final FolderDefaults source = widget.node.folderDefaults;
   late AuthConfig auth = source.auth.isEmpty
       ? const AuthConfig(type: AuthType.inherit)
@@ -55,7 +58,10 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!mounted || _saving || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final names = headers.keys.map((k) => k.trim().toLowerCase()).toSet();
     if (names.contains('authorization') || names.length != headers.length) {
       showAppSnackBar(context, context.l10n.folderHeaderError);
@@ -73,25 +79,38 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
         return;
       }
     }
-    widget.bloc.add(
-      UpdateFolderDefaults(
-        widget.node.id,
-        FolderDefaults(
-          auth: map,
-          headers: headers,
-          preRequest: script.text,
-          postResponse: postScript.text,
+    if (!widget.bloc.isClosed) {
+      _saving = true;
+      final accepted = Completer<bool>();
+      widget.bloc.add(
+        UpdateFolderDefaults(
+          widget.node.id,
+          FolderDefaults(
+            auth: map,
+            headers: headers,
+            preRequest: script.text,
+            postResponse: postScript.text,
+          ),
+          expected: source,
+          accepted: accepted,
         ),
-      ),
-    );
-    Navigator.pop(context);
+      );
+      final saved = await accepted.future;
+      _saving = false;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (saved) {
+        dismissCurrentDialog(context);
+        return;
+      }
+    }
+    showAppSnackBar(context, context.l10n.collectionDraftConflict);
   }
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
     final s = context.l10n;
-    return ResponsiveDialogScaffold(
+    final dialog = ResponsiveDialogScaffold(
       title: DialogHeading(
         Icons.tune,
         '${s.folderDefaults} · ${widget.node.name}',
@@ -139,11 +158,12 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => dismissCurrentDialog(context),
           child: Text(s.cancel),
         ),
         FilledButton(onPressed: _save, child: Text(s.save)),
       ],
     );
+    return DialogFeedbackSurface(child: dialog);
   }
 }

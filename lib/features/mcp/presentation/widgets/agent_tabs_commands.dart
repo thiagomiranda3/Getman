@@ -6,10 +6,32 @@ extension _TabsCommands on _Editor {
   Future<AgentJson> _tab() async {
     final t = tab;
     final id = t.tabId;
+    if (t.playground != null &&
+        (action == 'checkpoint' || action == 'baseline')) {
+      throw const FormatException('Save the Playground first');
+    }
     switch (action) {
       case 'close':
         return await _closeTab(t);
       case 'duplicate':
+        if (t.playground case final source?) {
+          // The source can be in a background panel. Open the copy here,
+          // just as for an ordinary duplicate, without persisting it.
+          final created = _Editor.uuid.v4();
+          tabs.add(
+            StartPlayground(
+              id,
+              createdTabId: created,
+              expectedPlayground: source,
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          guard();
+          if (workspace.lookup(created)?.playground != source) {
+            throw const FormatException('Playground changed');
+          }
+          return {'tab': created, 'node': null};
+        }
         return await _open(requestOnly(t.config).withId(_Editor.uuid.v4()));
       case 'pin':
       case 'unpin':
@@ -72,7 +94,28 @@ extension _TabsCommands on _Editor {
         ensureEditable(t);
         final c = collections.state.configById[t.collectionNodeId];
         if (c == null) throw const FormatException('No saved request');
-        tabs.add(RevertTab(tabId: id, savedConfig: c));
+        final target = tabs.openRevision(t);
+        await collections.waitForPendingEdits();
+        guard();
+        if (tabs.isClosed) throw const FormatException('Window unavailable');
+        final accepted = Completer<bool>();
+        tabs.add(
+          RevertTab(
+            target: target,
+            savedConfig: c,
+            readSaved: (nodeId) =>
+                active() &&
+                    ctx.mounted &&
+                    !collections.isClosed &&
+                    workspace.lookup(id)?.isSending == false
+                ? collections.state.configById[nodeId]
+                : null,
+            accepted: accepted,
+          ),
+        );
+        final applied = await accepted.future;
+        guard();
+        if (!applied) throw const FormatException('Request changed');
     }
     return _Editor.ok;
   }

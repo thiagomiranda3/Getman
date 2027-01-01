@@ -164,12 +164,21 @@ class ReorderTabs extends TabsEvent {
 }
 
 class StartPlayground extends TabsEvent {
-  const new(this.tabId, {this.pageUrl, this.createdTabId});
+  const new(
+    this.tabId, {
+    this.pageUrl,
+    this.createdTabId,
+    this.expectedPlayground,
+  });
+
+  /// An explicit duplicate from another panel must still refer to the
+  /// same temporary source at dispatch. Ordinary starts never nest.
+  final PlaygroundSource? expectedPlayground;
   final String? createdTabId;
   final String? pageUrl;
   final String tabId;
   @override
-  List<Object?> get props => [tabId, pageUrl, createdTabId];
+  List<Object?> get props => [tabId, pageUrl, createdTabId, expectedPlayground];
 }
 
 class ApplyPlayground extends TabsEvent {
@@ -440,16 +449,28 @@ class CloseSavedTabs extends TabsEvent {
   List<Object?> get props => [panelId, savedConfigs, approvedConfigs];
 }
 
-/// Reverts a dirty LINKED tab's config to [savedConfig] — the saved node's
-/// config, i.e. the exact baseline TabDirtyChecker compares against. The
-/// dispatcher resolves it from CollectionsState.configById (the bloc holds
-/// no collections reference — same pattern as [SendRequest.envVars]). The
-/// displayed response and the time-travel history are untouched. No-op for
-/// unlinked or missing tabs.
+/// Identifies one open draft independently of focus, tab order and responses.
+typedef OpenTabRevision = ({
+  String tabId,
+  String? nodeId,
+  String requestId,
+  int revision,
+  Object? opening,
+});
+
+/// The approved draft AND saved copy must still match when this event runs.
+/// [readSaved] supplies the live baseline without coupling the two blocs.
 class RevertTab extends TabsEvent {
-  const new({required this.tabId, required this.savedConfig});
-  final String tabId;
+  const new({
+    required this.target,
+    required this.savedConfig,
+    required this.readSaved,
+    required this.accepted,
+  });
+  final OpenTabRevision target;
   final HttpRequestConfigEntity savedConfig;
+  final HttpRequestConfigEntity? Function(String nodeId) readSaved;
+  final Completer<bool> accepted;
   @override
-  List<Object?> get props => [tabId, savedConfig];
+  List<Object?> get props => [target, savedConfig, readSaved, accepted];
 }

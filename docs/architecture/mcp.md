@@ -104,6 +104,12 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   Library commands use `compute` for HAR and HTTP imports and Postman export.
   After asynchronous conversions, `guard()` rechecks the session before
   opening a tab or returning the result.
+  Duplicating a Playground keeps its source and variable scope without
+  a tab write. Save a Playground before checkpointing it or setting a
+  baseline. The editor hides these actions for temporary tabs too.
+  Revert waits for previously queued collection edits, then checks that
+  the session, draft, link and saved request are still current before
+  reporting acceptance. A tab that began sending stays untouched.
   When closing a linked tab, confirm any unacknowledged local request
   write first. Check the live panel, link, revision and configuration again
   in `RemoveTab`. A changed target stays open. Recheck the session after

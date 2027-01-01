@@ -14,6 +14,7 @@ import 'package:getman/features/collections/domain/repositories/collections_repo
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/mcp/domain/agent_commands.dart';
@@ -31,6 +32,16 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+
+import '../../support/saved_collections_bloc.dart';
+
+class _PendingEdits extends SavedCollectionsBloc {
+  new() : super(CollectionsState(collections: _Collections().disk));
+  final ready = Completer<void>();
+
+  @override
+  Future<void> waitForPendingEdits() => ready.future;
+}
 
 class _Realtime extends Fake implements RealtimeBloc;
 class _Mcp extends Fake implements McpBloc;
@@ -52,6 +63,7 @@ const _other = HttpRequestTabEntity(
 
 class _Tabs extends Fake implements TabsRepository {
   final removed = <String>[];
+  final written = <String>[];
 
   @override
   Future<List<PanelEntity>> getPanels() async => const [
@@ -63,7 +75,7 @@ class _Tabs extends Fake implements TabsRepository {
   @override
   Future<void> deleteTabs(List<String> ids) async => removed.addAll(ids);
   @override
-  Future<void> putTab(HttpRequestTabEntity tab) async {}
+  Future<void> putTab(HttpRequestTabEntity tab) async => written.add(tab.tabId);
   @override
   Future<void> putPanel(PanelEntity panel) async {}
   @override
@@ -104,14 +116,19 @@ void main() {
   late CollectionsBloc tree;
   late bool active;
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    CollectionsBloc? collections,
+  }) async {
     store = _Tabs();
     requests = _Collections();
     active = true;
-    tree = CollectionsBloc(
-      getCollectionsUseCase: GetCollectionsUseCase(requests),
-      saveCollectionsUseCase: SaveCollectionsUseCase(requests),
-    )..add(const LoadCollections());
+    tree =
+        collections ??
+        (CollectionsBloc(
+          getCollectionsUseCase: GetCollectionsUseCase(requests),
+          saveCollectionsUseCase: SaveCollectionsUseCase(requests),
+        )..add(const LoadCollections()));
     tabs = TabsBloc(repository: store, sendRequestUseCase: _Send())
       ..add(const LoadTabs());
     addTearDown(tabs.close);
@@ -152,6 +169,72 @@ void main() {
     'tab': 'target',
   }, () => active);
 
+  Future<AgentJson> revert() => executeDesktopCommand(AgentCommand.tab, {
+    'action': 'revert',
+    'tab': 'target',
+  }, () => active);
+
+  testWidgets('agent revert can target an inactive tab without activating it', (
+    tester,
+  ) async {
+    await mount(tester);
+    final result = revert();
+    await tester.pump(Duration.zero);
+    expect(await result, {'ok': true});
+    expect(tabs.state.findTab('target')!.config.body, 'previous');
+    expect(tabs.state.activeTab, _other);
+    await tabs.flushPendingSaves();
+  });
+
+  testWidgets('agent revert refuses a saved copy removed in the same turn', (
+    tester,
+  ) async {
+    await mount(tester);
+    requests.gate.complete();
+    tree
+      ..add(const RenameNode('node', 'New name'))
+      ..add(const ReplaceCollections([]));
+    final result = revert();
+    await tester.pump(Duration.zero);
+    expect(await result, contains('error'));
+    expect(tabs.state.findTab('target'), _target);
+    expect(tabs.state.activeTab, _other);
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('agent revert refuses a request that started sending', (
+    tester,
+  ) async {
+    await mount(tester);
+    tabs.add(UpdateTab(_target.copyWith(isSending: true)));
+    final result = revert();
+    await tester.pump(Duration.zero);
+    expect(await result, contains('error'));
+    final target = tabs.state.findTab('target')!;
+    expect(target.config, _config);
+    expect(target.isSending, isTrue);
+    await tabs.flushPendingSaves();
+  });
+
+  for (final end in ['session', 'editor']) {
+    testWidgets('agent revert requires a live $end at approval', (
+      tester,
+    ) async {
+      final pending = _PendingEdits();
+      await mount(tester, collections: pending);
+      final result = revert();
+      if (end == 'session') {
+        active = false;
+      } else {
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      pending.ready.complete();
+      await tester.pump(Duration.zero);
+      expect(await result, {'error': 'Session ended'});
+      expect(tabs.state.findTab('target'), _target);
+    });
+  }
+
   Future<void> save(WidgetTester tester) async {
     final saved = executeDesktopCommand(AgentCommand.save, {
       'tab': 'target',
@@ -161,6 +244,55 @@ void main() {
     expect(tree.state.configById['node'], _config);
     expect(requests.disk.single.config?.body, 'previous');
   }
+
+  testWidgets('desktop duplicate keeps the Playground in memory', (
+    tester,
+  ) async {
+    await mount(tester);
+    tabs.add(const StartPlayground('target', createdTabId: 'scratch'));
+    await tester.pump();
+    tabs.add(const EditTabText('scratch', TabTextField.body, 'unsaved'));
+    await tester.pump();
+    final scratch = tabs.state.findTab('scratch')!;
+    tabs.add(const ActivateTab('target'));
+    await tester.pump();
+    final result = executeDesktopCommand(AgentCommand.tab, {
+      'action': 'duplicate',
+      'tab': 'scratch',
+    }, () => active);
+    await tester.pump(Duration.zero);
+    final id = (await result)['tab']! as String;
+    final copy = tabs.state.findTab(id)!;
+    expect(tabs.state.activeTab, copy);
+    expect(copy.playground, scratch.playground);
+    expect(copy.variableNodeId, 'node');
+    expect(copy.collectionNodeId, isNull);
+    expect(copy.config.id, isNot(scratch.config.id));
+    expect(copy.config.body, 'unsaved');
+    expect(copy.response, isNull);
+    await tabs.flushPendingSaves();
+    expect(store.written, isEmpty);
+
+    for (final action in ['checkpoint', 'baseline']) {
+      final blocked = executeDesktopCommand(AgentCommand.tab, {
+        'action': action,
+        'tab': id,
+      }, () => active);
+      await tester.pump(Duration.zero);
+      expect(await blocked, {'error': 'Save the Playground first'});
+    }
+
+    final normal = executeDesktopCommand(AgentCommand.tab, {
+      'action': 'duplicate',
+      'tab': 'target',
+    }, () => active);
+    await tester.pump(Duration.zero);
+    final savedId = (await normal)['tab'];
+    expect(tabs.state.activeTab?.tabId, savedId);
+    expect(tabs.state.activeTab?.playground, isNull);
+    await tabs.flushPendingSaves();
+    expect(store.written, [savedId]);
+  });
 
   testWidgets('close waits for local save and the editor decision', (
     tester,

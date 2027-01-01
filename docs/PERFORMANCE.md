@@ -166,6 +166,33 @@ check document identity, reading position, Undo isolation and which body
 is copied or saved across view changes and repeated sends. The editor
 can retain its immediately preceding value until the next notification.
 
+## Repeated collection and command searches
+
+Use `collections_list_test.dart` and `command_palette_test.dart` for the
+behavior checks. These local widget comparisons used synthetic rows,
+one warm-up and five cycles. Times below are debug observations with
+virtual debounce time. They exclude rasterization and are unsuitable
+as release latency targets.
+
+- Generate 40 folders with ten groups of 25 requests each. Reverse sibling
+  order, rotate five methods, add an example every eighth row and a tag
+  every thirteenth. With all URLs on `api.example.test`, refining
+  `a` → `ap` → `api` retained the same results. Tree layout previously
+  recalculated 10,440 row measurements per step. With the same projection
+  it recalculated zero. For the ten refinement steps, the upper median
+  from editing the controller through a 225 ms virtual pump went from
+  37.4 to 7.7 ms. The initial broad search still scans the whole collection.
+- An equivalent 100-request run (two folders and two groups each) went
+  from 35.6 to 6.5 ms. A separate differential check matched 3,520
+  queries against the previous filter, including private tags, Unicode,
+  widening a query and replacing nodes.
+- Open the palette with 10,000 saved requests in groups of 25 and 2,000
+  history rows. Type `order`, pump 41 ms, then press Enter and numpad
+  Enter while ranking. Counting invocations at the worker boundary gave
+  three rankings before and one after in every run. Only the latest
+  submission can open a result. No latency improvement is inferred from
+  the number of jobs.
+
 ## Large request editing and local restoration — 2026-12-19
 
 [Raw samples](../tool/performance/typing-macos.json) compare `279ef0ac` with

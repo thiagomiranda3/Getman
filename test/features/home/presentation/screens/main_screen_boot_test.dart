@@ -531,6 +531,135 @@ void main() {
   });
 
   group('MainScreen full boot', () {
+    group('Palette ownership', () {
+      testWidgets('a closed tab refreshes the list without losing the query', (
+        tester,
+      ) async {
+        await _bootGetman(tester);
+        final tabs = di.sl<TabsBloc>();
+        final original = tabs.state.activeTab!;
+        const address = 'https://example.test/uniqueclosingtab';
+        tabs.add(
+          const AddTab(
+            config: HttpRequestConfigEntity(id: 'closing', url: address),
+          ),
+        );
+        await _pumpBounded(tester);
+        final closing = tabs.state.activeTab!;
+        await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+        await _pumpBounded(tester);
+        final field = find.byKey(const ValueKey('palette_search_field'));
+        await tester.enterText(field, 'uniqueclosingtab');
+        await _pumpBounded(tester);
+        final choice = find.text(address).hitTestable();
+        expect(choice, findsOneWidget);
+        tabs.add(RemoveTab(closing.tabId));
+        await _pumpBounded(tester);
+        expect(tabs.state.findTab(closing.tabId), isNull);
+        expect(choice, findsOneWidget);
+        await tester.tap(choice);
+        await _pumpBounded(tester);
+        expect(find.text('Results updated'), findsOneWidget);
+        expect(choice, findsNothing);
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          'uniqueclosingtab',
+        );
+        expect(tabs.state.activeTab!.tabId, original.tabId);
+      });
+
+      for (final change in [
+        'unchanged',
+        'focus',
+        'away and back',
+        'draft',
+        'pin',
+        'split',
+      ]) {
+        testWidgets('$change before activation', (tester) async {
+          final recorder = _RecordSends();
+          await _bootGetman(tester, execute: recorder);
+          final tabs = di.sl<TabsBloc>();
+          final other = tabs.state.activeTab!;
+          tabs
+            ..add(
+              UpdateTab(
+                other.copyWith(
+                  config: other.config.copyWith(
+                    url: 'https://other.invalid',
+                    method: 'POST',
+                  ),
+                ),
+              ),
+            )
+            ..add(
+              const AddTab(
+                config: HttpRequestConfigEntity(
+                  id: 'first',
+                  url: 'https://first.invalid',
+                  method: 'POST',
+                ),
+              ),
+            );
+          await _pumpBounded(tester);
+          final target = tabs.state.activeTab!;
+          expect(target.config.url, 'https://first.invalid');
+          if (change == 'split') {
+            tabs.add(SetSplitView(other.tabId));
+            await _pumpBounded(tester);
+          }
+          await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+          await _pumpBounded(tester);
+          final command = switch (change) {
+            'pin' => 'Pin tab',
+            'split' => 'Exit split view',
+            _ => 'Send request',
+          };
+          await tester.enterText(
+            find.byKey(const ValueKey('palette_search_field')),
+            '>$command',
+          );
+          await _pumpBounded(tester);
+          expect(find.text(command).hitTestable(), findsOneWidget);
+          switch (change) {
+            case 'focus' || 'away and back':
+              tabs.add(ActivateTab(other.tabId));
+              if (change == 'away and back') {
+                tabs.add(ActivateTab(target.tabId));
+              }
+            case 'draft':
+              tabs.add(
+                UpdateTab(
+                  target.copyWith(
+                    config: target.config.copyWith(
+                      url: 'https://revised.invalid',
+                    ),
+                  ),
+                ),
+              );
+            case 'pin':
+              tabs.add(ToggleTabPin(target.tabId));
+            case 'split':
+              tabs.add(const AddTab());
+            default:
+              break;
+          }
+          await _pumpBounded(tester);
+          final before = tabs.state;
+          await tester.tap(find.text(command).hitTestable());
+          await _pumpBounded(tester);
+          if (change == 'unchanged') {
+            expect(recorder.sent.single.url, 'https://first.invalid');
+          } else {
+            expect(recorder.sent, isEmpty);
+            expect(tabs.state.activeTab?.isPinned, before.activeTab?.isPinned);
+            expect(tabs.state.splitLeftId, before.splitLeftId);
+            expect(tabs.state.splitRightId, before.splitRightId);
+          }
+        });
+      }
+    });
+
     _oneTimeInputCases();
     Future<void> tool(WidgetTester tester, String name) async {
       await tester.tap(find.byTooltip('Request tools'));

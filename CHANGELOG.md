@@ -5,6 +5,37 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.0] - 2027-01-01
+
+### Changed
+
+- Follow the outlined command selection with the keyboard, with large
+  text or on a narrow screen. The selection is available to screen readers.
+  Resizing keeps the active search. Pressing the arrow keys and Enter
+  during a large search follows your choice as soon as the results arrive.
+- Refining a collection search reuses unchanged rows. Renaming a request,
+  updating tags and reordering imported folders refresh the results.
+
+### Fixed
+
+- **REVERT CHANGES** leaves a newer draft or a changed saved request
+  alone if either changed during confirmation. Closing and reopening
+  a tab invalidates the old choice.
+- Duplicating a Request Playground keeps the new tab temporary and
+  preserves the original folder variables. Earlier versions made a
+  regular tab. Review existing copies, sends and backups separately.
+- Saving a description, folder defaults or variables checks what changed
+  since you opened the dialog. If the same settings changed elsewhere
+  or the item disappeared, your draft stays open. A rename or unrelated
+  edit can still go through.
+- Opening a saved request from the command palette uses its current copy.
+  When a destination disappears, the palette refreshes the results and
+  keeps your search open. Choose again to open a replacement. Commands
+  tied to a different draft or split stop safely.
+- Holding Enter, pressing both Enter keys or clicking during dismissal
+  can no longer run a command twice. Confirming text with an input method
+  leaves the command palette open.
+
 ## [1.25.0] - 2027-01-01
 
 ### Changed

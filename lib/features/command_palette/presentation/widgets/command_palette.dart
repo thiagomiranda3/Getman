@@ -21,6 +21,7 @@ import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
 import 'package:getman/core/utils/request_conversion.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
@@ -33,6 +34,7 @@ import 'package:getman/features/settings/presentation/widgets/settings_dialog.da
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_time_machine.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dart';
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
@@ -91,12 +93,24 @@ class _CommandPaletteState extends State<CommandPalette> {
   late FuzzyIndex<_Command> _actions;
   FuzzyIndex<_Command>? _small;
   List<String>? _labels;
+  Future<List<int>>? _ranking;
   int _generation = 0;
+  int _pendingIndex = 0;
   String? _renderedQuery;
+  AppLocalizations? _strings;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // A resize or text-scale change can alter the viewport without
+    // changing any command. Keep the active search and its chosen row.
+    final strings = context.l10n;
+    if (identical(_strings, strings)) return;
+    _strings = strings;
+    _refreshCommands();
+  }
+
+  void _refreshCommands() {
     _commands = _CommandCatalog(widget, context).build();
     _actions = FuzzyIndex(
       _commands.where((c) => c.action),
@@ -104,20 +118,20 @@ class _CommandPaletteState extends State<CommandPalette> {
     );
     _small = null;
     _labels = null;
+    _ranking = null;
+    _pendingIndex = 0;
     _debouncer.cancel();
     unawaited(_search(_query.text));
   }
 
-  // Keeps the keyboard-highlighted row scrolled into view. Rows may be
-  // scrolled out of the ListView's lazy build range (not just clipped), so a
-  // GlobalKey/Scrollable.ensureVisible approach can't reach them — an
-  // explicit ScrollController offset can. `_rowExtent` is measured off the
-  // first rendered row (every row shares the same dense two-line-tile shape)
-  // rather than a hardcoded pixel literal; once known it's also fed back into
-  // the ListView as a fixed `itemExtent` so `index * _rowExtent` stays exact.
-  final ScrollController _resultsScrollController = ScrollController();
-  final GlobalKey _measuredRowKey = GlobalKey();
-  double? _rowExtent;
+  // A prototype follows the system text size, density and theme. Its
+  // exact height also works for rows outside the lazy list's build range.
+  // The dialog and full-screen presentations can have equal viewport
+  // heights. A newly mounted scroll position still needs the selected row.
+  late final _resultsScrollController = ScrollController(
+    onAttach: (_) => _dimensions = null,
+  );
+  (double, double)? _dimensions;
 
   @override
   void initState() {
@@ -142,7 +156,11 @@ class _CommandPaletteState extends State<CommandPalette> {
       !query.startsWith('>');
 
   void _onQueryChanged(String query) {
+    _awaitingChoice = false;
+    if (_updated) setState(() => _updated = false);
     _generation++;
+    _ranking = null;
+    _pendingIndex = 0;
     _debouncer.cancel();
     if (_largeSearch(query)) {
       _debouncer.run(() => unawaited(_search(query)));
@@ -159,19 +177,13 @@ class _CommandPaletteState extends State<CommandPalette> {
     } else if (query.startsWith('>')) {
       results = _actions.search(query.substring(1).trimLeft());
     } else if (_largeSearch(query)) {
-      // Only labels cross the port. Commands capture the UI and live blocs.
-      final labels = _labels ??= [for (final c in _commands) c.searchText];
-      final hits =
-          await browserIndex(DocumentTask.rank, '', query, labels) ??
-          await compute<(List<String>, String), List<int>>(_rankLabels, (
-            labels,
-            query,
-          ), debugLabel: 'palette.rank');
-      if (!mounted ||
-          generation != _generation ||
-          ModalRoute.of(context)?.isCurrent == false) {
-        return;
-      }
+      // An early Enter can skip the debounce. Once ranking has started,
+      // reuse its work until the text or catalog changes. Only the latest
+      // waiter can submit, even if pointer and keyboard events coincide.
+      final hits = await (_ranking ??= _rank(query));
+      if (!mounted || generation != _generation) return;
+      _ranking = null;
+      // A covering route should block activation, not lose this ranking.
       results = [for (final i in hits) _commands[i]];
     } else {
       final index = _small ??= FuzzyIndex(_commands, (c) => c.searchText);
@@ -183,53 +195,86 @@ class _CommandPaletteState extends State<CommandPalette> {
       _resultsScrollController.jumpTo(0);
     }
     _renderedQuery = query;
-    _selected.value = 0;
+    final index = results.isEmpty
+        ? 0
+        : _pendingIndex.clamp(0, results.length - 1);
+    _pendingIndex = 0;
+    _selected.value = index;
     _resultsList.value = results;
-    if (submit && results.isNotEmpty) _invoke(results.first);
+    if (_awaitingChoice) {
+      if (!_updated) setState(() => _updated = true);
+      // Keep a simultaneous tap or Enter bound to the old list until the
+      // refreshed choices are visible, including a worker-ranked catalog.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && generation == _generation) _awaitingChoice = false;
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+    if (submit && results.isNotEmpty && !_composing) _invoke(results[index]);
+  }
+
+  Future<List<int>> _rank(String query) async {
+    // Only labels cross the port. Commands capture the UI and live blocs.
+    final labels = _labels ??= [for (final c in _commands) c.searchText];
+    return await browserIndex(DocumentTask.rank, '', query, labels) ??
+        await compute<(List<String>, String), List<int>>(_rankLabels, (
+          labels,
+          query,
+        ), debugLabel: 'palette.rank');
   }
 
   void _moveSelection(int delta) {
+    // Never navigate an old result set while the next one is ranking.
+    // Replay the user's choice only for this query, within its bounds.
+    if (_query.text != _renderedQuery) {
+      _pendingIndex = (_pendingIndex + delta).clamp(0, _commands.length - 1);
+      return;
+    }
     final results = _resultsList.value;
     if (results.isEmpty) return;
-    _selected.value = (_selected.value + delta).clamp(0, results.length - 1);
+    final next = (_selected.value + delta).clamp(0, results.length - 1);
+    if (_selected.value == next) {
+      _scrollSelectedIntoView();
+    } else {
+      _selected.value = next;
+    }
   }
 
-  /// Reads the first row's laid-out height once, so scroll math has a real
-  /// row extent instead of a guessed literal. A no-op once `_rowExtent` is
-  /// set (rows are uniform, so one measurement is enough for the session).
-  void _measureRowExtentIfNeeded() {
-    if (_rowExtent != null) return;
-    final renderObject = _measuredRowKey.currentContext?.findRenderObject();
-    if (renderObject is! RenderBox) return;
-    if (!renderObject.hasSize) return;
-    setState(() => _rowExtent = renderObject.size.height);
-  }
-
-  /// Scrolls the results list just far enough that the highlighted row is
-  /// fully within the viewport, in either direction. A no-op until the row
-  /// extent is known or before the list has laid out.
+  /// Follow the highlight immediately. An outstanding animation could
+  /// otherwise finish after a direction change and hide the new selection.
   void _scrollSelectedIntoView() {
-    final extent = _rowExtent;
-    if (extent == null || !_resultsScrollController.hasClients) return;
+    if (!_resultsScrollController.hasClients) return;
+    final count = _resultsList.value.length;
     final position = _resultsScrollController.position;
+    if (!position.hasContentDimensions || count == 0) return;
+    // Uniform prototype rows and zero padding give exact total height.
+    // A GlobalKey on the prototype cannot move between two slivers when
+    // the dialog becomes a full-screen page.
+    final extent =
+        (position.maxScrollExtent + position.viewportDimension) / count;
     final top = _selected.value * extent;
     final bottom = top + extent;
-    double? target;
-    if (top < position.pixels) {
-      target = top;
-    } else if (bottom > position.pixels + position.viewportDimension) {
-      target = bottom - position.viewportDimension;
-    }
-    if (target == null) return;
-
-    _resultsScrollController.animateTo(
-      target.clamp(0, position.maxScrollExtent),
-      duration: const Duration(milliseconds: 150),
-      curve: Curves.easeOut,
+    final height = position.viewportDimension;
+    if (top >= position.pixels && bottom <= position.pixels + height) return;
+    final target = top < position.pixels || extent >= height
+        ? top
+        : bottom - height;
+    _resultsScrollController.jumpTo(
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
     );
   }
 
+  bool _invoking = false;
+  bool _awaitingChoice = false;
+  bool _updated = false;
+
+  bool get _composing {
+    final range = _query.value.composing;
+    return range.isValid && !range.isCollapsed;
+  }
+
   void _runSelected() {
+    if (_invoking || _awaitingChoice || _composing) return;
     if (_query.text != _renderedQuery) {
       _debouncer.cancel();
       unawaited(_search(_query.text, submit: true));
@@ -240,23 +285,44 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 
   void _invoke(_Command command) {
+    if (_invoking ||
+        _awaitingChoice ||
+        !mounted ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    final run = command.resolve();
+    if (run == null) {
+      _awaitingChoice = true;
+      _renderedQuery = null;
+      _refreshCommands();
+      return;
+    }
+    _invoking = true;
     _generation++;
     _debouncer.cancel();
     if (command.action && widget.shell != null) {
-      Navigator.of(context).pop(command.run);
+      Navigator.of(context).pop(run);
       return;
     }
-    command.run();
-    Navigator.of(context).maybePop();
+    run();
+    // Pointer and keyboard activations may both arrive before the
+    // Navigator finishes popping. An embedded palette can be reused on
+    // the next frame when no route was dismissed.
+    final navigator = Navigator.of(context);
+    unawaited(
+      navigator.maybePop().then((popped) {
+        if (popped || !mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _invoking = false;
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // Measured once the first row has actually laid out; a no-op on every
-    // subsequent frame once `_rowExtent` is set.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measureRowExtentIfNeeded();
-    });
     // These Shortcuts sit between the focused search field and the root
     // DefaultTextEditingShortcuts, so they win the arrow/Enter keys (nearest
     // Shortcuts to the focus is resolved first) — arrow keys move the
@@ -265,8 +331,10 @@ class _CommandPaletteState extends State<CommandPalette> {
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.arrowDown): _MoveSelectionIntent(1),
         SingleActivator(LogicalKeyboardKey.arrowUp): _MoveSelectionIntent(-1),
-        SingleActivator(LogicalKeyboardKey.enter): _RunSelectionIntent(),
-        SingleActivator(LogicalKeyboardKey.numpadEnter): _RunSelectionIntent(),
+        SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+            _RunSelectionIntent(),
+        SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
+            _RunSelectionIntent(),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
@@ -283,7 +351,23 @@ class _CommandPaletteState extends State<CommandPalette> {
             },
           ),
         },
-        child: _buildScaffold(context),
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) {
+            // Native IMEs own confirmation and candidate navigation until
+            // the composing range closes. Let the platform see these keys.
+            final key = event.logicalKey;
+            if (_composing &&
+                (key == LogicalKeyboardKey.enter ||
+                    key == LogicalKeyboardKey.numpadEnter ||
+                    key == LogicalKeyboardKey.arrowDown ||
+                    key == LogicalKeyboardKey.arrowUp)) {
+              return KeyEventResult.skipRemainingHandlers;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: _buildScaffold(context),
+        ),
       ),
     );
   }
@@ -291,7 +375,13 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
-      title: DialogHeading(Icons.keyboard_command_key, context.l10n.palette),
+      title: Semantics(
+        liveRegion: _updated,
+        child: DialogHeading(
+          _updated ? Icons.refresh : Icons.keyboard_command_key,
+          _updated ? context.l10n.paletteUpdated : context.l10n.palette,
+        ),
+      ),
       content: SizedBox(
         width: context.isDialogFullscreen ? double.maxFinite : 520,
         child: Column(
@@ -299,6 +389,7 @@ class _CommandPaletteState extends State<CommandPalette> {
           children: [
             TextField(
               key: const ValueKey('palette_search_field'),
+              groupId: _query,
               controller: _query,
               autofocus: true,
               autocorrect: false,
@@ -311,14 +402,25 @@ class _CommandPaletteState extends State<CommandPalette> {
               onChanged: _onQueryChanged,
               // Enter via the soft keyboard action; physical Enter is handled
               // by the Shortcuts above. Both run the highlighted row.
+              onEditingComplete: _query.clearComposing,
               onSubmitted: (_) => _runSelected(),
             ),
             SizedBox(height: layout.sectionSpacing),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: layout.quickListMaxHeight),
-              child: ValueListenableBuilder<List<_Command>>(
-                valueListenable: _resultsList,
-                builder: (context, results, _) => _results(context, results),
+            Flexible(
+              // Browsing this list is part of editing the query. A web
+              // pointer down must leave arrows routed to the palette.
+              child: TextFieldTapRegion(
+                groupId: _query,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: layout.quickListMaxHeight,
+                  ),
+                  child: ValueListenableBuilder<List<_Command>>(
+                    valueListenable: _resultsList,
+                    builder: (context, results, _) =>
+                        _results(context, results),
+                  ),
+                ),
               ),
             ),
           ],
@@ -343,46 +445,76 @@ class _CommandPaletteState extends State<CommandPalette> {
       );
     }
 
-    return ListView.builder(
-      controller: _resultsScrollController,
-      shrinkWrap: true,
-      itemExtent: _rowExtent,
-      itemCount: results.length,
-      itemBuilder: (context, i) => _result(context, i, results[i]),
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        // The before/after extents also change during a manual scroll.
+        // Let the pointer browse freely until the geometry changes.
+        final metrics = notification.metrics;
+        final size = (metrics.maxScrollExtent, metrics.viewportDimension);
+        if (_dimensions != size) {
+          _dimensions = size;
+          _scrollSelectedIntoView();
+        }
+        return false;
+      },
+      child: ListView.builder(
+        controller: _resultsScrollController,
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        prototypeItem: _tile(context),
+        itemCount: results.length,
+        itemBuilder: (context, i) => _result(context, i, results[i]),
+      ),
+    );
+  }
+
+  Widget _tile(
+    BuildContext context, {
+    Key? key,
+    _Command? command,
+    VoidCallback? onTap,
+  }) {
+    final layout = context.appLayout;
+    return ListTile(
+      key: key,
+      dense: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(context.appShape.inputRadius),
+      ),
+      horizontalTitleGap: layout.controlSpacing,
+      minLeadingWidth: layout.iconSize,
+      contentPadding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
+      leading: Icon(
+        command?.icon,
+        size: layout.iconSize,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      title: Text(
+        command?.label ?? ' ',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontWeight: context.appTypography.titleWeight),
+      ),
+      subtitle: Text(
+        command?.subtitle ?? ' ',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: onTap,
     );
   }
 
   Widget _result(BuildContext context, int i, _Command c) {
     final layout = context.appLayout;
+    final colors = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(context.appShape.inputRadius);
     return ValueListenableBuilder<int>(
-      key: i == 0 ? _measuredRowKey : null,
       valueListenable: _selected,
-      child: ListTile(
+      child: _tile(
+        context,
         // A press cannot finish on a different result that replaced this row.
         key: ObjectKey(c),
-        dense: true,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(context.appShape.inputRadius),
-        ),
-        horizontalTitleGap: layout.controlSpacing,
-        minLeadingWidth: layout.iconSize,
-        contentPadding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
-        leading: Icon(
-          c.icon,
-          size: layout.iconSize,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-        title: Text(
-          c.label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontWeight: context.appTypography.titleWeight),
-        ),
-        subtitle: Text(
-          c.subtitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        command: c,
         onTap: () {
           // Ranking can be pending, or the new list may be awaiting a frame.
           if (_query.text == _renderedQuery &&
@@ -392,13 +524,27 @@ class _CommandPaletteState extends State<CommandPalette> {
         },
       ),
 
-      builder: (context, selected, child) => Material(
-        key: ValueKey('palette_result_$i'),
-        borderRadius: BorderRadius.circular(context.appShape.inputRadius),
-        color: i == selected
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
-            : Colors.transparent,
-        child: child,
+      builder: (context, selected, child) => MergeSemantics(
+        child: Semantics(
+          selected: i == selected,
+          child: Material(
+            key: ValueKey('palette_result_$i'),
+            animationDuration: Duration.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: i == selected
+                  ? BorderSide(
+                      color: colors.onSurface,
+                      width: layout.borderThin,
+                    )
+                  : BorderSide.none,
+            ),
+            color: i == selected
+                ? colors.primary.withValues(alpha: 0.1)
+                : Colors.transparent,
+            child: child,
+          ),
+        ),
       ),
     );
   }

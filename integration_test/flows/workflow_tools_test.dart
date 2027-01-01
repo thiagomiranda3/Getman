@@ -7,8 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/history/domain/repositories/history_repository.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
+import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
@@ -198,6 +200,41 @@ void main() {
       await $('Exit Zen mode').tap();
       expect(find.byTooltip('Request tools').hitTestable(), findsOneWidget);
       expect(tabCount($), 2);
+    },
+  );
+
+  patrolWidgetTest(
+    'a duplicated Playground sends once without persisting the copy',
+    ($) async {
+      final server = await MockServer.start(json: {'ok': true});
+      addTearDown(server.close);
+      await bootGetman($);
+      final tabs = di.sl<TabsBloc>();
+      final original = tabs.state.tabs.single;
+      await runCommand($, 'Request Playground');
+      final scratch = tabs.state.tabs.last;
+      final url = server.url('/temporary-copy');
+      await enterUrl($, url);
+      await runCommand($, 'DUPLICATE');
+      final copy = tabs.state.tabs.last;
+      expect(copy.tabId, isNot(scratch.tabId));
+      expect(copy.playground?.tabId, original.tabId);
+      expect(activeUrl($), url);
+      await tapSend($);
+      await waitForStatus($, 200);
+      expect(server.received.single.uri.path, '/temporary-copy');
+      await tabs.flushPendingSaves();
+      expect(await di.sl<HistoryRepository>().watchHistory().first, isEmpty);
+      final stored = await di.sl<TabsRepository>().getPanels();
+      expect(stored.single.tabs.single.tabId, original.tabId);
+      expect(await di.sl<RequestJournal>().revisions(copy.config.id), isEmpty);
+      await $(find.byTooltip('Apply to original')).tap();
+      await $(find.widgetWithText(TextButton, 'Apply to original')).tap();
+      expect(tabs.state.activeTab?.tabId, original.tabId);
+      expect(activeUrl($), url);
+      expect(tabs.state.tabs.last.tabId, scratch.tabId);
+      expect(tabs.canReopenClosedTab, isFalse);
+      expect(server.received, hasLength(1));
     },
   );
 

@@ -19,6 +19,7 @@
 import 'dart:async';
 import 'dart:developer';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
@@ -102,23 +103,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         ),
       );
     });
-    on<UpdateFolderDefaults>((event, emit) {
-      if (CollectionsTreeHelper.findNode(
-            state.collections,
-            event.id,
-          )?.isFolder !=
-          true) {
-        return Future<void>.value();
-      }
-      return _commit(
-        emit,
-        CollectionsTreeHelper.setFolderDefaults(
-          state.collections,
-          event.id,
-          event.defaults,
-        ),
-      );
-    });
+    on<UpdateFolderDefaults>(_onUpdateFolderDefaults);
     on<UpdateNodeVariables>(_onUpdateNodeVariables);
     on<ToggleFavorite>(_onToggleFavorite);
     on<SaveExampleToNode>(_onSaveExampleToNode);
@@ -197,6 +182,12 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     _saveFailed = failed;
     if (!isClosed) add(const _SaveCheckpoint());
   }
+
+  /// Let queued edits reach the live tree before validating a user decision.
+  /// This neither starts a save nor waits on storage.
+  // Read-only barrier for decisions involving a second bloc.
+  // ignore: avoid_public_bloc_methods
+  Future<void> waitForPendingEdits() => _checkpoint();
 
   Future<void> _checkpoint() async {
     if (isClosed) return;
@@ -555,33 +546,92 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     );
   }
 
+  // Check in event order, immediately before the synchronous tree update.
+  // A workspace reload queued ahead of Save can change just this field,
+  // remove the node, or have already applied the exact same content.
+  Future<void> _commitDraft(
+    Emitter<CollectionsState> emit,
+    String id,
+    Completer<bool>? accepted, {
+    required bool? isFolder,
+    required bool Function(CollectionNodeEntity) matches,
+    required bool Function(CollectionNodeEntity) alreadyApplied,
+    required List<CollectionNodeEntity> Function() apply,
+  }) async {
+    final node = CollectionsTreeHelper.findNode(state.collections, id);
+    if (node == null || (isFolder != null && node.isFolder != isFolder)) {
+      accepted?.complete(false);
+      return;
+    }
+    if (accepted != null && alreadyApplied(node)) {
+      accepted.complete(true);
+      return;
+    }
+    if (!matches(node)) {
+      accepted?.complete(false);
+      return;
+    }
+    await _commit(emit, apply());
+    accepted?.complete(true);
+  }
+
+  Future<void> _onUpdateFolderDefaults(
+    UpdateFolderDefaults event,
+    Emitter<CollectionsState> emit,
+  ) => _commitDraft(
+    emit,
+    event.id,
+    event.accepted,
+    isFolder: true,
+    matches: (node) =>
+        event.expected == null || node.folderDefaults == event.expected,
+    alreadyApplied: (node) => node.folderDefaults == event.defaults,
+    apply: () => CollectionsTreeHelper.setFolderDefaults(
+      state.collections,
+      event.id,
+      event.defaults,
+    ),
+  );
+
   Future<void> _onUpdateNodeDescription(
     UpdateNodeDescription event,
     Emitter<CollectionsState> emit,
-  ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.id) == null) {
-      return Future.value();
-    }
-    return _commit(
-      emit,
-      CollectionsTreeHelper.describeInTree(
-        state.collections,
-        event.id,
-        event.description,
-      ),
-    );
-  }
+  ) => _commitDraft(
+    emit,
+    event.id,
+    event.accepted,
+    isFolder: event.expected?.isFolder,
+    matches: (node) =>
+        event.expected == null ||
+        (node.description ?? '') == event.expected!.text,
+    alreadyApplied: (node) => (node.description ?? '') == event.description,
+    apply: () => CollectionsTreeHelper.describeInTree(
+      state.collections,
+      event.id,
+      event.description,
+    ),
+  );
 
   Future<void> _onUpdateNodeVariables(
     UpdateNodeVariables event,
     Emitter<CollectionsState> emit,
   ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.id) == null) {
-      return Future.value();
-    }
-    return _commit(
+    const variables = MapEquality<String, String>();
+    const locks = SetEquality<String>();
+    return _commitDraft(
       emit,
-      CollectionsTreeHelper.setVariablesInTree(
+      event.id,
+      event.accepted,
+      isFolder: true,
+      matches: (node) =>
+          (event.expectedVariables == null ||
+              variables.equals(node.variables, event.expectedVariables)) &&
+          (event.expectedSecretKeys == null ||
+              locks.equals(node.secretKeys, event.expectedSecretKeys)),
+      alreadyApplied: (node) =>
+          variables.equals(node.variables, event.variables) &&
+          locks.equals(node.secretKeys, event.secretKeys),
+      apply: () => CollectionsTreeHelper.setVariablesInTree(
         state.collections,
         event.id,
         event.variables,

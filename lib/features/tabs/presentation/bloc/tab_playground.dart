@@ -15,7 +15,8 @@ extension _TabPlayground on TabsBloc {
   void _onStartPlayground(StartPlayground event, Emitter<TabsState> emit) {
     final original = state.findTab(event.tabId);
     if (original == null ||
-        original.playground != null && event.pageUrl == null) {
+        event.pageUrl == null &&
+            original.playground != event.expectedPlayground) {
       return;
     }
     final active = _activePanel;
