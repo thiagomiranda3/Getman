@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.31.0] - 2027-01-01
 
+- Reopening Settings during a backup check shows that check in progress.
+  A second restore can no longer overtake it. If cancellation fails,
+  Getman tells you the restore is still scheduled and leaves **Cancel
+  pending restore** available.
 - Import confirmation waits for local saves. If part of an import only
   made it into this session, choose **Retry** to finish saving it. Skipped
   files are still reported. Git synchronization is tracked separately.

@@ -841,6 +841,7 @@
   "restoreReady": "Backup verificado. Encerre e abra o Getman para restaurar.",
   "backupError": "Falha no backup. Verifique a senha, o arquivo e o espaço disponível.",
   "cancelRestore": "Cancelar restauração pendente",
+  "cancelRestoreError": "A restauração continua agendada para a próxima abertura. Tente cancelar novamente antes de sair do Getman.",
   "oauthGrant": "Tipo de concessão",
   "oauthClient": "Credenciais do cliente",
   "oauthPkce": "Código de autorização (PKCE)",

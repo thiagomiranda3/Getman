@@ -848,6 +848,7 @@
   "restoreReady": "Backup verified. Quit and reopen Getman to restore it.",
   "backupError": "Backup failed. Check the password, file and available space.",
   "cancelRestore": "Cancel pending restore",
+  "cancelRestoreError": "Restore is still scheduled for the next launch. Try canceling again before quitting Getman.",
   "oauthGrant": "Grant type",
   "oauthClient": "Client credentials",
   "oauthPkce": "Authorization code (PKCE)",

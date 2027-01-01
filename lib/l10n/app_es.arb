@@ -841,6 +841,7 @@
   "restoreReady": "Copia verificada. Cierra y vuelve a abrir Getman para restaurarla.",
   "backupError": "Error de copia. Comprueba la contraseña, el archivo y el espacio disponible.",
   "cancelRestore": "Cancelar restauración pendiente",
+  "cancelRestoreError": "La restauración sigue programada para el próximo inicio. Vuelve a intentar cancelarla antes de salir de Getman.",
   "oauthGrant": "Tipo de concesión",
   "oauthClient": "Credenciales del cliente",
   "oauthPkce": "Código de autorización (PKCE)",
