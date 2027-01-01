@@ -27,16 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M22 — Read a response without repeated announcements
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
-| Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
-| Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
-| Q225 | Preserve an unambiguous accessible name in sidebar, command and open-tab searches while typing, clearing and reopening. Verify the value remains separate, including with saved filters, in each language. | Search fields and screen reader hints | S |
-| Q231 | Keep the cookie retry notice, search and remaining rows reachable in a short dialog at 1.5 text scale. Check the Chrome failure at 320 by 400, translations and keyboard reach without showing stored contents outside the dialog. | Cookie manager layout | S |
-
 ### M24 — Protect unsaved dialog edits
 
 | ID | Work and acceptance check | Main seam | Effort |

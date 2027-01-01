@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +37,7 @@ import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_bloc.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_event.dart';
 import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_semantics.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
@@ -1053,6 +1055,85 @@ void _urlEditingTests() {
     );
     final url = find.byKey(const ValueKey('url_field'));
 
+    for (final (language, label) in const [
+      ('en', 'Request URL'),
+      ('pt', 'URL da requisição'),
+      ('es', 'URL de la solicitud'),
+    ]) {
+      testWidgets('accessible URL name remains stable in $language', (
+        tester,
+      ) async {
+        final calls = _RecordSends();
+        final bloc = await _loadedBloc(
+          _repository,
+          _sendRequestUseCase,
+          tab,
+          execute: calls,
+        );
+        addTearDown(bloc.close);
+        await _pump(tester, bloc, tab.tabId, locale: Locale(language));
+        final field = find.descendant(
+          of: url,
+          matching: find.byType(EditableText),
+        );
+        final hint = tester.element(field).l10n.urlHint;
+        final bounds = tester.getRect(url);
+        void probe(String value, {required bool focused, bool fading = false}) {
+          final node = tester.getSemantics(field);
+          expect(
+            node,
+            isSemantics(
+              isTextField: true,
+              hasSetTextAction: focused,
+              label: label,
+              value: value,
+            ),
+          );
+          // The hint follows the material fade. It never becomes a label.
+          expect(
+            node.hint,
+            fading
+                ? anyOf('', hint)
+                : value.isEmpty
+                ? hint
+                : '',
+          );
+        }
+
+        probe(tab.config.url, focused: false);
+        await tester.enterText(url, '');
+        await tester.pump();
+        final focus = FocusManager.instance.primaryFocus;
+        await tester.pumpAndSettle();
+        probe('', focused: true);
+        expect(find.text(hint), findsOneWidget);
+        const edited = 'https://example.test/synthetic';
+        tester.semantics.setText(find.semantics.byLabel(label), edited);
+        await tester.pump();
+        probe(edited, focused: true, fading: true);
+        await tester.pumpAndSettle();
+        probe(edited, focused: true);
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        expect(tester.getRect(url), bounds);
+        expect(calls.sent, isEmpty);
+        final surface = tester.renderObject<RenderRepaintBoundary>(
+          find.byType(RepaintBoundary).first,
+        );
+        final listing = useSemantics(surface, {
+          'action': 'list',
+          'role': 'textField',
+          'name': label,
+        }, tester.view.devicePixelRatio);
+        expect(listing['controls'], [
+          allOf(
+            containsPair('name', label),
+            containsPair('labels', [label]),
+            containsPair('value', edited),
+          ),
+        ]);
+      });
+    }
+
     Future<TabsBloc> start(WidgetTester tester) async {
       final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
       addTearDown(bloc.close);
@@ -1498,6 +1579,16 @@ void _layoutAndAutocompleteTests() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('unresolved_vars_chip')), findsOneWidget);
     checkStable();
+    expect(
+      tester.getSemantics(
+        find.descendant(of: url, matching: find.byType(EditableText)),
+      ),
+      isSemantics(
+        isTextField: true,
+        label: english.requestUrl,
+        value: 'https://example.org/{{missing}}',
+      ),
+    );
     await tester.enterText(url, saved.url);
     await tester.idle();
     await tester.pump();

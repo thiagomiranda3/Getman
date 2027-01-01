@@ -86,6 +86,15 @@ intent: rapid switching, dispose-mid-async, state mutation while offstage,
 resize, theme switch, ESC-dismissed dialogs. `integration_test/BACKLOG.md`
 tracks the e2e side of this.
 
+## CI checks
+
+Analysis checks generated Dart files against the commit while the coverage
+suite tests that same commit in a separate checkout. Both use the pinned SDK
+and lockfile. The required `Analyze, Lint & Test` job verifies both results
+and all seven checks for the same SHA. Only PRs carry failure tails and the
+filtered coverage summary. Run `python3 -B -m unittest discover -s tool/ci`
+to check the reporting and failure paths locally.
+
 ## Both keyboard conventions in the browser
 
 Run both `json_code_editor_shortcuts*_test.dart` files when changing shortcuts.

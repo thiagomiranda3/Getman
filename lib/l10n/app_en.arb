@@ -756,6 +756,7 @@
   "unresolved": "Unresolved variables",
   "more": "+{count} more",
   "openEnvEditor": "Open environment editor…",
+  "requestUrl": "Request URL",
   "urlHint": "Enter a URL or paste cURL, JSON, headers…",
   "firstRequestUrl": "Enter a URL or paste a cURL command.",
   "generateCodeLabel": "Generate code",

@@ -5,6 +5,20 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.0] - 2027-01-01
+
+### Changed
+
+- Screen readers can read the visible text in the **PRETTY** and **RAW**
+  editors on demand. Scrolling updates the excerpt. Folding a section
+  hides its contents.
+- The URL, request name, sidebar, command palette and open tab search
+  fields keep their accessible names while you type. Sending and a failed
+  copy each have one status announcement.
+- In a short cookie manager, the retry notice and filter scroll separately
+  from the results. **Shift+Tab** from the filter reaches **Retry** even
+  after scrolling. Retrying keeps your filter, selection and list position.
+
 ## [1.38.0] - 2027-01-01
 
 ### Fixed

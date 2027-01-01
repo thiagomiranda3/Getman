@@ -314,7 +314,13 @@ class _FirstResponseState extends State<_FirstResponse> {
               padding: EdgeInsets.all(context.appLayout.controlSpacing),
               child: ResponseFeedback.pending(widget.tab.scriptExecutionPhase),
             ),
-          Expanded(child: context.appComponents.pendingIndicator(context)),
+          // ResponseFeedback owns the status here or in the phone ribbon.
+          // A theme can also label its animation as a live region.
+          Expanded(
+            child: ExcludeSemantics(
+              child: context.appComponents.pendingIndicator(context),
+            ),
+          ),
         ],
       ),
     );

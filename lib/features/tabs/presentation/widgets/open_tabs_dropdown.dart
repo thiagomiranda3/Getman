@@ -15,6 +15,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/field_hint.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -206,44 +207,50 @@ class _OpenTabsMenuCardState extends State<_OpenTabsMenuCard> {
           children: [
             Padding(
               padding: EdgeInsets.all(layout.tabSpacing),
-              child: TextField(
-                key: const ValueKey('open_tabs_search_field'),
-                selectAllOnFocus: false,
-                onChanged: (value) => setState(() => _query = value),
-                textInputAction: TextInputAction.search,
-                // With no matches leave the field focused for corrections.
-                onEditingComplete: () {},
-                onSubmitted: _submit,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: context.l10n.searchTabs,
-                  hintStyle: theme.inputDecorationTheme.hintStyle?.copyWith(
-                    fontSize: layout.fontSizeSmall,
-                    fontWeight: context.appTypography.displayWeight,
-                  ),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: layout.iconSize,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      context.appShape.panelRadius,
+              child: Semantics(
+                label: context.l10n.searchTabs,
+                child: TextField(
+                  key: const ValueKey('open_tabs_search_field'),
+                  selectAllOnFocus: false,
+                  onChanged: (value) => setState(() => _query = value),
+                  textInputAction: TextInputAction.search,
+                  // With no matches leave the field focused for corrections.
+                  onEditingComplete: () {},
+                  onSubmitted: _submit,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    hint: fieldHint(
+                      context,
+                      context.l10n.searchTabs,
+                      inputStyle: TextStyle(
+                        fontSize: layout.fontSizeSmall,
+                        fontWeight: context.appTypography.displayWeight,
+                      ),
                     ),
-                    borderSide: BorderSide(
-                      color: theme.dividerColor,
-                      width: layout.borderThin,
+                    prefixIcon: Icon(
+                      Icons.search,
+                      size: layout.iconSize,
+                      color: theme.colorScheme.onSurface,
                     ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        context.appShape.panelRadius,
+                      ),
+                      borderSide: BorderSide(
+                        color: theme.dividerColor,
+                        width: layout.borderThin,
+                      ),
+                    ),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: layout.controlSpacing,
+                      vertical: layout.inputPaddingVertical,
+                    ),
+                    isDense: true,
                   ),
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: layout.controlSpacing,
-                    vertical: layout.inputPaddingVertical,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeNormal,
+                    fontWeight: context.appTypography.titleWeight,
                   ),
-                  isDense: true,
-                ),
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: context.appTypography.titleWeight,
                 ),
               ),
             ),

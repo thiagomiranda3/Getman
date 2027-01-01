@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/field_hint.dart';
 import 'package:getman/core/utils/debouncer.dart';
 
 /// Lightweight reading state owned by the workspace. A closed drawer can
@@ -149,54 +150,59 @@ class SidebarSearchField extends StatelessWidget {
               const SingleActivator(LogicalKeyboardKey.escape):
                   controller.clear,
           },
-          child: TextField(
-            key: fieldKey,
-            selectAllOnFocus: false,
-            controller: controller,
-            decoration: InputDecoration(
-              hintText: hint,
-              hintMaxLines: 1,
-              hintStyle: theme.inputDecorationTheme.hintStyle?.copyWith(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.displayWeight,
-              ),
-              prefixIconConstraints: slot,
-              prefixIcon: onOpenSearch == null
-                  ? Icon(Icons.search, size: layout.iconSize)
-                  : IconButton(
-                      tooltip: openSearchTooltip,
-                      onPressed: onOpenSearch,
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.manage_search, size: layout.iconSize),
-                    ),
-              suffixIconConstraints: slot,
-              suffixIcon: canClear
-                  ? IconButton(
-                      tooltip: MaterialLocalizations.of(context)
-                          .clearButtonTooltip,
-                      padding: EdgeInsets.zero,
-                      onPressed: controller.clear,
-                      icon: Icon(Icons.close, size: layout.smallIconSize),
-                    )
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(
-                  context.appShape.panelRadius,
+          child: Semantics(
+            label: hint,
+            child: TextField(
+              key: fieldKey,
+              selectAllOnFocus: false,
+              controller: controller,
+              decoration: InputDecoration(
+                hint: fieldHint(
+                  context,
+                  hint,
+                  inputStyle: TextStyle(
+                    fontSize: layout.fontSizeSmall,
+                    fontWeight: context.appTypography.displayWeight,
+                  ),
                 ),
-                borderSide: BorderSide(
-                  color: theme.dividerColor,
-                  width: layout.borderThin,
+                prefixIconConstraints: slot,
+                prefixIcon: onOpenSearch == null
+                    ? Icon(Icons.search, size: layout.iconSize)
+                    : IconButton(
+                        tooltip: openSearchTooltip,
+                        onPressed: onOpenSearch,
+                        padding: EdgeInsets.zero,
+                        icon: Icon(Icons.manage_search, size: layout.iconSize),
+                      ),
+                suffixIconConstraints: slot,
+                suffixIcon: canClear
+                    ? IconButton(
+                        tooltip: MaterialLocalizations.of(context)
+                            .clearButtonTooltip,
+                        padding: EdgeInsets.zero,
+                        onPressed: controller.clear,
+                        icon: Icon(Icons.close, size: layout.smallIconSize),
+                      )
+                    : null,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(
+                    context.appShape.panelRadius,
+                  ),
+                  borderSide: BorderSide(
+                    color: theme.dividerColor,
+                    width: layout.borderThin,
+                  ),
                 ),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: layout.controlSpacing,
+                  vertical: layout.inputPaddingVertical,
+                ),
+                isDense: true,
               ),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: layout.controlSpacing,
-                vertical: layout.inputPaddingVertical,
+              style: TextStyle(
+                fontSize: layout.fontSizeNormal,
+                fontWeight: context.appTypography.titleWeight,
               ),
-              isDense: true,
-            ),
-            style: TextStyle(
-              fontSize: layout.fontSizeNormal,
-              fontWeight: context.appTypography.titleWeight,
             ),
           ),
         );

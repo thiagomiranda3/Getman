@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,11 +13,13 @@ import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/byte_format.dart';
+import 'package:getman/core/utils/large_response_text.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_semantics.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -1075,7 +1078,250 @@ void _testLargeBodyLabels() {
   });
 }
 
+void _testResponseSemantics() {
+  group('Reading the response with semantics', () {
+    final body = find.semantics.byLabel('BODY');
+    final editor = find.byType(CodeEditor);
+
+    testWidgets('PRETTY and RAW have one quiet value outside agent controls', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      final neighbor = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(neighbor.dispose);
+      const raw = '{"note":"private_marker 🧪"}';
+      const pretty = '{\n    "note": "private_marker 🧪"\n}';
+      final fixture = await _pump(
+        tester,
+        body: raw,
+        controller: controller,
+        neighbor: neighbor,
+      );
+      void expectBody(String text) {
+        expect(find.semantics.byValue(text), findsOneWidget);
+        final node = body.evaluate().single;
+        final data = node.getSemanticsData();
+        expect(data.value, text);
+        expect(data.flagsCollection.isTextField, isFalse);
+        expect(data.flagsCollection.isButton, isFalse);
+        expect(data.flagsCollection.isLiveRegion, isFalse);
+        expect(node.isMergedIntoParent, isFalse);
+        final surface = tester.renderObject<RenderRepaintBoundary>(
+          find.byType(RepaintBoundary).first,
+        );
+        final controls = useSemantics(surface, {'action': 'list'}, 1);
+        expect(
+          controls['controls'],
+          contains(containsPair('control', node.id)),
+        );
+        expect(jsonEncode(controls), isNot(contains('private_marker')));
+      }
+
+      expectBody(pretty);
+      neighbor.requestFocus();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('body_toggle_RAW')));
+      await tester.pump();
+      expectBody(raw);
+      expect(find.semantics.byValue(pretty), findsNothing);
+      fixture.tabs.push(
+        TabsState(tabs: [_tabWith('private_marker 422', statusCode: 422)]),
+      );
+      await tester.pump(Duration.zero);
+      expectBody('private_marker 422');
+      expect(neighbor.hasPrimaryFocus, isTrue);
+      expect(find.semantics.byValue(raw), findsNothing);
+    });
+
+    testWidgets('a pending replacement and an offstage editor hide old text', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      final hidden = ValueNotifier(false);
+      addTearDown(controller.dispose);
+      addTearDown(hidden.dispose);
+      final fixture = await _pump(
+        tester,
+        body: 'old value',
+        controller: controller,
+        offstage: hidden,
+      );
+      expect(find.semantics.byValue('old value'), findsOneWidget);
+      void send(String text) =>
+          fixture.tabs.push(TabsState(tabs: [_tabWith(text)]));
+      send('queued value\n' * 20000);
+      await tester.pump(Duration.zero);
+      expect(find.semantics.byValue('old value'), findsNothing);
+      hidden.value = true;
+      await tester.pump();
+      send('new value');
+      await tester.pump(Duration.zero);
+      expect(body, findsNothing);
+      hidden.value = false;
+      await tester.pump();
+      expect(find.semantics.byValue('new value'), findsOneWidget);
+      await _settleResponseWork(tester);
+      expect(body.evaluate().single.value, 'new value');
+    });
+
+    testWidgets('folds and FIND keep controls separate from visible text', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      await _pump(
+        tester,
+        body: '{"items":["folded value"],"next":1}',
+        controller: controller,
+      );
+      expect(body.evaluate().single.value, contains('folded value'));
+      controller.collapseChunk(1, 3);
+      expect(controller.codeLines[1].chunkParent, isTrue);
+      await tester.pump();
+      expect(body.evaluate().single.value, isNot(contains('folded value')));
+      expect(body.evaluate().single.value, contains('next'));
+      await tester.tap(find.byKey(const ValueKey('response_find_button')));
+      await tester.pump();
+      final field = find.descendant(
+        of: find.byType(CodeFindPanel),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, 'needle');
+      await tester.pump();
+      expect(find.semantics.byValue('needle'), findsOneWidget);
+      expect(body.evaluate().single.value, isNot(contains('needle')));
+      expect(
+        tester.widget<TextField>(field).focusNode!.hasPrimaryFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+      await _settleResponseWork(tester);
+      expect(editor, findsNothing);
+      expect(body, findsNothing);
+    });
+
+    testWidgets('scrolling exposes only a bounded window of editor lines', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final text = List.generate(2000, (i) => 'reading line [$i]').join('\n');
+      await _pump(tester, body: text, controller: controller);
+      String value() => body.evaluate().single.value;
+      expect(value(), contains('reading line [0]'));
+      expect(value(), isNot(contains('reading line [1999]')));
+      final scroll = find.descendant(
+        of: editor,
+        matching: find.byType(Scrollable),
+      );
+      final vertical = tester.state<ScrollableState>(scroll).position;
+      vertical.jumpTo(vertical.maxScrollExtent);
+      await tester.pump();
+      expect(value(), contains('reading line [1999]'));
+      expect(value(), isNot(contains('reading line [0]')));
+      expect(value().length, lessThanOrEqualTo(kResponseTextChunkChars));
+    });
+
+    testWidgets('horizontal scrolling follows unwrapped text', (tester) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final text = 'start ${'abc' * 1000} end';
+      await _pump(tester, body: text, controller: controller);
+      await tester.tap(find.byKey(const ValueKey('word_wrap_toggle_button')));
+      await tester.pump();
+      String value() => body.evaluate().single.value;
+      expect(value(), startsWith('start'));
+      expect(value(), isNot(contains('end')));
+      final scroll = find.descendant(
+        of: editor,
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+        ),
+      );
+      final horizontal = tester.state<ScrollableState>(scroll).position;
+      horizontal.jumpTo(horizontal.maxScrollExtent);
+      await tester.pump();
+      expect(value(), endsWith('end'));
+      expect(value(), isNot(contains('start')));
+      final visible = value();
+      controller.selection = CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 0,
+        extentOffset: text.length,
+      );
+      await tester.pump();
+      expect(value(), visible);
+    });
+
+    testWidgets('a wide viewport keeps the bound between UTF-16 pairs', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1900, 1300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final prefix = 'x' * (kResponseTextChunkChars - 1);
+      await _pump(tester, body: '$prefix🐦more', controller: controller);
+      expect(body.evaluate().single.value, prefix);
+    });
+
+    testWidgets('wrapped lines exclude distant text and the truncated suffix', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final text = 'begin  ${'🐦a' * 10000} concealed';
+      await _pump(tester, body: text, controller: controller);
+      String value() => body.evaluate().single.value;
+      expect(value(), startsWith('begin '));
+      expect(value().length, lessThanOrEqualTo(kResponseTextChunkChars));
+      expect(utf8.decode(utf8.encode(value())), value());
+      final scroll = find.descendant(
+        of: editor,
+        matching: find.byType(Scrollable),
+      );
+      final vertical = tester.state<ScrollableState>(scroll).position;
+      vertical.jumpTo(vertical.maxScrollExtent);
+      await tester.pump();
+      expect(value(), isNotEmpty);
+      expect(value(), isNot(contains('begin ')));
+      expect(value(), isNot(contains('concealed')));
+      expect(utf8.decode(utf8.encode(value())), value());
+    });
+
+    testWidgets('resizing to a wrap boundary hides the entire next line', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final text = 'q' * 3200;
+      await _pump(tester, body: text, controller: controller);
+      final gutter = tester.widget<DefaultCodeLineNumber>(
+        find.byType(DefaultCodeLineNumber),
+      );
+      final row = gutter.notifier.value!.paragraphs.first;
+      final lastEdge = row.preferredLineHeight * 8;
+      final next = row.getPosition(
+        Offset(0, lastEdge + row.preferredLineHeight / 2),
+      );
+      final size = tester.getSize(find.byType(Scaffold));
+      final other = size.height - tester.getSize(editor).height;
+      await tester.binding.setSurfaceSize(
+        Size(size.width, other + row.top + lastEdge),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pump();
+      expect(body.evaluate().single.value.length, next.offset);
+    });
+  });
+}
+
 void main() {
+  _testResponseSemantics();
   _testLargeBodyLabels();
   _testResponseCopy();
   _testDocumentReuse();

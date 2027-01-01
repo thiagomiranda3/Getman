@@ -9,6 +9,7 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
@@ -200,6 +201,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
 
     return ResponsiveDialogScaffold(
       title: DialogHeading(Icons.cookie_outlined, context.l10n.cookies),
+      contentHandlesScroll: true,
       content: SizedBox(
         width: layout.dialogWidth,
         child: ConstrainedBox(
@@ -213,29 +215,7 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
                     ),
                   ),
                 )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const CookieRemovalNotice(),
-                    SidebarSearchField(
-                      fieldKey: const ValueKey('cookie_filter'),
-                      controller: _filter,
-                      hint: context.l10n.filter,
-                    ),
-                    SizedBox(height: layout.tabSpacing),
-                    Flexible(
-                      child: matches.isEmpty
-                          ? SingleChildScrollView(
-                              child: _buildEmpty(
-                                context,
-                                context.l10n.noResults,
-                              ),
-                            )
-                          : _buildList(context, matches),
-                    ),
-                  ],
-                ),
+              : _buildContents(context, matches),
         ),
       ),
       actions: [
@@ -256,6 +236,56 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
       ],
     );
   }
+
+  Widget _buildContents(BuildContext context, List<NetworkCookie> matches) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          // A translated retry notice and the filter may be taller than the
+          // pane. Keep them reachable and reserve room for the lazy list.
+          final limit = (box.maxHeight - context.touchTargetMin * 2).clamp(
+            box.maxHeight / 2,
+            box.maxHeight,
+          );
+          // Geometry-based traversal can pick a clipped row's delete
+          // button before Retry when the list has scrolled under the header.
+          return FocusTraversalGroup(
+            policy: WidgetOrderTraversalPolicy(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: limit),
+                  child: _buildHeader(context),
+                ),
+                Flexible(
+                  child: matches.isEmpty
+                      ? SingleChildScrollView(
+                          child: _buildEmpty(context, context.l10n.noResults),
+                        )
+                      : _buildList(context, matches),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+
+  Widget _buildHeader(BuildContext context) => SingleChildScrollView(
+    primary: false,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const CookieRemovalNotice(),
+        SidebarSearchField(
+          fieldKey: const ValueKey('cookie_filter'),
+          controller: _filter,
+          hint: context.l10n.filter,
+        ),
+        SizedBox(height: context.appLayout.tabSpacing),
+      ],
+    ),
+  );
 
   Widget _buildEmpty(BuildContext context, String message) {
     final theme = Theme.of(context);

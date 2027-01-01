@@ -11,6 +11,7 @@ import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/field_hint.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/ui/widgets/variable_autocomplete.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
@@ -245,6 +246,11 @@ class _UrlFieldState extends State<UrlField> {
   }
 
   Widget _editor(BuildContext context, AppLayout layout, ThemeData theme) {
+    final style = TextStyle(
+      fontSize: layout.fontSizeTitle,
+      fontWeight: context.appTypography.titleWeight,
+      color: theme.colorScheme.onSurface,
+    );
     final outline = OutlineInputBorder(
       borderRadius: BorderRadius.circular(context.appShape.inputRadius),
       borderSide: BorderSide(
@@ -267,67 +273,71 @@ class _UrlFieldState extends State<UrlField> {
             },
           ),
         },
-        child: TextField(
-          key: const ValueKey('url_field'),
-          contextMenuBuilder: (context, editable) =>
-              AdaptiveTextSelectionToolbar.buttonItems(
-                anchors: editable.contextMenuAnchors,
-                buttonItems: [
-                  for (final item in editable.contextMenuButtonItems)
-                    if (item.type == ContextMenuButtonType.paste)
-                      item.copyWith(
-                        onPressed: () {
-                          editable.hideToolbar();
-                          _paste();
-                        },
-                      )
-                    else
-                      item,
-                  ...textTools(context, editable),
-                ],
+        child: Semantics(
+          label: context.l10n.requestUrl,
+          child: TextField(
+            key: const ValueKey('url_field'),
+            contextMenuBuilder: (context, editable) =>
+                AdaptiveTextSelectionToolbar.buttonItems(
+                  anchors: editable.contextMenuAnchors,
+                  buttonItems: [
+                    for (final item in editable.contextMenuButtonItems)
+                      if (item.type == ContextMenuButtonType.paste)
+                        item.copyWith(
+                          onPressed: () {
+                            editable.hideToolbar();
+                            _paste();
+                          },
+                        )
+                      else
+                        item,
+                    ...textTools(context, editable),
+                  ],
+                ),
+            controller: _urlController,
+            focusNode: _urlFocusNode,
+            // Desktop focus restoration must preserve the previous selection.
+            // Cmd/Ctrl+L explicitly selects the address via UrlFocusRegistry.
+            selectAllOnFocus: false,
+            style: style,
+            decoration: InputDecoration(
+              hint: fieldHint(
+                context,
+                context.l10n.urlHint,
+                inputStyle: style,
+                instruction: true,
               ),
-          controller: _urlController,
-          focusNode: _urlFocusNode,
-          // Desktop focus restoration must preserve the previous selection.
-          // Cmd/Ctrl+L explicitly selects the address via UrlFocusRegistry.
-          selectAllOnFocus: false,
-          style: TextStyle(
-            fontSize: layout.fontSizeTitle,
-            fontWeight: context.appTypography.titleWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-          decoration: InputDecoration(
-            hintText: context.l10n.urlHint,
-            // Async warnings live inside the field, so they never move the
-            // field border or the toolbar actions as the user types.
-            suffixIcon: UnresolvedVarsChip(tabId: widget.tabId),
-            suffixIconConstraints: const BoxConstraints(),
-            border: outline,
-            enabledBorder: outline.copyWith(borderSide: BorderSide.none),
-            focusedBorder: outline,
-            contentPadding: EdgeInsets.symmetric(
-              horizontal: layout.controlSpacing,
-              vertical: layout.inputPaddingVertical,
+              // Async warnings live inside the field, so they never move the
+              // field border or the toolbar actions as the user types.
+              suffixIcon: UnresolvedVarsChip(tabId: widget.tabId),
+              suffixIconConstraints: const BoxConstraints(),
+              border: outline,
+              enabledBorder: outline.copyWith(borderSide: BorderSide.none),
+              focusedBorder: outline,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: layout.controlSpacing,
+                vertical: layout.inputPaddingVertical,
+              ),
+              isDense: true,
+              filled: true,
+              fillColor: Colors.transparent,
+              hoverColor: theme.colorScheme.onSurface.withValues(alpha: .05),
             ),
-            isDense: true,
-            filled: true,
-            fillColor: Colors.transparent,
-            hoverColor: theme.colorScheme.onSurface.withValues(alpha: .05),
-          ),
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
 
-          onChanged: _handleUrlChanged,
-          // The default completion unfocuses the field, including a second
-          // Enter while waiting for a response. Commit the IME range in place.
-          onEditingComplete:
-              _tabs.state.tabs.byId(widget.tabId)?.config.kind ==
-                  RequestKind.http
-              ? _urlController.clearComposing
-              : null,
-          // Autocomplete consumes Enter first when accepting a suggestion.
-          onSubmitted: (_) => _handleUrlSubmitted(context),
+            onChanged: _handleUrlChanged,
+            // Commit the IME range in place. The default completion removes
+            // focus even on a second Enter while waiting for a response.
+            onEditingComplete:
+                _tabs.state.tabs.byId(widget.tabId)?.config.kind ==
+                    RequestKind.http
+                ? _urlController.clearComposing
+                : null,
+            // Autocomplete consumes Enter first when accepting a suggestion.
+            onSubmitted: (_) => _handleUrlSubmitted(context),
+          ),
         ),
       ),
     );

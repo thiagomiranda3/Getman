@@ -27,6 +27,7 @@ import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/large_line_find_guard.dart';
+import 'package:getman/features/tabs/presentation/widgets/read_only_code_semantics.dart';
 import 'package:getman/features/tabs/presentation/widgets/variable_json_span_builder.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:re_highlight/languages/json.dart';
@@ -289,6 +290,7 @@ class JsonCodeEditor extends StatelessWidget {
     super.key,
     this.tabId,
     this.readOnly = false,
+    this.readOnlyLabel,
     this.wordWrap = true,
     this.autofocus = true,
     this.findController,
@@ -299,6 +301,10 @@ class JsonCodeEditor extends StatelessWidget {
   final CodeLineEditingController controller;
   final String? tabId;
   final bool readOnly;
+
+  /// Opts a read-only viewer with [scrollController] into exposing the
+  /// visible text as a separate, non-editable accessibility value.
+  final String? readOnlyLabel;
   final bool wordWrap;
   final bool autofocus;
   final FocusNode? focusNode;
@@ -435,7 +441,7 @@ class JsonCodeEditor extends StatelessWidget {
                     // DefaultCodeChunkAnalyzer (on by default) detects {}/[] regions; the
                     // chunk indicator paints the collapse/expand chevrons in the gutter
                     // and toggles them on tap.
-                    return Row(
+                    final gutter = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         DefaultCodeLineNumber(
@@ -448,6 +454,27 @@ class JsonCodeEditor extends StatelessWidget {
                           notifier: notifier,
                         ),
                       ],
+                    );
+                    final label = readOnlyLabel;
+                    final horizontal = scrollController?.horizontalScroller;
+                    if (!readOnly || label == null || horizontal == null) {
+                      return gutter;
+                    }
+                    return ReadOnlyCodeSemantics(
+                      label: label,
+                      controller: controller,
+                      viewport: notifier,
+                      horizontal: horizontal,
+                      width: pane.maxWidth,
+                      top: finder.value == null
+                          ? 0
+                          : context.appLayout
+                                .findBarMetrics(
+                                  pane,
+                                  MediaQuery.textScalerOf(context),
+                                )
+                                .height,
+                      child: gutter,
                     );
                   },
             ),

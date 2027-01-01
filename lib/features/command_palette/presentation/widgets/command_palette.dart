@@ -15,6 +15,7 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/field_hint.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
@@ -390,23 +391,30 @@ class _CommandPaletteState extends State<CommandPalette> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              key: const ValueKey('palette_search_field'),
-              groupId: _query,
-              controller: _query,
-              autofocus: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                hintText: context.l10n.paletteSearch,
-                prefixIcon: const Icon(Icons.search),
-                isDense: true,
+            Semantics(
+              label: context.l10n.paletteTitle,
+              child: TextField(
+                key: const ValueKey('palette_search_field'),
+                groupId: _query,
+                controller: _query,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  hint: fieldHint(
+                    context,
+                    context.l10n.paletteSearch,
+                    instruction: true,
+                  ),
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                ),
+                onChanged: _onQueryChanged,
+                // Enter via the soft keyboard action; physical Enter is handled
+                // by the Shortcuts above. Both run the highlighted row.
+                onEditingComplete: _query.clearComposing,
+                onSubmitted: (_) => _runSelected(),
               ),
-              onChanged: _onQueryChanged,
-              // Enter via the soft keyboard action; physical Enter is handled
-              // by the Shortcuts above. Both run the highlighted row.
-              onEditingComplete: _query.clearComposing,
-              onSubmitted: (_) => _runSelected(),
             ),
             SizedBox(height: layout.sectionSpacing),
             Flexible(

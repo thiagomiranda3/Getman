@@ -719,6 +719,15 @@ editor's Undo stack. Request editors retain their normal Undo behavior.
 RAW toolbar actions use the source string to preserve line endings. Copying
 an editor selection still follows the editor's native convention.
 
+### Read-only editor accessibility
+
+`ReadOnlyCodeSemantics` exposes a static value for the visible PRETTY
+and RAW text. Read laid-out paragraphs in the gutter during the semantics
+pass. Account for wrapping, folding, Find and both scroll axes. Stop at
+4,096 UTF-16 code units without splitting a surrogate pair. No second
+document, focus change or live region is needed. Keep response content
+out of control names, hints and editable values surfaced by `getman_ui`.
+
 ### Large response rendering
 
 Bodies over `kLargeResponseViewerChars` start in a virtualized plain-text preview

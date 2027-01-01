@@ -189,6 +189,7 @@ void main() {
   Future<_SaveSession> mount(
     WidgetTester tester, {
     bool deleted = false,
+    Locale? locale,
     void Function(_Tabs)? seed,
   }) async {
     store = _Store()..disk = [_original];
@@ -212,6 +213,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: brutalistTheme(Brightness.light),
+        locale: locale,
+        localizationsDelegates: locale == null
+            ? null
+            : AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: MultiBlocProvider(
             providers: [
@@ -540,137 +546,57 @@ void main() {
     }
   });
 
-  testWidgets('Save all waits for the last edit and a local write, once', (
-    tester,
-  ) async {
-    await mount(tester);
-    final gate = pauseWrites();
-    tabs.add(const EditTabText('tab', TabTextField.body, 'latest'));
-    saveAllTabs(shell);
-    await tester.pump();
-    expect(tree.state.configById['node']?.body, 'latest');
-    expect(find.byType(SnackBar), findsNothing);
-    saveAllTabs(shell);
-    await tester.pump();
-    expect(tree.state.configById['node']?.body, 'latest');
-    expect(store.disk.single, _original);
-    expect(store.writes, 1);
-    expect(find.byType(SnackBar), findsNothing);
+  _saveAllTests(mount, pauseWrites);
 
-    gate.complete();
-    await tester.pumpAndSettle();
-    expect(store.disk.single.config, tabs.state.activeTab!.config);
-    expect(find.text('Saved 1 request'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(find.byType(SnackBar), findsNothing);
-    expect(store.writes, 1);
-    await tabs.flushPendingSaves();
-  });
-
-  testWidgets('Save all skips a destination removed before acceptance', (
-    tester,
-  ) async {
-    await mount(tester);
-    tree.hold = true;
-    saveAllTabs(shell);
-    await tester.pump();
-    expect(tree.pending, isNotNull);
-    expect(find.byType(SnackBar), findsNothing);
-    tree
-      ..add(const DeleteNode('node'))
-      ..resume();
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Saved 1 request'), findsNothing);
-    expect(find.textContaining('1 unlinked tab skipped'), findsOneWidget);
-    expect(tabs.state.activeTab, _tab);
-    await tree.flushPendingSaves();
-    expect(store.disk, isEmpty);
-  });
-
-  testWidgets('Save all leaves the error to Retry, including repeated saves', (
-    tester,
-  ) async {
-    await mount(tester);
-    store.fail = true;
-    saveAllTabs(shell);
-    await tester.pumpAndSettle();
-    expect(tree.state.saveFailed, isTrue);
-    expect(store.disk.single, _original);
-    expect(tree.state.configById['node'], _config);
-    saveAllTabs(shell);
-    await tester.pumpAndSettle();
-    expect(store.writes, 1);
-    expect(find.byType(SnackBar), findsNothing);
-    expect(tabs.state.activeTab, _tab);
-
-    store.fail = false;
-    await tree.flushPendingSaves();
-    expect(tree.state.saveFailed, isFalse);
-    expect(store.disk.single.config, _config);
-    expect(store.writes, 2);
-    saveAllTabs(shell);
-    await tester.pumpAndSettle();
-    expect(find.text('Nothing to save'), findsOneWidget);
-    expect(store.writes, 2);
-  });
-
-  testWidgets('Save all repeats during partial acceptance count survivors', (
-    tester,
-  ) async {
-    await mount(tester);
-    final next = _config.withId('second');
-    tree.add(
-      SaveRequestToCollection(
-        'Second',
-        next.copyWith(body: 'old'),
-        id: 'second',
-      ),
-    );
-    await tree.flushPendingSaves();
-    tabs.add(AddTab(config: next, collectionNodeId: 'second'));
-    await tester.pump();
-    tree.hold = true;
-    saveAllTabs(shell);
-    await tester.pump();
-    final pending = tree.pending;
-    expect(tree.state.configById['second'], next);
-    saveAllTabs(shell);
-    await tester.pump();
-    final repeated = tree.pending;
-    tree
-      ..add(const DeleteNode('node'))
-      ..resume();
-    await tester.pumpAndSettle();
-    expect(repeated, same(pending));
-    expect(
-      find.text('Saved 1 request · 1 unlinked tab skipped'),
-      findsOneWidget,
-    );
-    expect(store.disk.single.config, next);
-    expect(store.writes, 2);
-  });
-
-  testWidgets(
-    'a second Save all can persist an edit during a slow first save',
-    (tester) async {
-      await mount(tester);
-      final gate = pauseWrites();
-      saveAllTabs(shell);
-      await tester.pump();
-      tabs.add(const EditTabText('tab', TabTextField.body, 'newer'));
-      saveAllTabs(shell);
-      await tester.pump();
-      final firstWrites = store.writes;
-      gate.complete();
+  for (final locale in AppLocalizations.supportedLocales) {
+    testWidgets('accessible Save name remains stable in $locale', (
+      tester,
+    ) async {
+      await mount(tester, deleted: true, locale: locale);
+      final text = lookupAppLocalizations(locale);
+      final saving = saveTabToCollection(shell, 'tab');
       await tester.pumpAndSettle();
-      expect(firstWrites, 1);
-      expect(store.writes, 2);
-      expect(store.disk.single.config?.body, 'newer');
-      expect(find.text('Saved 1 request'), findsOneWidget);
+      final prompt = find.byKey(const ValueKey('name_prompt_field'));
+      final field = find.descendant(
+        of: prompt,
+        matching: find.byType(EditableText),
+      );
+      final bounds = tester.getRect(prompt);
+      final focus = FocusManager.instance.primaryFocus;
+      final samples = <(String, String, String)>[];
+      void probe() {
+        final node = tester.getSemantics(field);
+        expect(node, isSemantics(isTextField: true, hasSetTextAction: true));
+        samples.add((node.label, node.hint, node.value));
+      }
+
+      probe();
+      await tester.enterText(prompt, '');
+      await tester.pumpAndSettle();
+      probe();
+      expect(find.text(text.requestName), findsOneWidget);
+      const name = 'Synthetic draft';
+      tester.semantics.setText(find.semantics.byLabel(text.requestName), name);
+      await tester.pump();
+      probe();
+      await tester.pumpAndSettle();
+      probe();
+      expect(samples, [
+        (text.requestName, '', text.newRequest),
+        (text.requestName, '', ''),
+        (text.requestName, '', name),
+        (text.requestName, '', name),
+      ]);
+      expect(tester.getRect(prompt), bounds);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(await saving, isTrue);
+      expect(tabs.state.activeTab!.collectionName, name);
+      await tree.flushPendingSaves();
       await tabs.flushPendingSaves();
-    },
-  );
+    });
+  }
 
   testWidgets('saving a linked request includes an edit already queued', (
     tester,
@@ -1194,6 +1120,145 @@ void main() {
     expect(await journal.baseline(_config.id), _response);
     await tabs.flushPendingSaves();
   });
+}
+
+void _saveAllTests(
+  Future<_SaveSession> Function(WidgetTester) mount,
+  Completer<void> Function() pauseWrites,
+) {
+  testWidgets('Save all waits for the last edit and a local write, once', (
+    tester,
+  ) async {
+    final (:tabs, :shell, :tree, :store, repository: _) = await mount(tester);
+    final gate = pauseWrites();
+    tabs.add(const EditTabText('tab', TabTextField.body, 'latest'));
+    saveAllTabs(shell);
+    await tester.pump();
+    expect(tree.state.configById['node']?.body, 'latest');
+    expect(find.byType(SnackBar), findsNothing);
+    saveAllTabs(shell);
+    await tester.pump();
+    expect(tree.state.configById['node']?.body, 'latest');
+    expect(store.disk.single, _original);
+    expect(store.writes, 1);
+    expect(find.byType(SnackBar), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(store.disk.single.config, tabs.state.activeTab!.config);
+    expect(find.text('Saved 1 request'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    expect(store.writes, 1);
+    await tabs.flushPendingSaves();
+  });
+
+  testWidgets('Save all skips a destination removed before acceptance', (
+    tester,
+  ) async {
+    final (:tabs, :shell, :tree, :store, repository: _) = await mount(tester);
+    tree.hold = true;
+    saveAllTabs(shell);
+    await tester.pump();
+    expect(tree.pending, isNotNull);
+    expect(find.byType(SnackBar), findsNothing);
+    tree
+      ..add(const DeleteNode('node'))
+      ..resume();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Saved 1 request'), findsNothing);
+    expect(find.textContaining('1 unlinked tab skipped'), findsOneWidget);
+    expect(tabs.state.activeTab, _tab);
+    await tree.flushPendingSaves();
+    expect(store.disk, isEmpty);
+  });
+
+  testWidgets('Save all leaves the error to Retry, including repeated saves', (
+    tester,
+  ) async {
+    final (:tabs, :shell, :tree, :store, repository: _) = await mount(tester);
+    store.fail = true;
+    saveAllTabs(shell);
+    await tester.pumpAndSettle();
+    expect(tree.state.saveFailed, isTrue);
+    expect(store.disk.single, _original);
+    expect(tree.state.configById['node'], _config);
+    saveAllTabs(shell);
+    await tester.pumpAndSettle();
+    expect(store.writes, 1);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(tabs.state.activeTab, _tab);
+
+    store.fail = false;
+    await tree.flushPendingSaves();
+    expect(tree.state.saveFailed, isFalse);
+    expect(store.disk.single.config, _config);
+    expect(store.writes, 2);
+    saveAllTabs(shell);
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing to save'), findsOneWidget);
+    expect(store.writes, 2);
+  });
+
+  testWidgets('Save all repeats during partial acceptance count survivors', (
+    tester,
+  ) async {
+    final (:tabs, :shell, :tree, :store, repository: _) = await mount(tester);
+    final next = _config.withId('second');
+    tree.add(
+      SaveRequestToCollection(
+        'Second',
+        next.copyWith(body: 'old'),
+        id: 'second',
+      ),
+    );
+    await tree.flushPendingSaves();
+    tabs.add(AddTab(config: next, collectionNodeId: 'second'));
+    await tester.pump();
+    tree.hold = true;
+    saveAllTabs(shell);
+    await tester.pump();
+    final pending = tree.pending;
+    expect(tree.state.configById['second'], next);
+    saveAllTabs(shell);
+    await tester.pump();
+    final repeated = tree.pending;
+    tree
+      ..add(const DeleteNode('node'))
+      ..resume();
+    await tester.pumpAndSettle();
+    expect(repeated, same(pending));
+    expect(
+      find.text('Saved 1 request · 1 unlinked tab skipped'),
+      findsOneWidget,
+    );
+    expect(store.disk.single.config, next);
+    expect(store.writes, 2);
+  });
+
+  testWidgets(
+    'a second Save all can persist an edit during a slow first save',
+    (tester) async {
+      final (:tabs, :shell, :store, tree: _, repository: _) = await mount(
+        tester,
+      );
+      final gate = pauseWrites();
+      saveAllTabs(shell);
+      await tester.pump();
+      tabs.add(const EditTabText('tab', TabTextField.body, 'newer'));
+      saveAllTabs(shell);
+      await tester.pump();
+      final firstWrites = store.writes;
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(firstWrites, 1);
+      expect(store.writes, 2);
+      expect(store.disk.single.config?.body, 'newer');
+      expect(find.text('Saved 1 request'), findsOneWidget);
+      await tabs.flushPendingSaves();
+    },
+  );
 }
 
 void _reviewedSaveTests(

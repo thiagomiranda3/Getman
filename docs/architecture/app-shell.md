@@ -140,6 +140,18 @@ editors; it hydrates synchronously from the domain snapshot loaded during DI.
 Usage increments and sorting execute in the storage owner; the UI proxy updates
 its immutable snapshot after the worker acknowledges the write.
 
+## Accessible field names and status
+
+Material can merge a hint into the name of an empty text field and drop
+it when the field fills. `fieldHint` separates that visual hint from the
+localized name on the input. The URL and Save to Collection fields retain
+a stable name for empty, populated and focused states.
+
+Keep one live source for a pending request even with an animated theme
+indicator. For a failed clipboard write, announce through the shared
+snackbar when available. Otherwise use the button's local live status.
+The source control keeps visual feedback and keyboard focus.
+
 ## Snackbar action API
 
 `showAppSnackBar` / `showAppSnackBarVia` (`core/ui/widgets/app_snack_bar.dart`) take an optional `actionLabel` + `onAction` pair — pass both together to render a themed `SnackBarAction` (colors ride the theme, never hardcoded), or neither for a plain message. This is what every Wave-2 UNDO flow rides on: collections node/example delete, environment delete, history delete/clear. `showAppSnackBarVia` takes a captured `ScaffoldMessengerState` instead of a `BuildContext`, for callers firing after an `await`/dialog dismissal where the original context may already be deactivated.

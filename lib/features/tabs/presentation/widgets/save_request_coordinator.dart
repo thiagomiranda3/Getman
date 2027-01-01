@@ -86,7 +86,7 @@ Future<bool> saveTabToCollection(
     context,
     title: strings.saveCollection,
     initialText: strings.newRequest,
-    hintText: strings.requestName,
+    fieldLabel: strings.requestName,
     // Read in event order from the actual click. Explicit Save includes
     // the latest editor input, even in the turn of the click.
     onConfirm: (name) => confirming = submit(name),

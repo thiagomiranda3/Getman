@@ -206,6 +206,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   // JsonCodeEditor's contract — dispose it here). _treeFilterFocusNode is
   // handed to JsonTreeView so the find button can focus the C2 filter.
   late IndexedCodeFindController _editorFindController;
+  final _editorScroll = CodeScrollController();
   final FocusNode _treeFilterFocusNode = FocusNode();
 
   @override
@@ -249,6 +250,9 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   @override
   void dispose() {
     _editorFindController.dispose();
+    _editorScroll.verticalScroller.dispose();
+    _editorScroll.horizontalScroller.dispose();
+    _editorScroll.dispose();
     _treeFilterFocusNode.dispose();
     super.dispose();
   }
@@ -634,6 +638,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
           child: JsonCodeEditor(
             controller: widget.responseController,
             readOnly: true,
+            readOnlyLabel: context.l10n.body,
+            scrollController: _editorScroll,
             wordWrap: _effectiveWordWrap,
             findController: _editorFindController,
           ),

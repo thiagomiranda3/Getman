@@ -1,6 +1,7 @@
 // Single-line (or multiline) name/text prompt dialog used across
 // collections/tabs for rename, new-folder, and save-to-collection flows.
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/field_hint.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -15,6 +16,7 @@ class NamePromptDialog extends StatefulWidget {
     super.key,
     this.initialText,
     this.hintText,
+    this.fieldLabel,
     this.confirmLabel,
     this.cancelLabel,
     this.beforeConfirm,
@@ -25,6 +27,9 @@ class NamePromptDialog extends StatefulWidget {
   final String title;
   final String? initialText;
   final String? hintText;
+
+  /// A persistent accessible name. Also the placeholder unless a hint is set.
+  final String? fieldLabel;
   final String? confirmLabel;
   final String? cancelLabel;
   final ValueChanged<String> onConfirm;
@@ -48,6 +53,7 @@ class NamePromptDialog extends StatefulWidget {
     required ValueChanged<String> onConfirm,
     String? initialText,
     String? hintText,
+    String? fieldLabel,
     String? confirmLabel,
     String? cancelLabel,
     Future<String?> Function(String)? beforeConfirm,
@@ -61,6 +67,7 @@ class NamePromptDialog extends StatefulWidget {
         title: title,
         initialText: initialText,
         hintText: hintText,
+        fieldLabel: fieldLabel,
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
         beforeConfirm: beforeConfirm,
@@ -117,26 +124,36 @@ class _NamePromptDialogState extends State<NamePromptDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final label = widget.fieldLabel;
+    final hint = widget.hintText;
+    final field = TextField(
+      key: const ValueKey('name_prompt_field'),
+      controller: _controller,
+      autofocus: true,
+      obscureText: widget.obscureText,
+      enableSuggestions: !widget.obscureText,
+      autocorrect: !widget.obscureText,
+      enableIMEPersonalizedLearning: !widget.obscureText,
+      minLines: widget.multiline ? 3 : 1,
+      maxLines: widget.multiline ? 6 : 1,
+      keyboardType: widget.multiline ? TextInputType.multiline : null,
+      decoration: InputDecoration(
+        hintText: label == null ? hint : null,
+        hint: label == null
+            ? null
+            : fieldHint(
+                context,
+                hint ?? label,
+                instruction: hint != null && hint != label,
+              ),
+        error: _error == null ? null : Text(_error!),
+      ),
+      // Multiline fields use Enter for newlines; submit via the button.
+      onSubmitted: widget.multiline ? null : (_) => _submit(),
+    );
     return ResponsiveDialogScaffold(
       title: Text(widget.title),
-      content: TextField(
-        key: const ValueKey('name_prompt_field'),
-        controller: _controller,
-        autofocus: true,
-        obscureText: widget.obscureText,
-        enableSuggestions: !widget.obscureText,
-        autocorrect: !widget.obscureText,
-        enableIMEPersonalizedLearning: !widget.obscureText,
-        minLines: widget.multiline ? 3 : 1,
-        maxLines: widget.multiline ? 6 : 1,
-        keyboardType: widget.multiline ? TextInputType.multiline : null,
-        decoration: InputDecoration(
-          hintText: widget.hintText,
-          error: _error == null ? null : Text(_error!),
-        ),
-        // Multiline fields use Enter for newlines; submit via the button.
-        onSubmitted: widget.multiline ? null : (_) => _submit(),
-      ),
+      content: label == null ? field : Semantics(label: label, child: field),
       actions: [
         TextButton(
           onPressed: () => dismissCurrentDialog(context),

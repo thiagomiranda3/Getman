@@ -226,6 +226,11 @@ A Hive-backed cookie jar: `CookieStore` (abstract) / `InMemoryCookieStore` (runt
 
 `CookieStore` exposes `all()` + `remove(cookie)` for the manager UI (`cookies/presentation/widgets/cookie_manager_dialog.dart`, reached via Settings → COOKIES → **MANAGE**, guarded by `ConfirmDialog` for the destructive actions); otherwise the feature is infra-only (no domain/data split).
 
+A height-limited header keeps Retry and the filter reachable while the
+cookie list builds lazily. Keep both inside a single traversal group in
+widget order. A clipped row can otherwise take focus ahead of Retry when
+the user moves backwards from the field.
+
 The manager sorts one snapshot at open and after mutations. Its filter reads
 only names, domains and paths. A single selected cookie can display its value
 until the query changes, another cookie is revealed or the dialog closes.

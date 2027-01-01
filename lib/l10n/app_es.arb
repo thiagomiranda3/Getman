@@ -755,6 +755,7 @@
   "unresolved": "Variables sin resolver",
   "more": "{count} más",
   "openEnvEditor": "Abrir editor de entornos…",
+  "requestUrl": "URL de la solicitud",
   "urlHint": "Ingresa una URL o pega cURL, JSON, encabezados…",
   "firstRequestUrl": "Ingresa una URL o pega un comando cURL.",
   "generateCodeLabel": "Generar código",
