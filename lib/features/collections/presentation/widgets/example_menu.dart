@@ -9,6 +9,7 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -29,7 +30,7 @@ class ExampleMenu extends StatelessWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
-    return PopupMenuButton<String>(
+    return PopupMenuButton<VoidCallback>(
       icon: Icon(
         Icons.more_vert,
         size: layout.smallIconSize,
@@ -41,34 +42,45 @@ class ExampleMenu extends StatelessWidget {
         borderRadius: BorderRadius.circular(context.appShape.panelRadius),
         side: BorderSide(color: theme.dividerColor, width: layout.borderThick),
       ),
-      onSelected: (val) {
-        switch (val) {
-          case 'rename':
-            _rename(context);
-          case 'delete':
-            deleteExampleWithUndo(context, nodeId, exampleId);
+      onSelected: (apply) => apply(),
+      itemBuilder: (context) {
+        final origin = CollectionActionOrigin.capture(
+          context,
+          context.read<CollectionsBloc>(),
+        );
+        // The popup route outlives its row during an incoming workspace
+        // snapshot. Return the action that belonged to this opening.
+        void guarded(VoidCallback apply) {
+          if (!context.mounted) return;
+          if (!origin.current()) {
+            showAppSnackBar(context, context.l10n.collectionActionChanged);
+            return;
+          }
+          apply();
         }
+
+        return [
+          actionMenuItem<VoidCallback>(
+            context,
+            () => guarded(() => _rename(context, origin)),
+            context.l10n.rename,
+            Icons.edit_outlined,
+          ),
+          actionMenuItem<VoidCallback>(
+            context,
+            () => guarded(
+              () => deleteExampleWithUndo(context, nodeId, exampleId),
+            ),
+            context.l10n.delete,
+            Icons.delete_outline,
+            destructive: true,
+          ),
+        ];
       },
-      itemBuilder: (context) => [
-        actionMenuItem(
-          context,
-          'rename',
-          context.l10n.rename,
-          Icons.edit_outlined,
-        ),
-        actionMenuItem(
-          context,
-          'delete',
-          context.l10n.delete,
-          Icons.delete_outline,
-          destructive: true,
-        ),
-      ],
     );
   }
 
-  void _rename(BuildContext context) {
-    final bloc = context.read<CollectionsBloc>();
+  void _rename(BuildContext context, CollectionActionOrigin origin) {
     final messenger = ScaffoldMessenger.of(context);
     final strings = context.l10n;
     unawaited(
@@ -76,8 +88,17 @@ class ExampleMenu extends StatelessWidget {
         context,
         title: context.l10n.renameExample,
         initialText: exampleName,
+        beforeConfirm: (name) => origin.confirm(
+          strings.collectionDraftConflict,
+          (current, accepted) => RenameExample(
+            nodeId,
+            exampleId,
+            name,
+            canApply: current,
+            accepted: accepted,
+          ),
+        ),
         onConfirm: (name) {
-          bloc.add(RenameExample(nodeId, exampleId, name));
           showAppSnackBarVia(messenger, strings.renamed(name), routine: true);
         },
       ),

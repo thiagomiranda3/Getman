@@ -196,13 +196,44 @@ void main() {
 
   for (final editor in _Editor.values) {
     group(editor.name, () {
+      for (final phone in [false, true]) {
+        testWidgets('workspace switch wins in event order, phone=$phone', (
+          tester,
+        ) async {
+          final (store, bloc) = await _open(tester, editor, phone: phone);
+          await _edit(tester, editor);
+          final save = tester
+              .widget<ButtonStyleButton>(
+                find.ancestor(
+                  of: find.text(english.save).hitTestable(),
+                  matching: find.byWidgetPredicate(
+                    (widget) => widget is ButtonStyleButton,
+                  ),
+                ),
+              )
+              .onPressed!;
+          // Same ID, contents and path. Closing one branch still retires
+          // every draft that originated there.
+          bloc.add(const ReplaceCollections([_folder]));
+          save();
+          await tester.pumpAndSettle();
+          expect(bloc.submissions, 1);
+          expect(bloc.state.collections, [_folder]);
+          expect(store.saved.single, _folder);
+          expect(editor.readDraft(tester), 'draft');
+          expect(find.text(english.collectionDraftConflict), findsOneWidget);
+        });
+      }
+
       testWidgets('save preserves concurrent changes', (tester) async {
         final (store, bloc) = await _open(tester, editor);
         await _edit(tester, editor);
         bloc.add(
-          ReplaceCollections([
-            editor.revised('newer'),
-          ], expected: bloc.state.collections),
+          ReplaceCollections(
+            [editor.revised('newer')],
+            expected: bloc.state.collections,
+            keepWorkspace: true,
+          ),
         );
         await tester.pumpAndSettle();
         expect(editor.readSaved(store.saved.single), 'newer');
@@ -216,7 +247,11 @@ void main() {
         expect(find.text(english.collectionDraftConflict), findsOneWidget);
         // A later restore of the baseline makes an explicit retry safe.
         bloc.add(
-          ReplaceCollections(const [_folder], expected: bloc.state.collections),
+          ReplaceCollections(
+            const [_folder],
+            expected: bloc.state.collections,
+            keepWorkspace: true,
+          ),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text(english.save).hitTestable());
@@ -241,9 +276,11 @@ void main() {
             )
             .onPressed!;
         bloc.add(
-          ReplaceCollections([
-            editor.revised('newer'),
-          ], expected: bloc.state.collections),
+          ReplaceCollections(
+            [editor.revised('newer')],
+            expected: bloc.state.collections,
+            keepWorkspace: true,
+          ),
         );
         save();
         save();
@@ -284,15 +321,17 @@ void main() {
         expect(store.saved.single.name, 'Renamed');
         expect(editor.readSaved(store.saved.single), 'draft');
       });
-      testWidgets('save accepts the same draft applied by a reload', (
+      testWidgets('save accepts the same draft applied by a local edit', (
         tester,
       ) async {
         final (store, bloc) = await _open(tester, editor);
         await _edit(tester, editor);
         bloc.add(
-          ReplaceCollections([
-            editor.revised('draft'),
-          ], expected: bloc.state.collections),
+          ReplaceCollections(
+            [editor.revised('draft')],
+            expected: bloc.state.collections,
+            keepWorkspace: true,
+          ),
         );
         await tester.pumpAndSettle();
         final writes = store.writes;

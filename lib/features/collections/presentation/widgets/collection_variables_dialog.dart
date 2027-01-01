@@ -14,21 +14,26 @@ import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Editor for a folder's collection-scoped variables (with per-row secret
 /// toggles). Local state is committed on SAVE via [UpdateNodeVariables].
 class CollectionVariablesDialog extends StatefulWidget {
-  const new({required this.node, super.key});
+  const new({required this.node, required this.origin, super.key});
+  final CollectionActionOrigin origin;
   final CollectionNodeEntity node;
 
   static Future<void> show(BuildContext context, CollectionNodeEntity node) {
     final collectionsBloc = context.read<CollectionsBloc>();
+    final origin = CollectionActionOrigin.capture(context, collectionsBloc);
     return showResponsiveDialog<void>(
       context,
       builder: (dialogContext) => BlocProvider<CollectionsBloc>.value(
         value: collectionsBloc,
-        child: ScaffoldMessenger(child: CollectionVariablesDialog(node: node)),
+        child: ScaffoldMessenger(
+          child: CollectionVariablesDialog(node: node, origin: origin),
+        ),
       ),
     );
   }
@@ -54,8 +59,8 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
     if (!mounted || _saving || ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    final bloc = context.read<CollectionsBloc>();
-    if (!bloc.isClosed) {
+    final bloc = widget.origin.bloc;
+    if (widget.origin.current()) {
       _saving = true;
       final accepted = Completer<bool>();
       bloc.add(
@@ -64,6 +69,7 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
           _variables,
           // Never persist secret flags for variables that no longer exist.
           _secretKeys.intersection(_variables.keys.toSet()),
+          canApply: widget.origin.current,
           expectedVariables: widget.node.variables,
           expectedSecretKeys: widget.node.secretKeys,
           accepted: accepted,

@@ -85,6 +85,69 @@ void main() {
     await tester.pumpAndSettle(); // Wait for snackbar entrance animation
   }
 
+  for (final action in ['DELETE', 'RENAME']) {
+    testWidgets('a previous example menu cannot $action after switching back', (
+      tester,
+    ) async {
+      final bloc = await pumpMenu(tester);
+      addTearDown(bloc.close);
+      await tester.tap(find.byType(ExampleMenu));
+      await tester.pumpAndSettle();
+      bloc
+        ..add(const ReplaceCollections([]))
+        ..add(ReplaceCollections([_node]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      expect(bloc.state.collections.single.examples, [_ex1, _ex2]);
+      expect(find.byKey(const ValueKey('name_prompt_field')), findsNothing);
+      expect(find.text('UNDO'), findsNothing);
+      expect(find.textContaining('collection changed'), findsOneWidget);
+    });
+  }
+
+  testWidgets('renaming an example allows an unrelated local change', (
+    tester,
+  ) async {
+    final bloc = await pumpMenu(tester);
+    addTearDown(bloc.close);
+    await tester.tap(find.byType(ExampleMenu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RENAME'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('name_prompt_field'));
+    await tester.enterText(field, 'New label');
+    bloc.add(const RenameNode('r1', 'New request'));
+    await tester.pump();
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final node = bloc.state.collections.single;
+    expect(node.name, 'New request');
+    expect(node.examples.first.name, 'New label');
+    expect(node.examples.last, _ex2);
+    expect(field, findsNothing);
+  });
+
+  testWidgets('workspace switch cannot rename an identical example', (
+    tester,
+  ) async {
+    final bloc = await pumpMenu(tester);
+    addTearDown(bloc.close);
+    await tester.tap(find.byType(ExampleMenu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RENAME'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('name_prompt_field'));
+    await tester.enterText(field, 'Pending');
+    await tester.pump();
+    bloc.add(ReplaceCollections([_node]));
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections.single.examples, [_ex1, _ex2]);
+    expect(field.hitTestable(), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Pending');
+  });
+
   testWidgets('DELETE removes the example instantly — no ConfirmDialog', (
     tester,
   ) async {

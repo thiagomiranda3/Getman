@@ -24,7 +24,6 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/action_menu_item.dart';
 import 'package:getman/core/ui/widgets/escape_drag_region.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/core/utils/json_file_io.dart';
@@ -37,10 +36,12 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/branch_chip.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/collections/presentation/widgets/example_row.dart';
 import 'package:getman/features/collections/presentation/widgets/migration_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/new_folder_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/node_drag_data.dart';
 import 'package:getman/features/collections/presentation/widgets/openapi_sync_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/review_changes_button.dart';
@@ -396,6 +397,7 @@ class _CollectionsListState extends State<CollectionsList> {
         // mutation (the TreeView is driven by _tree, rebuilt in
         // _rebuildTree via the BlocListener above).
         buildWhen: (p, n) =>
+            p.workspaceOpening != n.workspaceOpening ||
             p.isLoading != n.isLoading ||
             p.collections.isEmpty != n.collections.isEmpty,
         builder: (context, state) {
@@ -415,6 +417,10 @@ class _CollectionsListState extends State<CollectionsList> {
           // we bound each one to the viewport width (restores the
           // Expanded layout + makes horizontal scroll a no-op). Row
           // height is fixed (the TreeView has no content-sized extent).
+          final origin = CollectionActionOrigin.capture(
+            context,
+            context.read<CollectionsBloc>(),
+          );
           final rowHeight = _rowHeight();
           _verticalController.rowExtent = rowHeight;
           final row = TreeRow(extent: FixedTreeRowExtent(rowHeight));
@@ -445,25 +451,36 @@ class _CollectionsListState extends State<CollectionsList> {
                 treeNodeBuilder: (context, node, animationStyle) {
                   final item = node.content;
                   if (item is _ExampleItem) {
-                    return ExampleRow(
-                      key: ValueKey('${item.nodeId}/${item.example.id}'),
-                      nodeId: item.nodeId,
-                      nodeName: item.nodeName,
-                      example: item.example,
-                      depth: node.depth ?? 0,
-                      rowWidth: rowWidth,
-                      rowHeight: rowHeight,
+                    return KeyedSubtree(
+                      key: ValueKey((
+                        state.workspaceOpening,
+                        item.nodeId,
+                        item.example.id,
+                      )),
+                      child: ExampleRow(
+                        origin: origin,
+                        key: ValueKey('${item.nodeId}/${item.example.id}'),
+                        nodeId: item.nodeId,
+                        nodeName: item.nodeName,
+                        example: item.example,
+                        depth: node.depth ?? 0,
+                        rowWidth: rowWidth,
+                        rowHeight: rowHeight,
+                      ),
                     );
                   }
                   final nodeItem = item as _NodeItem;
 
                   return BlocSelector<TabsBloc, TabsState, bool>(
-                    key: ValueKey('selection_${nodeItem.node.id}'),
+                    // A press on a row from a previous workspace must end
+                    // there, even if the replacement reuses this node ID.
+                    key: ValueKey((state.workspaceOpening, nodeItem.node.id)),
                     selector: (state) =>
                         _activeLinkedNodeId(state) == nodeItem.node.id,
                     builder: (context, selected) => CollectionNodeRow(
                       key: ValueKey(nodeItem.node.id),
                       node: nodeItem.node,
+                      origin: origin,
                       isExpanded: node.isExpanded,
                       depth: node.depth ?? 0,
                       onToggle: () => _treeController.toggleNode(node),
@@ -496,7 +513,11 @@ class _CollectionsListState extends State<CollectionsList> {
                         bloc.state.collections,
                         id,
                       );
-                      if (parent != null) bloc.add(MoveNode(id, null));
+                      if (parent != null) {
+                        bloc.add(
+                          MoveNode(id, null, canApply: details.data.canApply),
+                        );
+                      }
                     },
                     builder: (context, candidateData, rejectedData) => tree,
                   ),

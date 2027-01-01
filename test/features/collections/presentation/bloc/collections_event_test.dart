@@ -234,6 +234,14 @@ void main() {
         SaveExampleToNode('n1', example),
         isNot(SaveExampleToNode('n1', otherExample)),
       );
+      expect(
+        SaveExampleToNode('n1', example),
+        isNot(SaveExampleToNode('n1', example, canApply: () => false)),
+      );
+      expect(
+        SaveExampleToNode('n1', example),
+        isNot(SaveExampleToNode('n1', example, accepted: Completer<bool>())),
+      );
     });
   });
 

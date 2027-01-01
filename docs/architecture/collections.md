@@ -45,6 +45,22 @@ right-click opens actions at the pointer. The context menu key or Shift+F10
 opens the focused row's actions. Menu actions refresh the node from the
 live tree by id to preserve current names and unfiltered children.
 
+### Pending gestures and edits
+
+`CollectionActionOrigin.capture` records the transient workspace opening
+and live settings path before displaying a popup, sheet or prompt. It
+retains neither a widget context nor a copy of the tree. Key interactive
+rows by opening as well as node ID. Reject a release in a new opening,
+including a move back to the same path. Drag payloads keep the source
+check even after their rows have been recycled.
+
+Recheck the origin inside the collection event handler. Check a dialog
+edit before testing whether its text is already present. On rejection
+complete its receipt and keep the user's input in the dialog. Update
+linked tab titles only after accepting the rename. A local bulk edit can
+use `ReplaceCollections.keepWorkspace` while a full replacement retires
+all previous gestures and drafts. A rejected replacement preserves them.
+
 ## Descriptions
 
 Nodes carry an optional free-text `description` (folders and requests). Edited via "EDIT DESCRIPTION" in both the phone `NodeActionSheet` and the desktop popup menu → `UpdateNodeDescription` → `CollectionsTreeHelper.describeInTree`. An empty string clears it. The prompt uses `NamePromptDialog.show(..., allowEmpty: true, multiline: true)`.
@@ -78,6 +94,12 @@ restore handler. Pending saves use the same token. An explicit restore
 from Trash remains a separate choice.
 
 ## Saved examples (M10)
+
+Save as example checks the menu's workspace, tab opening and linked
+request before prompting and again in event order. The prompt owns the
+request and response captured on selection. A later response can finish
+without changing that snapshot. Show success only after the tree accepts
+the example.
 
 A leaf node carries a `List<SavedExampleEntity> examples` (separate from `children`). Captured from the response panel via "More actions → Save as example" (`SaveExampleToNode`); each is a `{id, name, capturedAt, config}` where `config` carries the response snapshot. In the tree they render as inline expandable sub-rows (the `TreeView` content is a `_TreeItem` union — node vs example); tapping one opens it via `AddTab(response: …)` as an **unlinked** tab (so re-sending never overwrites the saved request). Rename/delete via the per-example menu (`RenameExample`/`DeleteExample`). Examples are local-only — excluded from Postman export and the git workspace mirror.
 
@@ -327,7 +349,11 @@ private library. `SetSharedTags` writes direct labels on the collection node
 for Git sync. Inherited labels are calculated during search. The debounced dialog discards
 stale compute results and resolves IDs against the current state on open.
 Smart collections store a name and query and search only saved requests.
-Changes to the collections tree or annotations refresh an open search.
+Changes to the collections tree, workspace opening or annotations refresh
+an open search. Key each result by the query generation and its position
+within that generation. Before opening a collection hit or editing its
+tags, check the generation and the origin captured before the search job.
+This covers a release before the first frame of a workspace switch.
 
 `CollectionsBloc` owns `CollectionLibrary`. DeleteNode captures the live
 subtree, ancestors, sibling index and time. Only explicit node deletes go

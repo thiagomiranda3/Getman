@@ -14,6 +14,7 @@ import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
@@ -24,17 +25,20 @@ Future<void> showFolderDefaults(
   BuildContext context,
   CollectionNodeEntity node,
 ) {
-  final bloc = context.read<CollectionsBloc>();
+  final origin = CollectionActionOrigin.capture(
+    context,
+    context.read<CollectionsBloc>(),
+  );
   return showResponsiveDialog<void>(
     context,
-    builder: (_) => ScaffoldMessenger(child: _DefaultsEditor(node, bloc)),
+    builder: (_) => ScaffoldMessenger(child: _DefaultsEditor(node, origin)),
   );
 }
 
 class _DefaultsEditor extends StatefulWidget {
-  const new(this.node, this.bloc);
+  const new(this.node, this.origin);
   final CollectionNodeEntity node;
-  final CollectionsBloc bloc;
+  final CollectionActionOrigin origin;
   @override
   State<_DefaultsEditor> createState() => _DefaultsEditorState();
 }
@@ -79,10 +83,10 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
         return;
       }
     }
-    if (!widget.bloc.isClosed) {
+    if (widget.origin.current()) {
       _saving = true;
       final accepted = Completer<bool>();
-      widget.bloc.add(
+      widget.origin.bloc.add(
         UpdateFolderDefaults(
           widget.node.id,
           FolderDefaults(
@@ -92,6 +96,7 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
             postResponse: postScript.text,
           ),
           expected: source,
+          canApply: widget.origin.current,
           accepted: accepted,
         ),
       );

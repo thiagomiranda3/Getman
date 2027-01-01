@@ -22,12 +22,14 @@ import 'package:getman/features/collections/domain/logic/collections_tree_helper
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_variables_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/export_api_docs_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/folder_defaults_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/new_folder_dialog.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -40,6 +42,10 @@ Future<void> showCollectionNodeMenuAt(
   Offset globalPosition,
 ) async {
   final theme = Theme.of(context);
+  final origin = CollectionActionOrigin.capture(
+    context,
+    context.read<CollectionsBloc>(),
+  );
   final selected = await showMenu<String>(
     context: context,
     position: actionMenuPosition(context, globalPosition),
@@ -49,20 +55,22 @@ Future<void> showCollectionNodeMenuAt(
     items: _menuItems(context, node),
   );
   if (selected == null || !context.mounted) return;
-  _handleSelection(context, node, selected);
+  _handleSelection(context, node, selected, origin);
 }
 
 /// The trailing more-actions menu on a collection node row
 /// (rename / describe / delete / favorite / add-subfolder / export).
 class CollectionNodeMenu extends StatelessWidget {
-  const new({required this.node, super.key});
+  const new({required this.node, this.origin, super.key});
   final CollectionNodeEntity node;
+  final CollectionActionOrigin? origin;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
+    final source = origin ?? _capture(context);
     return PopupMenuButton<String>(
       key: ValueKey('node_menu_${node.id}'),
       icon: Icon(
@@ -73,9 +81,16 @@ class CollectionNodeMenu extends StatelessWidget {
       color: theme.colorScheme.surface,
       elevation: 0,
       shape: _menuShape(context),
-      onSelected: (val) => _handleSelection(context, node, val),
+      onSelected: (val) {
+        if (source != null) _handleSelection(context, node, val, source);
+      },
       itemBuilder: (context) => _menuItems(context, node),
     );
+  }
+
+  CollectionActionOrigin? _capture(BuildContext context) {
+    final bloc = context.read<CollectionsBloc?>();
+    return bloc == null ? null : CollectionActionOrigin.capture(context, bloc);
   }
 }
 
@@ -164,7 +179,12 @@ void _handleSelection(
   BuildContext context,
   CollectionNodeEntity target,
   String value,
+  CollectionActionOrigin origin,
 ) {
+  if (!origin.current()) {
+    showAppSnackBar(context, context.l10n.collectionActionChanged);
+    return;
+  }
   final node = _liveNode(context, target);
   switch (value) {
     case 'sharedTags':
@@ -172,7 +192,7 @@ void _handleSelection(
     case 'tags':
       unawaited(editTags(context, node.id));
     case 'rename':
-      _showRenameDialog(context, node);
+      showNodeRenameDialog(context, node);
     case 'describe':
       showNodeDescriptionDialog(context, node);
     case 'folder_defaults':
@@ -182,20 +202,45 @@ void _handleSelection(
     case 'delete':
       deleteNodeWithUndo(context, node);
     case 'favorite':
-      context.read<CollectionsBloc>().add(ToggleFavorite(node.id));
-      showAppSnackBar(
-        context,
-        node.isFavorite
-            ? context.l10n.removedFavorite
-            : context.l10n.addedFavorite,
-        routine: true,
-      );
+      unawaited(toggleNodeFavorite(context, node.id, origin));
     case 'add_subfolder':
-      _showAddSubfolderDialog(context, node);
+      unawaited(
+        showNewFolderDialog(
+          context,
+          context.read<CollectionsBloc>(),
+          parentId: node.id,
+          notify: true,
+        ),
+      );
     case 'export':
       unawaited(_exportNode(context, node));
     case 'export_docs':
       unawaited(ExportApiDocsDialog.show(context, node));
+  }
+}
+
+/// A workspace replacement may already be queued ahead of this command.
+/// Only report the result the collection actually applied.
+Future<void> toggleNodeFavorite(
+  BuildContext context,
+  String id,
+  CollectionActionOrigin origin, {
+  bool notify = true,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final strings = context.l10n;
+  final result = Completer<bool?>();
+  origin.bloc.add(ToggleFavorite(id, canApply: origin.current, result: result));
+  final favorite = await result.future;
+  if (!messenger.mounted) return;
+  if (favorite == null) {
+    showAppSnackBarVia(messenger, strings.collectionActionChanged);
+  } else if (notify && origin.current()) {
+    showAppSnackBarVia(
+      messenger,
+      favorite ? strings.addedFavorite : strings.removedFavorite,
+      routine: true,
+    );
   }
 }
 
@@ -213,9 +258,14 @@ CollectionNodeEntity _liveNode(
     ) ??
     node;
 
-void _showRenameDialog(BuildContext context, CollectionNodeEntity node) {
+void showNodeRenameDialog(
+  BuildContext context,
+  CollectionNodeEntity node, {
+  bool notify = true,
+}) {
   final bloc = context.read<CollectionsBloc>();
   final tabsBloc = context.read<TabsBloc>();
+  final origin = CollectionActionOrigin.capture(context, bloc);
   final messenger = ScaffoldMessenger.of(context);
   final strings = context.l10n;
   unawaited(
@@ -223,10 +273,17 @@ void _showRenameDialog(BuildContext context, CollectionNodeEntity node) {
       context,
       title: context.l10n.rename,
       initialText: node.name,
+      beforeConfirm: (name) => origin.confirm(
+        strings.collectionDraftConflict,
+        (current, accepted) =>
+            RenameNode(node.id, name, canApply: current, accepted: accepted),
+      ),
       onConfirm: (name) {
-        bloc.add(RenameNode(node.id, name));
-        renameOpenTabsForNode(tabsBloc, node.id, name);
-        showAppSnackBarVia(messenger, strings.renamed(name), routine: true);
+        if (!origin.current()) return;
+        if (!tabsBloc.isClosed) renameOpenTabsForNode(tabsBloc, node.id, name);
+        if (notify) {
+          showAppSnackBarVia(messenger, strings.renamed(name), routine: true);
+        }
       },
     ),
   );
@@ -253,6 +310,7 @@ void showNodeDescriptionDialog(
   bool notify = true,
 }) {
   final bloc = context.read<CollectionsBloc>();
+  final origin = CollectionActionOrigin.capture(context, bloc);
   final messenger = notify ? ScaffoldMessenger.of(context) : null;
   final strings = context.l10n;
   unawaited(
@@ -265,45 +323,21 @@ void showNodeDescriptionDialog(
       ),
       allowEmpty: true,
       multiline: true,
-      beforeConfirm: (text) async {
-        if (bloc.isClosed) return strings.collectionDraftConflict;
-        final accepted = Completer<bool>();
-        bloc.add(
-          UpdateNodeDescription(
-            node.id,
-            text.trim(),
-            expected: (isFolder: node.isFolder, text: node.description ?? ''),
-            accepted: accepted,
-          ),
-        );
-        return await accepted.future ? null : strings.collectionDraftConflict;
-      },
+      beforeConfirm: (text) => origin.confirm(
+        strings.collectionDraftConflict,
+        (current, accepted) => UpdateNodeDescription(
+          node.id,
+          text.trim(),
+          expected: (isFolder: node.isFolder, text: node.description ?? ''),
+          canApply: current,
+          accepted: accepted,
+        ),
+      ),
       onConfirm: (_) {
         if (messenger == null) return;
         showAppSnackBarVia(
           messenger,
           strings.descriptionUpdated,
-          routine: true,
-        );
-      },
-    ),
-  );
-}
-
-void _showAddSubfolderDialog(BuildContext context, CollectionNodeEntity node) {
-  final bloc = context.read<CollectionsBloc>();
-  final messenger = ScaffoldMessenger.of(context);
-  final strings = context.l10n;
-  unawaited(
-    NamePromptDialog.show(
-      context,
-      title: context.l10n.addSubfolder,
-      confirmLabel: context.l10n.add,
-      onConfirm: (name) {
-        bloc.add(AddFolder(name, parentId: node.id));
-        showAppSnackBarVia(
-          messenger,
-          strings.folderCreated(name),
           routine: true,
         );
       },

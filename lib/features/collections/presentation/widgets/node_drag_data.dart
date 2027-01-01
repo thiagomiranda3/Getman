@@ -10,7 +10,9 @@
 /// no-op bloc event. Typing each drag distinctly makes foreign targets
 /// reject it at the type level instead.
 class NodeDragData {
-  const new(this.nodeId);
+  const new(this.nodeId, {this.canApply});
 
   final String nodeId;
+  // A drag survives recycling of its source row or even a branch switch.
+  final bool Function()? canApply;
 }

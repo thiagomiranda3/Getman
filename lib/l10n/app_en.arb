@@ -213,6 +213,7 @@
   "noEnvironment": "No Environment",
   "exportAction": "EXPORT",
   "moveTo": "MOVE TO...",
+  "collectionActionChanged": "The collection changed. Choose the action again.",
   "collectionMoveCancelled": "Collection changed. Nothing was moved.",
   "moveNamed": "MOVE \"{name}\" TO...",
   "root": "ROOT (TOP LEVEL)",

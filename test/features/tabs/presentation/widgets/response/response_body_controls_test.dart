@@ -49,7 +49,10 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
 class _RecordingCollectionsBloc extends SavedCollectionsBloc {
   new(super.state) {
-    on<CollectionsEvent>((event, emit) => events.add(event));
+    on<CollectionsEvent>((event, emit) {
+      events.add(event);
+      if (event is SaveExampleToNode) event.accepted?.complete(true);
+    });
   }
 
   final List<CollectionsEvent> events = [];

@@ -190,13 +190,7 @@ class _NewFolderButton extends StatelessWidget {
   void _create(BuildContext context) {
     final bloc = context.read<CollectionsBloc>();
     unawaited(
-      NamePromptDialog.show(
-        context,
-        title: context.l10n.newFolder,
-        hintText: context.l10n.folderName,
-        confirmLabel: context.l10n.create,
-        onConfirm: (name) => bloc.add(AddFolder(name)),
-      ),
+      showNewFolderDialog(context, bloc, confirmLabel: context.l10n.create),
     );
   }
 

@@ -64,6 +64,7 @@ Future<CollectionsBloc> openSheet(
   required MockCollectionsRepository repo,
   Size viewport = const Size(1400, 2000),
   Locale? locale,
+  List<CollectionNodeEntity>? initialTree,
 }) async {
   // The default viewport is desktop width (>900 px) so isDialogFullscreen
   // returns false (dialogs use showDialog, not full-screen page routes).
@@ -80,6 +81,11 @@ Future<CollectionsBloc> openSheet(
     saveCollectionsUseCase: SaveCollectionsUseCase(repo),
     saveDebounce: const Duration(milliseconds: 5),
   );
+
+  if (initialTree != null) {
+    bloc.add(ReplaceCollections(initialTree));
+    await bloc.stream.first;
+  }
 
   // Environments/Settings sit ABOVE the MaterialApp (as in main.dart) so
   // dialogs opened from the sheet's route (EXPORT AS API DOCS…) can reach
@@ -196,7 +202,7 @@ void main() {
 
         // Seed the bloc with the folder node via ReplaceCollections so the
         // ToggleFavorite event can mutate it and we can observe the flip.
-        bloc.add(const ReplaceCollections([_folderNode]));
+        bloc.add(const ReplaceCollections([_folderNode], keepWorkspace: true));
         await tester.pump(const Duration(milliseconds: 50));
 
         // The node should be non-favorite before the tap.
@@ -287,7 +293,7 @@ void main() {
     ) async {
       final bloc = await openSheet(tester, _folderNode, repo: repo);
       addTearDown(bloc.close);
-      bloc.add(const ReplaceCollections([_folderNode]));
+      bloc.add(const ReplaceCollections([_folderNode], keepWorkspace: true));
       await tester.pump();
 
       await tester.tap(find.text('DELETE'));
@@ -393,7 +399,7 @@ void main() {
       final bloc = await openSheet(tester, _leafNode, repo: repo);
       addTearDown(bloc.close);
       // Seed the tree so there is something to delete/restore.
-      bloc.add(const ReplaceCollections([_leafNode]));
+      bloc.add(const ReplaceCollections([_leafNode], keepWorkspace: true));
       await tester.pump();
 
       await tester.tap(find.text('DELETE'));
@@ -413,7 +419,7 @@ void main() {
     testWidgets('UNDO after leaf delete restores the node', (tester) async {
       final bloc = await openSheet(tester, _leafNode, repo: repo);
       addTearDown(bloc.close);
-      bloc.add(const ReplaceCollections([_leafNode]));
+      bloc.add(const ReplaceCollections([_leafNode], keepWorkspace: true));
       await tester.pump();
 
       await tester.tap(find.text('DELETE'));
@@ -466,6 +472,69 @@ void main() {
   });
 
   group('move + export actions', () {
+    for (final step in ['menu', 'picker']) {
+      testWidgets('a move cannot cross workspaces while the $step is open', (
+        tester,
+      ) async {
+        const tree = [_folderNode, _leafNode];
+        final bloc = await openSheet(
+          tester,
+          _leafNode,
+          repo: repo,
+          initialTree: tree,
+          viewport: const Size(390, 932),
+        );
+        addTearDown(bloc.close);
+        Future<void> replace() async {
+          bloc.add(const ReplaceCollections(tree));
+          await bloc.stream.first;
+          await tester.pump();
+        }
+
+        if (step == 'menu') await replace();
+        final move = find.text('MOVE TO...');
+        await tester.ensureVisible(move);
+        await tester.tap(move.hitTestable());
+        await tester.pumpAndSettle();
+        if (step == 'picker') await replace();
+        final destination = find.text(_folderNode.name).hitTestable();
+        if (destination.evaluate().isNotEmpty) await tester.tap(destination);
+        await tester.pumpAndSettle();
+        expect(bloc.state.collections, tree);
+        expect(
+          find
+              .text(
+                step == 'menu'
+                    ? 'The collection changed. Choose the action again.'
+                    : 'Collection changed. Nothing was moved.',
+              )
+              .hitTestable(),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets(
+      'DELETE held on an old action sheet cannot remove a new tree request',
+      (tester) async {
+        final bloc = await openSheet(
+          tester,
+          _leafNode,
+          repo: repo,
+          initialTree: const [_leafNode],
+        );
+        addTearDown(bloc.close);
+        final next = _leafNode.copyWith(name: 'Another workspace');
+        bloc.add(ReplaceCollections([next]));
+        await bloc.stream.first;
+        await tester.pump();
+        await tester.tap(find.text('DELETE'));
+        await tester.pumpAndSettle();
+        expect(bloc.state.collections, [next]);
+        expect(find.text('UNDO'), findsNothing);
+      },
+    );
+
     for (final (change, locale, message) in const [
       ('removed', Locale('en'), 'Collection changed. Nothing was moved.'),
       ('request', Locale('pt'), 'A coleção mudou. Nenhum item foi movido.'),
@@ -500,7 +569,9 @@ void main() {
           locale: locale,
         );
         addTearDown(bloc.close);
-        bloc.add(const ReplaceCollections([holder, destination]));
+        bloc.add(
+          const ReplaceCollections([holder, destination], keepWorkspace: true),
+        );
         await tester.pump();
         final move = find.text(lookupAppLocalizations(locale).moveTo);
         await tester.ensureVisible(move);
@@ -524,7 +595,7 @@ void main() {
               config: const HttpRequestConfigEntity(id: 'dest'),
             ),
         ];
-        bloc.add(ReplaceCollections(tree));
+        bloc.add(ReplaceCollections(tree, keepWorkspace: true));
         await tester.pump();
         final before = bloc.state.collections;
         await tester.tap(target);
@@ -557,14 +628,16 @@ void main() {
         viewport: const Size(360, 860),
       );
       addTearDown(bloc.close);
-      bloc.add(ReplaceCollections([_leafNode, destination]));
+      bloc.add(
+        ReplaceCollections([_leafNode, destination], keepWorkspace: true),
+      );
       await tester.pump();
       await tester.ensureVisible(find.text('MOVE TO...'));
       await tester.tap(find.text('MOVE TO...').hitTestable());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final latest = _leafNode.copyWith(name: 'Latest');
-      bloc.add(ReplaceCollections([latest, destination]));
+      bloc.add(ReplaceCollections([latest, destination], keepWorkspace: true));
       await tester.pump();
       await tester.tap(find.text(destination.name).hitTestable());
       await tester.pump();
@@ -582,7 +655,7 @@ void main() {
           const ReplaceCollections([
             CollectionNodeEntity(id: 'dest', name: 'Destination'),
             _leafNode,
-          ]),
+          ], keepWorkspace: true),
         );
         await tester.pump(const Duration(milliseconds: 50));
 
@@ -617,7 +690,7 @@ void main() {
               name: 'Holder',
               children: [_leafNode],
             ),
-          ]),
+          ], keepWorkspace: true),
         );
         await tester.pump(const Duration(milliseconds: 50));
 
@@ -645,7 +718,7 @@ void main() {
           const ReplaceCollections([
             _folderNode,
             CollectionNodeEntity(id: 'dest', name: 'Destination'),
-          ]),
+          ], keepWorkspace: true),
         );
         await tester.pump(const Duration(milliseconds: 50));
 

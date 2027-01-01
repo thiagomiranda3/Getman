@@ -3,6 +3,7 @@
 // them directly and only reads .state / calls .add).
 
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -18,8 +19,10 @@ import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockTabsBloc extends Mock implements TabsBloc;
@@ -51,6 +54,7 @@ void main() {
     settings = MockSettingsBloc();
     history = MockHistoryBloc();
 
+    when(() => collections.isClosed).thenReturn(false);
     when(() => collections.state).thenReturn(
       CollectionsState(
         collections: const [
@@ -517,6 +521,76 @@ void main() {
         .called(1);
     verifyNever(() => tabs.add(any()));
   });
+
+  for (final folder in [false, true]) {
+    for (final pathOnly in [false, true]) {
+      testWidgets('a new workspace refreshes a stale collection choice '
+          '(folder=$folder, pathOnly=$pathOnly)', (tester) async {
+        final initial = SettingsState.initial();
+        when(() => settings.state).thenReturn(initial);
+        when(() => tabs.state).thenReturn(const TabsState());
+        when(() => tabs.canReopenClosedTab).thenReturn(false);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: brutalistTheme(Brightness.light),
+            home: MultiRepositoryProvider(
+              providers: [
+                RepositoryProvider<SettingsBloc>.value(value: settings),
+                RepositoryProvider<CollectionsBloc>.value(value: collections),
+                RepositoryProvider<TabsBloc>.value(value: tabs),
+                RepositoryProvider<EnvironmentsBloc>.value(value: environments),
+                RepositoryProvider<HistoryBloc>.value(value: history),
+              ],
+              child: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => CommandPalette.show(context),
+                  child: const Text('Show'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Show'));
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        final query = folder ? '>new folder' : 'login';
+        await tester.enterText(field, query);
+        await tester.pumpAndSettle();
+        final label = find.text(folder ? 'NEW FOLDER' : 'Login');
+        expect(label, findsOneWidget);
+        if (pathOnly) {
+          when(() => settings.state).thenReturn(
+            initial.copyWith(
+              settings: initial.settings.copyWith(workspacePath: '/next'),
+            ),
+          );
+        } else {
+          final next = collections.state.copyWith(workspaceOpening: Object());
+          when(() => collections.state).thenReturn(next);
+        }
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        verifyNever(() => tabs.add(any()));
+        expect(find.byType(CommandPalette), findsOneWidget);
+        expect(find.text('Results updated'), findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.text, query);
+        expect(label, findsOneWidget);
+
+        await tester.tap(label);
+        await tester.pumpAndSettle();
+        expect(find.byType(CommandPalette), findsNothing);
+        if (folder) {
+          expect(label, findsOneWidget);
+          expect(field, findsOneWidget);
+          verifyNever(() => tabs.add(any()));
+        } else {
+          verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+        }
+      });
+    }
+  }
 
   for (final change in ['removed', 'now a folder', 'updated']) {
     testWidgets('saved request $change while the palette was open', (

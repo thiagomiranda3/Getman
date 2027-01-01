@@ -2,7 +2,13 @@
 part of 'package:getman/features/command_palette/presentation/widgets/command_palette.dart';
 
 class _CommandCatalog {
-  new(this.widget, this.context);
+  new(this.widget, this.context)
+    : _origin = CollectionActionOrigin.capture(
+        widget.shell ?? context,
+        widget.collectionsBloc,
+      );
+
+  final CollectionActionOrigin _origin;
   final CommandPalette widget;
   final BuildContext context;
   List<_Command> build() {
@@ -212,17 +218,19 @@ class _CommandCatalog {
       Icons.save_outlined,
       () => invoke(const SaveAllTabsIntent()),
     );
-    yield action(
-      strings.newFolder,
-      Icons.create_new_folder_outlined,
-      () => unawaited(
-        NamePromptDialog.show(
-          shell,
-          title: strings.newFolder,
-          hintText: strings.folderName,
-          onConfirm: (name) => collections.add(AddFolder(name)),
-        ),
-      ),
+    yield _Command.target(
+      label: strings.newFolder,
+      subtitle: strings.actionLabel,
+      icon: Icons.create_new_folder_outlined,
+      action: true,
+      resolve: () => !_origin.current()
+          ? null
+          : () {
+              // Dialog actions run after the palette has popped.
+              if (_origin.current()) {
+                unawaited(showNewFolderDialog(shell, collections));
+              }
+            },
     );
     yield action(
       strings.importCurl,
@@ -271,6 +279,7 @@ class _CommandCatalog {
   }
 
   VoidCallback? _resolveRequest(String id) {
+    if (!_origin.current()) return null;
     final node = CollectionsTreeHelper.findNode(
       widget.collectionsBloc.state.collections,
       id,
@@ -329,8 +338,9 @@ class _Command {
     required this.subtitle,
     required this.icon,
     required this.resolve,
+    this.action = false,
     this.matchExtra = '',
-  }) : action = false;
+  });
   final String label;
   final String subtitle;
   final IconData icon;
