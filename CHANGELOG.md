@@ -5,6 +5,26 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.0] - 2027-01-01
+
+### Fixed
+
+- Duplicate, move and delete target the selected row even after an
+  imported header or a disabled parameter with an empty name. **UNDO**
+  can restore that original nameless entry.
+- If you edit a row while holding a button, releasing it leaves
+  the new text and its visibility alone. Choosing **Recent values**
+  from an earlier edit also keeps the newer value.
+
+- Keep the highlighted URL or variable in view when navigating, changing
+  the filter, increasing text size or scrolling near a window edge.
+- If you scroll the highlight completely out of view, the first acceptance
+  key reveals it. A separate press accepts it. Clicking a visible row works
+  directly. A click on a replaced suggestion cannot select the new row.
+- **SWITCH ENVIRONMENT** shows your active choice when it opens.
+  If a choice changes or disappears, review the updated list before
+  switching. **Tab** reaches **CLOSE** and **Esc** cancels.
+
 ## [1.35.0] - 2027-01-01
 
 ### Fixed

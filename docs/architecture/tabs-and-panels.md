@@ -383,6 +383,18 @@ unchanged prefix during a query edit. A same-turn Enter waits for that exact
 visible URL to reach the active tab before preflight. Newer edits invalidate
 the pending submission. The URL field stays mounted at the phone breakpoint.
 
+`VariableAutocomplete` uses a layout-aware `OverlayPortal` for the URL
+and the variable-aware text fields. Measure the usable area above and
+below the field, including view insets and selection handle clearance.
+When the viewport changes, the scroll position uses the current metrics
+to reveal the selected row with the smallest scroll. A pointer can browse
+other rows without moving the keyboard highlight. If it scrolls the
+highlight completely out of view, the next acceptance key reveals that
+row. A separate press accepts it. Repeats never turn a reveal into an
+acceptance. URL history requires arrow navigation before Enter can
+replace a URL. Until then, Enter keeps its send behavior. Variable
+completion takes precedence inside a token.
+
 `KeyValueListEditor` reuses unchanged key/value pairs in occurrence order,
 including identical query parameters. A cleared key or value typed before
 its key stays in the local editor. A replacement value gets a fresh
@@ -390,6 +402,18 @@ controller and reveal state. `KeyValueEditorRow` preserves the editable
 across layout and index changes with a per-field global key. The numbered
 keys such as `param_key_0` identify cells. Tests can enter text through a
 cell and look up its descendant `TextField` to inspect the controller.
+
+Record the row edit revision on pointer down. Recheck it at release
+for delete, duplicate, enabled, lock, reveal and recent values. A late
+input method commit can precede that callback without a rebuild. Menu
+items carry their own revision through selection. Do not copy field
+contents to check a press. Keyboard and assistive activations still
+use the current row.
+
+A stored nameless header or parked parameter consumes a host position.
+Track it by controller while it belongs to the request. A local keyless
+draft has no such slot. Include stored entries when locating a neighbor
+and accept a delete only if the actual header map contains that key.
 
 Resolve clicks against the current row controller so a delete before a
 frame cannot redirect a later callback to its neighbor. For a canonical

@@ -166,6 +166,15 @@ composer masks both environment and collection secrets before variable
 resolution. HTTP sends and the ordinary code preview use resolved values.
 These flags are separate from secret destinations.
 
+### Quick switch
+
+`QuickEnvSwitcher` uses the same `SuggestionScrollController` as text
+completions. Keep the active ID and keyboard highlight visible when the
+viewport changes. After manual scrolling the first Enter reveals a hidden
+choice. A subsequent Enter accepts it. Validate the chosen ID and name
+against the live list and let changed results paint before accepting input.
+Variable edits or a different list order alone do not invalidate a choice.
+
 ### Confirmed script variable patches and external edits
 
 `EnvironmentsRepository.applyVariablePatch(environmentId, ScriptPatch)` merges

@@ -6,10 +6,16 @@
 // urlSuggestionsFor (B4) adds a URL mode: whenever the caret is NOT inside
 // a {{ token, whole-URL rows are offered and accepting one replaces the
 // ENTIRE field text (variable mode always wins inside a {{ token).
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart'
+    show MatrixUtils, RenderAbstractViewport;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/suggestion_menu.dart';
 import 'package:getman/core/utils/variable_autocomplete_query.dart';
 import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
@@ -111,8 +117,14 @@ class VariableAutocomplete extends StatefulWidget {
 }
 
 class _VariableAutocompleteState extends State<VariableAutocomplete> {
-  final LayerLink _link = LayerLink();
-  OverlayEntry? _entry;
+  final _portal = OverlayPortalController();
+  SuggestionScrollController? _menuScroll;
+  SuggestionScrollController get _scroll =>
+      _menuScroll ??= SuggestionScrollController(
+        itemCount: () => _menuLength,
+        selected: () => _selected,
+      );
+  bool _updateScheduled = false;
   List<VariableSuggestion> _suggestions = const [];
   int _selected = 0;
   ActiveVariableQuery? _activeQuery;
@@ -131,7 +143,7 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
   int get _menuLength =>
       _urlMode ? _urlSuggestions.length : _suggestions.length;
 
-  bool get _isOpen => _entry != null;
+  bool get _isOpen => _menuLength != 0;
 
   @override
   void initState() {
@@ -177,7 +189,7 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
     widget.focusNode.removeListener(_onFocusChanged);
-    _removeOverlay();
+    _menuScroll?.dispose();
     super.dispose();
   }
 
@@ -213,8 +225,7 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
     _activeQuery = query;
     _suggestions = suggestions;
     _selected = _selected.clamp(0, suggestions.length - 1);
-    _open();
-    _entry!.markNeedsBuild();
+    _updatePortal();
   }
 
   void _refreshUrlMode() {
@@ -230,38 +241,55 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
     // FIX I4: a new query (keystroke) means a new suggestion set — the user
     // must arrow-navigate THIS set before Enter will accept from it.
     _urlModeNavigated = false;
-    _open();
-    _entry!.markNeedsBuild();
+    _updatePortal();
   }
 
-  void _open() {
-    if (_entry != null) return;
-    _entry = OverlayEntry(builder: _buildMenu);
-    Overlay.of(context).insert(_entry!);
+  void _updatePortal() {
+    // A host can replace controllers during build. Clear the old choices
+    // synchronously, but only ask Flutter to show or hide outside build.
+    final binding = WidgetsBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_updateScheduled) return;
+      _updateScheduled = true;
+      binding.addPostFrameCallback((_) {
+        _updateScheduled = false;
+        if (mounted) _updatePortal();
+      });
+      return;
+    }
+    if (_isOpen) {
+      _portal.show();
+    } else if (_portal.isShowing) {
+      _portal.hide();
+    }
   }
 
-  void _close() => _removeOverlay();
-
-  void _removeOverlay() {
-    _entry?.remove();
-    _entry?.dispose();
-    _entry = null;
+  void _close() {
+    if (!_isOpen) return;
     _activeQuery = null;
     _suggestions = const [];
     _urlSuggestions = const [];
     _urlMode = false;
     _selected = 0;
     _urlModeNavigated = false;
+    _updatePortal();
   }
 
   void _moveSelection(int delta) {
     final length = _menuLength;
-    if (!_isOpen || length == 0) return;
+    if (length == 0) return;
     _selected = (_selected + delta) % length;
-    if (_selected < 0) _selected += length;
     // FIX I4: explicit ↓/↑ engagement — from here on Enter may accept.
     _urlModeNavigated = true;
-    _entry!.markNeedsBuild();
+    _scroll.revealSelected();
+    _updatePortal();
+  }
+
+  /// Scrolling with the pointer is independent of keyboard navigation. If a
+  /// wheel gesture hid the entire highlight, the first key reveals it and a
+  /// deliberate second press accepts it. A visible row can always be tapped.
+  void _acceptSelected() {
+    if (_scroll.ensureVisibleForAcceptance()) _acceptAt(_selected);
   }
 
   /// Variable-mode accept. The latch bookkeeping is pre-synced BEFORE the
@@ -348,8 +376,11 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
 
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _link,
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _portal,
+      overlayChildBuilder: (context, info) => SuggestionMenuViewport(
+        builder: (context) => _buildMenu(context, info),
+      ),
       child: Shortcuts(
         shortcuts: <ShortcutActivator, Intent>{
           const SingleActivator(LogicalKeyboardKey.arrowDown):
@@ -357,6 +388,8 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
           const SingleActivator(LogicalKeyboardKey.arrowUp):
               const _PrevSuggestionIntent(),
           const SingleActivator(LogicalKeyboardKey.enter):
+              const _EnterAcceptIntent(),
+          const SingleActivator(LogicalKeyboardKey.numpadEnter):
               const _EnterAcceptIntent(),
           const SingleActivator(LogicalKeyboardKey.tab):
               const _AcceptSuggestionIntent(),
@@ -380,7 +413,7 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
             ),
             _AcceptSuggestionIntent: _GatedAction(
               isEnabledCallback: () => _isOpen,
-              onInvoke: () => _acceptAt(_selected),
+              onInvoke: _acceptSelected,
             ),
             // FIX I4: in URL mode, Enter only accepts once the user has
             // arrow-navigated the current suggestion set; otherwise it's
@@ -390,7 +423,7 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
             _EnterAcceptIntent: _GatedAction(
               isEnabledCallback: () =>
                   _isOpen && (!_urlMode || _urlModeNavigated),
-              onInvoke: () => _acceptAt(_selected),
+              onInvoke: _acceptSelected,
             ),
             _DismissSuggestionIntent: _GatedAction(
               isEnabledCallback: () => _isOpen,
@@ -401,59 +434,174 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
               onInvoke: _openViaShortcut,
             ),
           },
-          child: widget.child,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMenu(BuildContext context) {
-    final width =
-        _link.leaderSize?.width ??
-        280.0; // fallback until the target's size is known
-    // Group the dropdown with the field's tap region: without this, a
-    // pointer-down anywhere on the overlay counts as a tap-outside and
-    // unfocuses the field (desktop behavior), closing the menu before a row
-    // tap can land.
-    return TextFieldTapRegion(
-      child: CompositedTransformFollower(
-        link: _link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.bottomLeft,
-        offset: const Offset(0, 4),
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: width,
-            child: Material(
-              type: MaterialType.transparency,
-              child: Container(
-                // ~6 rows; viewport cap, mirrors inline constraints elsewhere.
-                constraints: const BoxConstraints(maxHeight: 240),
-                decoration: context.appDecoration.panelBox(context),
-                clipBehavior: Clip.antiAlias,
-                child: ListView.builder(
-                  padding: EdgeInsets.zero,
-                  shrinkWrap: true,
-                  itemCount: _menuLength,
-                  itemBuilder: (context, i) => _urlMode
-                      ? _urlRow(context, _urlSuggestions[i], i, i == _selected)
-                      : _row(context, _suggestions[i], i, i == _selected),
-                ),
-              ),
-            ),
+          child: Focus(
+            canRequestFocus: false,
+            includeSemantics: false,
+            onKeyEvent: (_, event) {
+              if (!_isOpen || event is! KeyRepeatEvent) {
+                return KeyEventResult.ignored;
+              }
+              return switch (event.logicalKey) {
+                LogicalKeyboardKey.tab ||
+                LogicalKeyboardKey.enter ||
+                LogicalKeyboardKey.numpadEnter => KeyEventResult.handled,
+                _ => KeyEventResult.ignored,
+              };
+            },
+            child: widget.child,
           ),
         ),
       ),
     );
   }
 
-  Widget _row(
-    BuildContext context,
-    VariableSuggestion s,
-    int index,
-    bool selected,
-  ) {
+  // A field can scroll behind a pane boundary while still being on screen.
+  bool _inViewport() {
+    final target = context.findRenderObject();
+    final viewport = RenderAbstractViewport.maybeOf(target);
+    if (target == null || viewport == null) return true;
+    final rect = MatrixUtils.transformRect(
+      target.getTransformTo(viewport),
+      target.paintBounds,
+    );
+    return rect.overlaps(viewport.paintBounds);
+  }
+
+  Widget _buildMenu(BuildContext context, OverlayChildLayoutInfo info) {
+    if (!_isOpen ||
+        !TickerMode.valuesOf(context).enabled ||
+        info.childPaintTransform.determinant() == 0 ||
+        !_inViewport()) {
+      return const SizedBox.shrink();
+    }
+    final field = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      Offset.zero & info.childSize,
+    );
+    final bounds = MediaQuery.paddingOf(context).deflateRect(
+      MediaQuery.viewInsetsOf(context)
+          .deflateRect(Offset.zero & info.overlaySize),
+    );
+    if (bounds.isEmpty || field.isEmpty || !field.overlaps(bounds)) {
+      return const SizedBox.shrink();
+    }
+    final layout = context.appLayout;
+    // Android's insertion handle lives in its own overlay above this menu.
+    // Leave it room so the first row stays tappable at a short caret.
+    final handle = switch (Theme.of(context).platform) {
+      TargetPlatform.android || TargetPlatform.fuchsia =>
+        materialTextSelectionHandleControls
+            .getHandleSize(layout.fontSizeNormal)
+            .height,
+      _ => 0.0,
+    };
+    final gap = layout.panelMenuGap;
+    final lowerGap = math.max(gap, handle - layout.inputPaddingVertical);
+    final below = bounds.bottom - field.bottom - lowerGap;
+    final above = field.top - bounds.top - gap;
+    final cap = layout.controlHeight * 6;
+    final opensUp = below < cap && above > below;
+    final height = math.min(cap, opensUp ? above : below);
+    if (height <= 0) return const SizedBox.shrink();
+    final width = math.min(
+      math.max(field.width, layout.panelMenuWidth),
+      bounds.width,
+    );
+    final left = math.max(
+      bounds.left,
+      math.min(field.left, bounds.right - width),
+    );
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          width: width,
+          top: opensUp ? null : field.bottom + lowerGap,
+          bottom: opensUp ? info.overlaySize.height - field.top + gap : null,
+          // The menu shares the field's tap region. A desktop pointer down
+          // must not unfocus the editor before the row receives its tap.
+          child: TextFieldTapRegion(
+            child: Material(
+              type: MaterialType.transparency,
+              child: Container(
+                constraints: BoxConstraints(maxHeight: height),
+                decoration: context.appDecoration.panelBox(context),
+                clipBehavior: Clip.antiAlias,
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  prototypeItem: Padding(
+                    padding: EdgeInsets.symmetric(
+                      vertical: layout.inputPaddingVertical,
+                    ),
+                    child: Text(
+                      ' ',
+                      style: TextStyle(
+                        fontSize: layout.fontSizeNormal,
+                        fontWeight: context.appTypography.titleWeight,
+                      ),
+                    ),
+                  ),
+                  itemCount: _menuLength,
+                  itemBuilder: _option,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _label(int index) =>
+      _urlMode ? _urlSuggestions[index] : _suggestions[index].name;
+
+  Widget _option(BuildContext context, int index) {
+    final url = _urlMode;
+    final label = _label(index);
+    final layout = context.appLayout;
+    final theme = Theme.of(context);
+    final selected = index == _selected;
+    return Semantics(
+      // Retire a held tap if filtering replaces the result under the pointer.
+      key: ValueKey((url, index, label)),
+      selected: selected,
+      child: InkWell(
+        canRequestFocus: false,
+        onTap: () {
+          if (url == _urlMode &&
+              index < _menuLength &&
+              _label(index) == label) {
+            _acceptAt(index);
+          }
+        },
+        child: Container(
+          color: selected
+              ? theme.colorScheme.primary.withValues(alpha: 0.12)
+              : null,
+          padding: EdgeInsets.symmetric(
+            horizontal: layout.controlSpacing,
+            vertical: layout.inputPaddingVertical,
+          ),
+          child: url
+              ? Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeNormal,
+                    fontWeight: context.appTypography.titleWeight,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                )
+              : _variableRow(context, _suggestions[index]),
+        ),
+      ),
+    );
+  }
+
+  Widget _variableRow(BuildContext context, VariableSuggestion s) {
     final theme = Theme.of(context);
     final palette = context.appPalette;
     final layout = context.appLayout;
@@ -466,88 +614,51 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
         : (c.environmentName ?? '');
     final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
 
-    return InkWell(
-      // Don't pull focus off the text field when a row is tapped — that would
-      // blur the field (closing the menu) and lose the caret after accepting.
-      canRequestFocus: false,
-      onTap: () => _acceptAt(index),
-      child: Container(
-        color: selected
-            ? theme.colorScheme.primary.withValues(alpha: 0.12)
-            : null,
-        padding: EdgeInsets.symmetric(
-          horizontal: layout.isCompact ? 8 : 12,
-          vertical: layout.isCompact ? 6 : 8,
-        ),
-        child: Row(
-          children: [
-            Flexible(
-              child: Text(
-                s.name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: layout.fontSizeNormal,
-                  fontWeight: context.appTypography.titleWeight,
-                  color: isDynamic
-                      ? palette.variableResolved
-                      : theme.colorScheme.onSurface,
-                ),
-              ),
+    return Row(
+      children: [
+        Flexible(
+          flex: 2,
+          child: Text(
+            s.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: layout.fontSizeNormal,
+              fontWeight: context.appTypography.titleWeight,
+              color: isDynamic
+                  ? palette.variableResolved
+                  : theme.colorScheme.onSurface,
             ),
-            if (source.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Text(
-                source,
-                style: TextStyle(fontSize: layout.fontSizeNormal, color: muted),
-              ),
-            ],
-            if (preview.isNotEmpty) ...[
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(
-                  preview,
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeNormal,
-                    color: muted,
-                    fontStyle: isDynamic ? FontStyle.italic : FontStyle.normal,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _urlRow(BuildContext context, String url, int index, bool selected) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    return InkWell(
-      // Same as _row: never pull focus off the text field on tap.
-      canRequestFocus: false,
-      onTap: () => _acceptAt(index),
-      child: Container(
-        color: selected
-            ? theme.colorScheme.primary.withValues(alpha: 0.12)
-            : null,
-        padding: EdgeInsets.symmetric(
-          horizontal: layout.isCompact ? 8 : 12,
-          vertical: layout.isCompact ? 6 : 8,
-        ),
-        child: Text(
-          url,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: layout.fontSizeNormal,
-            fontWeight: context.appTypography.titleWeight,
-            color: theme.colorScheme.onSurface,
           ),
         ),
-      ),
+        if (source.isNotEmpty) ...[
+          SizedBox(width: layout.tabSpacing),
+          Flexible(
+            child: Text(
+              source,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: layout.fontSizeNormal, color: muted),
+            ),
+          ),
+        ],
+        if (preview.isNotEmpty) ...[
+          SizedBox(width: layout.controlSpacing),
+          Flexible(
+            child: Text(
+              preview,
+              maxLines: 1,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: layout.fontSizeNormal,
+                color: muted,
+                fontStyle: isDynamic ? FontStyle.italic : FontStyle.normal,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

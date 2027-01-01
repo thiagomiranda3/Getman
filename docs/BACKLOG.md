@@ -27,13 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M19 — Dismiss obsolete overlays
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q124 | Keep the selected variable or history entry visible before acceptance, including wrapping past the first item, filtering while scrolled, large type and fields near the bottom of the viewport. Preserve mouse access and never send on acceptance. | VariableAutocomplete, UrlField, KeyValueListEditor | M |
-| Q224 | Show the active or highlighted environment on opening, stepping and resizing Quick switch. Expose the selection to assistive technology. An offscreen choice must never take effect unseen with Enter. Check translated labels, larger text, pointer scrolling, keyboard focus and Escape. | Quick environment switcher | M |
-
 ### M20 — First screen and application chrome
 
 | ID | Work and acceptance check | Main seam | Effort |

@@ -1148,6 +1148,75 @@ void _rowDeletionTests(
   })
   mount,
 ) {
+  for (final header in [true, false]) {
+    final section = header ? 'header' : 'param';
+    for (final action in ['duplicate', 'move', 'delete', 'delete next']) {
+      testWidgets('imported unnamed $section → $action uses the real slot', (
+        tester,
+      ) async {
+        const source = HttpRequestConfigEntity(
+          id: 'from-file',
+          url: 'https://example.invalid/?Next=live&Tail=tail',
+          headers: {'': 'imported', 'Next': 'live', 'Tail': 'tail'},
+          disabledParams: [
+            ParkedParamEntity(key: '', value: 'imported', rowIndex: 0),
+          ],
+        );
+        final bloc = await mount(tester, header: header, config: source);
+        TextEditingController controller(WidgetTester tester, Finder cell) =>
+            tester
+                .widget<TextField>(
+                  find.descendant(of: cell, matching: find.byType(TextField)),
+                )
+                .controller!;
+        List<String> visible() => [
+          for (var i = 0; i < 5; i++)
+            if (find.byKey(ValueKey('${section}_val_$i')).evaluate().isNotEmpty)
+              controller(
+                tester,
+                find.byKey(ValueKey('${section}_val_$i')),
+              ).text,
+        ];
+        expect(visible(), ['imported', 'live', 'tail', '']);
+        if (action == 'duplicate') {
+          await tester.tap(find.byIcon(Icons.content_copy).at(1));
+        } else if (action == 'move') {
+          tester
+              .widget<ReorderableListView>(find.byType(ReorderableListView))
+              .onReorderItem!(1, 2);
+        } else {
+          final index = action == 'delete' ? 0 : 1;
+          await tester.tap(find.byIcon(Icons.delete_outline).at(index));
+        }
+        await tester.pumpAndSettle();
+        final config = bloc.state.activeTab!.config;
+        final expected = switch (action) {
+          'duplicate' => ['imported', 'live', 'live', 'tail'],
+          'move' => ['imported', 'tail', 'live'],
+          'delete' => ['live', 'tail'],
+          _ => ['imported', 'tail'],
+        };
+        expect(
+          header
+              ? config.headers.values.toList()
+              : [
+                  for (final row in config.disabledParams) row.value,
+                  for (final row in config.params) row.value,
+                ],
+          expected,
+        );
+        expect(visible(), [...expected, '']);
+        if (action.startsWith('delete')) {
+          await tester.tap(find.text('UNDO'));
+          await tester.pumpAndSettle();
+          expect(bloc.state.activeTab!.config, source);
+          expect(visible(), ['imported', 'live', 'tail', '']);
+        }
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+  }
+
   const sample = HttpRequestConfigEntity(
     id: 'fixture',
     url: 'https://example.invalid/?flag&tag=a+b&&encoded=%2f#frag?flag',

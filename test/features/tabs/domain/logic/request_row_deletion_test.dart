@@ -355,6 +355,23 @@ void main() {
       }
     });
 
+    test('an existing nameless header can be removed and restored', () {
+      final source = request.copyWith(
+        headers: {'First': '1', '': 'imported', 'Last': '2'},
+        disabledHeaderKeys: {'', 'Last'},
+      );
+      final deletion = deleteRequestHeader(source, '');
+      expect(deletion, isNotNull);
+      expect(deletion!.config.headers, {'First': '1', 'Last': '2'});
+      expect(deletion.config.disabledHeaderKeys, {'Last'});
+      _checkUndo(deletion, source);
+      expect(deleteRequestHeader(deletion.config, ''), isNull);
+      final next = deletion.config.copyWith(
+        headers: {...deletion.config.headers, '': 'newer'},
+      );
+      expect(deletion.undo.restore(next), same(next));
+    });
+
     test('deletion uses exact spelling even while typing spaces', () {
       final source = request.copyWith(
         headers: {'X-Note': 'first', ' X-Note ': 'last'},

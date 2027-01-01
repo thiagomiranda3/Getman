@@ -53,7 +53,8 @@
 // _hostIndexFor therefore counts map-host rows through the host's own codec
 // (decode(encode(prefix)).length — first-occurrence + canonicalization for
 // free); `auto` infers map hosts from the runtime type of items, so list
-// hosts (params) keep the original every-non-empty-key-counts rule.
+// hosts (params) count each real slot. Both distinguish existing unnamed
+// request rows from fields that belong only to the editor.
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
@@ -82,7 +83,7 @@ enum KeyValueHostIndexing {
 
   /// List-backed host (params): every non-empty-key row is one host row,
   /// duplicate keys included (duplicates are legal in a query string).
-  /// Matches the original empty-key-skipping translation exactly.
+  /// A stored nameless parked parameter still owns a position.
   list,
 
   /// Insertion-ordered-map-backed host (headers / env vars): encode collapses
@@ -263,6 +264,18 @@ class _KeyValueListEditorState<T extends Object>
   late List<TextEditingController> _keyControllers;
   late List<TextEditingController> _valControllers;
   late List<bool> _rowEnabledFlags;
+  // A stored nameless header or parked parameter owns a host slot.
+  // Do not confuse it with a cleared key or the empty insertion row.
+  final _unnamedInHost = <TextEditingController>{};
+  bool _localDraft(TextEditingController row) =>
+      row.text.isEmpty && !_unnamedInHost.contains(row);
+
+  void _trackDecodedName(TextEditingController row) {
+    if (row.text.isEmpty && widget.onDeleteRow != null) {
+      _unnamedInHost.add(row);
+    }
+  }
+
   T? _lastEmitted;
   bool _pendingRowAction = false;
   bool _variableConflict = false;
@@ -344,6 +357,7 @@ class _KeyValueListEditorState<T extends Object>
     _keyControllers = [
       for (final (key, _) in rows) TextEditingController(text: key),
     ];
+    _keyControllers.forEach(_trackDecodedName);
     _valControllers = [
       for (final (_, value) in rows) _newValueController(value),
     ];
@@ -408,13 +422,14 @@ class _KeyValueListEditorState<T extends Object>
     final drafts = <int>[];
     for (var i = trailing - 1; i >= 0; i--) {
       final key = keys[i].text;
-      if (key.isEmpty) {
+      if (_localDraft(keys[i])) {
         drafts.add(i);
       } else {
         (available[(key, values[i].text)] ??= []).add(i);
       }
     }
 
+    _unnamedInHost.clear();
     _keyControllers = [];
     _valControllers = [];
     _rowEnabledFlags = [];
@@ -444,6 +459,7 @@ class _KeyValueListEditorState<T extends Object>
         _valControllers.add(_newValueController(row.$2));
         _rowEnabledFlags.add(active);
       }
+      _trackDecodedName(_keyControllers.last);
       next++;
     }
     reuse(trailing, true);
@@ -510,6 +526,9 @@ class _KeyValueListEditorState<T extends Object>
         (_keyControllers[i].text, _valControllers[i].text),
     ];
     final value = widget.encode(rows);
+    // Both request codecs omit empty keys on a text edit. Any remaining
+    // nameless field is now a draft and no longer offsets host actions.
+    _unnamedInHost.clear();
     _lastEmitted = value;
     final variables = widget.onVariablesChanged;
     if (variables != null) {
@@ -534,11 +553,13 @@ class _KeyValueListEditorState<T extends Object>
     final host = widget.onDeleteRow;
     final canonical =
         host != null &&
-        key.isNotEmpty &&
-        (!_useMapHostIndexing ||
+        !_localDraft(row) &&
+        (key.isEmpty ||
+            !_useMapHostIndexing ||
             !_keyControllers.any((c) => c != row && c.text == key));
     final hostIndex = canonical ? _hostIndexFor(index) : -1;
     setState(() {
+      _unnamedInHost.remove(row);
       _keyControllers.removeAt(index).dispose();
       _valControllers.removeAt(index).dispose();
       _rowEnabledFlags.removeAt(index);
@@ -640,9 +661,11 @@ class _KeyValueListEditorState<T extends Object>
   int _canonicalPrefixCount(int endExclusive) {
     final prefix = [
       for (var i = 0; i < endExclusive; i++)
-        (_keyControllers[i].text, _valControllers[i].text),
+        if (!_unnamedInHost.contains(_keyControllers[i]))
+          (_keyControllers[i].text, _valControllers[i].text),
     ];
-    return widget.decode(widget.encode(prefix)).length;
+    final stored = endExclusive - prefix.length;
+    return stored + widget.decode(widget.encode(prefix)).length;
   }
 
   /// Translates an editor row index into the host's decoded-row space by
@@ -651,42 +674,39 @@ class _KeyValueListEditorState<T extends Object>
   /// interior key doesn't eat the row mid-edit) — after a clear, raw editor
   /// indices sit one past the host's for everything below it, and
   /// index-based host ops (reorder / duplicate / params' toggle) would hit
-  /// the WRONG row. List hosts skip empty-key rows only (every host's
-  /// encode drops those); map hosts additionally collapse duplicate /
+  /// the wrong row. Keep unnamed slots decoded from the request until
+  /// a text edit omits them. Map hosts additionally collapse duplicate /
   /// canonically-equal keys, counted via [_canonicalPrefixCount] — see
   /// [KeyValueHostIndexing].
   int _hostIndexFor(int editorIndex) {
     if (_useMapHostIndexing) return _canonicalPrefixCount(editorIndex);
     var count = 0;
     for (var i = 0; i < editorIndex; i++) {
-      if (_keyControllers[i].text.isNotEmpty) count++;
+      if (!_localDraft(_keyControllers[i])) count++;
     }
     return count;
   }
 
   /// Whether the editor row at [editorIndex] has a canonical counterpart the
-  /// host can operate on. List hosts: any non-empty key. Map hosts: the row
-  /// must grow the canonical prefix count — i.e. be encode-visible AND the
-  /// first occurrence of its canonical key; a collapsed duplicate (or, for
-  /// env, whitespace-only key) row exists only in this editor, exactly like
-  /// a keyless row, so reorder/duplicate sourced from it must not reach the
-  /// host (the index would point at some OTHER row's entry).
+  /// host can operate on. List hosts count all rows except local drafts.
+  /// A map row must grow the canonical prefix count. A collapsed duplicate
+  /// or an unnamed draft has no slot. Acting on it could target a neighbor.
   bool _rowCountsInHost(int editorIndex) {
     if (_useMapHostIndexing) {
       return _canonicalPrefixCount(editorIndex + 1) >
           _canonicalPrefixCount(editorIndex);
     }
-    return _keyControllers[editorIndex].text.isNotEmpty;
+    return !_localDraft(_keyControllers[editorIndex]);
   }
 
   void _toggleEnabled(TextEditingController row) {
     final index = _keyControllers.indexOf(row);
     if (index < 0 || index == _keyControllers.length - 1) return;
+    // An unnamed draft must stay editable. A nameless parked parameter
+    // cannot be enabled until it has a name.
+    if (row.text.isEmpty) return;
     final next = !_rowEnabledFlags[index];
     setState(() => _rowEnabledFlags[index] = next);
-    // An empty-key row exists only in this editor — there is no canonical
-    // row for the host to toggle.
-    if (_keyControllers[index].text.isEmpty) return;
     // A restore can cancel this toggle before the next frame. Map-backed
     // headers refresh their mask by key, lists must consult the live rows.
     if (!_useMapHostIndexing) _pendingRowAction = true;

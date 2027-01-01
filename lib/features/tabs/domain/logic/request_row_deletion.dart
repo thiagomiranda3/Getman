@@ -29,7 +29,9 @@ RequestRowDeletion? deleteRequestHeader(
   String key,
 ) {
   final value = config.headers[key];
-  if (key.isEmpty || value == null) return null;
+  // A stored header can have an empty name. Only the exact map entry
+  // counts. Unnamed editor drafts never issue a request deletion.
+  if (value == null) return null;
   final index = config.headers.keys.toList().indexOf(key);
   final headers = {...config.headers}..remove(key);
   final disabled = {...config.disabledHeaderKeys}..remove(key);

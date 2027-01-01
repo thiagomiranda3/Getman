@@ -20,7 +20,14 @@ bool _orderedMapEquals(Map<String, String> a, Map<String, String> b) =>
 /// Harness that echoes every emission back into the editor, mimicking the
 /// BLoC round-trip the real editors live in.
 class _EchoHarness extends StatefulWidget {
-  const new({required this.initial, super.key, this.onEmit, this.variables});
+  const new({
+    required this.initial,
+    super.key,
+    this.onEmit,
+    this.variables,
+    this.recentValues,
+  });
+  final List<String> Function(String)? recentValues;
   final LayeredVariableContext? variables;
   final Map<String, String> initial;
   final void Function(Map<String, String>)? onEmit;
@@ -40,6 +47,7 @@ class _EchoHarnessState extends State<_EchoHarness> {
       items: items,
       fieldPrefix: 'kv',
       variableContext: widget.variables,
+      recentValues: widget.recentValues,
       decode: (map) => [for (final e in map.entries) (e.key, e.value)],
       encode: (rows) => {
         for (final (key, value) in rows)
@@ -58,6 +66,7 @@ void main() {
   _rowEditingTests();
   _rowContinuityTests();
   _rowActionTests();
+  _heldActionTests();
   _clearedKeyTests();
   _duplicateKeyTests();
   _layoutTests();
@@ -111,6 +120,57 @@ String _valTextAt(WidgetTester tester, int index) => tester
     .text;
 
 void _rowContinuityTests() {
+  testWidgets('row visibility before accepting a suggestion after scrolling', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(850, 325);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _pump(
+      tester,
+      _EchoHarness(
+        initial: {for (var i = 0; i < 18; i++) 'Header-$i': 'value'},
+        variables: LayeredVariableContext(
+          environmentVariables: {
+            for (var i = 0; i < 25; i++) 'env$i': 'example',
+          },
+          environmentName: 'Development',
+        ),
+      ),
+    );
+    final target = find.descendant(
+      of: find.byKey(const ValueKey('kv_val_7')),
+      matching: find.byType(TextField),
+    );
+    final parent = Scrollable.of(
+      tester.element(find.byKey(const ValueKey('kv_val_0'))),
+      axis: Axis.vertical,
+    ).position..jumpTo(180);
+    await tester.pump();
+    await Scrollable.ensureVisible(tester.element(target), alignment: 1);
+    await tester.pump();
+    await tester.enterText(target, '{{env');
+    await tester.pump();
+    final focus = tester.widget<TextField>(target).focusNode!;
+    final first = find.text('env0');
+    expect(first.hitTestable(), findsOneWidget);
+    expect(tester.getRect(first).bottom, lessThan(tester.getRect(target).top));
+    expect(focus.hasPrimaryFocus, isTrue);
+    parent.jumpTo(parent.pixels + tester.getTopLeft(target).dy - 10);
+    await tester.pump();
+    expect(first.hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(first).top,
+      greaterThan(tester.getRect(target).bottom),
+    );
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.tap(first, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(_valTextAt(tester, 7), '{{env0}}');
+    expect(focus.hasPrimaryFocus, isTrue);
+  });
+
   group('editing across external row changes', () {
     const draft = TextEditingValue(
       text: 'edição',
@@ -596,6 +656,169 @@ Iterable<bool> _dragStates(WidgetTester tester) => tester
 Iterable<bool> _duplicateStates(WidgetTester tester) => tester
     .widgetList<IconButton>(find.widgetWithIcon(IconButton, Icons.content_copy))
     .map((button) => button.onPressed != null);
+
+void _heldActionTests() {
+  // A pointer outside a field can disconnect the web keyboard on down.
+  // Target the original input client directly, as a late platform edit
+  // or autofill does. Keep the real gesture active until after the edit.
+  void deliver(WidgetTester tester, Finder field, String text) {
+    final input = find.descendant(
+      of: field,
+      matching: find.byType(EditableText),
+    );
+    tester
+        .state<EditableTextState>(input)
+        .updateEditingValue(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+  }
+
+  group('actions held while typing', () {
+    testWidgets('recent values do not override a later edit', (tester) async {
+      await _pump(
+        tester,
+        _EchoHarness(initial: const {'page': '1'}, recentValues: (_) => ['12']),
+      );
+      final value = find.widgetWithText(TextField, 'VALUE').first;
+      final button = find.byTooltip('Recent values');
+      await tester.tap(value);
+      await tester.pump();
+      final press = await tester.startGesture(tester.getCenter(button));
+      tester.testTextInput.enterText('2');
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(find.text('12'), findsNothing);
+      expect(_valTextAt(tester, 0), '2');
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('12'), findsOneWidget);
+      // Deliver the edit that was pending when the menu took focus.
+      await tester.enterText(value, '3');
+      await tester.pump();
+      await tester.tap(find.text('12').hitTestable());
+      await tester.pumpAndSettle();
+      expect(_valTextAt(tester, 0), '3');
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('12').hitTestable());
+      await tester.pumpAndSettle();
+      expect(_valTextAt(tester, 0), '12');
+    });
+
+    testWidgets('a held delete cannot discard text entered during the press', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const _ReorderDuplicateHarness(initial: {}, disabledKeys: {}),
+      );
+      final value = find.widgetWithText(TextField, 'VALUE').first;
+      await tester.enterText(value, 'draft');
+      await tester.pump();
+      final button = find.byIcon(Icons.delete_outline).first;
+      final press = await tester.startGesture(tester.getCenter(button));
+      deliver(tester, value, 'revision');
+      await tester.pump();
+      await press.up();
+      await tester.pump();
+      expect(_valTextAt(tester, 0), 'revision');
+      await tester.tap(button);
+      await tester.pump();
+      expect(_valTextAt(tester, 0), '');
+      expect(find.text('revision'), findsNothing);
+    });
+
+    testWidgets('a held reveal cannot show a renamed secret', (tester) async {
+      await _pump(
+        tester,
+        const _SecretHarness(
+          initialVars: {'A': 'example'},
+          initialSecrets: {'A'},
+        ),
+      );
+      await tester.tap(_keyFieldAt(0));
+      await tester.pump();
+      final reveal = find.byIcon(Icons.visibility);
+      final press = await tester.startGesture(tester.getCenter(reveal));
+      tester.testTextInput.enterText('B');
+      await tester.pump();
+      await press.up();
+      await tester.pump();
+      expect(find.text('B'), findsOneWidget);
+      expect(reveal, findsOneWidget);
+      expect(find.byIcon(Icons.visibility_off), findsNothing);
+    });
+
+    for (final toggle in [true, false]) {
+      testWidgets(
+        'a held ${toggle ? "checkbox" : "duplicate"} cannot target new text',
+        (tester) async {
+          final copies = <int>[];
+          await _pump(
+            tester,
+            _ReorderDuplicateHarness(
+              initial: const {'a': '1'},
+              disabledKeys: const {},
+              onDuplicateCalls: copies,
+            ),
+          );
+          await tester.tap(_keyFieldAt(0));
+          await tester.pump();
+          final action = toggle
+              ? find.byType(Checkbox).first
+              : find.byIcon(Icons.content_copy).first;
+          final press = await tester.startGesture(tester.getCenter(action));
+          deliver(tester, _keyFieldAt(0), 'b');
+          await press.up();
+          await tester.pump();
+          expect(_keyTextAt(tester, 0), 'b');
+          expect(
+            tester.widget<Checkbox>(find.byType(Checkbox).first).value,
+            isTrue,
+          );
+          expect(copies, isEmpty);
+
+          await tester.tap(action);
+          await tester.pump();
+          expect(
+            tester.widget<Checkbox>(find.byType(Checkbox).first).value,
+            !toggle,
+          );
+          expect(copies, toggle ? <int>[] : [0]);
+        },
+      );
+    }
+
+    testWidgets('moving the caret leaves a held lock usable', (tester) async {
+      await _pump(
+        tester,
+        const _SecretHarness(
+          initialVars: {'AB': 'example'},
+          initialSecrets: {},
+        ),
+      );
+      await tester.tap(_keyFieldAt(0));
+      await tester.pump();
+      final press = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.lock_open_outlined).first),
+      );
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'AB',
+          selection: TextSelection.collapsed(offset: 1),
+        ),
+      );
+      await press.up();
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    });
+  });
+}
 
 void _rowActionTests() {
   group('per-row enable checkbox (B1)', () {
