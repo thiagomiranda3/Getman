@@ -270,9 +270,12 @@ void main() {
   });
 
   group('kTreeMaxDepth depth guard (I10)', () {
-    // A ~400KB `[[[[…]]]]` body: under the 512 KiB TREE gate, jsonDecode
-    // survives it, but an unguarded recursive walk overflowed the stack.
-    final deep = jsonDecode('${'[' * 200000}1${']' * 200000}');
+    // Build the same 200k nested arrays iteratively. The web SDK's
+    // jsonDecode itself can overflow before the tree walker is called.
+    Object deep = 1;
+    for (var i = 0; i < 200000; i++) {
+      deep = [deep];
+    }
 
     test('filterJsonTree walks a 200k-deep body without overflowing and '
         'flags the skipped subtree as truncated', () {

@@ -1,14 +1,19 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/binary_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_temp_file_io.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 class _Source extends MediaPreviewSource {
@@ -24,16 +29,29 @@ class _Source extends MediaPreviewSource {
   }
 
   @override
-  Player createPlayer() {
+  MediaPreviewPlayer createPlayer() {
     final player = _Player();
     players.add(player);
-    return Player(platformPlayer: player);
+    return MediaPreviewPlayer(platformPlayer: player);
   }
+
+  @override
+  VideoController createVideoController(Player player) => _Video(player);
 
   @override
   Future<void> remove(String path) async {
     removed.add(path);
   }
+}
+
+class _Video extends Fake implements VideoController {
+  new(this.player);
+
+  @override
+  final Player player;
+
+  @override
+  final notifier = ValueNotifier<PlatformVideoController?>(null);
 }
 
 class _Player extends PlatformPlayer {
@@ -42,15 +60,134 @@ class _Player extends PlatformPlayer {
   final opened = Completer<void>();
   final stopped = Completer<void>();
   int disposals = 0;
+  int plays = 0;
+  int pauses = 0;
+  Completer<void>? starting;
+  Completer<void>? pausing;
+
+  void publish(bool playing) {
+    state = state.copyWith(playing: playing);
+    if (!playingController.isClosed) playingController.add(playing);
+  }
 
   @override
   Future<void> open(Playable playable, {bool play = true}) => opened.future;
+
+  @override
+  Future<void> play() async {
+    plays++;
+    if (starting != null) await starting!.future;
+    publish(true);
+  }
+
+  @override
+  Future<void> playOrPause() => state.playing ? pause() : play();
+
+  @override
+  Future<void> pause() async {
+    pauses++;
+    if (pausing != null) await pausing!.future;
+    publish(false);
+  }
 
   @override
   Future<void> dispose() async {
     disposals++;
     await stopped.future;
     await super.dispose();
+  }
+}
+
+class _Preview {
+  new({this.video = false});
+
+  final bool video;
+  final source = _Source();
+  Uint8List bytes = Uint8List(1);
+  _Player get player => source.players.single;
+  static const _tabs = [
+    HttpRequestTabEntity(
+      tabId: 'a',
+      config: HttpRequestConfigEntity(id: 'a'),
+    ),
+    HttpRequestTabEntity(
+      tabId: 'b',
+      config: HttpRequestConfigEntity(id: 'b'),
+    ),
+  ];
+
+  Future<void> pump(
+    WidgetTester tester, {
+    int activeIndex = 0,
+    bool split = false,
+    bool raw = false,
+    Widget Function(Widget)? wrap,
+  }) {
+    final body = raw
+        ? BinaryResponseView(
+            bytes: bytes,
+            contentType: 'audio/mpeg',
+            url: null,
+            placeholderBody: '',
+          )
+        : MediaResponseView(
+            bytes: bytes,
+            source: source,
+            isVideo: video,
+            contentType: video ? 'video/mp4' : 'audio/mpeg',
+            url: null,
+          );
+    return tester.pumpWidget(
+      MaterialApp(
+        theme: resolveTheme('classic')(Brightness.light, isCompact: false),
+        home: Scaffold(
+          body: TabContentStack(
+            tabs: _tabs,
+            activeIndex: activeIndex,
+            splitLeftId: split ? 'a' : null,
+            splitRightId: split ? 'b' : null,
+            childBuilder: (id) => id == 'a'
+                ? wrap?.call(body) ?? body
+                : const Center(child: Text('Other tab')),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> open(
+    WidgetTester tester, {
+    bool split = false,
+    Widget Function(Widget)? wrap,
+  }) async {
+    await pump(tester, split: split, wrap: wrap);
+    source.writes.single.complete(video ? '/fake.mp4' : '/fake.mp3');
+    await tester.pump();
+    player.state = player.state.copyWith(
+      duration: const Duration(seconds: 12),
+      position: const Duration(seconds: 3),
+    );
+    player.opened.complete();
+    await tester.pump();
+  }
+
+  Future<void> play(WidgetTester tester) async {
+    if (video) {
+      final view = tester.widget<Video>(find.byType(Video));
+      unawaited(view.controller.player.play());
+    } else {
+      await tester.tap(find.byKey(const ValueKey('audio_play_pause')));
+    }
+    await tester.pump();
+    expect(player.plays, greaterThan(0));
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    player.stopped.complete();
+    await tester.pump();
+    expect(player.disposals, 1);
+    expect(tester.takeException(), isNull);
   }
 }
 
@@ -98,6 +235,385 @@ Future<void> _letLoadFail(WidgetTester tester) async {
 }
 
 void main() {
+  group('playback visibility', () {
+    testWidgets(
+      'a split that collapses to phone width pauses only the hidden side',
+      (tester) async {
+        addTearDown(tester.view.resetPhysicalSize);
+        final preview = _Preview();
+        await preview.open(tester, split: true);
+        await preview.play(tester);
+        final player = preview.player;
+        await preview.pump(tester, activeIndex: 1, split: true);
+        tester.view.physicalSize = const Size(400, 600);
+        await tester.pump();
+        expect(player.pauses, 1);
+        expect(player.state.playing, isFalse);
+        tester.view.resetPhysicalSize();
+        await tester.pump();
+        expect(find.byIcon(Icons.play_circle).hitTestable(), findsOneWidget);
+        expect(player.plays, 1);
+        expect(player.disposals, 0);
+        await preview.close(tester);
+      },
+    );
+
+    testWidgets(
+      'a fullscreen video remains visible while the route below is muted',
+      (tester) async {
+        const channel = MethodChannel('com.alexmercerind/media_kit_video');
+        final messenger = tester.binding.defaultBinaryMessenger
+          ..setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final preview = _Preview(video: true);
+        await preview.open(tester);
+        await preview.play(tester);
+        final player = preview.player;
+        final state = tester.state<VideoState>(find.byType(Video));
+        await state.enterFullscreen();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(Video, skipOffstage: false), findsNWidgets(2));
+        expect(player.pauses, 0);
+        expect(player.state.playing, isTrue);
+        await state.exitFullscreen();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(Video, skipOffstage: false), findsOneWidget);
+        expect(player.pauses, 0);
+        await preview.pump(tester, activeIndex: 1);
+        expect(player.pauses, 1);
+        await preview.close(tester);
+      },
+    );
+
+    testWidgets(
+      'repeated hides and late stream events share one pending pause',
+      (tester) async {
+        final preview = _Preview();
+        await preview.open(tester);
+        await preview.play(tester);
+        final player = preview.player..pausing = Completer<void>();
+        await preview.pump(tester, activeIndex: 1);
+        await preview.pump(tester);
+        await preview.pump(tester, activeIndex: 1);
+        player
+          ..publish(false)
+          ..publish(true);
+        await tester.pump();
+        expect(player.pauses, 1);
+        player.pausing!.complete();
+        await tester.pump();
+        expect(player.state.playing, isFalse);
+        await preview.pump(tester);
+        player.publish(true);
+        await tester.pump();
+        expect(player.pauses, 2);
+        expect(player.state.playing, isFalse);
+        await preview.close(tester);
+      },
+    );
+
+    testWidgets(
+      'a failed pause closes the affected player and offers its bytes',
+      (tester) async {
+        final preview = _Preview();
+        await preview.open(tester);
+        await preview.play(tester);
+        final player = preview.player..pausing = Completer<void>();
+        await preview.pump(tester, activeIndex: 1);
+        player.pausing!.completeError(StateError('private-file.mp3'));
+        await tester.pump();
+        expect(player.disposals, 1);
+        await preview.pump(tester);
+        final binary = tester.widget<BinaryResponseView>(
+          find.byType(BinaryResponseView),
+        );
+        expect(binary.bytes, same(preview.bytes));
+        expect(find.textContaining('private-file.mp3'), findsNothing);
+        expect(preview.source.removed, isEmpty);
+        await preview.close(tester);
+        expect(preview.source.removed, ['/fake.mp3']);
+      },
+    );
+
+    testWidgets('a deliberate restart waits for the last pause to finish', (
+      tester,
+    ) async {
+      final preview = _Preview();
+      await preview.open(tester);
+      await preview.play(tester);
+      final player = preview.player..pausing = Completer<void>();
+      await preview.pump(tester, activeIndex: 1);
+      // The player can report the new pause state before its native call
+      // resolves. The user sees a Play button on return.
+      player.publish(false);
+      await preview.pump(tester);
+      expect(find.byIcon(Icons.play_circle).hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('audio_play_pause')));
+      await tester.pump();
+      expect(player.pauses, 1);
+      player.pausing!.complete();
+      await tester.pump();
+      expect(player.state.playing, isTrue);
+      expect(player.plays, 2);
+      await preview.close(tester);
+    });
+
+    testWidgets('a delayed pause failure cannot close a replacement player', (
+      tester,
+    ) async {
+      final preview = _Preview();
+      await preview.open(tester);
+      await preview.play(tester);
+      final old = preview.player..pausing = Completer<void>();
+      await preview.pump(tester, activeIndex: 1);
+      preview.bytes = Uint8List(2);
+      await preview.pump(tester);
+      preview.source.writes.last.complete('/next.mp3');
+      await tester.pump();
+      final current = preview.source.players.last;
+      current.opened.complete();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('audio_play_pause')));
+      await tester.pump();
+      old.pausing!.completeError(StateError('old pause'));
+      await tester.pump();
+      expect(old.disposals, 1);
+      old.stopped.complete();
+      await tester.pump();
+      expect(preview.source.removed, ['/fake.mp3']);
+      expect(current.disposals, 0);
+      expect(current.pauses, 0);
+      expect(current.state.playing, isTrue);
+      expect(find.byType(BinaryResponseView), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      current.stopped.complete();
+      await tester.pump();
+      expect(preview.source.removed, ['/fake.mp3', '/next.mp3']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a second visit cannot release an earlier queued Play', (
+      tester,
+    ) async {
+      final preview = _Preview();
+      await preview.open(tester);
+      await preview.play(tester);
+      final player = preview.player..pausing = Completer<void>();
+      await preview.pump(tester, activeIndex: 1);
+      player.publish(false);
+      for (var visit = 0; visit < 2; visit++) {
+        if (visit == 1) await preview.pump(tester, activeIndex: 1);
+        await preview.pump(tester);
+        expect(find.byIcon(Icons.play_circle).hitTestable(), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('audio_play_pause')));
+        await tester.pump();
+      }
+      expect(player.plays, 1);
+      player.pausing!.complete();
+      await tester.pump();
+      expect(player.plays, 2);
+      expect(player.pauses, 1);
+      expect(player.state.playing, isTrue);
+      await preview.close(tester);
+    });
+
+    for (final fails in [false, true]) {
+      testWidgets(
+        'RAW contains a late play before safe disposal (fails=$fails)',
+        (tester) async {
+          final preview = _Preview();
+          await preview.open(tester);
+          final player = preview.player..starting = Completer<void>();
+          await preview.play(tester);
+          await preview.pump(tester, raw: true);
+          expect(player.disposals, 0);
+          if (fails) {
+            player.starting!.completeError(StateError('abandoned play'));
+          } else {
+            player.starting!.complete();
+          }
+          await tester.pump();
+          expect(player.disposals, 1);
+          expect(player.pauses, fails ? 0 : 1);
+          expect(player.state.playing, isFalse);
+          await preview.close(tester);
+        },
+      );
+    }
+
+    for (final target in ['headers', 'console', 'scripts', 'params']) {
+      testWidgets(
+        'selecting $target pauses during the first transition frame',
+        (tester) async {
+          final outer = TabController(
+            length: 6,
+            initialIndex: 5,
+            vsync: tester,
+          );
+          final inner = TabController(length: 5, vsync: tester);
+          addTearDown(outer.dispose);
+          addTearDown(inner.dispose);
+          final preview = _Preview();
+          await preview.open(
+            tester,
+            wrap: (media) => TabBarView(
+              controller: outer,
+              children: [
+                for (var i = 0; i < 5; i++) Text('request $i'),
+                MediaPreviewTab(
+                  controller: outer,
+                  index: 5,
+                  child: TabBarView(
+                    controller: inner,
+                    children: [
+                      MediaPreviewTab(
+                        controller: inner,
+                        index: 0,
+                        child: media,
+                      ),
+                      for (var i = 1; i < 5; i++) Text('response $i'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+          await preview.play(tester);
+          outer.animateTo(5);
+          inner.animateTo(0);
+          await tester.pump();
+          expect(preview.player.pauses, 0);
+          switch (target) {
+            case 'headers':
+              inner.animateTo(1);
+            case 'console':
+              inner.animateTo(4);
+            case 'scripts':
+              outer.animateTo(4);
+            case 'params':
+              outer.animateTo(0);
+          }
+          await tester.pump();
+          expect(preview.player.pauses, 1);
+          expect(preview.player.state.playing, isFalse);
+          await tester.pumpAndSettle();
+          expect(preview.player.pauses, 1);
+          await preview.close(tester);
+        },
+      );
+    }
+
+    for (final video in [false, true]) {
+      testWidgets(
+        'hiding pauses but focusing either split does not (video=$video)',
+        (tester) async {
+          final preview = _Preview(video: video);
+          await preview.open(tester, split: true);
+          await preview.play(tester);
+          final player = preview.player;
+          await preview.pump(tester, activeIndex: 1, split: true);
+          expect(player.state.playing, isTrue);
+          expect(player.pauses, 0);
+          await preview.pump(tester, activeIndex: 1);
+          expect(player.pauses, 1);
+          expect(player.state.playing, isFalse);
+          expect(player.disposals, 0);
+          await preview.pump(tester, activeIndex: 1);
+          await preview.pump(tester);
+          expect(player.pauses, 1);
+          expect(player.plays, 1);
+          expect(player.state.playing, isFalse);
+          expect(player.state.position, const Duration(seconds: 3));
+          if (!video) {
+            expect(
+              find.byIcon(Icons.play_circle).hitTestable(),
+              findsOneWidget,
+            );
+            expect(tester.widget<Slider>(find.byType(Slider)).value, 3000);
+          }
+          await preview.play(tester);
+          expect(player.state.playing, isTrue);
+          expect(preview.source.writes, hasLength(1));
+          await preview.close(tester);
+        },
+      );
+
+      for (final returnEarly in [false, true]) {
+        testWidgets(
+          'late play stays paused (video=$video, back=$returnEarly)',
+          (tester) async {
+            final preview = _Preview(video: video);
+            await preview.open(tester);
+            final player = preview.player..starting = Completer<void>();
+            await preview.play(tester);
+            expect(player.state.playing, isFalse);
+            await preview.pump(tester, activeIndex: 1);
+            if (returnEarly) await preview.pump(tester);
+            player.starting!.complete();
+            await tester.pump();
+            expect(player.state.playing, isFalse);
+            expect(player.pauses, 1);
+            await preview.pump(tester);
+            expect(player.plays, 1);
+            expect(player.state.playing, isFalse);
+            await preview.play(tester);
+            expect(player.state.playing, isTrue);
+            await preview.close(tester);
+          },
+        );
+      }
+
+      testWidgets(
+        'losing focus is allowed, hiding the window pauses once (video=$video)',
+        (tester) async {
+          final preview = _Preview(video: video);
+          await preview.open(tester);
+          await preview.play(tester);
+          final player = preview.player;
+          final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+          addTearDown(() => lifecycle(AppLifecycleState.resumed));
+          lifecycle(AppLifecycleState.inactive);
+          await tester.pump();
+          expect(player.pauses, 0);
+          lifecycle(AppLifecycleState.hidden);
+          await tester.pump();
+          expect(player.pauses, 1);
+          lifecycle(AppLifecycleState.paused);
+          await tester.pump();
+          expect(player.pauses, 1);
+          expect(player.state.playing, isFalse);
+          lifecycle(AppLifecycleState.hidden);
+          lifecycle(AppLifecycleState.inactive);
+          lifecycle(AppLifecycleState.resumed);
+          await tester.pump();
+          expect(player.plays, 1);
+          expect(player.pauses, 1);
+          expect(player.state.playing, isFalse);
+          await preview.close(tester);
+        },
+      );
+
+      testWidgets(
+        'switching to RAW pauses before a slow disposal (video=$video)',
+        (tester) async {
+          final preview = _Preview(video: video);
+          await preview.open(tester);
+          await preview.play(tester);
+          await preview.pump(tester, raw: true);
+          expect(find.byType(BinaryResponseView), findsOneWidget);
+          expect(preview.player.pauses, 1);
+          expect(preview.player.state.playing, isFalse);
+          expect(preview.player.disposals, 1);
+          expect(preview.source.removed, isEmpty);
+          await preview.close(tester);
+          expect(preview.source.removed, hasLength(1));
+        },
+      );
+    }
+  });
+
   testWidgets('constructs and shows controls/fallback', (tester) async {
     await _pump(tester, bytes: Uint8List.fromList([0, 1, 2, 3]));
     await _letLoadFail(tester);

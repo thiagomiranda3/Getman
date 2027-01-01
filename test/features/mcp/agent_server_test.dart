@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/mcp_service.dart';
@@ -318,6 +319,28 @@ void main() {
       expect(invoked, isFalse);
     },
   );
+
+  test('local notices stay out of response pages and byte counts', () {
+    const response = HttpResponseEntity(
+      statusCode: 200,
+      body: kHistoryBodyNotKeptPlaceholder,
+      headers: {'content-type': 'text/plain'},
+      durationMs: 3,
+    );
+    final page = readResponse(response, {});
+    expect(page['bodyUnavailable'], 'historyLimit');
+    expect(page['bytes'], isNull);
+    expect(page['status'], 200);
+    expect(page['headers'], response.headers);
+    expect(page['body'], isEmpty);
+    expect(page['length'], 0);
+    expect(page, isNot(contains('nextOffset')));
+    expect(() => readResponse(response, {'offset': 1}), throwsFormatException);
+    final empty = readResponse(response.copyWithBody(''), {});
+    expect(empty, isNot(contains('bodyUnavailable')));
+    expect(empty['bytes'], 0);
+    expect(empty['body'], isEmpty);
+  });
 
   test('binary response pages reconstruct the complete base64 stream', () {
     final bytes = Uint8List.fromList(List.generate(257, (i) => i % 256));

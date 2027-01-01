@@ -14,6 +14,8 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/core/utils/large_response_text.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/large_response_web_menu_stub.dart'
+    if (dart.library.js_interop) 'package:getman/features/tabs/presentation/widgets/response/large_response_web_menu.dart';
 
 class LargeResponseTextView extends StatefulWidget {
   const new({required this.text, super.key});
@@ -29,6 +31,14 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
   int _generation = 0;
   String _selection = '';
   bool _allSelected = false;
+  VoidCallback? _detachMenu;
+
+  void _endSelection() {
+    _allSelected = false;
+    _detachMenu?.call();
+    _detachMenu = null;
+  }
+
   late final FocusNode _selectionFocus = FocusNode(
     onKeyEvent: (node, event) {
       if (const [
@@ -40,7 +50,7 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
         LogicalKeyboardKey.home,
         LogicalKeyboardKey.end,
       ].contains(event.logicalKey)) {
-        _allSelected = false;
+        _endSelection();
       }
       return KeyEventResult.ignored;
     },
@@ -59,24 +69,46 @@ class _LargeResponseTextViewState extends State<LargeResponseTextView> {
     if (oldWidget.text != widget.text) {
       _ends = null;
       _selection = '';
-      _allSelected = false;
+      _endSelection();
       unawaited(_index());
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (kIsWeb && !TickerMode.valuesOf(context).enabled) {
+      _detachMenu?.call();
+      _detachMenu = null;
+    }
+  }
+
   void _onFocusChanged() {
-    if (!_selectionFocus.hasFocus) _allSelected = false;
+    if (!_selectionFocus.hasFocus) _endSelection();
   }
 
   @override
   void dispose() {
+    _endSelection();
     _selectionFocus.dispose();
     super.dispose();
   }
 
   void _onTextPointerDown(PointerDownEvent event) {
     if (event.buttons == kPrimaryMouseButton) {
-      _allSelected = false;
+      _endSelection();
+    } else if (kIsWeb &&
+        event.buttons == kSecondaryMouseButton &&
+        _allSelected) {
+      // Flutter's native browser menu selects the mounted chunks in a
+      // temporary HTML node. Only this secondary press can authorize it.
+      _detachMenu?.call();
+      _detachMenu = watchLargeResponseMenu(
+        viewId: View.of(context).viewId,
+        selectedText: () => mounted && _allSelected && _selectionFocus.hasFocus
+            ? widget.text
+            : null,
+      );
     }
   }
 

@@ -136,6 +136,36 @@ A new edit can interrupt a pending scan. These are development timings for
 the reader only. They exclude dictionary learning, layout and user input
 latency. The 3 ms target is checked between blocks and can be exceeded.
 
+## Reusing the current response
+
+In the response widget tests, temporary counters recorded each request
+to prepare a document. Each run used the same synthetic text, with the
+file picker and clipboard intercepted in memory. These counts measure
+work requested by the viewer. They do not measure latency, CPU or native
+memory. No counter or document cache is shared between users or tabs.
+
+| Exercise | Previous count | With the current document cached |
+|---|---:|---:|
+| Pretty formatting | 4 | 1 |
+| Text line indexes | 5 | 2 |
+| Tree decodes | 2 | 1 |
+| Chunk indexes for preview, expanded body and two queries | 5 | 2 |
+| Large format starts after three replies and one preference change in a frame | 4 | 1 |
+
+The first three rows follow one 126,018-code-unit JSON object with 14,000
+short strings through Pretty, Tree, Pretty, Raw, Pretty, Tree, Pretty.
+Each mode finished before the next. The indexes belong to the original
+and formatted text. A different response gets a fresh cache. The large
+body case used 1,200,010 code units. After expanding and scrolling 3,200
+logical pixels, opening Find, editing two one-match queries and pressing
+Escape, the scroll position returned to 3,200 (previously 0). The final
+case used three distinct 524,309-unit bodies. The last response won.
+
+The permanent tests in [response_body_view_modes_test.dart](../test/features/tabs/presentation/widgets/response/response_body_view_modes_test.dart)
+check document identity, reading position, Undo isolation and which body
+is copied or saved across view changes and repeated sends. The editor
+can retain its immediately preceding value until the next notification.
+
 ## Large request editing and local restoration — 2026-12-19
 
 [Raw samples](../tool/performance/typing-macos.json) compare `279ef0ac` with

@@ -29,7 +29,7 @@ import 'package:re_highlight/styles/atom-one-light.dart';
 final _javascript = Highlight()..registerLanguage('javascript', langJavascript);
 
 CodeLineEditingController createScriptCodeController() =>
-    CodeLineEditingController(
+    createBoundedCodeController(
       spanBuilder:
           ({
             required context,
@@ -38,6 +38,7 @@ CodeLineEditingController createScriptCodeController() =>
             required textSpan,
             required style,
           }) {
+            final base = codeLinePaintSpan(codeLine, textSpan);
             final renderer = TextSpanRenderer(
               style,
               Theme.of(context).brightness == Brightness.dark
@@ -45,9 +46,12 @@ CodeLineEditingController createScriptCodeController() =>
                   : atomOneLightTheme,
             );
             _javascript
-                .highlight(code: codeLine.text, language: 'javascript')
+                .highlight(
+                  code: base.text ?? codeLine.text,
+                  language: 'javascript',
+                )
                 .render(renderer);
-            return renderer.span ?? textSpan;
+            return renderer.span ?? base;
           },
     );
 

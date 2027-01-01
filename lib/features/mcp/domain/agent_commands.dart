@@ -41,7 +41,8 @@ enum AgentCommand {
   response(
     'get_response',
     'Read displayed response in chunks. Poll sending '
-        'before using it. Binary bodies are base64.',
+        'before using it. Binary bodies are base64. If bodyUnavailable is '
+        'present, only response metadata was available.',
     fields: ['tab', 'offset', 'limit'],
     requiredKeys: ['tab'],
     read: true,

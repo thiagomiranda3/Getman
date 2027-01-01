@@ -7,7 +7,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/content_encoding.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_service.dart';
+import 'package:getman/core/utils/byte_format.dart';
 
 class _FakeAdapter implements HttpClientAdapter {
   new({required this.bytes, required this.headers, this.status = 200});
@@ -112,6 +114,9 @@ void main() {
     final r = await svc.request(url: 'https://x/big.mp4', method: 'GET');
     expect(r.bodyBytes, isNull);
     expect(r.body.toLowerCase(), contains('too large'));
+    expect(r.bodyIssue, ResponseBodyIssue.bufferLimit);
+    expect(r.bufferLimitSize, formatBytes(999999999));
+    expect(knownResponseSizeBytes(r), 999999999);
   });
 
   test(
@@ -123,6 +128,9 @@ void main() {
       final r = await svc.request(url: 'https://x/big.mp4', method: 'GET');
       expect(r.bodyBytes, isNull);
       expect(r.body.toLowerCase(), contains('too large'));
+      expect(r.bodyIssue, ResponseBodyIssue.bufferLimit);
+      expect(r.bufferLimitSize, '>100 B');
+      expect(knownResponseSizeBytes(r), isNull);
     },
   );
 
@@ -300,6 +308,8 @@ void main() {
           }, maxResponseBytes: 8192);
           final r = await svc.request(url: 'https://x/y', method: 'GET');
           expect(r.body, contains('too large'));
+          expect(r.bodyIssue, ResponseBodyIssue.bufferLimit);
+          expect(r.bufferLimitSize, '>8.0 KB');
           expect(r.bodyBytes, isNull);
         },
       );
@@ -349,6 +359,8 @@ void main() {
       );
       final r = await svc.request(url: 'https://x/y', method: 'GET');
       expect(r.body, contains('content-encoding: br'));
+      expect(r.bodyIssue, ResponseBodyIssue.unsupportedEncoding);
+      expect(knownResponseSizeBytes(r), isNull);
       expect(r.body, contains('unsupported'));
       expect(r.body, contains('Accept-Encoding'));
       expect(r.bodyBytes, isNull);

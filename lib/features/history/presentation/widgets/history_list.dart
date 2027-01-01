@@ -4,7 +4,7 @@
 // groupHistoryByDay), immediate row deletion and confirmed bulk clear.
 // Undo is offered after storage acknowledges a change. Interrupted reads
 // retain the search and last usable snapshot with a Retry action. Tapping an
-// entry opens it as a new (unlinked) tab via AddTab with the stored,
+// entry opens its saved response via AddTab.fromHistory with the stored,
 // templated config under a FRESH config id (withId — local script approvals are
 // keyed by config id, so two opens of the same entry must never alias each
 // other's rules) — re-sending stays free to pick up whatever environment
@@ -29,13 +29,10 @@ import 'package:getman/features/history/domain/logic/history_search.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
-import 'package:getman/features/tabs/domain/repositories/request_journal.dart'
-    show requestOnly;
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:getman/l10n/network_failure_copy.dart';
-import 'package:uuid/uuid.dart';
 
 class HistoryList extends StatefulWidget {
   const new({super.key});
@@ -87,7 +84,8 @@ class _HistoryListState extends State<HistoryList> {
       buildWhen: (before, after) =>
           before.history != after.history ||
           before.isLoading != after.isLoading ||
-          before.watchFailed != after.watchFailed,
+          before.watchFailed != after.watchFailed ||
+          before.writeUnconfirmed != after.writeUnconfirmed,
       builder: (context, state) {
         return Column(
           children: [
@@ -139,16 +137,23 @@ class _HistoryListState extends State<HistoryList> {
     if (state.history.isEmpty && state.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (state.history.isEmpty && state.watchFailed) {
-      return const Center(child: _HistoryRetry());
+    // Keep one quiet message in the sidebar. A read can be retried.
+    // An unconfirmed recording can only be acknowledged, never replayed.
+    final notice = state.watchFailed
+        ? _HistoryRetry(busy: state.isLoading)
+        : state.writeUnconfirmed
+        ? const _HistoryUnconfirmed()
+        : null;
+    if (state.history.isEmpty && notice != null) {
+      return Center(child: notice);
     }
     return LayoutBuilder(
       builder: (context, bounds) => Column(
         children: [
-          if (state.watchFailed)
+          if (notice != null)
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: bounds.maxHeight / 2),
-              child: _HistoryRetry(busy: state.isLoading),
+              child: notice,
             ),
           Expanded(
             child: ValueListenableBuilder<String>(
@@ -206,14 +211,11 @@ class _HistoryListState extends State<HistoryList> {
           key: ValueKey(config.id),
           config: config,
           onTap: () {
-            // Fresh config id per open (copyWith would PIN the stored id):
-            // local script approvals are keyed by config id, so two tabs
-            // opened from
-            // the same history row must not alias each other's rules — same
-            // reason TabsBloc._onDuplicateTab mints withId(uuid).
-            context.read<TabsBloc>().add(
-              AddTab(config: requestOnly(config).withId(const Uuid().v4())),
+            final entry = context.read<HistoryBloc>().state.entryById(
+              config.id,
             );
+            if (entry == null) return;
+            context.read<TabsBloc>().add(AddTab.fromHistory(entry));
             Scaffold.maybeOf(context)?.closeDrawer();
           },
           onDelete: state.watchFailed
@@ -233,6 +235,38 @@ class _HistoryListState extends State<HistoryList> {
     title: context.l10n.noRequests,
     hint: context.l10n.historyHint,
   );
+}
+
+class _HistoryUnconfirmed extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    return SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                context.l10n.historyWriteUnconfirmed,
+                style: TextStyle(fontSize: layout.fontSizeSmall),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('history_dismiss_notice'),
+            tooltip: context.l10n.historyDismissNotice,
+            onPressed: () =>
+                context.read<HistoryBloc>().add(const DismissHistoryNotice()),
+            icon: Icon(Icons.close, size: layout.iconSize),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _HistoryRetry extends StatelessWidget {

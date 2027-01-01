@@ -459,6 +459,43 @@ void main() {
     },
   );
 
+  for (final removed in [false, true]) {
+    testWidgets('Enter rechecks the saved history result (removed: $removed)', (
+      tester,
+    ) async {
+      const stored = HttpRequestConfigEntity(
+        id: 'row',
+        url: 'https://example.com/uniqueorder',
+        method: 'POST',
+        statusCode: 201,
+        responseBody: 'created',
+      );
+      when(() => history.state)
+          .thenReturn(const HistoryState(history: [stored]));
+      await pump(tester);
+      await tester.enterText(find.byType(TextField), 'uniqueorder');
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.text(stored.url), findsOneWidget);
+      if (removed) {
+        when(() => history.state).thenReturn(const HistoryState());
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      if (removed) {
+        verifyNever(() => tabs.add(any()));
+      } else {
+        final open =
+            verify(() => tabs.add(captureAny())).captured.single as AddTab;
+        expect(open.response?.body, 'created');
+        expect(open.response?.statusCode, 201);
+        expect(open.config?.id, isNot(stored.id));
+        expect(open.config?.responseBody, isNull);
+        expect(open.collectionNodeId, isNull);
+      }
+    });
+  }
+
   testWidgets('history entry matches by status code', (tester) async {
     // The HISTORY tab's own search filters by status code; the palette must
     // too (matchExtra folds in config.statusCode). Neither row's URL/method

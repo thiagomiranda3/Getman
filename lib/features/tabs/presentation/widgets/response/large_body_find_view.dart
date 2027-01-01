@@ -140,7 +140,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   Future<void> _scan() async {
     final gen = ++_scanGen;
     final q = _query.text;
-    if (q.isEmpty) {
+    if (q.isEmpty || widget.body.isEmpty) {
       setState(() {
         _offsets = const [];
         _current = 0;
@@ -213,7 +213,19 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
           close: widget.onClose,
         ),
         Expanded(
-          child: _offsets.isEmpty ? widget.fallback : _buildWindow(context),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Keep the virtual list and its reading position between
+              // queries. Hidden text cannot receive focus or selections.
+              Visibility(
+                visible: _offsets.isEmpty,
+                maintainState: true,
+                child: widget.fallback,
+              ),
+              if (_offsets.isNotEmpty) _buildWindow(context),
+            ],
+          ),
         ),
       ],
     ),

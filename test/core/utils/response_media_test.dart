@@ -141,4 +141,26 @@ void main() {
       expect(mediaExtension(contentType: 'application/xhtml+xml'), 'html');
     });
   });
+
+  test('captured format uses only known extensions from the final hop', () {
+    expect(
+      responseMedia(
+        url: 'https://example.test/file.private-value?target=secret.mp4',
+        contentType: 'application/octet-stream',
+        sniffBytes: Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]),
+      ),
+      (kind: ResponseMediaKind.binary, extension: 'bin'),
+    );
+    expect(
+      responseMedia(
+        url: 'https://example.test/item.csv',
+        contentType: 'image/jpeg',
+      ),
+      (kind: ResponseMediaKind.image, extension: 'jpg'),
+    );
+    expect(responseMedia(url: 'https://example.test/item.JPEG?display=.csv'), (
+      kind: ResponseMediaKind.image,
+      extension: 'jpeg',
+    ));
+  });
 }

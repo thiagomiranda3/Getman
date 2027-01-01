@@ -53,6 +53,31 @@ void main() {
       throwsFormatException,
     );
   });
+  test('both JSON operations still accept large ordinary inputs', () async {
+    const compact = r'{"x":"🍐","x":1e999,"y":"\u0020"}';
+    final padded = '${' ' * 65536}$compact';
+    final formatted = await run(DeveloperTool.json, text: padded);
+    expect(formatted[ToolOutput.result], contains('\n'));
+    final minified = await run(
+      DeveloperTool.json,
+      text: padded,
+      operation: ToolOperation.minify,
+    );
+    expect(minified[ToolOutput.result], compact);
+  });
+  test('JSON conversion declines deep values after worker fallback', () async {
+    final raw = '${' ' * 65536}${'[' * 257}0${']' * 257}';
+    for (final operation in DeveloperTool.json.operations) {
+      await expectLater(
+        run(
+          DeveloperTool.json,
+          text: raw,
+          operation: operation,
+        ).then((values) => values[ToolOutput.result]?.length),
+        throwsFormatException,
+      );
+    }
+  });
   test('JWT reports separate header, payload and expired timestamp', () async {
     String part(String raw) =>
         base64Url.encode(utf8.encode(raw)).replaceAll('=', '');

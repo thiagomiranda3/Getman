@@ -5,6 +5,47 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.24.0] - 2027-01-01
+
+### Changed
+
+- Open an entry in History or the command palette to read its saved
+  response without sending the request again. An unlinked tab marks the
+  preview and tells you when response capture was off.
+- See an HTTP result while Getman finishes recording it. If the local
+  write cannot be confirmed, History shows a dismissible notice.
+- Switching between Pretty, Tree and Raw reuses the work for the current
+  response. Closing Find in a large expanded body keeps your reading position.
+
+### Fixed
+
+- If only response metadata was saved, the viewer explains why the body
+  is unavailable and disables actions that need it. The summary, timeline
+  and Insights show a dash if the size is unknown. Status, headers and
+  timings remain available.
+- A late formatting result or selection from an old preview can no longer
+  replace the current response. Read-only loads clear the editor's Undo
+  history. Request editing still supports Undo and Redo.
+- Copy and Save in Raw preserve original line endings. A preview stops
+  before a split character or CRLF.
+- Empty responses show zero bytes even if a HEAD or 304 header describes
+  a larger file. Unavailable bodies explain the cause. The MCP server
+  also distinguishes missing data from a genuinely empty response.
+- Editing a URL after a send no longer changes the response preview
+  or file extension. Hiding an audio or video preview pauses playback.
+- Closing a PDF or switching to Raw releases its native document. When
+  inline rendering is unavailable, including on Windows, use Save to file.
+- The large response banner keeps the same byte count as the summary.
+  It says ORIGINAL TEXT when formatting leaves the virtualized text
+  unchanged. Select All followed by Copy in Chrome's context menu covers
+  the whole preview, including lines outside the viewport.
+- JSON formatting preserves number spelling, escapes and repeated keys.
+  Deep or excessively large output leaves the original text available.
+- Long lines in body, response and script editors keep emoji intact at
+  the display limit. Typing next to the ellipsis leaves hidden text intact.
+- Switching to another window while typing a history limit keeps the draft.
+  An incoming result uses the confirmed limit.
+
 ## [1.23.0] - 2027-01-01
 
 ### Changed

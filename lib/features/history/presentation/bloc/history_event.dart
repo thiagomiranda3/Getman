@@ -19,6 +19,16 @@ class HistoryUpdated extends HistoryEvent {
   List<Object?> get props => [history];
 }
 
+/// Covers both a failed append and an unconfirmed trim. No request data
+/// crosses the boundary. Acknowledging a notice never submits another send.
+class HistoryWriteFailed extends HistoryEvent {
+  const new();
+}
+
+class DismissHistoryNotice extends HistoryEvent {
+  const new();
+}
+
 class RetryHistory extends HistoryEvent {
   const new();
 }

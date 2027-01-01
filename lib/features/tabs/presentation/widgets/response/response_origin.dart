@@ -29,13 +29,14 @@ ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
   final cancelled = execution?.cancelled ?? false;
   final blocked = execution?.error != null && execution?.response == null;
   final edited = tab.editedSinceResponse;
+  final snapshot = tab.viewingHistorySnapshot;
   final changed =
       origin != null &&
       origin.environmentId !=
           context.select<SettingsBloc?, String?>(
             (bloc) => bloc?.state.settings.activeEnvironmentId,
           );
-  if (!cancelled && !blocked && !edited && !changed) return null;
+  if (!cancelled && !blocked && !edited && !changed && !snapshot) return null;
   final (icon, label) = switch (true) {
     _ when cancelled => (Icons.cancel_outlined, text.cancelled),
     _ when blocked => (Icons.history, text.previousResponse),
@@ -43,7 +44,8 @@ ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
       Icons.swap_horiz,
       origin.environmentName ?? text.environmentLabel,
     ),
-    _ => (Icons.edit_outlined, text.responseEdited),
+    _ when edited => (Icons.edit_outlined, text.responseEdited),
+    _ => (Icons.history, text.historyLabel),
   };
   return (
     icon: icon,
@@ -51,6 +53,7 @@ ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
     detail: [
       if (cancelled) text.previousAfterCancel,
       if (blocked) text.previousAfterScriptError,
+      if (snapshot) text.historyResponsePreview,
       if (edited) text.editedAfterSend,
       if (changed) text.differentEnvironment,
       ?sentEnvironmentLabel(text, origin),

@@ -27,21 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M8 — Receiving and revisiting a response
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q34 | A slow or failed local history write should not hide a response already received, invite a duplicate POST or block the editor. Signal an unconfirmed local save quietly, keep error details private and preserve pending writes through normal exit. | SendRequestUseCase, TabRequestRun, HistoryBloc, ExitFlushGuard | L |
-| Q35 | Open a saved response from history or the command palette without another send. Make its origin clear and honor capture settings, including when no response was stored. Cover keyboard, pointer and previous matches in another tab. | HistoryList, CommandCatalog, TabLifecycle, ResponseSection | M |
-| Q36 | Check whether the read-only viewer retains previous large documents through editor Undo. Release unneeded revisions without disturbing deliberate history, request Undo, current selection, copy or find. Verify repeated large sends. | ResponseBodyView, CodeTextLoader, memory harness | M |
-| Q37 | Preserve the latest response during repeated sends. An action or selection in an older preview must never replace the active document, hide a new result or make Copy and Save target different revisions. | ResponseBodyView, ResponseLargeBodyView | M |
-| Q38 | Measure unnecessary formatting, indexing and chunk generation while switching Tree, Pretty and Show full or editing a search. Preserve viewport and intentional Copy and Save semantics, avoid a shared cache of private bodies and retain split-view behavior. | ResponseBodyView, LargeResponseTextView, worker | L |
-| Q40 | Keep verbatim text in RAW copy and save, including CRLF and mixed endings. Do not split UTF-16 pairs or a CRLF at the preview limit. A preference limited to large bodies must leave a small-response selection intact. | ResponseBodyView and large response text | M |
-| Q108 | A history entry may retain only a size notice. Do not offer to copy, save or compare this label as a received body. Keep status and headers usable and avoid inviting another POST. | ResponseBodyView, ResponseBodyControls, history | M |
-| Q143 | A PDF preview must release its native document on replacement, failure or dismissal, including while the first page loads. Do not show errors or an obsolete page from a previous visit to the same bytes. Exercise RAW, repeat sends, and native teardown. | PdfResponseView and response media integration | M |
-| Q144 | A playing preview should pause when its tab or response pane is hidden and stay paused on return. Keep playback available while visible in a split, and preserve position where the player stays mounted. Cover delayed play, repeated hides and focus changes outside Getman. | MediaResponseView, TabContentStack and response media integration | M |
-| Q146 | A URL edit after Send must not reinterpret the previous response, change its suggested file type or hide the right Copy action. Retain the original classification and extension for preview, history and saving with no extra stored or resolved URL. | ResponseReader, response body, ResponseMediaPanel | M |
-
 ### M9 — Act only on the request the user chose
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -163,6 +148,35 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q150 | Verify the first launch, empty workspace, command hints, empty result and recovery text on small and wide screens. Test keyboard and pointer paths, translated copy, text scaling and system motion. Remove dead ends and visual noise without adding a walkthrough. | Empty state widgets and workspace chrome | M |
 | Q152 | A fresh session marks the built-in HTTP sample as an unsaved change. Let the untouched example close without a warning, while making edits, explicit saves and restored real drafts behave as expected. Verify that launch and closing an untouched example send no traffic. | TabsBloc, tab dirty state and close prompts | M |
+
+### M21 — Background activity and interruptions
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q155 | A delayed manual check for updates must not open a dialog over the next task after Settings is closed, covered or left. Preserve status, explicit retry, required updates and the existing update policy on every platform. | UpdateSettingsSection, UpdateController, desktop update gates | M |
+| Q156 | A new tab switch must cancel an earlier automatic reveal even if the new chip is still visible. Keep a manual scroll or drag in control. Exercise the real strip, rapid reverse navigation, wrap, reduced motion and resize. | TabStrip, selection and visibility | S |
+| Q158 | A closing tab must not pull focus back to a replacement editor if the user already started searching or editing elsewhere. Cover a real chip animation, external focus, a modal, manual activation, shortcut switching and reduced motion. | RequestTabChip, TabContentStack and the side menu | M |
+
+### M22 — Read a response without repeated announcements
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
+| Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
+| Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
+
+### M23 — Preserve Undo and Redo across navigation
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
+
+### M24 — Protect unsaved dialog edits
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
+| Q169 | If a folder or its defaults, variables or notes changed while its editor was open, verify Save cannot silently replace the newer copy, recreate a deleted folder or dismiss a draft as saved. Preserve unrelated edits and treat explicit Cancel as a discard. | Collection editors, stable node identity, CollectionsBloc | M |
 
 ## ✨ Delight & Differentiation
 

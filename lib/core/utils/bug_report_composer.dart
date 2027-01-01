@@ -45,7 +45,7 @@ class BugReportComposer {
       CodeGenTarget.curl,
       resolve: resolve,
     );
-    final size = formatBytes(responseSizeBytes(response));
+    final size = formatResponseSize(response);
     final headerLines = [
       for (final e in response.headers.entries) '${e.key}: ${e.value}',
     ].join('\n');

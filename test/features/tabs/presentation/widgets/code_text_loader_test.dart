@@ -59,6 +59,27 @@ void main() {
     },
   );
 
+  test('a declined beautify preserves selection, undo and redo', () async {
+    final raw = '${'[' * 257}0${']' * 257}';
+    final editor = CodeLineEditingController.fromText(raw);
+    addTearDown(editor.dispose);
+    editor
+      ..selection = const CodeLineSelection.collapsed(index: 0, offset: 3)
+      ..replaceSelection(' ')
+      ..undo();
+    expect(editor.selection.extentOffset, 3);
+    final before = editor.value;
+    expect(
+      await beautifyCodeText(editor, isCurrent: () => true),
+      BeautifyResult.unchanged,
+    );
+    expect(editor.value, same(before));
+    editor.redo();
+    expect(editor.text, raw.replaceRange(3, 3, ' '));
+    editor.undo();
+    expect(editor.text, raw);
+  });
+
   test('cursor changes alone keep pending formatting valid', () async {
     final editor = CodeLineEditingController.fromText('{"id":1}');
     addTearDown(editor.dispose);

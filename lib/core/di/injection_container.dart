@@ -55,6 +55,7 @@ import 'package:getman/features/environments/presentation/bloc/environments_bloc
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
+import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/mcp/data/agent_server_stub.dart'
     if (dart.library.io) 'package:getman/features/mcp/data/agent_server_io.dart';
@@ -373,6 +374,10 @@ Future<void> _registerTabs(StorageConnection storage) async {
         },
         tabsRepository: sl(),
         addToHistoryUseCase: sl(),
+        onHistoryFailure: () {
+          final history = sl<HistoryBloc>();
+          if (!history.isClosed) history.add(const HistoryWriteFailed());
+        },
         getSettingsUseCase: () async => currentSettings(),
       ),
     )

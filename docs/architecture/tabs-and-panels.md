@@ -158,6 +158,27 @@ environment is active. History entries retain their own origin in memory.
 The script and inspection results from the latest execution are hidden during
 time travel. Returning to Latest restores them.
 
+Opening a history entry creates a separate unlinked tab. The source
+entry ID in `viewedHistoryEntryId` with an empty timeline identifies
+`viewingHistorySnapshot`, even when capture was disabled. Its saved response
+is visible without executing anything. Exclude this source from the compare
+picker. The first result recorded from this tab replaces the preview.
+Cancelling before a response leaves it readable.
+
+`HttpResponseEntity.bodyIssue` distinguishes an empty result from a missing
+preview, a storage or history cap, a transfer limit and an unsupported
+encoding. The reader carries explicit causes for aborted transfers. A live
+text response wins over marker-shaped text. Legacy snapshots have only the
+body and headers to identify a marker. Preserve the status, headers and
+timing. A complete empty result is still comparable. Disable body actions
+using the same localized reason in the viewer, RAW and tooltips. A menu
+opened on an old result cannot act on its replacement.
+
+The summary, timeline and Insights graph show unknown size when an omitted
+body has no measured bytes or usable Content-Length. Never count the label.
+An empty result has zero bytes even when HEAD or a 304 echoes a resource
+length.
+
 History selection and origin last for the session. `responseForStorage` chooses
 the newest result on writes. The storage proxy strips the origin before
 dispatch and `HttpRequestTabModel.toEntity` prefers the timeline head over a
@@ -355,7 +376,12 @@ search delay. Only an explicit open requests focus. Closing
 either bar ends the search for both layouts.
 
 `JsonCodeEditor` skips syntax and variable decoration on lines longer than
-8,192 characters, and sets re_editor's single-line rendering budget to 16,384.
+8,192 UTF-16 units, and sets re_editor's single-line rendering budget to 16,384.
+If that boundary splits a surrogate pair, `codeLinePaintSpan` substitutes
+two invisible word joiners at the end of the display span, preserving the
+ellipsis. The shared JSON and script controller corrects a caret that lands
+between the halves at the cut, including after a vertical move. It skips
+active IME composition and leaves the underlying lines unchanged.
 The editor displays an ellipsis beyond that budget; the complete controller
 text remains available to copy/save/send. These are rendering limits, not
 request payload limits. **re_editor 0.10.0 disables its layout limit while find
@@ -462,6 +488,14 @@ The response pane is a shell (`response_section.dart` → `ResponseSection`) ove
 
 `_BodyModeToggle` is a 3-segment PRETTY/RAW/TREE switch (keys `body_toggle_*`). TREE renders `JsonTreeView` (collapsible, virtualized) and is only enabled when the body decodes to a JSON object/array under `kLargeResponseViewerChars` (the decode is cached in `_decoded` so the tree keeps its expansion state across rebuilds). Each tree node offers Copy value and Copy path (a JSONPath built by `core/utils/json_path_builder.dart`). Response captures are JavaScript in SCRIPTS using `gm.response.lookup/header/text`; there is no Rules extraction action.
 
+`_ResponseDocument` memoizes work for one mounted sub-threshold response.
+It shares the decoded tree, formatting and the distinct original/formatted
+line indexes across mode changes. Superseding the document drops that cache.
+The viewer calls `replaceCodeText(recordUndo: false)` to clear the read-only
+editor's Undo stack. Request editors retain their normal Undo behavior.
+RAW toolbar actions use the source string to preserve line endings. Copying
+an editor selection still follows the editor's native convention.
+
 ### Large response rendering
 
 Bodies over `kLargeResponseViewerChars` start in a virtualized plain-text preview
@@ -471,19 +505,42 @@ with at most 4096 UTF-16 units per text layout, including unbroken JSON strings.
 newlines, CRLF and surrogate pairs. Selection copies preserve chunk boundaries;
 select-all copies the entire displayed document, including unmounted chunks.
 Toolbar Copy/Save always uses the full body, even during the shortened preview.
+On the web, Flutter's native context menu mirrors only mounted chunks.
+After Select All, a right-click on response text installs a single-use Copy
+handler in that Flutter view. It checks that the range still selects the
+same Flutter mirror and the viewer still has focus. Other selections,
+editors and unrecognized DOM layouts retain browser behavior. Dismiss
+the handler on further input, focus loss, hide, disposal or a new body.
 Both regular and opt-in formatted responses prepare editor lines at 64 Ki
 characters in a worker. A newer response invalidates pending work before
 it can replace controller text or change the selected mode.
 
-PRETTIFY ANYWAY and `alwaysPrettifyLargeResponses` format through
-`JsonUtils.prettify` off-isolate. FORMATTING… disables duplicate requests; async
-results are guarded against response replacement/disposal. `kMaxHighlightChars`
-limits **editor input**, including expansion after formatting, not formatting
-itself: larger output stays in the virtualized viewer with a FORMATTED banner.
-Do not clear the outgoing re_editor controller during teardown: its listener can
+PRETTIFY ANYWAY and `alwaysPrettifyLargeResponses` use
+`JsonUtils.prettify`. FORMATTING… disables duplicate requests. Results
+are checked against response replacement and disposal. `kMaxHighlightChars`
+limits editor input, including expansion after formatting. Above that
+limit the virtualized viewer shows FORMATTED if the text changed and
+ORIGINAL TEXT otherwise. Keep the unmodified source for Copy/Save when
+an editor normalizes its newlines. Size always uses the original response
+and `formatResponseSize`, the same cached computation as the summary.
+
+The Dart fallback counts and validates the JSON before allocating output.
+Both input and output have a limit of 64 × 1024 × 1024 UTF-16 code units.
+Values at depth 256 can be leaves. Deeper values, invalid input or excessive
+expansion return the exact original for the viewer and Beautify. The
+Developer Toolbox uses the throwing version for Format and Minify. Each
+path copies number and string tokens verbatim and retains repeated keys.
+
+Do not clear the outgoing re_editor controller during teardown. Its listener can
 schedule a cursor-blink callback after disposal. Find searches the full raw or
 formatted body; its window builder binary-searches sorted match offsets and
 visits only matches intersecting the bounded window.
+
+Cut preview text before a split CRLF or UTF-16 pair. Reuse the chunk index
+for the same full text across Find queries and preserve the reading position
+when closing Find. Applying a formatting preference to a small response
+must leave the current selection alone. Check the current document identity
+before accepting a manual format or a selection from a previous preview.
 
 ### Bounded response comparison and CSV previews
 
@@ -525,12 +582,33 @@ rescans an active query against the replacement body, keeping the match
 ordinal where possible. Both text finders leave the send shortcut to the
 parent and use Enter or Shift+Enter for navigation.
 
+### Response media and PDF ownership
+
+The network reader captures the final format and an allowlisted filename
+extension in `HttpResponseEntity.media`. Use `mediaForDisplay` for both
+PREVIEW and file names. It never stores a resolved URL. A stored marker
+can identify a missing preview when Content-Type is generic. The text of
+a stored response takes precedence over a later change to the request URL.
+
+Each `PdfPreviewController` leases one document. Drop late view callbacks
+after disposal and wait for in-flight operations before releasing textures,
+pages and the document in order. Returning from RAW gets a new controller
+even for the same bytes. Use the save fallback on Windows where pdfx 2.11.1
+cannot safely render PdfViewPinch.
+
 ### Temporary audio and video previews
 
 Hive omits media bytes. Native playback needs a file. `MediaResponseView`
 owns a load number, checks it after the write and again after opening,
 and waits for player disposal before deleting a preview. A stale failure
 does not cover a newer player, even after a return to the same byte buffer.
+
+`MediaPreviewTab` combines BODY selection and the unified RESPONSE selection.
+`TickerMode` accounts for hidden workspaces. A visible split stays active.
+An operating system hide suspends playback even in fullscreen. Losing focus
+while still visible leaves it alone. `MediaPreviewPlayer` invalidates pending
+play commands on hide and retires the preview on a rejected pause. Returning
+does not authorize playback without a fresh press.
 
 `media_temp_file_io.dart` reserves a unique name with exclusive creation.
 The player holds a lock on a separate marker until disposal, so another

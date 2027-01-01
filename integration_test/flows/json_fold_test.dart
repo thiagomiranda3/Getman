@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 import 'package:re_editor/re_editor.dart';
@@ -27,8 +28,20 @@ void main() {
     await sendTo($, server.url('/profile'));
     await waitForStatus($, 200);
 
-    // The pretty viewer's gutter carries re_editor's fold indicator, so the
-    // chevrons are available to collapse the nested object/array.
-    expect($(DefaultCodeChunkIndicator), findsAtLeastNWidgets(1));
+    // The status can paint while PRETTY is still preparing. Require the
+    // visible response editor's own gutter and the formatted nested body.
+    final viewer = find.byType(ResponseBodyView);
+    final gutter = find.descendant(
+      of: viewer,
+      matching: find.byType(DefaultCodeChunkIndicator),
+    );
+    await $(gutter).waitUntilVisible();
+    final text = $.tester
+        .widget<ResponseBodyView>(viewer)
+        .responseController
+        .text;
+    expect(text, contains('\n        "name": "ada"'));
+    expect(text, contains('\n    "roles": ['));
+    expect(server.received, hasLength(1));
   });
 }

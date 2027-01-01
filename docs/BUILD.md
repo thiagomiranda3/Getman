@@ -226,6 +226,9 @@ The optional `node --test test/web/launch_test.cjs` checks the compiled
 app with Node 22+, `playwright-core` and Chrome installed locally. It reads
 the base path from the generated page. Run it after both root and subpath
 builds. It intercepts HTTP locally, including simulated download failures.
+The large-selection case uses a synthetic Copy event against a real Chrome
+selection. It checks preview and expanded content, a word and switching
+tabs without touching the host clipboard.
 The required bundle check above needs only Node and the compiled assets.
 
 ---

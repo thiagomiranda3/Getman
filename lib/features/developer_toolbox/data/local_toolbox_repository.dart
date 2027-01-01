@@ -15,13 +15,21 @@ class LocalToolboxRepository implements ToolboxRepository {
   Future<ToolResults> convert(ToolInput input) async {
     if (input.text.length + input.key.length > 64 * 1024) {
       if (input.tool == DeveloperTool.json) {
+        if (input.text.length > kJsonFormatMaxUnits) {
+          throw const FormatException('JSON formatting limit exceeded');
+        }
         final result = await processDocument<String>(
           input.operation == ToolOperation.minify
               ? DocumentTask.minify
               : DocumentTask.pretty,
           input.text,
         );
-        if (result != null) return {ToolOutput.result: result};
+        if (result != null) {
+          if (result.length > kJsonFormatMaxUnits) {
+            throw const FormatException('JSON formatting limit exceeded');
+          }
+          return {ToolOutput.result: result};
+        }
       }
       return await compute(_convert, input, debugLabel: 'toolbox');
     }

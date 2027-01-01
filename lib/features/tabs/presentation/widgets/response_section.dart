@@ -17,6 +17,7 @@ import 'package:getman/features/tabs/domain/entities/execute_request_result.dart
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_cookies_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
@@ -156,9 +157,13 @@ class _ResponseContent extends StatelessWidget {
                     ),
                   )
                 else
-                  ResponseBodyView(
-                    tabId: tab.tabId,
-                    responseController: responseController,
+                  MediaPreviewTab(
+                    controller: DefaultTabController.of(context),
+                    index: 0,
+                    child: ResponseBodyView(
+                      tabId: tab.tabId,
+                      responseController: responseController,
+                    ),
                   ),
                 ResponseHeadersView(tabId: tab.tabId),
                 ResponseCookiesView(tabId: tab.tabId),
@@ -273,6 +278,12 @@ class _FirstResponseState extends State<_FirstResponse> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_showProgress && widget.tab.viewingHistorySnapshot) {
+      return PaneEmptyState(
+        icon: Icons.history,
+        title: context.l10n.historyNoCapture,
+      );
+    }
     if (!_showProgress) {
       return PaneEmptyState(
         icon: Icons.bolt_outlined,

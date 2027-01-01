@@ -27,12 +27,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/utils/json_path.dart';
 import 'package:getman/core/utils/json_utils.dart';
+import 'package:getman/core/utils/large_response_text.dart';
 import 'package:getman/core/utils/response_media.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -41,6 +43,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
@@ -55,6 +58,26 @@ import 'package:re_editor/re_editor.dart';
 
 /// How the response body is displayed in the sub-threshold path.
 enum _BodyMode { pretty, raw, tree }
+
+// One sub-threshold response per mounted viewer. The lazy futures also
+// share work already in flight when switching modes. Keep original lexemes
+// for PRETTY and RAW, never round-trip them through the decoded tree.
+class _ResponseDocument {
+  new(this.source);
+
+  final String source;
+  late final Future<String> pretty = JsonUtils.prettify(source);
+  late final Future<Object?> tree = compute(JsonPath.tryDecode, source);
+  Future<CodeLines>? _rawLines;
+  Future<CodeLines>? _prettyLines;
+
+  // re_editor folds are copy-on-write. Cache the immutable input pages,
+  // never the controller's selection or its folded view.
+  Future<CodeLines> index(String text) {
+    if (identical(text, source)) return _rawLines ??= indexCodeLines(text);
+    return _prettyLines ??= indexCodeLines(text);
+  }
+}
 
 /// BODY tab: thin dispatcher. Routes non-textual responses to
 /// [ResponseMediaPanel] and textual responses to [_TextualResponseBody].
@@ -76,14 +99,15 @@ class ResponseBodyView extends StatelessWidget {
               before?.networkFailure != after?.networkFailure ||
               before?.viewedHistoryEntryId != after?.viewedHistoryEntryId;
         }
-        // Identity, not length: for media, `body` is a placeholder derived
-        // from content-type + size, so a re-sent response with different
-        // bytes of the same length would otherwise never rebuild. Every send
-        // produces a fresh Uint8List.
-        return p?.body != n?.body ||
+        if (identical(p, n)) return false;
+        // The media type and received size can change with the headers
+        // alone. The textual viewer keeps its document for equal bodies.
+        // New media bytes can also share a length and a body placeholder.
+        return !identical(p?.headers, n?.headers) ||
             !identical(p?.bodyBytes, n?.bodyBytes) ||
-            contentTypeOf(p?.headers ?? const {}) !=
-                contentTypeOf(n?.headers ?? const {});
+            p?.body != n?.body ||
+            p?.media != n?.media ||
+            p?.bodyIssue != n?.bodyIssue;
       },
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
@@ -91,17 +115,15 @@ class ResponseBodyView extends StatelessWidget {
           return ResponseFailureView(tabId: tabId, type: type);
         }
         final resp = tab?.response;
-        final kind = classifyResponseMedia(
-          contentType: contentTypeOf(resp?.headers ?? const {}),
-          url: tab?.config.url,
-          sniffBytes: resp?.bodyBytes,
-        );
-        if (resp != null && kind != ResponseMediaKind.textual) {
+        if (resp != null &&
+            resp.mediaForDisplay(fallbackUrl: tab?.config.url).kind !=
+                ResponseMediaKind.textual) {
           return ResponseMediaPanel(tabId: tabId);
         }
         return _TextualResponseBody(
           key: ValueKey(tabId),
           tabId: tabId,
+          response: resp,
           responseController: responseController,
         );
       },
@@ -115,8 +137,14 @@ class ResponseBodyView extends StatelessWidget {
 /// viewer (unless the user opts into highlighting). TREE is only offered for
 /// JSON object/array bodies under the large threshold.
 class _TextualResponseBody extends StatefulWidget {
-  const new({required this.tabId, required this.responseController, super.key});
+  const new({
+    required this.tabId,
+    required this.response,
+    required this.responseController,
+    super.key,
+  });
   final String tabId;
+  final HttpResponseEntity? response;
   final CodeLineEditingController responseController;
 
   @override
@@ -125,10 +153,12 @@ class _TextualResponseBody extends StatefulWidget {
 
 class _TextualResponseBodyState extends State<_TextualResponseBody> {
   int _pendingSyncId = 0;
+  _ResponseDocument? _document;
 
   // Copy/Save must use the current response while its formatting isolate runs,
   // not the empty editor or the formatted contents of a previous response.
   String? _pendingCopyBody;
+  String? _bodyNotice;
 
   // Pretty (prettified JSON) / Raw (verbatim) / Tree (collapsible). Applies to
   // the normal, sub-threshold path; the large-response banner has its own
@@ -146,10 +176,17 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
 
   // Large-mode state: non-null when the current body exceeds the threshold.
   String? _largeBody;
-  String? _formattedLargeBody;
+  // Full text for the virtualized viewer and toolbar. A highlighted result
+  // that changed lives only in the editor. Unchanged results reuse the source
+  // so Copy/Save retain CRLF even though the editor normalizes line endings.
+  String? _largeOutput;
+  // Reparent the same virtualized list when search opens or closes. Use a
+  // fresh key for a new body even if its truncated prefix is identical.
+  late GlobalKey _previewKey;
   bool _formatting = false;
-  bool _showFullPreview = false;
-  bool _highlightingOptedIn = false;
+  String? _shortPreview;
+  LargeBodyMode _largeMode = LargeBodyMode.plain;
+  bool get _highlightingOptedIn => _largeMode == LargeBodyMode.highlighted;
 
   // C4: per-tab session word-wrap override. null = mode default (wrap ON for
   // normal responses, OFF for the opted-in large editor — today's forced
@@ -188,10 +225,10 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     final firstBuild = _strings == null;
     _strings = strings;
     final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
-    final body = tab?.response?.body;
-    // Locale changes only affect the two persisted metadata markers.
-    if (firstBuild || isResponseBodyPlaceholder(body)) {
-      unawaited(_syncBody(body));
+    // Only explanatory notices depend on locale. Keep any selection in
+    // an actual response, even one whose text resembles a storage marker.
+    if (firstBuild || _bodyNotice != null) {
+      unawaited(_syncBody(tab?.response));
     }
   }
 
@@ -203,6 +240,8 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       _editorFindController = IndexedCodeFindController(
         widget.responseController,
       );
+      final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
+      unawaited(_syncBody(tab?.response));
     }
   }
 
@@ -213,31 +252,36 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     super.dispose();
   }
 
-  Future<void> _syncBody(String? rawBody) async {
+  Future<void> _syncBody(HttpResponseEntity? response) async {
     final syncId = ++_pendingSyncId;
+    final rawBody = response?.body;
+    final notice = _bodyNotice = omittedBodyNotice(_strings!, response);
     _pendingCopyBody = rawBody ?? '';
 
-    if (rawBody != null && rawBody.length > kLargeResponseViewerChars) {
+    if (notice == null &&
+        rawBody != null &&
+        rawBody.length > kLargeResponseViewerChars) {
+      _document = null;
       // Even the first frame uses bounded text layout for a large response.
       // Do not mutate the outgoing editor's controller during its teardown:
       // re_editor schedules a cursor blink on controller notifications.
       _editorFindController.showPreview(focus: false);
       setState(() {
+        _previewKey = GlobalKey();
         _largeBody = rawBody;
-        _formattedLargeBody = null;
+        _largeOutput = rawBody;
         _formatting = false;
-        _showFullPreview = false;
-        _highlightingOptedIn = false;
+        _shortPreview = responseTextPreview(rawBody);
+        _largeMode = LargeBodyMode.plain;
         _clearTreeState();
       });
       // The large-body path already exposes its current raw/formatted cache.
       _pendingCopyBody = null;
       if (context
-              .read<SettingsBloc>()
-              .state
-              .settings
-              .alwaysPrettifyLargeResponses &&
-          !isResponseBodyPlaceholder(rawBody)) {
+          .read<SettingsBloc>()
+          .state
+          .settings
+          .alwaysPrettifyLargeResponses) {
         await _formatLargeBody(rawBody, syncId);
       }
       return;
@@ -246,37 +290,51 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     // Normal path — prettify (or pass through verbatim in raw mode), then load
     // into the editor. The over-1-MB sentinel is known non-JSON, so render it
     // as plain text rather than spawning an isolate to fail-parse it.
+    final previous = _document;
+    final document = previous != null && identical(previous.source, rawBody)
+        ? previous
+        : _ResponseDocument(rawBody ?? '');
+    _document = document;
     final treeMaybe =
-        _looksLikeJson(rawBody) && !isResponseBodyPlaceholder(rawBody);
+        notice == null &&
+        _looksLikeJson(rawBody) &&
+        !isResponseBodyPlaceholder(rawBody);
+    // Retire the previous preview and its selection before any await. The
+    // retained editor may still hold an even older document.
+    _editorFindController.showPreview(focus: false);
+    _largeBody = null;
+    _largeOutput = null;
+    _formatting = false;
+    _shortPreview = null;
+    _largeMode = LargeBodyMode.plain;
     if (_mode == _BodyMode.tree && treeMaybe) {
       // Refresh the visible tree independently of PRETTY's background work.
       // Small responses update on the first frame. Larger ones keep the
       // filter mounted while decoding and hide the obsolete rows.
-      unawaited(_decodeForTree(rawBody));
+      unawaited(_decodeForTree(document));
     } else if (_mode != _BodyMode.tree) {
       // Lazy until the user chooses TREE. Invalidate any previous decode
       // before the toggle can be pressed during formatting.
-      _clearTreeState();
+      if (!identical(_treeSource, rawBody)) _clearTreeState();
       _treeAvailable = treeMaybe;
     }
-    final text = switch (rawBody) {
-      kResponseBodyTooLargePlaceholder => _strings!.bodyNotSaved,
-      kHistoryBodyNotKeptPlaceholder => _strings!.bodyNotInHistory,
-      _ when _mode == _BodyMode.raw => rawBody ?? '',
-      _ => await JsonUtils.prettify(rawBody),
-    };
+    final text =
+        notice ??
+        (_mode == _BodyMode.raw ? rawBody ?? '' : await document.pretty);
     // Only apply if no newer sync was started and we're still mounted.
     if (!mounted || syncId != _pendingSyncId) return;
     // Formatting can expand a compact response beyond the editor's budget.
     // Apply the cap to the OUTPUT too, not only to the incoming body.
     if (!canHighlightBody(text.length)) {
-      _editorFindController.showPreview(focus: false);
+      // This viewer has no editor or TREE to return to. Release their pages
+      // and any decoded graph while keeping the full text for Copy and Save.
+      _document = null;
       setState(() {
+        _previewKey = GlobalKey();
         _largeBody = rawBody;
-        _formattedLargeBody = text;
+        _largeOutput = text;
         _formatting = false;
-        _showFullPreview = true;
-        _highlightingOptedIn = false;
+        _largeMode = LargeBodyMode.formatted;
         _clearTreeState();
       });
       _pendingCopyBody = null;
@@ -286,16 +344,13 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       widget.responseController,
       text,
       isCurrent: () => mounted && syncId == _pendingSyncId,
+      recordUndo: false,
+      prepare: document.index,
     );
     if (!mounted || syncId != _pendingSyncId) return;
     _pendingCopyBody = null;
     _editorFindController.resumeEditor();
     setState(() {
-      _largeBody = null;
-      _formattedLargeBody = null;
-      _formatting = false;
-      _showFullPreview = false;
-      _highlightingOptedIn = false;
       if (!treeMaybe) _clearTreeState();
     });
   }
@@ -311,15 +366,18 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   /// Decodes the current body for the tree, lazily and off the UI isolate for
   /// large bodies. On a parse miss (or a JSON scalar), disables TREE and falls
   /// back to PRETTY. Guarded by [_pendingSyncId] so a newer body wins.
-  Future<void> _decodeForTree(String? body) async {
-    if (body == null || isResponseBodyPlaceholder(body)) {
+  Future<void> _decodeForTree(_ResponseDocument? document) async {
+    if (document == null ||
+        _bodyNotice != null ||
+        isResponseBodyPlaceholder(document.source)) {
       setState(_clearTreeState);
       return;
     }
+    final body = document.source;
     final syncId = _pendingSyncId;
     setState(() => _treeDecoding = true);
     final decoded = body.length > kTreeInlineDecodeLimit
-        ? await compute(JsonPath.tryDecode, body)
+        ? await document.tree
         : JsonPath.tryDecode(body);
     if (!mounted || syncId != _pendingSyncId || _mode != _BodyMode.tree) return;
     final treeOk = decoded is Map || decoded is List;
@@ -347,26 +405,30 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   void _setMode(_BodyMode mode) {
     if (_mode == mode) return;
     setState(() => _mode = mode);
-    final body = context
+    final response = context
         .read<TabsBloc>()
         .state
         .tabs
         .byId(widget.tabId)
-        ?.response
-        ?.body;
+        ?.response;
     if (mode == _BodyMode.tree) {
       // Lazy: decode only now, and only if not already decoded/in-flight.
-      if (_decoded == null && !_treeDecoding) unawaited(_decodeForTree(body));
+      if (_decoded == null && !_treeDecoding) {
+        unawaited(_decodeForTree(_document));
+      }
     } else {
       // Switching the editor's pretty/raw rendering needs a re-sync.
-      unawaited(_syncBody(body));
+      unawaited(_syncBody(response));
     }
   }
 
-  Future<void> _prettifyAndOptIn() async {
+  Future<void> _prettifyAndOptIn(int syncId) async {
+    if (!mounted || syncId != _pendingSyncId) return;
     final body = _largeBody;
-    if (body == null || _formatting) return;
-    await _formatLargeBody(body, ++_pendingSyncId);
+    if (body == null || _formatting || _largeMode != LargeBodyMode.plain) {
+      return;
+    }
+    await _formatLargeBody(body, syncId);
   }
 
   Future<void> _formatLargeBody(String body, int syncId) async {
@@ -379,15 +441,24 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         widget.responseController,
         prettified,
         isCurrent: () => mounted && syncId == _pendingSyncId,
+        recordUndo: false,
       );
       if (!mounted || syncId != _pendingSyncId) return;
     }
     if (useEditor) _editorFindController.resumeEditor();
+    // A worker may return an equal string with a different identity. Compare
+    // once per completed document, never on a search, resize or theme change.
+    final changed = prettified != body;
     setState(() {
       _formatting = false;
-      _highlightingOptedIn = useEditor;
-      _formattedLargeBody = useEditor ? null : prettified;
-      _showFullPreview = true;
+      if (useEditor) {
+        _largeMode = LargeBodyMode.highlighted;
+        _largeOutput = changed ? null : body;
+      } else {
+        _largeMode = changed ? LargeBodyMode.formatted : LargeBodyMode.original;
+        _largeOutput = changed ? prettified : body;
+      }
+      _shortPreview = null;
     });
   }
 
@@ -395,32 +466,64 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   /// the current view — the windowed large-body find, the TREE filter box,
   /// or the editor's CodeFindPanel (PRETTY/RAW/opted-in large).
   void _onFindPressed() {
-    if (_largeBody != null && !_highlightingOptedIn) {
-      setState(() => _editorFindController.showPreview(focus: true));
-      return;
-    }
     if (_mode == _BodyMode.tree) {
       _treeFilterFocusNode.requestFocus();
+      return;
+    }
+    if (_pendingCopyBody != null ||
+        (_largeBody != null && !_highlightingOptedIn)) {
+      setState(() => _editorFindController.showPreview(focus: true));
       return;
     }
     _editorFindController.findMode();
   }
 
+  // Several history or send results can arrive before the listeners run.
+  // Start only the latest document, including while an earlier one prepares.
+  void _syncLatestResponse(BuildContext context, TabsState _) {
+    final latest = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
+    final body = latest?.response?.body;
+    if (latest?.response?.statusCode == 0 ||
+        (identical(body, _largeBody ?? _document?.source) &&
+            _bodyNotice == omittedBodyNotice(_strings!, latest?.response))) {
+      return;
+    }
+    unawaited(_syncBody(latest?.response));
+  }
+
+  void _syncLargePreference(BuildContext context, SettingsState _) {
+    final body = _largeBody;
+    if (body == null || body.length <= kLargeResponseViewerChars) return;
+    final latest = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
+    if (latest?.response?.statusCode == 0 || latest?.response?.body != body) {
+      return;
+    }
+    final settings = context.read<SettingsBloc>().state.settings;
+    if (settings.alwaysPrettifyLargeResponses) {
+      // Reuse a manual opt-in, even if preparation is still in progress.
+      unawaited(_prettifyAndOptIn(_pendingSyncId));
+    } else if (_formatting || _largeMode != LargeBodyMode.plain) {
+      unawaited(_syncBody(latest?.response));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final response = widget.response;
     return MultiBlocListener(
       listeners: [
         BlocListener<TabsBloc, TabsState>(
           listenWhen: (prev, next) {
             final prevTab = prev.tabs.byId(widget.tabId);
             final nextTab = next.tabs.byId(widget.tabId);
-            return nextTab?.response?.statusCode != 0 &&
-                prevTab?.response?.body != nextTab?.response?.body;
+            final before = prevTab?.response;
+            final after = nextTab?.response;
+            return after?.statusCode != 0 &&
+                !identical(before, after) &&
+                (before?.body != after?.body ||
+                    before?.bodyIssue != after?.bodyIssue);
           },
-          listener: (context, state) {
-            final tab = state.tabs.byId(widget.tabId);
-            unawaited(_syncBody(tab?.response?.body));
-          },
+          listener: _syncLatestResponse,
         ),
         // Re-render the current body when the user flips the prettify-large
         // setting, so the change is visible without re-sending.
@@ -428,29 +531,29 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
           listenWhen: (prev, next) =>
               prev.settings.alwaysPrettifyLargeResponses !=
               next.settings.alwaysPrettifyLargeResponses,
-          listener: (context, state) {
-            final body = context
-                .read<TabsBloc>()
-                .state
-                .tabs
-                .byId(widget.tabId)
-                ?.response
-                ?.body;
-            unawaited(_syncBody(body));
-          },
+          listener: _syncLargePreference,
         ),
       ],
-      child: _largeBody != null ? _buildLargeMode() : _buildSmallMode(),
+      child: _largeBody != null && response != null
+          ? _buildLargeMode(response)
+          : _buildSmallMode(),
     );
   }
 
   /// Full displayed text for Copy/Save: raw before prettify, formatted after,
   /// independent of the shortened preview and syntax-highlighting mode.
-  String _copyableText() =>
-      _pendingCopyBody ??
-      (_largeBody != null && !_highlightingOptedIn
-          ? (_formattedLargeBody ?? _largeBody!)
-          : widget.responseController.text);
+  String _copyableText() {
+    if (!mounted || _bodyNotice != null) return '';
+    final pending = _pendingCopyBody;
+    if (pending != null) return pending;
+    final large = _largeOutput;
+    if (large != null) return large;
+    // The editor normalizes line endings for layout. RAW export must retain
+    // even mixed CR, CRLF and LF separators and a final line break.
+    final raw = _document?.source;
+    if (_mode == _BodyMode.raw && raw != null) return raw;
+    return widget.responseController.text;
+  }
 
   /// Sub-threshold view: a Pretty/Raw/Tree toggle (+ copy) above the body.
   Widget _buildSmallMode() {
@@ -507,34 +610,56 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   }
 
   Widget _buildEditorMode() {
-    return SizedBox(
-      width: double.infinity,
-      child: JsonCodeEditor(
-        controller: widget.responseController,
-        readOnly: true,
-        wordWrap: _effectiveWordWrap,
-        findController: _editorFindController,
-      ),
+    Widget? preparing;
+    if (_pendingCopyBody case final pending?) {
+      // Match TREE's threshold so quick replacements don't flash a spinner.
+      preparing = pending.length > kTreeInlineDecodeLimit
+          ? const Center(child: CircularProgressIndicator())
+          : ColoredBox(color: context.appPalette.codeBackground);
+      // Keep an open query editable without searching or exposing an
+      // obsolete selection until the current document is installed.
+      if (_editorFindController.value != null) {
+        return _withPreviewFind('', preparing);
+      }
+    }
+    // Keep re_editor mounted through selection and cursor callbacks but
+    // make its old document inaccessible until replacement completes.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Visibility(
+          visible: preparing == null,
+          maintainState: true,
+          child: JsonCodeEditor(
+            controller: widget.responseController,
+            readOnly: true,
+            wordWrap: _effectiveWordWrap,
+            findController: _editorFindController,
+          ),
+        ),
+        ?preparing,
+      ],
     );
   }
 
-  Widget _buildLargeMode() {
-    final body = _formattedLargeBody ?? _largeBody!;
-    final displayText = _showFullPreview
-        ? body
-        : body.substring(0, body.length.clamp(0, kLargeResponsePreviewChars));
+  Widget _buildLargeMode(HttpResponseEntity response) {
+    final syncId = _pendingSyncId;
+    final body = _largeOutput ?? _largeBody!;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ResponseLargeBodyView(
-          body: body,
-          showFullPreview: _showFullPreview,
-          highlightingOptedIn: _highlightingOptedIn,
-          formatted: _formattedLargeBody != null,
+          key: ValueKey(syncId),
+          response: response,
+          showFullPreview: _shortPreview == null,
+          mode: _largeMode,
           formatting: _formatting,
-          onPrettifyAndOptIn: _prettifyAndOptIn,
-          onShowFull: () => setState(() => _showFullPreview = true),
+          onPrettifyAndOptIn: () => _prettifyAndOptIn(syncId),
+          onShowFull: () {
+            if (!mounted || syncId != _pendingSyncId) return;
+            setState(() => _shortPreview = null);
+          },
           controls: ResponseBodyControls(
             tabId: widget.tabId,
             getCopyableText: _copyableText,
@@ -549,24 +674,28 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         Expanded(
           child: _highlightingOptedIn
               ? _buildEditorMode()
-              : (_editorFindController.value != null
-                    ? LargeBodyFindView(
-                        key: ObjectKey(_editorFindController),
-                        finder: _editorFindController,
-                        body: body,
-                        fallback: _buildPlainTextView(displayText),
-                        onClose: () => setState(_editorFindController.close),
-                      )
-                    : _buildPlainTextView(displayText)),
+              : _withPreviewFind(
+                  body,
+                  LargeResponseTextView(
+                    key: _previewKey,
+                    text: _shortPreview ?? body,
+                  ),
+                ),
         ),
       ],
     );
   }
 
-  /// The normal large-mode plain-text view (preview or SHOW FULL). Also the
-  /// windowed find's fallback while the query is empty/matchless.
-  Widget _buildPlainTextView(String displayText) =>
-      LargeResponseTextView(text: displayText);
+  Widget _withPreviewFind(String body, Widget fallback) =>
+      _editorFindController.value == null
+      ? fallback
+      : LargeBodyFindView(
+          key: ObjectKey(_editorFindController),
+          finder: _editorFindController,
+          body: body,
+          fallback: fallback,
+          onClose: () => setState(_editorFindController.close),
+        );
 }
 
 class _BodyModeToggle extends StatelessWidget {

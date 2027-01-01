@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/request_inspection.dart';
@@ -241,6 +242,90 @@ void main() {
   // -------------------------------------------------------------------------
   // ResponseSection integration — slot output appears in the metadata row
   // -------------------------------------------------------------------------
+
+  group('Omitted response sizes', () {
+    const missing = HttpResponseEntity(
+      statusCode: 201,
+      body: kHistoryBodyNotKeptPlaceholder,
+      headers: {},
+      durationMs: 25,
+    );
+    const measured = HttpResponseEntity(
+      statusCode: 202,
+      body: kResponseBodyTooLargePlaceholder,
+      headers: {'Content-Length': '2097152'},
+      durationMs: 75,
+    );
+    const tab = HttpRequestTabEntity(
+      tabId: 'entry',
+      config: HttpRequestConfigEntity(id: 'cfg', method: 'POST'),
+      response: missing,
+      viewedHistoryEntryId: 'older',
+      responseHistory: [
+        ResponseHistoryEntry(id: 'new', capturedAt: 2, response: measured),
+        ResponseHistoryEntry(id: 'older', capturedAt: 1, response: missing),
+      ],
+    );
+
+    for (final compact in [true, false]) {
+      testWidgets('summary preserves real metrics (compact: $compact)', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: brutalistTheme(Brightness.light),
+            home: Scaffold(
+              body: ResponseSummary(tab: tab, compact: compact),
+            ),
+          ),
+        );
+        expect(find.text('201').hitTestable(), findsOneWidget);
+        expect(find.text('25 ms').hitTestable(), findsOneWidget);
+        expect(find.text('—').hitTestable(), findsOneWidget);
+      });
+    }
+
+    testWidgets('timeline distinguishes an unknown size from Content-Length', (
+      tester,
+    ) async {
+      await _pumpSlot(tester, const ResponseSummary(tab: tab));
+      await tester.tap(find.byKey(const ValueKey('response_history_button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('75 ms · 2.0 MB · '), findsOneWidget);
+      expect(find.textContaining('25 ms · — · '), findsOneWidget);
+    });
+
+    testWidgets('insights keep durations and skip just the unknown size bar', (
+      tester,
+    ) async {
+      final journal = _Journal();
+      when(() => journal.baseline(tab.config.id)).thenAnswer((_) async => null);
+      await _pumpSlot(
+        tester,
+        RepositoryProvider<RequestJournal>.value(
+          value: journal,
+          child: const ResponseSummary(tab: tab),
+        ),
+      );
+      await tester.tap(find.byTooltip('Response insights'));
+      await tester.pump();
+      // The response sample list is calculated in a worker.
+      final mean = find.textContaining('Average · 50 ms');
+      for (var i = 0; i < 100 && mean.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(mean, findsOneWidget);
+      expect(find.text('TIME · 25 ms'), findsOneWidget);
+      expect(find.text('SIZE · —'), findsOneWidget);
+      expect(find.text('SIZE · 2.0 MB'), findsOneWidget);
+      // Two status bars, two timings and just one known byte count.
+      expect(find.byType(LinearProgressIndicator), findsNWidgets(5));
+    });
+  });
 
   testWidgets(
     'compact history retains its index with large text in a narrow split',

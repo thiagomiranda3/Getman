@@ -19,7 +19,7 @@ void main() {
     await bootGetman($);
 
     await openSideMenuTab($, 'HISTORY');
-    expect($('No requests sent yet'), findsOneWidget);
+    expect($('No requests in history'), findsOneWidget);
 
     final clearAll = $.tester.widget<TextButton>(
       find.byKey(const ValueKey('history_clear_all')),
@@ -86,7 +86,7 @@ void main() {
     await $('CLEAR').tap();
     await $.pumpAndSettle();
     expect($(find.textContaining('/wipe-one')), findsNothing);
-    expect($('No requests sent yet'), findsOneWidget);
+    expect($('No requests in history'), findsOneWidget);
     expect($('History cleared'), findsOneWidget);
 
     await $('UNDO').tap();

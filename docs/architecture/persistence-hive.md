@@ -44,6 +44,12 @@ owner preserves the existing on-disk format and repository behavior.
 `hive_adapters.dart` registers each concrete model type in each owner; do not
 erase types to `TypeAdapter<dynamic>` when registering them.
 
+An HTTP result can be visible before its history append finishes. Submit
+the append before returning control to the caller. Shutdown and backup then
+follow pending entries on the same queue. The response opened from a history
+entry has no second persisted owner. `responseForStorage` omits the preview
+and its origin, and the copied request carries no history response fields.
+
 Commands are FIFO, including writes, reads, flush and close. History and
 environment streams forward the existing repositories' initial snapshots and
 change semantics; canceling a subscription detaches its worker listener.

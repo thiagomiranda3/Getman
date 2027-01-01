@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,6 +78,20 @@ void main() {
         null,
       ),
     );
+    // Exercise Flutter's menu. Chrome otherwise hosts its own context
+    // menu outside the test widget tree.
+    if (kIsWeb) {
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          SystemChannels.contextMenu,
+          (call) async => null,
+        );
+      addTearDown(() async {
+        await BrowserContextMenu.enableContextMenu();
+        messenger.setMockMethodCallHandler(SystemChannels.contextMenu, null);
+      });
+      await BrowserContextMenu.disableContextMenu();
+    }
     final text = 'first\n${'x' * 11300000}\nlast marker';
     await tester.pumpWidget(
       MaterialApp(

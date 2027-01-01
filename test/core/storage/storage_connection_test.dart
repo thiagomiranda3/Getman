@@ -487,6 +487,39 @@ void main() {
   });
 
   test(
+    'normal flush drains history submissions in order before a restart',
+    () async {
+      var worker = await open();
+      final history = BackgroundHistoryRepository(worker);
+      var confirmed = 0;
+      for (var i = 0; i < 18; i++) {
+        final entry = config.copyWith(
+          url: 'https://api.test/${i % 3}',
+          responseBody: 'result $i',
+          statusCode: 201,
+        );
+        unawaited(
+          history.addToHistory(entry, 10).then((_) {
+            confirmed++;
+          }),
+        );
+      }
+      await worker.flush();
+      expect(confirmed, 18);
+      await worker.close();
+      worker = await open();
+      final restored = await BackgroundHistoryRepository(worker)
+          .watchHistory()
+          .first;
+      expect(restored, hasLength(3));
+      expect(
+        restored.map((e) => e.responseBody),
+        unorderedEquals(['result 15', 'result 16', 'result 17']),
+      );
+    },
+  );
+
+  test(
     'history dedup, undo, dictionary and script trust survive the RPC boundary',
     () async {
       final worker = await open();

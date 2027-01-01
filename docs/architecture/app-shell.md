@@ -120,9 +120,13 @@ action in the editor. Until a panel can be read, hide the tab strip and new
 request prompt. The notice uses generic messages because
 storage errors may contain paths or request data.
 
-On hide, exit or update, the guard commits a focused settings number and
-drains pending tab, collection, settings and environment edits, the workspace
-folder mirror and the storage worker. Independent writes still
+The guard drains pending tab, collection, settings and environment edits,
+the workspace folder mirror and the storage worker. Exit and update first
+commit a focused number field, including the focus remembered by a suspended
+desktop focus scope. Hiding the window or retrying a failed write flushes
+only committed settings. Repeating that drain after resume must never submit
+a partial history limit. Enter, an intentional blur and closing Settings
+apply the field. Independent writes still
 run when a sibling fails. It checks for edits during the drain and repeats
 while time permits. Each operation has an eight-second timeout. Hiding keeps
 the app running. An unconfirmed save at exit prompts the user to stay or quit

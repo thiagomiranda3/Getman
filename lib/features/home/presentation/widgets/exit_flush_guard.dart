@@ -29,7 +29,7 @@ class ExitFlushGuard extends StatefulWidget {
   static Future<void> beforeUpdate(BuildContext context) async {
     final owner = context.findAncestorStateOfType<_ExitFlushGuardState>();
     if (owner == null) throw StateError('Missing exit persistence guard');
-    final result = await owner._flushAll();
+    final result = await owner._flushAll(commitDraft: true);
     if (!result.local || !result.workspace) {
       throw const PersistenceFailure('Could not save before update');
     }
@@ -74,7 +74,7 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
   }
 
   Future<AppExitResponse> _requestExit() async {
-    final result = await _flushAll();
+    final result = await _flushAll(commitDraft: true);
     if (result.local && result.workspace) return AppExitResponse.exit;
     // The guard is above MaterialApp. Use the mounted shell for its
     // Navigator, localization and theme, even when Settings is open.
@@ -106,14 +106,16 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     }
   }
 
-  Future<_FlushResult> _flushAll() async {
+  Future<_FlushResult> _flushAll({bool commitDraft = false}) async {
     final request = ++_latest;
     final tabs = context.read<TabsBloc>();
     final collections = context.read<CollectionsBloc>();
     final workspace = context.read<WorkspaceSyncService>();
     final settings = context.read<SettingsBloc?>();
     final environments = context.read<EnvironmentsBloc?>();
-    SettingsNumberField.flushFocused(settings);
+    // Hide and retry drain committed changes only. A request can finish
+    // while a history limit is half typed, even after the window returns.
+    if (commitDraft) SettingsNumberField.flushFocused(settings);
     final drainWorker = widget.flushStorage;
     final started = Stopwatch()..start();
     while (true) {
@@ -160,7 +162,7 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
       // Still flush the successful writes if any sibling failed.
       final worker = await _attempt(drainWorker);
       final changed =
-          SettingsNumberField.flushFocused(settings) ||
+          (commitDraft && SettingsNumberField.flushFocused(settings)) ||
           !identical(beforeTabs.panels, tabs.state.panels) ||
           beforeTabs.activePanelId != tabs.state.activePanelId ||
           !identical(beforeTree.collections, collections.state.collections) ||

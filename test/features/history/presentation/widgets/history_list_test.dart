@@ -5,7 +5,7 @@
 // delete + UNDO tap-through (restores the captured record via
 // RestoreHistoryEntries), CLEAR ALL confirm + UNDO tap-through (restores the
 // captured list), and the two distinct empty states — first-run guidance
-// ('No requests sent yet') vs. a search miss ('NO RESULTS FOUND').
+// ('No requests in history') vs. a search miss ('NO RESULTS FOUND').
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
@@ -147,6 +147,61 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     verify(() => tabsBloc.add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets('a saved HTTP result opens separately from its request', (
+    tester,
+  ) async {
+    final saved = _config('orders', method: 'POST').copyWith(
+      statusCode: 409,
+      responseBody: 'already exists',
+      responseHeaders: const {'x-result': 'saved'},
+      durationMs: 13,
+      sentAt: DateTime(2026),
+    );
+    when(() => historyBloc.state).thenReturn(HistoryState(history: [saved]));
+    await tester.pumpWidget(
+      _host(historyBloc: historyBloc, tabsBloc: tabsBloc),
+    );
+    await tester.tap(find.text(saved.url));
+    await tester.pump();
+
+    final open =
+        verify(() => tabsBloc.add(captureAny())).captured.single as AddTab;
+    expect(open.response?.body, 'already exists');
+    expect(open.response?.statusCode, 409);
+    expect(open.response?.headers, {'x-result': 'saved'});
+    expect(open.response?.durationMs, 13);
+    expect(open.collectionNodeId, isNull);
+    expect(open.config?.method, 'POST');
+    expect(open.config?.id, isNot(saved.id));
+    expect(open.config?.responseBody, isNull);
+    expect(open.config?.responseHeaders, isNull);
+    expect(open.config?.statusCode, isNull);
+    expect(open.config?.durationMs, isNull);
+    expect(open.config?.sentAt, isNull);
+  });
+
+  testWidgets('a local diagnostic drops legacy transport details on open', (
+    tester,
+  ) async {
+    final failed = _config('orders').copyWith(
+      statusCode: 0,
+      responseBody: 'secret error for /private',
+      responseHeaders: const {'x-error': 'private'},
+    );
+    when(() => historyBloc.state).thenReturn(HistoryState(history: [failed]));
+    await tester.pumpWidget(
+      _host(historyBloc: historyBloc, tabsBloc: tabsBloc),
+    );
+    await tester.tap(find.text(failed.url));
+    await tester.pump();
+    final open =
+        verify(() => tabsBloc.add(captureAny())).captured.single as AddTab;
+    expect(open.response?.body, 'REQUEST_FAILED');
+    expect(open.response?.headers, isEmpty);
+    expect(open.config?.responseBody, isNull);
+    expect(open.config?.responseHeaders, isNull);
   });
 
   testWidgets('opening an entry mints a FRESH config id; two opens yield two '
@@ -341,7 +396,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('No requests sent yet'), findsOneWidget);
+    expect(find.text('No requests in history'), findsOneWidget);
     expect(
       find.text('Sent requests appear here automatically.'),
       findsOneWidget,
@@ -379,7 +434,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('NO RESULTS FOUND'), findsOneWidget);
-    expect(find.text('No requests sent yet'), findsNothing);
+    expect(find.text('No requests in history'), findsNothing);
   });
 
   testWidgets('rows group under TODAY / YESTERDAY day headers', (tester) async {

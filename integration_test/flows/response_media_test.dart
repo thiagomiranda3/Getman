@@ -110,6 +110,35 @@ void main() {
     );
     await $(page).waitUntilExists();
     expect($.tester.widget<Texture>(page.first).textureId, isNonNegative);
+    final viewer = find.byType(PdfViewPinch);
+    final first = await $.tester
+        .widget<PdfViewPinch>(viewer)
+        .controller
+        .document;
+    expect(first.isClosed, isFalse);
+    final raw = $(const ValueKey('media_toggle_RAW'));
+    final preview = $(const ValueKey('media_toggle_PREVIEW'));
+    await raw.tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('binary_save_button')).waitUntilVisible();
+    expect(viewer, findsNothing);
+    expect(first.isClosed, isTrue);
+    // Switch away while the second document is still opening. The last
+    // visit must acquire a new lease and paint its own texture.
+    await preview.tap(settlePolicy: SettlePolicy.noSettle);
+    await $.tester.pump();
+    await raw.tap(settlePolicy: SettlePolicy.noSettle);
+    await $(const ValueKey('binary_save_button')).waitUntilVisible();
+    await preview.tap(settlePolicy: SettlePolicy.noSettle);
+    await $(page).waitUntilExists();
+    final last = await $.tester
+        .widget<PdfViewPinch>(viewer)
+        .controller
+        .document;
+    expect(last, isNot(same(first)));
+    expect(last.isClosed, isFalse);
+    expect($.tester.widget<Texture>(page.first).textureId, isNonNegative);
+    // Join the first disposal without initiating it in the test.
+    await first.close().timeout(const Duration(seconds: 5));
   });
 
   patrolWidgetTest('silent WAV advances the playback slider', ($) async {
@@ -135,6 +164,8 @@ void main() {
     await $(video).waitUntilVisible();
     final controller = $.tester.widget<Video>(video).controller;
     await $.tester.pump();
+    // This two-second silent clip must still be playing at the tab switch.
+    await controller.player.setRate(.25);
     await controller.player.play();
     await controller.waitUntilFirstFrameRendered.timeout(
       const Duration(seconds: 10),
@@ -142,7 +173,21 @@ void main() {
     await $.tester.pump();
     expect(controller.id.value, isNotNull);
     expect(controller.rect.value?.size, const Size(64, 48));
-    await controller.player.pause();
+    final player = controller.player;
+    expect(player.state.playing, isTrue);
+    await newTab($);
+    expect(video, findsNothing);
+    for (var i = 0; i < 120 && player.state.playing; i++) {
+      await $.tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(player.state.playing, isFalse);
+    expect(player.state.completed, isFalse);
+    await $(allTabs().first).tap(settlePolicy: SettlePolicy.noSettle);
+    await $(video).waitUntilVisible();
+    await $.tester.pump(const Duration(milliseconds: 300));
+    expect($.tester.widget<Video>(video).controller, same(controller));
+    expect(player.state.playing, isFalse);
+    expect(player.state.completed, isFalse);
     final previews = Directory('${profile.path}/getman_media')
         .listSync(recursive: true, followLinks: false)
         .whereType<File>()

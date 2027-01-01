@@ -52,14 +52,6 @@ restoring. A verified restore can be cancelled until the next launch.
 
 ## History
 
-Opening History creates a new request ID and strips capture fields with
-`requestOnly`. Universal search and MCP also display the captured result via
-`AddTab.fromHistory`. A `viewedHistoryEntryId` with an empty response timeline
-marks a preview. `responseForStorage` omits it from the persisted tab. A
-completed send replaces the preview, while cancelling before a response
-leaves it readable. Older saved copies and intentional examples do not
-carry this session flag and remain unchanged.
-
 The **Recent values** menu looks up up to eight distinct literal values on
 demand for allowlisted query parameters and headers on the same endpoint.
 It uses the existing history without a separate cache. Clearing history
@@ -79,6 +71,22 @@ that option off, bodies over 524,288 code units or with media bytes use
 the omitted-body placeholder. Keep HTTP metadata only when capture itself is
 enabled. The absolute persistence cap still applies. For the separate tab
 timeline see [Response time-travel](tabs-and-panels.md#response-time-travel).
+
+Recording joins the storage owner's FIFO before the response is published.
+`SendRequestUseCase._append` observes completion separately. An exception
+cannot turn a completed POST into a transport error. A write or trim might
+have committed, so the failure callback raises a single dismissible
+`HistoryWriteFailed` notice in the sidebar. Do not log request details,
+repeat the operation or offer the HTTP Send action as recovery. A watch
+failure has priority while the list needs a refresh. Recovering the watch
+leaves a pending write warning in place.
+
+The sidebar, palette, Universal search and MCP resolve the latest entry
+by ID when selected.
+`AddTab.fromHistory` gives the copy an independent config ID, drops the
+capture fields from its request and keeps a [session preview](tabs-and-panels.md#response-time-travel)
+in memory. An entry with no saved response stays empty. A recorded local
+failure uses the same localized failure code as a new send.
 
 All data-source mutations (send, delete, clear, undo) are serialized as complete
 read/modify/write operations. A failed operation still reports its persistence

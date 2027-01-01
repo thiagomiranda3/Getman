@@ -62,6 +62,11 @@ The web stub and mobile platforms hide the command.
   scoped tool results. `networkFailure` on a request tab is a transient enum reset
   on send. Metrics describe the displayed response, which can differ from
   the latest execution after time travel or a failed pre-request script.
+  A bodyless HTTP result has zero bytes. A stored marker without a measured
+  or declared length has `bytes: null`. Full access `getman_get_response`
+  returns empty text and `bodyUnavailable` with the omission reason instead
+  of paging through an internal notice. A complete empty result has no
+  omission reason.
 - Control tools are omitted from the default catalog. With **Allow control**,
   one temporary copy
   per source per session is allowed. A send runs preflight first. Approval

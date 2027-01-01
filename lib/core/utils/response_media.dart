@@ -11,6 +11,12 @@ import 'dart:typed_data';
 /// JSON/text/xml path; the rest get a dedicated viewer.
 enum ResponseMediaKind { textual, image, pdf, html, csv, video, audio, binary }
 
+/// The display and filename decisions for one response, independent of edits
+/// to the request. Only known format names may survive the final network hop.
+typedef ResponseMedia = ({ResponseMediaKind kind, String extension});
+
+const ResponseMedia _text = (kind: ResponseMediaKind.textual, extension: 'txt');
+
 /// Case-insensitive `content-type` header value, parameters (`; charset=…`)
 /// stripped, lower-cased. Null when absent.
 String? contentTypeOf(Map<String, String> headers) {
@@ -30,18 +36,57 @@ ResponseMediaKind classifyResponseMedia({
   String? contentType,
   String? url,
   Uint8List? sniffBytes,
+}) => responseMedia(
+  contentType: contentType,
+  url: url,
+  sniffBytes: sniffBytes,
+).kind;
+
+ResponseMedia responseMedia({
+  String? contentType,
+  String? url,
+  Uint8List? sniffBytes,
 }) {
   final ct = contentType?.split(';').first.trim().toLowerCase();
-  final byCt = _kindFromContentType(ct);
-  if (byCt != null) return byCt;
+  final declared = _kindFromContentType(ct);
+  if (declared == ResponseMediaKind.textual) return _text;
+  final extension =
+      _extFromContentType[ct] ?? _knownExtensions.lookup(_extensionOf(url));
+  final kind = declared ?? _kindByExt[extension] ?? _kindFromMagic(sniffBytes);
+  if (kind == null) return _text;
+  return (kind: kind, extension: extension ?? 'bin');
+}
 
-  final byExt = _kindFromExtension(_extensionOf(url));
-  if (byExt != null) return byExt;
+// Use the canonical key, never a substring of a potentially resolved URL.
+final Set<String> _knownExtensions = _kindByExt.keys.toSet();
 
-  final byMagic = _kindFromMagic(sniffBytes);
-  if (byMagic != null) return byMagic;
+/// Existing Hive entries keep this short description instead of media
+/// bytes. Only the full marker emitted by the reader is a missing preview.
+const String mediaPreviewSuffix = ' — open the PREVIEW tab to view]';
+final _markerSize = RegExp(r' · (?:\d{1,4} B|\d{1,4}\.\d [KM]B)$');
 
-  return ResponseMediaKind.textual;
+String? storedMediaDetails(String body, String? contentType) {
+  if (!body.startsWith('[') ||
+      !body.endsWith(mediaPreviewSuffix) ||
+      _kindFromContentType(contentType) == ResponseMediaKind.textual) {
+    return null;
+  }
+  // Reject a long user document before extracting a substring. A marker
+  // adds brackets, a separator and at most "1024.0 KB" to the MIME or kind.
+  final end = body.length - mediaPreviewSuffix.length;
+  if (end > (contentType ?? 'binary').length + '[ · 1024.0 KB'.length) {
+    return null;
+  }
+  final details = body.substring(1, end);
+  final size = _markerSize.firstMatch(details);
+  if (size == null) return null;
+  final label = details.substring(0, size.start);
+  if (contentType != null) return label == contentType ? details : null;
+  return ResponseMediaKind.values.any(
+        (kind) => kind != ResponseMediaKind.textual && kind.name == label,
+      )
+      ? details
+      : null;
 }
 
 /// A file extension (no leading dot) for save / temp-file naming.
@@ -73,11 +118,6 @@ ResponseMediaKind? _kindFromContentType(String? ct) {
   }
   if (_binaryContentTypes.contains(ct)) return ResponseMediaKind.binary;
   return null;
-}
-
-ResponseMediaKind? _kindFromExtension(String? ext) {
-  if (ext == null) return null;
-  return _kindByExt[ext];
 }
 
 ResponseMediaKind? _kindFromMagic(Uint8List? b) {

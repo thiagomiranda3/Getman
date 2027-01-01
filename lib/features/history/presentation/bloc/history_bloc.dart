@@ -22,7 +22,19 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
   }) : super(const HistoryState(isLoading: true)) {
     on<HistoryUpdated>((event, emit) {
       _snapshot = event.history;
-      emit(HistoryState(history: _visible()));
+      emit(
+        state.copyWith(
+          history: _visible(),
+          isLoading: false,
+          watchFailed: false,
+        ),
+      );
+    });
+    on<HistoryWriteFailed>((_, emit) {
+      emit(state.copyWith(writeUnconfirmed: true));
+    });
+    on<DismissHistoryNotice>((_, emit) {
+      emit(state.copyWith(writeUnconfirmed: false));
     });
     on<_WatchFailed>((event, emit) {
       emit(state.copyWith(isLoading: false, watchFailed: true));

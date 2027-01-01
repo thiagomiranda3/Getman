@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -176,6 +177,48 @@ List<String> _mockClipboard(WidgetTester tester) {
 
 void main() {
   installTestFilePicker();
+  for (final marker in [
+    kResponseBodyTooLargePlaceholder,
+    kHistoryBodyNotKeptPlaceholder,
+  ]) {
+    testWidgets(
+      'metadata-only response leaves clipboard and picker untouched ($marker)',
+      (tester) async {
+        final clips = _mockClipboard(tester);
+        final files = _mockFilePicker(tester);
+        await _pump(
+          tester,
+          tab: _tabWith(response: _currentResponse.copyWithBody(marker))
+              .copyWith(viewedHistoryEntryId: 'capture'),
+          history: const HistoryState(
+            history: [
+              HttpRequestConfigEntity(
+                id: 'other',
+                url: 'https://api.example.com/users',
+                statusCode: 200,
+                responseBody: 'stored',
+              ),
+            ],
+          ),
+          copyableText: 'localized notice',
+        );
+        await tester.tap(find.byIcon(Icons.copy_all_outlined));
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.save_outlined));
+        await tester.pumpAndSettle();
+        expect(clips, isEmpty);
+        expect(files, isEmpty);
+        final more = find.byKey(const ValueKey('response_more_actions'));
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('compare_response_button')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
   group('save as example', () {
     testWidgets('hidden when the tab is not linked to a collection node', (
       tester,
@@ -232,6 +275,38 @@ void main() {
   });
 
   group('compare', () {
+    testWidgets('skip the displayed history snapshot and omitted bodies', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        tab: _tabWith(response: _currentResponse)
+            .copyWith(viewedHistoryEntryId: 'current'),
+        history: const HistoryState(
+          history: [
+            HttpRequestConfigEntity(
+              id: 'current',
+              url: 'https://api.example.com/users',
+              statusCode: 200,
+              responseBody: 'shown',
+            ),
+            HttpRequestConfigEntity(
+              id: 'omitted',
+              url: 'https://api.example.com/users',
+              statusCode: 200,
+              responseBody: kHistoryBodyNotKeptPlaceholder,
+            ),
+          ],
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('response_more_actions')));
+      await tester.pumpAndSettle();
+      final option = tester.widget<PopupMenuItem<Object>>(
+        find.byKey(const ValueKey('compare_response_button')),
+      );
+      expect(option.enabled, isFalse);
+    });
+
     testWidgets(
       'picking a history target opens the diff view with both labels',
       (tester) async {
@@ -378,6 +453,14 @@ void main() {
                     capturedAt: DateTime(2026, 7, 26, 10, 30),
                     config: exampleConfig,
                   ),
+                  SavedExampleEntity(
+                    id: 'ex-2',
+                    name: 'Legacy omitted body',
+                    capturedAt: DateTime(2026, 7, 26, 10, 31),
+                    config: exampleConfig.copyWith(
+                      responseBody: kHistoryBodyNotKeptPlaceholder,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -391,6 +474,7 @@ void main() {
 
         expect(find.text('SAVED EXAMPLES'), findsOneWidget);
         expect(find.text('Golden'), findsOneWidget);
+        expect(find.text('Legacy omitted body'), findsNothing);
         expect(find.text('PREVIOUS RESPONSES (this tab)'), findsOneWidget);
         expect(find.text('HISTORY: #2'), findsOneWidget);
         expect(
@@ -470,8 +554,13 @@ void main() {
         expect(args['fileName'], 'response.json');
         expect(args['allowedExtensions'], ['json', 'txt']);
         expect(args['bytes'], utf8.encode('{"pretty": true}'));
-        // Cancelled picker → silent no-op, no feedback snackbar.
-        expect(find.byType(SnackBar), findsNothing);
+        // Browsers cannot confirm whether a download was kept. On desktop
+        // the same absent URI means the user cancelled the picker.
+        if (kIsWeb) {
+          expect(find.text('Download requested'), findsOneWidget);
+        } else {
+          expect(find.byType(SnackBar), findsNothing);
+        }
       },
     );
 

@@ -1,223 +1,232 @@
-// JSON prettify used by Beautify (Cmd+B), the cURL-paste shortcut, and
-// response viewing.
+// JSON formatting for Beautify, cURL paste, response viewing and the toolbox.
+// Copy scalar lexemes exactly. Decoding and re-encoding would round integers,
+// change escapes, lose duplicate keys and reject magnitudes such as 1e999.
 //
-// Gotchas: prettify() hops to a background isolate via compute() for
-// anything that looks like top-level JSON (off the UI thread), but
-// short-circuits non-JSON bodies (HTML/text/binary) without spawning one.
-// The reindent is a lexeme-preserving TOKEN rewrite, not a decode->re-encode
-// round trip: json.decode is used only as a validity gate (its result is
-// discarded) because re-encoding would coerce big integers to lossy doubles,
-// rewrite `\uXXXX` escapes to raw characters, and throw on out-of-range
-// magnitudes like `1e999` — corruption that matters here because Beautify
-// and cURL-paste write the result back into the body that actually gets
-// sent.
+// Keep the Dart fallback within the worker's limits (getman_core/src/json.rs).
+// It validates and counts first, then fills one exact-size buffer. This avoids
+// a decoded object graph, token list or giant indentation for declined input.
 
-import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:getman/core/processing/engine.dart';
+
+/// Input and output limits in UTF-16 code units, including delimiters.
+const int kJsonFormatMaxUnits = 64 * 1024 * 1024;
 
 class JsonUtils {
   static Future<String> prettify(String? body) async {
     if (body == null || body.isEmpty) return '';
-    // Short-circuit: HTML, plain-text, and binary responses never contain
-    // top-level JSON objects/arrays, so skip isolate spawn entirely.
-    final trimmed = body.trimLeft();
-    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return body;
+    if (body.length > kJsonFormatMaxUnits) return body;
+
+    // Skip isolate startup and avoid a trimmed copy for non-JSON responses.
+    final first = _skipSpace(body, 0);
+    if (first == body.length || (body[first] != '{' && body[first] != '[')) {
+      return body;
+    }
     if (body.length >= 8192) {
       final result = await processDocument<String>(DocumentTask.pretty, body);
-      if (result != null) return result;
+      if (result != null) {
+        return result.length <= kJsonFormatMaxUnits ? result : body;
+      }
     }
     return await compute(_prettifyJson, body);
   }
 
-  /// Four-space indentation — what `JsonEncoder.withIndent('    ')` produced
-  /// here before the lexeme-preserving rewrite; kept so Beautify output stays
-  /// byte-identical for JSON that the old path handled correctly.
-  static const String _indent = '    ';
-
-  /// Re-indents [body] *without* parsing its scalar lexemes. A decode→re-encode
-  /// round trip coerces integers beyond 2^63-1 to lossy doubles
-  /// (`9223372036854775808` → `9223372036854776000`), rewrites `\uXXXX`
-  /// escapes to raw characters, and throws on out-of-range magnitudes
-  /// (`1e999` → `Infinity`). Beautify (Cmd+B) and cURL-paste write this result
-  /// back into the body that gets *sent*, so those coercions corrupt the
-  /// request. Walking the text token by token and re-emitting every string /
-  /// number / literal lexeme verbatim keeps the payload byte-accurate.
   static String _prettifyJson(String body) {
-    // Validity gate: only reindent text that IS parseable JSON. An arbitrary
-    // HTTP response (an XML/HTML error page, a JS array literal, the over-1-MB
-    // placeholder, etc.) is returned verbatim — the intended contract the
-    // callers rely on. A parse miss on an arbitrary response is normal, not a
-    // bug, so it is deliberately not logged. The decoded value is discarded;
-    // json.decode is used only as a validity check.
     try {
-      json.decode(body);
-    } on Object catch (_) {
-      return body;
-    }
-    try {
-      return _reindent(body);
-    } on Object catch (_) {
-      // The text parsed as JSON above, so this is defensive only: never throw
-      // out of the compute() isolate — fall back to the verbatim body.
+      return formatChecked(body);
+    } on FormatException {
+      // An arbitrary response may not be JSON. Returning the exact source
+      // also lets the editor leave its selection and undo history alone.
       return body;
     }
   }
 
-  /// Toolbox conversion preserves the exact string escapes and number tokens.
-  /// Invalid JSON must be distinguishable from already formatted JSON.
-  static String formatChecked(String source, {bool minify = false}) {
-    json.decode(source);
-    return minify
-        ? _tokenize(source).map((token) => token.text).join()
-        : _reindent(source);
-  }
-
-  static String _reindent(String source) {
-    final tokens = _tokenize(source);
-    final out = StringBuffer();
-    var depth = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      final token = tokens[i];
-      switch (token.type) {
-        case _TokenType.openObject:
-        case _TokenType.openArray:
-          out.write(token.text);
-          final closing = token.type == _TokenType.openObject
-              ? _TokenType.closeObject
-              : _TokenType.closeArray;
-          final next = i + 1 < tokens.length ? tokens[i + 1] : null;
-          if (next != null && next.type == closing) {
-            // Empty container: `{}` / `[]` stay on one line.
-            break;
-          }
-          depth++;
-          out
-            ..write('\n')
-            ..write(_indent * depth);
-        case _TokenType.closeObject:
-        case _TokenType.closeArray:
-          final opening = token.type == _TokenType.closeObject
-              ? _TokenType.openObject
-              : _TokenType.openArray;
-          final prev = i > 0 ? tokens[i - 1] : null;
-          if (prev != null && prev.type == opening) {
-            // Matching empty open immediately precedes → emit adjacent.
-            out.write(token.text);
-            break;
-          }
-          depth--;
-          out
-            ..write('\n')
-            ..write(_indent * depth)
-            ..write(token.text);
-        case _TokenType.comma:
-          out
-            ..write(',')
-            ..write('\n')
-            ..write(_indent * depth);
-        case _TokenType.colon:
-          out.write(': ');
-        case _TokenType.value:
-          out.write(token.text);
-      }
-    }
-    return out.toString();
-  }
-
-  /// Splits validated JSON text into structural tokens plus opaque `value`
-  /// tokens (strings / numbers / literals) whose text is preserved verbatim.
-  static List<_Token> _tokenize(String s) {
-    final tokens = <_Token>[];
-    final len = s.length;
-    var i = 0;
-    while (i < len) {
-      final c = s[i];
-      if (_isWhitespace(c)) {
-        i++;
-        continue;
-      }
-      switch (c) {
-        case '{':
-          tokens.add(const _Token(_TokenType.openObject, '{'));
-          i++;
-        case '}':
-          tokens.add(const _Token(_TokenType.closeObject, '}'));
-          i++;
-        case '[':
-          tokens.add(const _Token(_TokenType.openArray, '['));
-          i++;
-        case ']':
-          tokens.add(const _Token(_TokenType.closeArray, ']'));
-          i++;
-        case ':':
-          tokens.add(const _Token(_TokenType.colon, ':'));
-          i++;
-        case ',':
-          tokens.add(const _Token(_TokenType.comma, ','));
-          i++;
-        case '"':
-          final start = i;
-          i++; // consume opening quote
-          while (i < len) {
-            final ch = s[i];
-            if (ch == r'\') {
-              // Copy the escape and its escaped char verbatim; a `\uXXXX`
-              // sequence flows through since the four hex digits are ordinary
-              // chars on the next iterations.
-              i += 2;
-              continue;
-            }
-            if (ch == '"') {
-              i++; // consume closing quote
-              break;
-            }
-            i++;
-          }
-          final end = i <= len ? i : len;
-          tokens.add(_Token(_TokenType.value, s.substring(start, end)));
-        default:
-          // A number or a `true` / `false` / `null` literal: munch the whole
-          // lexeme up to the next structural char / whitespace / quote and
-          // emit it verbatim (numbers are never parsed).
-          final start = i;
-          while (i < len && !_isTokenBoundary(s[i])) {
-            i++;
-          }
-          tokens.add(_Token(_TokenType.value, s.substring(start, i)));
-      }
-    }
-    return tokens;
-  }
-
-  static bool _isWhitespace(String c) =>
-      c == ' ' || c == '\t' || c == '\n' || c == '\r';
-
-  static bool _isTokenBoundary(String c) =>
-      _isWhitespace(c) ||
-      c == '{' ||
-      c == '}' ||
-      c == '[' ||
-      c == ']' ||
-      c == ':' ||
-      c == ',' ||
-      c == '"';
+  /// The toolbox distinguishes invalid or over-budget input from a successful
+  /// conversion, including when the input is already in the requested format.
+  static String formatChecked(String source, {bool minify = false}) =>
+      _JsonWriter(source, minify: minify).format();
 }
 
-enum _TokenType {
-  openObject,
-  closeObject,
-  openArray,
-  closeArray,
-  colon,
-  comma,
-  value,
+/// Exercise the real size boundary without materializing the expanded text.
+@visibleForTesting
+int measurePrettyJson(String source) => _JsonWriter(source).scan();
+
+int _skipSpace(String source, int start) {
+  var index = start;
+  while (index < source.length) {
+    final c = source.codeUnitAt(index);
+    if (c != 32 && c != 9 && c != 10 && c != 13) break;
+    index++;
+  }
+  return index;
 }
 
-@immutable
-class _Token {
-  const new(this.type, this.text);
-  final _TokenType type;
-  final String text;
+class _JsonWriter {
+  new(this._source, {this.minify = false});
+
+  static const _limit = FormatException('JSON formatting limit exceeded');
+  final String _source;
+  final bool minify;
+  int _pos = 0;
+  int _length = 0;
+  Uint16List? _output;
+
+  String format() {
+    final size = scan();
+    // Minification only removes whitespace.
+    if (minify && size == _source.length) return _source;
+    final output = Uint16List(size);
+    _output = output;
+    scan();
+    return String.fromCharCodes(output);
+  }
+
+  int scan() {
+    if (_source.length > kJsonFormatMaxUnits) throw _limit;
+    _length = 0;
+    _pos = _skipSpace(_source, 0);
+    _value(0);
+    if (_skipSpace(_source, _pos) != _source.length) {
+      throw const FormatException();
+    }
+    return _length;
+  }
+
+  int _reserve(int units) {
+    final start = _length;
+    _length += units;
+    if (_length > kJsonFormatMaxUnits) throw _limit;
+    return start;
+  }
+
+  void _write(String text, [int start = 0, int? end]) {
+    final size = (end ?? text.length) - start;
+    final offset = _reserve(size);
+    final out = _output;
+    if (out == null) return;
+    for (var i = 0; i < size; i++) {
+      out[offset + i] = text.codeUnitAt(start + i);
+    }
+  }
+
+  void _indent(int depth) {
+    if (minify) return;
+    final offset = _reserve(1 + depth * 4);
+    final out = _output;
+    if (out == null) return;
+    out[offset] = 10;
+    out.fillRange(offset + 1, _length, 32);
+  }
+
+  bool _take(String text) {
+    if (!_source.startsWith(text, _pos)) return false;
+    _pos += text.length;
+    return true;
+  }
+
+  void _expect(String text) {
+    if (!_take(text)) throw const FormatException();
+  }
+
+  void _value(int depth) {
+    if (_pos == _source.length) throw const FormatException();
+    final start = _pos;
+    final first = _source[_pos];
+    switch (first) {
+      case '{' || '[':
+        return _container(depth, first);
+      case '"':
+        return _quoted();
+      case 't':
+        _expect('true');
+      case 'f':
+        _expect('false');
+      case 'n':
+        _expect('null');
+      default:
+        _number();
+    }
+    _write(_source, start, _pos);
+  }
+
+  void _container(int depth, String open) {
+    final close = open == '{' ? '}' : ']';
+    _write(open);
+    _pos = _skipSpace(_source, _pos + 1);
+    if (!_take(close)) {
+      // The worker starts value depth at zero. An empty container is itself
+      // a valid leaf at depth 256, but its children would exceed the limit.
+      if (depth >= 256) throw _limit;
+      while (true) {
+        _indent(depth + 1);
+        if (open == '{') {
+          _quoted();
+          _pos = _skipSpace(_source, _pos);
+          _expect(':');
+          _write(minify ? ':' : ': ');
+          _pos = _skipSpace(_source, _pos);
+        }
+        _value(depth + 1);
+        _pos = _skipSpace(_source, _pos);
+        if (_take(close)) break;
+        _expect(',');
+        _write(',');
+        _pos = _skipSpace(_source, _pos);
+      }
+      _indent(depth);
+    }
+    _write(close);
+  }
+
+  void _quoted() {
+    final start = _pos;
+    _expect('"');
+    while (_pos < _source.length) {
+      final c = _source.codeUnitAt(_pos++);
+      if (c < 0x20) throw const FormatException();
+      if (c == 0x22) {
+        _write(_source, start, _pos);
+        return;
+      }
+      if (c != 0x5c) continue;
+      if (_take('u')) {
+        for (var i = 0; i < 4; i++) {
+          final unit = _peek;
+          if (!_digit(unit) &&
+              !(unit >= 65 && unit <= 70) &&
+              !(unit >= 97 && unit <= 102)) {
+            throw const FormatException();
+          }
+          _pos++;
+        }
+      } else if (_pos == _source.length ||
+          !r'"\/bfnrt'.contains(_source[_pos++])) {
+        throw const FormatException();
+      }
+    }
+    throw const FormatException();
+  }
+
+  int get _peek => _pos < _source.length ? _source.codeUnitAt(_pos) : -1;
+  static bool _digit(int c) => c >= 48 && c <= 57;
+
+  void _digits() {
+    final start = _pos;
+    while (_digit(_peek)) {
+      _pos++;
+    }
+    if (_pos == start) throw const FormatException();
+  }
+
+  void _number() {
+    _take('-');
+    if (!_take('0')) _digits();
+    if (_take('.')) _digits();
+    if (_take('e') || _take('E')) {
+      if (!_take('+')) _take('-');
+      _digits();
+    }
+  }
 }

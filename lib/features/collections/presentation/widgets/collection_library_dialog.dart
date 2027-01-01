@@ -156,9 +156,7 @@ class _BrowserState extends State<_Browser> {
     if (hit.source == SearchSource.tab) {
       tabs.add(ActivateTab(hit.id));
     } else if (hit.source == SearchSource.history) {
-      final entry = context.read<HistoryBloc>().state.history.firstWhereOrNull(
-        (h) => h.id == hit.id,
-      );
+      final entry = context.read<HistoryBloc>().state.entryById(hit.id);
       if (entry == null) return;
       tabs.add(AddTab.fromHistory(entry));
     } else {

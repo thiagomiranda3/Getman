@@ -1,12 +1,16 @@
 // Exit must wait for debounced saves before flushing the storage worker,
 // and must not acknowledge the OS until that final flush has completed.
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
@@ -20,17 +24,25 @@ import 'package:getman/features/environments/domain/entities/environment_entity.
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
+import 'package:getman/features/history/data/datasources/history_local_data_source.dart';
+import 'package:getman/features/history/data/models/request_config_model.dart';
+import 'package:getman/features/history/data/repositories/history_repository_impl.dart';
+import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
@@ -44,6 +56,17 @@ class _DataSource extends Mock implements WorkspaceCollectionsDataSource;
 
 class _Settings extends MockBloc<SettingsEvent, SettingsState>
     implements SettingsBloc;
+
+class _Transport extends Mock implements TabsRepository;
+
+class _SaveSettings extends Fake implements SaveSettingsUseCase {
+  final limits = <int>[];
+
+  @override
+  Future<void> call(SettingsEntity settings) async {
+    limits.add(settings.historyLimit);
+  }
+}
 
 class _Environments extends MockBloc<EnvironmentsEvent, EnvironmentsState>
     implements EnvironmentsBloc;
@@ -90,13 +113,13 @@ void main() {
       drainWorker = () async {};
     });
 
-    Future<void> pump(WidgetTester tester) async {
+    Future<void> pump(WidgetTester tester, {SettingsBloc? preferences}) async {
       await tester.pumpWidget(
         MultiBlocProvider(
           providers: [
             BlocProvider<TabsBloc>.value(value: tabs),
             BlocProvider<CollectionsBloc>.value(value: collections),
-            BlocProvider<SettingsBloc>.value(value: settings),
+            BlocProvider<SettingsBloc>.value(value: preferences ?? settings),
             BlocProvider<EnvironmentsBloc>.value(value: environments),
           ],
           child: RepositoryProvider<WorkspaceSyncService>.value(
@@ -296,20 +319,242 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    Future<void> editLimit() => showDialog<void>(
+      context: page,
+      builder: (_) => AlertDialog(
+        content: SettingsNumberField(
+          read: (settings) => settings.historyLimit,
+          update: UpdateHistoryLimit.new,
+        ),
+      ),
+    );
+
+    Future<void> hide(WidgetTester tester) {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      return tester.pump();
+    }
+
+    Future<void> resume(WidgetTester tester) {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      return tester.pump();
+    }
+
+    for (final afterResume in [false, true]) {
+      final timing = afterResume ? 'after resuming a slow hide' : 'before hide';
+      testWidgets(
+        'a pending reply keeps history while editing the limit $timing',
+        (tester) async {
+          // Exercise real history trimming in memory. A draft of 1 while
+          // typing 100 would delete every row except the arriving response.
+          expect(Hive.isBoxOpen(HiveBoxes.history), isFalse);
+          final box = await Hive.openBox<HttpRequestConfig>(
+            HiveBoxes.history,
+            bytes: Uint8List(0),
+          );
+          addTearDown(box.close);
+          final storage = HistoryLocalDataSourceImpl();
+          final append = AddToHistoryUseCase(HistoryRepositoryImpl(storage));
+          HttpRequestConfigEntity request(String id) =>
+              HttpRequestConfigEntity(id: id, url: 'https://test.invalid/$id');
+          await append(request('first'), 20);
+          await append(request('second'), 20);
+          final save = _SaveSettings();
+          final live = SettingsBloc(
+            saveSettingsUseCase: save,
+            initialSettings: const SettingsEntity(historyLimit: 20),
+          );
+          addTearDown(live.close);
+          final worker = Completer<void>();
+          var drains = 0;
+          drainWorker = () {
+            drains++;
+            return worker.future;
+          };
+          await pump(tester, preferences: live);
+          final transport = _Transport();
+          final reply = Completer<HttpResponseEntity>();
+          final config = request('pending');
+          when(
+            () => transport.sendRequest(config, envVars: any(named: 'envVars')),
+          ).thenAnswer((_) => reply.future);
+          final send = SendRequestUseCase(
+            tabsRepository: transport,
+            addToHistoryUseCase: append,
+            getSettingsUseCase: () async => live.state.settings,
+          );
+          final sent = send(config: config);
+          final dialog = editLimit();
+          await tester.pumpAndSettle();
+          verify(
+            () => transport.sendRequest(config, envVars: any(named: 'envVars')),
+          ).called(1);
+          final field = find.byType(TextField).hitTestable();
+          if (!afterResume) await tester.enterText(field, '1');
+          await hide(tester);
+          expect(drains, 1);
+          if (afterResume) {
+            await resume(tester);
+            await tester.enterText(field, '1');
+            // A concurrent edit still requires a second pass while the
+            // focused limit remains a draft throughout both passes.
+            tabStates.add(
+              const TabsState(
+                panels: [
+                  PanelEntity(id: 'p', name: 'P', tabs: [], activeTabId: ''),
+                ],
+                activePanelId: 'p',
+              ),
+            );
+            await tester.pump();
+          }
+          worker.complete();
+          await tester.pump();
+          reply.complete(
+            const HttpResponseEntity(
+              statusCode: 200,
+              body: 'ok',
+              headers: {},
+              durationMs: 1,
+            ),
+          );
+          await sent;
+          expect((await storage.getHistory()).map((row) => row.url), [
+            request('first').url,
+            request('second').url,
+            config.url,
+          ]);
+          expect(live.state.settings.historyLimit, 20);
+          expect(save.limits, isEmpty);
+          expect(drains, afterResume ? 2 : 1);
+          if (!afterResume) await resume(tester);
+          final editable = tester.widget<EditableText>(
+            find.byType(EditableText),
+          );
+          expect(editable.focusNode.hasFocus, isTrue);
+          expect(editable.controller.text, '1');
+          await tester.enterText(field, '100');
+          editable.focusNode.unfocus();
+          await tester.pump();
+          expect(live.state.settings.historyLimit, 100);
+          expect(save.limits, [100]);
+          Navigator.pop(page);
+          await tester.pumpAndSettle();
+          await dialog;
+        },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.linux,
+          TargetPlatform.android,
+        }),
+      );
+    }
+
+    for (final update in [false, true]) {
+      testWidgets(
+        '${update ? 'update' : 'exit'} commits a desktop draft while hidden',
+        (tester) async {
+          when(() => settings.isClosed).thenReturn(false);
+          await pump(tester);
+          final dialog = editLimit();
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), '27');
+          final editable = tester.widget<EditableText>(
+            find.byType(EditableText),
+          );
+          const selection = TextSelection(baseOffset: 1, extentOffset: 0);
+          editable.controller.selection = selection;
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          await tester.pump();
+          expect(editable.focusNode.hasFocus, isFalse);
+          verifyNever(() => settings.add(const UpdateHistoryLimit(27)));
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          await tester.pump();
+          verifyNever(() => settings.add(const UpdateHistoryLimit(27)));
+          if (update) {
+            await ExitFlushGuard.beforeUpdate(page);
+          } else {
+            expect(
+              await tester.binding.handleRequestAppExit(),
+              AppExitResponse.exit,
+            );
+          }
+          verify(() => settings.add(const UpdateHistoryLimit(27))).called(1);
+          await resume(tester);
+          expect(editable.focusNode.hasFocus, isTrue);
+          expect(editable.controller.selection, selection);
+          expect(editable.controller.text, '27');
+          Navigator.pop(page);
+          await tester.pumpAndSettle();
+          await dialog;
+          verifyNever(() => settings.add(const UpdateHistoryLimit(27)));
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      );
+    }
+
+    testWidgets(
+      'a failed hide drains other saves and keeps a new draft local',
+      (tester) async {
+        when(() => settings.isClosed).thenReturn(false);
+        final worker = Completer<void>();
+        drainWorker = () => worker.future;
+        await pump(tester);
+        final dialog = editLimit();
+        await tester.pumpAndSettle();
+        await hide(tester);
+        verify(tabs.flushPendingSaves).called(1);
+        verify(collections.flushPendingSaves).called(1);
+        verify(environments.flushPendingSaves).called(1);
+        verify(settings.flushPendingSaves).called(1);
+        await resume(tester);
+        final field = find.byType(TextField).hitTestable();
+        await tester.enterText(field, '2');
+        worker.completeError(StateError('/private/disk'));
+        await tester.pump();
+        verifyNever(() => settings.add(const UpdateHistoryLimit(2)));
+        expect(find.textContaining('/private'), findsNothing);
+        expect(find.text(english.persistenceExitLocal), findsNothing);
+        await tester.enterText(field, '250');
+        Navigator.pop(page);
+        await tester.pumpAndSettle();
+        await dialog;
+        verify(() => settings.add(const UpdateHistoryLimit(250))).called(1);
+        expect(
+          find.text(english.persistenceLocal).hitTestable(),
+          findsOneWidget,
+        );
+        final retry = Completer<void>();
+        drainWorker = () => retry.future;
+        await tester.tap(find.text(english.persistenceRetry));
+        await tester.pump();
+        final secondDialog = editLimit();
+        await tester.pumpAndSettle();
+        await tester.enterText(field, '4');
+        retry.complete();
+        await tester.pump();
+        verifyNever(() => settings.add(const UpdateHistoryLimit(4)));
+        await tester.enterText(field, '40');
+        Navigator.pop(page);
+        await tester.pumpAndSettle();
+        await secondDialog;
+        verify(() => settings.add(const UpdateHistoryLimit(40))).called(1);
+        expect(find.text(english.persistenceRetry), findsNothing);
+      },
+    );
+
     testWidgets(
       'the focused numeric draft reaches the guard without losing selection',
       (tester) async {
         when(() => settings.isClosed).thenReturn(false);
         await pump(tester);
-        final dialog = showDialog<void>(
-          context: page,
-          builder: (_) => AlertDialog(
-            content: SettingsNumberField(
-              read: (settings) => settings.historyLimit,
-              update: UpdateHistoryLimit.new,
-            ),
-          ),
-        );
+        final dialog = editLimit();
         await tester.pumpAndSettle();
         final field = find.byType(TextField);
         await tester.enterText(field, '27');

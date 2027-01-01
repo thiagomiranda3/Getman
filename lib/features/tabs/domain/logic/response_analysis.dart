@@ -5,14 +5,14 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 
-typedef Sample = ({int time, int bytes, int status, int at});
+typedef Sample = ({int time, int? bytes, int status, int at});
 List<Sample> responseSamples(List<ResponseHistoryEntry> items) => [
   // A local diagnostic has no server timing or payload to measure.
   for (final e in items.reversed)
     if (e.response.statusCode != 0)
       (
         time: e.response.durationMs,
-        bytes: responseSizeBytes(e.response),
+        bytes: knownResponseSizeBytes(e.response),
         status: e.response.statusCode,
         at: e.capturedAt,
       ),

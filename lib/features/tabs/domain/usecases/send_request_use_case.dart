@@ -2,13 +2,14 @@
 // request.
 //
 // Gotchas:
-// - History writes never fail the send: _record catches everything and
-//   logs via dart:developer's log so a silent regression still shows up.
+// - History admission precedes publication. Disk acknowledgement is
+//   asynchronous. A failure reports only a generic history notice.
 // - NEVER resolve env vars in _record — history must keep the templated
 //   (unresolved) config so re-sending later under a different environment
 //   still substitutes correctly.
 // - Bodies over kMaxPersistedResponseBodyChars are capped to
 //   kResponseBodyTooLargePlaceholder before being written to history.
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -32,9 +33,11 @@ class SendRequestUseCase {
     required this.tabsRepository,
     required this.addToHistoryUseCase,
     required this.getSettingsUseCase,
+    this.onHistoryFailure,
     this.prompt,
   });
   final PromptInput? prompt;
+  final void Function()? onHistoryFailure;
   final TabsRepository tabsRepository;
   final AddToHistoryUseCase addToHistoryUseCase;
   final Future<SettingsEntity> Function() getSettingsUseCase;
@@ -112,14 +115,11 @@ class SendRequestUseCase {
       final response = masks.isEmpty
           ? received
           : redactInputEchoes(received, masks);
-      await traceAsync(
-        'send.recordHistory',
-        () => _record(
-          historyConfig ?? config,
-          capture,
-          response: response,
-          admitted: admitted,
-        ),
+      await _record(
+        historyConfig ?? config,
+        capture,
+        response: response,
+        admitted: admitted,
       );
       return response;
     } on NetworkFailure catch (f) {
@@ -188,13 +188,8 @@ class SendRequestUseCase {
               statusCode: response?.statusCode ?? failure?.statusCode ?? 0,
               durationMs: response?.durationMs ?? 0,
             )
-          // Toggle OFF: strip the response columns, don't just skip writing
-          // new ones — a config opened from an older history entry still
-          // carries THAT entry's responseBody/headers/statusCode/durationMs,
-          // and recording it unmodified would leak the old response body into
-          // history (the very data the user turned the toggle off to keep
-          // out) and show a stale status chip. copyWith's `_unset` sentinel
-          // makes explicit nulls clear the fields.
+          // Legacy configs can still carry old response fields. Explicit
+          // nulls clear them even when this send is recorded without a body.
           : config.copyWith(
               responseBody: null,
               responseHeaders: null,
@@ -203,16 +198,35 @@ class SendRequestUseCase {
             );
       // The global limit trims *other* requests too. Use the current value
       // so a late reply cannot trim newer entries after a limit increase.
-      await addToHistoryUseCase(historyConfig, settings.historyLimit);
-    } on Object catch (e, st) {
-      // History is best-effort; never fail the request because of persistence —
-      // but surface the failure so silent regressions are spotted.
-      log(
-        'SendRequestUseCase: failed to record history',
-        name: 'getman.send',
-        error: e,
-        stackTrace: st,
+      // Submit to the storage owner's FIFO before returning the response.
+      // A subsequent clear, backup, flush or close cannot overtake this call.
+      // No future completion may cancel, mutate or replay the HTTP operation.
+      unawaited(_append(historyConfig, settings.historyLimit));
+    } on Object {
+      _unconfirmed();
+    }
+  }
+
+  Future<void> _append(HttpRequestConfigEntity entry, int limit) async {
+    try {
+      await traceAsync(
+        'send.recordHistory',
+        () => addToHistoryUseCase(entry, limit),
       );
+    } on Object {
+      _unconfirmed();
+    }
+  }
+
+  void _unconfirmed() {
+    // A trim can fail after the new row landed. Never claim the request
+    // failed, replay its payload, or log a transport or storage diagnostic.
+    log('Could not confirm a history update', name: 'getman.send');
+    try {
+      onHistoryFailure?.call();
+    } on Object {
+      // The owner may already have closed during shutdown.
+      log('History notice unavailable', name: 'getman.send');
     }
   }
 }

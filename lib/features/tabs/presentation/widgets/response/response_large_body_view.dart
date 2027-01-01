@@ -4,10 +4,15 @@
 // stable tree position across small/large-mode switches (avoids tearing down
 // re_editor state).
 import 'package:getman/core/domain/persistence_limits.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/l10n/l10n.dart';
+
+/// Plain text still offers preparation. Original text has already been
+/// prepared without changing the content, regardless of the reason.
+enum LargeBodyMode { plain, original, formatted, highlighted }
 
 /// Banner shown at the top of the large-response view (bodies over
 /// [kLargeResponseViewerChars]).
@@ -18,28 +23,23 @@ import 'package:getman/l10n/l10n.dart';
 /// consistent tree position across mode switches (preserving re_editor state).
 class ResponseLargeBodyView extends StatelessWidget {
   const new({
-    required this.body,
+    required this.response,
     required this.showFullPreview,
-    required this.highlightingOptedIn,
+    required this.mode,
     required this.onPrettifyAndOptIn,
     required this.onShowFull,
     required this.controls,
-    this.formatted = false,
     this.formatting = false,
     super.key,
   });
 
-  /// The full body string.
-  final String body;
+  /// Share the metadata row's received byte count across display modes.
+  final HttpResponseEntity response;
 
   /// Whether the full plain-text body is visible (vs the 256 KiB preview).
   final bool showFullPreview;
 
-  /// Whether the user has opted into syntax-highlighting (editor mode).
-  final bool highlightingOptedIn;
-
-  /// Pretty text rendered without the highlighted editor.
-  final bool formatted;
+  final LargeBodyMode mode;
 
   /// Disables duplicate format requests while background work is running.
   final bool formatting;
@@ -58,10 +58,10 @@ class ResponseLargeBodyView extends StatelessWidget {
     final layout = context.appLayout;
     final typography = context.appTypography;
     final theme = Theme.of(context);
-    final sizeLabel = formatBytes(body.length);
+    final sizeLabel = formatResponseSize(response);
 
     final isTruncated =
-        !showFullPreview && body.length > kLargeResponsePreviewChars;
+        !showFullPreview && response.body.length > kLargeResponsePreviewChars;
 
     return ColoredBox(
       color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
@@ -78,18 +78,23 @@ class ResponseLargeBodyView extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              highlightingOptedIn
-                  ? context.l10n.largeHighlight(sizeLabel)
-                  : formatted
-                  ? context.l10n.largeFormatted(sizeLabel)
-                  : context.l10n.largePlain(sizeLabel),
+              switch (mode) {
+                LargeBodyMode.plain => context.l10n.largePlain(sizeLabel),
+                LargeBodyMode.original => context.l10n.largeOriginal(sizeLabel),
+                LargeBodyMode.formatted => context.l10n.largeFormatted(
+                  sizeLabel,
+                ),
+                LargeBodyMode.highlighted => context.l10n.largeHighlight(
+                  sizeLabel,
+                ),
+              },
               style: TextStyle(
                 fontSize: layout.fontSizeSmall,
                 fontWeight: typography.titleWeight,
                 color: theme.colorScheme.onSurface,
               ),
             ),
-            if (!highlightingOptedIn && !formatted) ...[
+            if (mode == LargeBodyMode.plain) ...[
               TextButton(
                 onPressed: formatting ? null : onPrettifyAndOptIn,
                 child: Text(

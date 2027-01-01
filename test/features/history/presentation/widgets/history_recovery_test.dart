@@ -11,6 +11,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
+import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
@@ -84,6 +85,66 @@ void main() {
     );
     await _frame(tester);
   }
+
+  testWidgets('an unconfirmed first write replaces the misleading empty hint', (
+    tester,
+  ) async {
+    await boot(tester, language: 'pt');
+    bloc.add(const HistoryWriteFailed());
+    await _frame(tester);
+    snapshots.add(const []);
+    await _frame(tester);
+    const message =
+        'Algumas requisições recentes podem não aparecer no histórico.';
+    expect(find.text(message), findsOneWidget);
+    expect(find.text('Nenhuma requisição no histórico'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(retry, findsNothing);
+    expect(find.byTooltip('Dispensar aviso'), findsOneWidget);
+    await tester.tap(find.byTooltip('Dispensar aviso'));
+    await _frame(tester);
+    expect(find.text(message), findsNothing);
+    expect(find.text('Nenhuma requisição no histórico'), findsOneWidget);
+    verifyNever(() => repo.clearHistory());
+  });
+
+  testWidgets('writes, watch failure and acknowledgement stay independent', (
+    tester,
+  ) async {
+    await boot(tester);
+    snapshots.add([newer, first]);
+    await _frame(tester);
+    await tester.enterText(search, 'a.example');
+    await tester.pump(const Duration(milliseconds: 300));
+    bloc
+      ..add(const HistoryWriteFailed())
+      ..add(const HistoryWriteFailed());
+    await _frame(tester);
+    expect(find.text(english.historyWriteUnconfirmed), findsOneWidget);
+    expect(find.text(first.url).hitTestable(), findsOneWidget);
+    expect(find.text(newer.url), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(delete, findsOneWidget);
+    snapshots.addError(StateError('sensitive storage diagnostic'));
+    await _frame(tester);
+    expect(find.text(english.historyWatchFailed), findsOneWidget);
+    expect(find.textContaining('sensitive'), findsNothing);
+    expect(find.text(english.historyWriteUnconfirmed), findsNothing);
+    snapshots.add([newer, first]);
+    await _frame(tester);
+    expect(find.text(english.historyWriteUnconfirmed), findsOneWidget);
+    mounted.value = false;
+    await _frame(tester);
+    mounted.value = true;
+    await _frame(tester);
+    expect(find.text(english.historyWriteUnconfirmed), findsOneWidget);
+    await tester.tap(find.byTooltip(english.historyDismissNotice));
+    await _frame(tester);
+    expect(bloc.state.writeUnconfirmed, isFalse);
+    expect(bloc.state.history, [newer, first]);
+    verifyNever(() => repo.addToHistory(first, 100));
+    verifyNever(() => repo.clearHistory());
+  });
 
   testWidgets('failed initial load offers a localized retry in a narrow pane', (
     tester,

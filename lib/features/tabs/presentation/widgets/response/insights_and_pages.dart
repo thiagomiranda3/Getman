@@ -1,5 +1,6 @@
 // Page links create reviewable GET tabs. No automatic network activity.
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -38,7 +39,7 @@ Future<void> showInsights(
     statuses.update(item.status, (n) => n + 1, ifAbsent: () => 1);
   }
   final peakTime = list.fold(1, (v, e) => v > e.time ? v : e.time);
-  final peakSize = list.fold(1, (v, e) => v > e.bytes ? v : e.bytes);
+  final peakSize = list.fold(1, (v, e) => max(v, e.bytes ?? 0));
   final mean = list.isEmpty
       ? 0
       : (list.fold(0, (v, e) => v + e.time) / list.length).round();
@@ -64,11 +65,14 @@ Future<void> showInsights(
             style: Theme.of(ctx).textTheme.labelLarge,
           ),
           _Measure('${s.time} · ${item.time} ms', item.time / peakTime),
-          _Measure(
-            '${s.size} · ${formatBytes(item.bytes)}',
-            item.bytes / peakSize,
-            color: Theme.of(ctx).colorScheme.secondary,
-          ),
+          if (item.bytes case final bytes?)
+            _Measure(
+              '${s.size} · ${formatBytes(bytes)}',
+              bytes / peakSize,
+              color: Theme.of(ctx).colorScheme.secondary,
+            )
+          else
+            Text('${s.size} · —'),
           if (item != list.last) Divider(height: ctx.appLayout.tabSpacing),
         ],
       ],

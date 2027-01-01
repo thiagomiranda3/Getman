@@ -19,10 +19,11 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function launch(t, locale, intercept, { pause = false, external = [] } = {}) {
+async function launch(t, locale, intercept, { pause = false, external = [], desktop = false } = {}) {
   const context = await browser.newContext({
     locale, serviceWorkers: 'block', reducedMotion: 'reduce',
-    viewport: { width: 280, height: 440 }, isMobile: true,
+    viewport: desktop ? { width: 1280, height: 820 } : { width: 280, height: 440 },
+    isMobile: !desktop,
   });
   t.after(() => context.close());
   await context.route('**/*', async route => {
@@ -32,11 +33,11 @@ async function launch(t, locale, intercept, { pause = false, external = [] } = {
       return route.abort();
     }
     const file = url.pathname.slice(base.pathname.length) || 'index.html';
+    if (await intercept(file, route)) return;
     const asset = path.resolve(root, file);
     if (!asset.startsWith(root + path.sep) || !statSync(asset, { throwIfNoEntry: false })?.isFile()) {
       return route.fulfill({ status: 404 });
     }
-    if (await intercept(file, route)) return;
     await route.fulfill({ path: asset });
   });
   const page = await context.newPage();
@@ -157,3 +158,113 @@ for (const [asset, failure] of [
     await checkHandoff(page);
   });
 }
+
+// Widget tests cannot exercise a real browser's SelectableRegion menu.
+// A synthetic Copy event exercises its selected DOM range without touching
+// the host clipboard or reading text from outside this isolated page.
+test('native Copy after Select All uses the full displayed response once', async t => {
+  const start = 'start-chunk\n';
+  const row = 'lorem ipsum source row\n';
+  const end = '\nend-chunk';
+  const text = start + row.repeat(46000) + end;
+  let sends = 0;
+  const page = await launch(t, 'en-US', async (file, route) => {
+    if (file !== 'sample.txt') return false;
+    sends++;
+    await route.fulfill({ status: 200, contentType: 'text/plain', body: text });
+    return true;
+  }, { desktop: true });
+  await checkHandoff(page);
+
+  const selectAll = process.platform === 'darwin' ? 'Meta+a' : 'Control+a';
+  const url = new URL('sample.txt', base).href;
+  await page.mouse.click(650, 98);
+  await page.waitForFunction(() => document.activeElement instanceof HTMLInputElement);
+  await page.keyboard.press(selectAll);
+  await page.keyboard.insertText(url);
+  assert.equal(await page.evaluate(() => document.activeElement.value), url);
+  await page.mouse.click(1190, 96);
+  const mirror = page.locator('.web-selectable-region-context-menu:visible');
+  await mirror.waitFor({ timeout: 10000 });
+  assert.equal(sends, 1);
+
+  async function menu(whole) {
+    // Keep distinct single clicks outside Flutter's multi-tap window.
+    if (!whole) await page.waitForTimeout(400);
+    const box = await mirror.boundingBox();
+    const x = box.x + 54;
+    const y = box.y + (whole ? 27 : 62);
+    await page.mouse.click(x - 1, y);
+    if (whole) await page.keyboard.press(selectAll);
+    await page.mouse.click(x, y, { button: 'right' });
+    await page.waitForFunction(whole => {
+      const size = window.getSelection().toString().length;
+      return whole ? size > 1000 : size > 0 && size < 32;
+    }, whole, { timeout: 3000 });
+    return page.evaluate(() => {
+      const s = window.getSelection().toString();
+      return { size: s.length, prefix: s.slice(0, 11) };
+    });
+  }
+
+  async function copy() {
+    return page.evaluate(() => {
+      const target = window.getSelection().getRangeAt(0).startContainer;
+      const transfer = new DataTransfer();
+      const event = new ClipboardEvent('copy', {
+        clipboardData: transfer, cancelable: true, bubbles: true, composed: true,
+      });
+      const handled = !target.dispatchEvent(event);
+      return { handled, value: transfer.getData('text/plain') };
+    });
+  }
+
+  // The short preview and SHOW FULL each own a different selection.
+  const preview = await menu(true);
+  assert.equal(preview.prefix, 'start-chunk');
+  assert.ok(preview.size < 262144);
+  const part = await copy();
+  assert.equal(part.handled, true);
+  assert.equal(part.value.length, 262144);
+  assert.ok(text.startsWith(part.value));
+  await page.keyboard.press('Escape');
+  const oldPreview = await mirror.elementHandle();
+  await page.mouse.click(1021, 284);
+  await page.waitForFunction(el => !el.isConnected, oldPreview, { timeout: 5000 });
+  await mirror.waitFor({ timeout: 5000 });
+  const full = await menu(true);
+  assert.equal(full.prefix, 'start-chunk');
+  assert.ok(full.size < 262144);
+  const result = await copy();
+  assert.equal(result.handled, true);
+  assert.equal(result.value.length, text.length);
+  assert.ok(result.value === text);
+  assert.deepEqual(await copy(), { handled: false, value: '' });
+
+  await page.keyboard.press('Escape');
+  const word = await menu(false);
+  assert.ok(word.size > 0 && word.size < row.length, JSON.stringify(word));
+  assert.deepEqual(await copy(), { handled: false, value: '' });
+  await page.keyboard.press('Escape');
+  await menu(true);
+  const oldSelection = await page.evaluateHandle(
+    () => window.getSelection().getRangeAt(0).startContainer,
+  );
+  // A new Getman tab hides the previous selection. An old menu must not
+  // change what is copied from the new tab's URL field.
+  await page.mouse.click(926, 24);
+  await mirror.waitFor({ state: 'hidden', timeout: 5000 });
+  await page.mouse.click(650, 98);
+  await page.waitForFunction(() => document.activeElement instanceof HTMLInputElement);
+  assert.equal(await page.evaluate(() => document.activeElement.value), '');
+  assert.equal(await page.evaluate(old => {
+    const transfer = new DataTransfer();
+    const event = new ClipboardEvent('copy', {
+      clipboardData: transfer, cancelable: true, bubbles: true, composed: true,
+    });
+    old.dispatchEvent(event);
+    document.activeElement.dispatchEvent(event);
+    return transfer.getData('text/plain').length;
+  }, oldSelection), 0);
+  assert.equal(sends, 1);
+});
