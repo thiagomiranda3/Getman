@@ -27,6 +27,12 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
+### Q212 — Keep actions in the workspace where they started
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q212 | Open a menu, start a drag or edit a collection item. Replace the workspace with the same IDs before clicking, confirming or processing the event. Leave the new workspace untouched, even after switching back. Preserve valid changes within the original workspace. | Collection menus, dialogs and event handlers | M |
+
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
