@@ -28,6 +28,13 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
+### M5 — Follow-up from cross-platform validation
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q136 | Keep both stash actions and the selection warning usable in narrow windows, in Portuguese and Spanish, with long labels and large text. Reproduce the ListTile assertion on the browser renderer and validate natively. | StashListBody | S |
+| Q137 | Exercise a real delayed paste into the URL during a pointer hold under the browser input model. Keep a meaningful revision assertion in both browser and native suites. | UrlBar and clipboard test harness | S |
+
 ### M6 — Predictable saves and workspace choices
 
 | ID | Work and acceptance check | Main seam | Effort |
