@@ -39,6 +39,12 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q214 | Change a saved query while editing, naming, deleting or restoring it. Preserve a later query with the same trimmed name. Keep the draft available, allow an intentional update and do not show Undo for a rejected deletion. Verify keyboard, pointer and queued actions. | Smart collections and collection events | M |
 
+### Q215 — Preserve the response behind an open menu
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q215 | Open More actions, then receive a different response, change an active timeline entry or reopen the tab before choosing. Never copy, compare, project or save an unintended response. Keep valid menu choices and the response chosen before naming an example. Check before and after a frame and without touching the system clipboard. | Response controls and menu callbacks | M |
+
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
