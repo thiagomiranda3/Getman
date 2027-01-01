@@ -37,6 +37,11 @@ and pointer, in translated layouts and with reduced motion.
 | Q17 | Recover an interrupted tab move even if only one panel write succeeds. After reopening the workspace, keep each tab reachable from exactly one panel. Verify both failure orders, retry, an entirely new panel and exit with a storage failure. Repaired ownership must survive a later move and another abrupt exit. | Tab moves, queued writes and panel loading | L |
 | Q28 | When Undo follows a confirmed deletion, restore the latest environment including script changes made while the question was open. A removed environment must stay removed. | EnvironmentsDialog, EnvironmentWrites | M |
 | Q33 | Honor the current response history preference and limit even while a settings write is queued or failed. A locally disabled response must never be retained by a stale disk value, including a change during a send. | SettingsBloc, SendRequestUseCase, DI | M |
+| Q126 | Deleting active A, pressing Undo, then selecting B and deliberately returning to No environment before the write completes must restore A without activating it. Track the later choice even when the final id is null again. | Environment deletion, SettingsBloc and environment selector | M |
+| Q128 | Closing Settings during Reload from disk must never lose a collection edit made while mirroring was suspended. Preserve both versions and the durable pause after leaving, on success or failure. A retired dialog cannot publish a stale message or apply disk data. | WorkspaceSettingsTile.reload, WorkspaceSyncListener | M |
+| Q129 | A press on Send must not send a different draft if a paste or edit finishes before release. Check the exact revision at pointer down and release, without changing manual keyboard, screen reader or cancellation behavior. Include a real same-method POST on a mock executor. | HttpSendButton, URL and Smart Paste | M |
+| Q130 | A pending Pop or Drop must stay bound to that stash even if another stash appears at its index before confirmation or execution. Use its stable identity, fail closed on ambiguity and preserve both entries. Test duplicate subjects. | StashListDialog, GitSyncBloc and GitService | M |
+| Q132 | Choosing a parent directory must never overwrite or delete a nested, independent workspace with a matching folder name. Cover root detection, first export and later writes. Verify preservation byte for byte. | WorkspaceCollectionsDataSource and workspace settings | M |
 
 ### M6 — Predictable saves and workspace choices
 
@@ -93,6 +98,8 @@ and pointer, in translated layouts and with reduced motion.
 | Q68 | JSON syntax hints on web must identify the bad source position as on desktop, including Unicode, templates and escaping. Chrome currently points to the end of the body when no decoder offset is supplied. Keep valid requests on the original path. | JsonBodyValidation, preflight and body hints | M |
 | Q110 | Keep the original input owner while preparing a request with a prompt. Do not open a modal over a field where the user has already started a new task. Preserve ordinary sends. | RequestPreflight, RequestInput | M |
 | Q111 | A late Smart Paste or preflight warning must not interrupt a Ctrl+Tab preview or survive over the next tab. Preserve focus, drafts and deliberate foreground actions. | QuickSwitcher, SmartPaste, request dispatch | M |
+| Q131 | A delayed clipboard result must not open Smart Paste on top of a different editor that has taken focus. Preserve text, selection and new focus, keeping the explicit Send interaction intact. | URL field and SmartPasteAction | S |
+| Q133 | When a prompt is interrupted, keep its no-send explanation visible in the originating tab even in a unified panel with no prior response or an older response selected. Preserve the section, timeline and deliberate cancellation behavior. | UnifiedRequestPanel and response origin | M |
 
 ### M10 — Trustworthy command and collection navigation
 
