@@ -37,6 +37,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q52 | Measure large local collection and command searches. Target proven stalls, repeated work and lost keystrokes without changing matches, order, expansion or retaining old documents. Check realistic short and large workspaces, repeated typing and late results. | CollectionFilter, CollectionsList, CommandCatalog, FuzzyMatcher | L |
 | Q112 | If a history result has been replaced before activation, keep the command palette open with its query, refresh the options, and wait for a deliberate choice. Verify mouse and keyboard on a real route. | CommandPalette, CommandCatalog | M |
 | Q114 | When a palette result targets a deleted request, closed tab or missing environment, refresh just on use. Keep the current query and keyboard focus. A second event in the same frame must not run the replacement, even during async ranking. | CommandCatalog, CommandPalette | M |
+| Q175 | A Revert confirmation may outlive a collection refresh, newer draft, changed link or removed node. Apply only to the exact reviewed pair of draft and saved request, from the tab menu and the editor. Preserve later edits, the response and timeline. Explain why the action stopped. Cover queued changes and same-ID replacements. | RevertTabButton, tab context menu, TabsBloc and CollectionsBloc | M |
 
 ### M11 — Keep live sessions attached to their tabs
 
