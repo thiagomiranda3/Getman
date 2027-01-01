@@ -97,3 +97,17 @@ Flows that read or write clipboard text must install `TestClipboard` before
 booting Getman. It scopes the text to the current test, records writes and
 forwards unrelated platform messages. Assert the displayed confirmation and
 the exact text in memory. Never save or restore the user's clipboard.
+
+## Workspace continuity and release measurements
+
+`integration_test/flows/workspace_continuity_test.dart` checks repeated sends,
+in-memory clipboard writes, tree searches, URL selections, focus and window
+resizes on the static and animated themes. It runs under the workspace suite.
+Its waits target mounted controls and responses, independent of animation.
+Use the [separate release runner](../../tool/performance/README.md#interactive-desktop-sessions)
+for timings, idle CPU and the two-hour session. Hosted CI tests the runner's
+calculations against synthetic samples. Latency and idle CPU checks need a
+foreground desktop. For the two-hour memory check, `--background-soak`
+runs in its own off-screen process on the documented hardware. It drives
+the Flutter tree explicitly and omits action latency and idle samples.
+Only the test xcconfig defines `GETMAN_PERFORMANCE`.

@@ -53,7 +53,144 @@ Future<void> _search(WidgetTester tester, String query) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _smallViewport(WidgetTester tester) async {
+  await tester.binding.setSurfaceSize(const Size(350, 260));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+}
+
+void _expectMatchOnScreen(WidgetTester tester) {
+  final viewport = tester.getRect(find.byType(SingleChildScrollView));
+  final text = find.byKey(const ValueKey('large_find_window_text'));
+  final input = find.descendant(of: text, matching: find.byType(EditableText));
+  final editable = tester.state<EditableTextState>(input).renderEditable;
+  final palette = tester.element(text).appPalette;
+  var offset = 0;
+  for (final span in tester.widget<SelectableText>(text).textSpan!.children!) {
+    final end = offset + span.toPlainText().length;
+    if (span.style?.backgroundColor == palette.findMatchActiveHighlight) {
+      final boxes = editable.getBoxesForSelection(
+        TextSelection(baseOffset: offset, extentOffset: end),
+      );
+      expect(boxes, isNotEmpty);
+      for (final box in boxes) {
+        final area = box.toRect();
+        final top = editable.localToGlobal(area.topLeft);
+        final bottom = editable.localToGlobal(area.bottomRight);
+        expect(top.dy, greaterThanOrEqualTo(viewport.top));
+        expect(bottom.dy, lessThanOrEqualTo(viewport.bottom));
+      }
+      return;
+    }
+    offset = end;
+  }
+  fail('Missing active match');
+}
+
 void main() {
+  testWidgets('Find reveals each distant match without taking focus', (
+    tester,
+  ) async {
+    await _smallViewport(tester);
+    await _pump(tester, body: kBigBody);
+    await _search(tester, 'needle');
+    _expectMatchOnScreen(tester);
+    final input = find.descendant(
+      of: find.byKey(const ValueKey('large_find_field')),
+      matching: find.byType(EditableText),
+    );
+    final focus = tester.widget<EditableText>(input).focusNode;
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter, platform: 'macos');
+    await tester.pumpAndSettle();
+    expect(find.text('2/2'), findsOneWidget);
+    _expectMatchOnScreen(tester);
+    expect(focus.hasPrimaryFocus, isTrue);
+    await _pump(tester, body: kOtherBigBody);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    _expectMatchOnScreen(tester);
+    expect(focus.hasPrimaryFocus, isTrue);
+  });
+
+  testWidgets('Find steps within one window and respects manual scrolling', (
+    tester,
+  ) async {
+    await _smallViewport(tester);
+    final body = '${'x' * 17000}índice${'🚀' * 670}índice';
+    await _pump(tester, body: body);
+    await _search(tester, 'índice');
+    expect(find.text('1/2'), findsOneWidget);
+    _expectMatchOnScreen(tester);
+    final scroll = find.byType(SingleChildScrollView);
+    final original = tester.element(scroll);
+    final next = find.byKey(const ValueKey('large_find_next'));
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2/2'), findsOneWidget);
+    expect(tester.element(scroll), same(original));
+    _expectMatchOnScreen(tester);
+
+    // Examining surrounding text is intentional. An unrelated rebuild must
+    // not jump to the highlighted match again.
+    final content = find.byKey(const ValueKey('large_find_window_text'));
+    final position = Scrollable.of(tester.element(content)).position..jumpTo(0);
+    await tester.pumpAndSettle();
+    await _pump(tester, body: body);
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('1/2'), findsOneWidget);
+    _expectMatchOnScreen(tester);
+  });
+
+  testWidgets('Find can return to the only result after scrolling away', (
+    tester,
+  ) async {
+    await _smallViewport(tester);
+    await _pump(tester, body: '${'long line\n' * 1700}needle');
+    await _search(tester, 'needle');
+    final content = find.byKey(const ValueKey('large_find_window_text'));
+    Scrollable.of(tester.element(content)).position.jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('large_find_prev')));
+    await tester.pumpAndSettle();
+    _expectMatchOnScreen(tester);
+  });
+
+  testWidgets('Unicode highlights follow the original text when stepping', (
+    tester,
+  ) async {
+    final body = 'İ 🚀 ${'x' * 600000}ς.to! ${'İ' * 5000}Σ.TO!';
+    await _pump(tester, body: body);
+    await _search(tester, 'σ.to');
+
+    String? activeText() {
+      final view = find.byType(LargeBodyFindView);
+      final palette = tester.element(view).appPalette;
+      final text = tester.widget<SelectableText>(
+        find.byKey(const ValueKey('large_find_window_text')),
+      );
+      return text.textSpan!.children!
+          .whereType<TextSpan>()
+          .singleWhere(
+            (span) =>
+                span.style?.backgroundColor == palette.findMatchActiveHighlight,
+          )
+          .text;
+    }
+
+    expect(find.text('1/2'), findsOneWidget);
+    expect(activeText(), 'ς.to');
+    await tester.tap(find.byKey(const ValueKey('large_find_next')));
+    await tester.pump();
+    expect(find.text('2/2'), findsOneWidget);
+    expect(activeText(), 'Σ.TO');
+  });
+
   testWidgets('a changed query clears old hits during debounce', (
     tester,
   ) async {

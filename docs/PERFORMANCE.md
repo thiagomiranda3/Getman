@@ -5,6 +5,102 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Repeated requests, dense searches and desktop startup — 2026-12-31
+
+An arm64 release build ran on macOS 27.2.1, Apple M3 Max, 14 CPU cores,
+36 GiB, scale 2.0. The [desktop exercise](../tool/performance/README.md#interactive-desktop-sessions)
+uses a new local profile, mounted editors and a loopback server. The
+[earlier build](../tool/performance/session-before-macos.json) used
+`fce4ac52` with the probe. The [candidate](../tool/performance/session-current-macos.json)
+includes the first workspace and editor changes for 1.20.0. The summaries
+identify the binaries and probe by hash. These measurements span several
+changes and cannot isolate their individual contributions.
+
+| Action to UI frame, ms | Classic before | Classic after | Matrix before | Matrix after |
+|---|---:|---:|---:|---:|
+| Open 32,768-row request | 22.41 | 27.86 | 27.50 | 27.19 |
+| Find 32,768 occurrences | 4,362.66 | 21.84 | 4,379.68 | 22.84 |
+| Insert with Find open, median of 10 | 112.15 | 3.77 | 112.85 | 4.17 |
+| Find 8,192 occurrences in the response | 285.20 | 15.96 | 285.65 | 14.99 |
+| Send again and refresh those matches | 332.43 | 31.91 | 348.58 | 31.99 |
+
+Each open, search and refresh has a single observation per theme and build.
+Find receives its query directly, excluding the 180 ms typing delay. The
+timer stops at the UI frame. It excludes physical input and display latency.
+The [intermediate build](../tool/performance/session-delayed-macos.json)
+opened the document in 41.53 and 42.65 ms. Waiting a frame for external
+replacements added latency. [A second build](../tool/performance/session-interim-macos.json)
+limited that delay to local edits but could still postpone a simultaneous
+restore. The candidate consumes its own notifications in order for each
+input independently. Its single Classic opening took 5.45 ms longer than
+the earlier build. The harness checks all ten insertions in both the
+controller and the tab, plus the final match count.
+
+On the candidate the tab became usable in a median 16.51 / 16.54 ms
+(Classic / Matrix, 20 switches). A loopback result took 14.89 / 14.86 ms
+from the BLoC update to a frame showing its unique marker (30 sends).
+Cancel took 15.05 / 13.51 ms (three trials) and window changes took
+33.17 / 33.06 ms (16 trials). Flutter's total frame time at p95 was
+8.55 / 9.18 ms across the exercise. Frame timings alone miss blocking work
+between frames, so the action timings are the primary editing measures.
+
+| Fresh process, warm filesystem | First raster, ms | Workspace, ms | Workspace p95, ms | RSS, MiB | Peak RSS, MiB |
+|---|---:|---:|---:|---:|---:|
+| Empty | 277.88 | 317.90 | 445.51 | 167.16 | 168.88 |
+| 500 tabs with 128 KiB each | 276.47 | 346.28 | 380.88 | 296.68 | 357.41 |
+
+Medians unless specified, ten launches per fixture. The nearest-rank p95
+here is the largest of ten. Background build work overlapped part of the
+earlier launches, so use these absolute candidate values for local budgeting.
+The [budget checks](../tool/performance/session_report.py) allow 600 / 780 ms
+to the workspace and 230 / 400 MiB resident for the two fixtures respectively.
+
+During 20 seconds of visible idle time, Classic produced zero frames at
+0.15% of one CPU core and Matrix produced 1,159 frames at 10.65%. Once
+hidden, both recorded zero frames, with CPU at 0.00% and 0.05% respectively.
+This is a single interval per state and theme.
+
+### Repeat check after integration
+
+A [separate release build](../tool/performance/session-confirmation-macos.json)
+included the input guards and the updated search and suggestion controls.
+It passed `--check-interactive` in Classic and Matrix. In that order, a
+32,768-match search took 22.68 and 22.80 ms. Median insertion with the
+search open took 4.41 and 3.57 ms. A response search took 11.86 and
+15.26 ms. Refreshing it on the next send took 32.12 and 32.22 ms. Each
+theme ran once, with ten edits in the open document. This check used the
+original Matrix clock. Idle CPU was 0.10% of one core for Classic and
+11.84% for Matrix. Both recorded zero frames while hidden.
+
+### Two-hour memory check
+
+The [background session](../tool/performance/session-soak-macos.json) used
+the same Mac, Classic, a disposable profile and an earlier editor build
+(`97969c0f`). Across 7,201.92 seconds it completed 2,376 rounds of changing
+tabs, editing the URL and sending a loopback request with 20 tabs open.
+All 239 memory samples arrived within 30.55 seconds of the preceding one.
+Median resident memory fell from 178.45 MiB during minutes 10–20 to
+175.09 MiB during the last ten minutes. The highest sample was 209 MiB.
+The run passed the +64 MiB growth limit in `--check-soak`.
+
+The driver requested frames explicitly. AppKit did not report a foreground
+state. Only memory and completed operations count here. The separate visible
+sessions above measure latency and idle CPU. Other development work ran on
+this Mac during the two-hour check. A stable sample cannot rule out leaks in
+other workflows or over longer periods.
+
+### JSON suggestion scheduling in Chrome
+
+A headless Chrome development probe used a 900,012-unit JSON body with
+100,000 rows and a caret near the end. The earlier context scan took a
+median 31.5 ms of continuous browser work, excluding caret lookup. One
+instrumented pass of the new editor split the lookup and context scan
+across 11 frames, with 1.8–3.5 ms of work in each. This trades a longer
+wait for the suggestion for more opportunities to paint and process input.
+A new edit can interrupt a pending scan. These are development timings for
+the reader only. They exclude dictionary learning, layout and user input
+latency. The 3 ms target is checked between blocks and can be exceeded.
+
 ## Large request editing and local restoration — 2026-12-19
 
 [Raw samples](../tool/performance/typing-macos.json) compare `279ef0ac` with

@@ -66,6 +66,33 @@ void main() {
     },
   );
 
+  for (final arrow in [Icons.keyboard_arrow_up, Icons.keyboard_arrow_down]) {
+    testWidgets('arrow $arrow submits the pending term before navigating', (
+      tester,
+    ) async {
+      final finder = await _pumpPanel(tester);
+      await tester.enterText(find.byType(TextField), 'row_314');
+      await tester.pump();
+      expect(finder.findInputController.text, isEmpty);
+      await tester.tap(find.byIcon(arrow));
+      await tester.pump();
+      expect(finder.findInputController.text, 'row_314');
+    });
+  }
+
+  testWidgets('typing back to the previous query clears pending feedback', (
+    tester,
+  ) async {
+    final finder = await _pumpPanel(tester);
+    await tester.enterText(find.byType(TextField), 'temporary');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('find_searching')), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    expect(finder.findInputController.text, isEmpty);
+    expect(find.byKey(const ValueKey('find_searching')), findsNothing);
+  });
+
   testWidgets('a progress indicator is shown while a search is pending', (
     tester,
   ) async {

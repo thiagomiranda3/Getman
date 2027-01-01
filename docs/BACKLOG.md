@@ -14,7 +14,6 @@
 | P1 | First signed upgrade from 1.15.0 | Verify downloaded release bytes and test the next signed update on Windows and Linux with a disposable profile. |
 | P1 | Portable distribution | Provision a separate publisher key, verify a clean install and recovery from a failed upgrade. A Windows production bundle also needs trusted native signing. |
 | P1 | LW3 first Git workspace | Show the target before the first sync and verify cancellation leaves it untouched. |
-| P2 | LW5 startup and memory budget | Establish a repeatable baseline and guard against regressions. |
 | P3 | DW2, DW5, UX6 and DL7 | File-based environment import, explicit variable scope, private notes and pinned requests. |
 
 The [changelog](../CHANGELOG.md) and [architecture documentation](CODEMAP.md)
@@ -28,23 +27,6 @@ Prioritize uninterrupted work over new controls. Each milestone includes
 regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
-
-### M4 — Responsiveness and long sessions
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q12 | Measure input-to-frame, tab readiness, response-to-read, concurrent large JSON editing, resizing and themed frame gaps. Improve measured stalls and keep cancellation available for slow work. A document replacement from outside the editor should start immediately without replaying earlier edits. An edit followed by Undo supersedes delayed formatting and keeps Redo. | Performance harness, editor and response paths | L |
-| Q13 | Extend LW5 with repeatable launch, memory and idle CPU measurements, background behavior and a two-hour soak using disposable data. Record hardware, limitations and regression budgets. | Startup gate, storage, tab cache and performance harness | L |
-| Q14 | Automate real workflows and inspect frames. Cover 30 repeat sends, 20 tabs, 10 copies, JSON investigation, rapid resize, keyboard focus, animated and static themes. | Widget and desktop integration tests, performance docs | L |
-| Q24 | A response crossing the editor or long-line preview threshold must keep a live find query, including pending keystrokes, without reopening a dismissed search or taking focus from another input. Keep drafts in sync after a trip through Tree. | CodeFindPanel, LargeBodyFindView, ResponseBodyView | M |
-| Q30 | Keep the exact text highlighted when Unicode characters change length in lower case. Compare offsets in the editor and the large-response window on desktop and web. | PlainTextFind, processing worker | S |
-| Q93 | A search must respect a manual fold, preserve Redo and reveal even a single hidden match on explicit navigation. | IndexedCodeFindController, re_editor | M |
-| Q98 | Keep keyboard focus in the visible Find field when the editor receives the replace shortcut. Typing must never overwrite a selected request body behind the search panel. | IndexedCodeFindController, request find | S |
-| Q99 | A match in a long response must be visible in the viewport after search, navigation and refresh. Cover small windows, distant hits, repeated hits within the same slice, selection and request focus. | LargeBodyFindView, selectable text | M |
-| Q101 | Keep Find usable at narrow widths and larger text sizes, even with long result counts. Label previous, next and close controls for keyboard and screen reader users in all languages. | CodeFindPanel, LargeBodyFindView | M |
-| Q104 | Large JSON suggestions can run synchronously during browser input. Let the browser paint and process newer edits, keep replacement offsets exact, and stop obsolete work. Verify browser and desktop on large single and multi-line bodies. | BodyCodeEditor, body_completion.dart | M |
-| Q105 | Search and format actions in Chrome can finish after editor disposal. Reproduce the stream and timer failures, prevent late effects, and verify real browser cleanup when changing or closing a tab. | re_editor integration and browser worker | M |
-| Q122 | A hovered variable card must never outlive its field, tab or token, or reveal a previous value after the context changes. Reproduce with a synthetic secret, direct switch, edit, overlay, resize and resume. Preserve normal hover travel and selection. | VariableHoverController, UrlField, VariableTextField | M |
 
 ### M5 — Recovery outside the request editor
 
@@ -203,6 +185,7 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q120 | Exercise keyboard-only editing, navigation and dismissal in a real request, scripts and a dialog. Verify the new focus is visible in short viewports, stays on the current route, skips hidden panes, and never activates a control, changes text or sends. Keep the shortcuts guide accurate. | Focus traversal, keyboard help, integration tests | M |
 | Q123 | Verify editor context menus survive a real pointer press, a painted frame and release. Select All and selection tools must act once on their original text, while Escape, focus loss and an outside click still dismiss safely. | ToolboxCodeMenu, CodeEditorTapRegion | M |
+| Q125 | Starting at the URL, Tab on a short split currently zigzags between section tabs, wrapped body types and the editor. Keep adjacent controls together in visual groups. Check both directions, script toolbars and the unified layout without changing the request or stealing focus across panes. | RequestConfigSection, UnifiedRequestPanel, scripts and body toolbar | M |
 
 ### M19 — Dismiss obsolete overlays
 
@@ -220,13 +203,6 @@ and pointer, in translated layouts and with reduced motion.
   Guide users through `workspace_settings_tile.dart` and `branch_chip.dart`.
   Show the local folder, branch and remote before the first sync. Cancellation
   leaves the repository untouched.
-
-### LW5 — Cold-start & memory budget guard
-- **Idea**: make "lightweight" measurable — a perf smoke test asserting boot
-  time stays under a budget so we catch regressions as features land.
-- **Seam**: `main.dart` / `di.init()` (already opens boxes in parallel via
-  `Future.wait`); add a timing probe + a test.
-- **Effort**: S–M.
 
 ## ✨ Delight & Differentiation
 

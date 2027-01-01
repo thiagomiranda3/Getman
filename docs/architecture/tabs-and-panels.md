@@ -181,8 +181,9 @@ current section selected. The next send starts a fresh decision.
 - **The section strips follow the shared `RequestSectionIndex` by RECREATING their `TabController`, never by setting `.index`** — external changes arrive while the instance is offstage in `TabContentStack` with muted tickers, and a muted `TabBarView` warp stalls mid-flight (non-adjacent jumps with the children swapped), showing the wrong section under the right label. Same rule for the phone panel's auto-jump to RESPONSE when a send completes offstage. See docs/architecture/testing.md Rule 3 before touching any controller inside `RequestView`'s subtree.
 ### URL and row editing continuity
 
-`EditTabUrl` applies only the URL to the current tab, preserving any other
-edits already queued. Compare for equality inside the handler so rapid
+`EditTabText` applies the changed field (URL, body or GraphQL variables) to
+the current tab, preserving other queued edits.
+Compare for equality inside the handler so rapid
 deletion followed by retyping the original URL cannot drop the last change.
 `UrlField` watches for divergence with the live controller. On a frame with
 several edits it reconciles only the latest state in `didChangeDependencies`.
@@ -238,14 +239,61 @@ installing them on the UI controller. The request view shows progress during
 loading and a visible error on failure; loading must never write an empty body
 back to the bloc. Revisions reject obsolete loads after a new model value,
 user edit or disposal. Selection/repaint notifications do not join all lines.
-Beautify uses `replaceCodeText` with the same async preparation, undo support
-and a current-text/mounted guard. Flutter controller updates/layout stay local.
+`EditTabText` applies only the edited field on the live tab by ID. Both
+GraphQL inputs can publish before the first BLoC notification arrives.
+Each `CodeTextLoader` consumes its own edits in order. Echoes leave the
+caret and undo stack alone. Another field's pending input never delays a
+restored document. An unexpected model value supersedes the queue.
+
+The shortcut and toolbar share `beautifyCodeText`. It reads the cached
+document once, skips unchanged output and rejects stale editor revisions
+before indexing and applying the replacement. A temporary listener also
+detects an edit followed by Undo, which can restore the identical
+`CodeLines` instance. The pending formatter leaves Redo available.
+
+`IndexedCodeFindController` serves body, GraphQL and response editors.
+Replacing a response clears stale results immediately and reuses the query.
+Request text stays editable during ordinary find. `CodeFindIndex` stores
+compact UTF-16 offsets. Case-insensitive literal searches share
+`findMatchOffsets` with the plain-text window. `unicode_find.dart` and
+the web worker fold one UTF-16 unit to one unit before the substring scan.
+A character such as İ cannot shift subsequent highlights. Case-sensitive
+and regex searches match the original text. One scan runs at a time. Edits,
+a different query, closing search and disposal invalidate older results.
+The gutter supplies the visible rows. Only those matches are projected
+to editor selections for painting. Above 512 visible matches the active
+hit alone is painted, and all highlights return as the visible count falls.
+Folds skip hidden rows. The full match list remains navigable, including
+hits in folded text. The arrows and Enter submit any pending query first.
+
+Explicit navigation reveals even a single folded result. A passive
+reindex after a fold or undo cannot reopen the fold or consume Redo.
+Both re_editor search shortcuts direct input to the visible Find field.
+
+`FindBar` shares query, count and keyboard controls across both editors.
+`AppLayout.findBarMetrics` uses the local pane and text scale to move
+navigation below the query when there is vertical room. The editor's
+preferred inset and the floating Format button use the same geometry.
+In a windowed response, offsets refer to the text slice. After layout,
+`LargeBodyFindView` accounts for a leading ellipsis and measures the
+active range in the selectable text. It scrolls just that viewport on
+a new result or explicit navigation. Ordinary rebuilds respect manual
+scrolling.
+
+The finder owns the visible draft separately from the debounced search.
+`CodeFindPanel` and `LargeBodyFindView` reuse the draft and focus node.
+A viewer switch can happen before the debounce fires. The window scans
+its current text on mount, preserving selection. `showPreview` suspends
+editor scans for an unhighlighted response. `resumeEditor` indexes the
+latest draft on return. Remounting after Tree also resumes an interrupted
+search delay. Only an explicit open requests focus. Closing
+either bar ends the search for both layouts.
 
 `JsonCodeEditor` skips syntax and variable decoration on lines longer than
 8,192 characters, and sets re_editor's single-line rendering budget to 16,384.
 The editor displays an ellipsis beyond that budget; the complete controller
 text remains available to copy/save/send. These are rendering limits, not
-request payload limits. **re_editor 0.9.0 disables its layout limit while find
+request payload limits. **re_editor 0.10.0 disables its layout limit while find
 mode is open**. `LargeLineFindGuard` therefore replaces that viewport with
 `LargeBodyFindView` when a document contains an oversized line (including
 folded chunks): search scans the full text in a worker and renders a 4 KiB
@@ -267,7 +315,16 @@ GraphQL-variable errors. Transport/cancellation objects stay with the caller.
 
 `BodyCodeEditor` adds request-only assistance around `JsonCodeEditor`; response
 editors keep their existing behavior. `body_completion.dart` computes the caret
-context and complete replacement range. Typing a property name in a JSON object,
+context and complete replacement range. JSON documents above 64 Ki
+UTF-16 units use a background isolate on native platforms. It locates the
+caret and runs the same `BodyCompletionScan` as the browser. On the web,
+the scanner first yields to a frame, then resumes even inside strings and
+escapes. It checks a 3 ms target between blocks of 4,096 lines or code units,
+with a limit of 32 blocks per frame. A block can exceed the target. The
+1 Mi-unit document limit still applies. Only the latest pending snapshot
+survives a burst. Moving the caret, Escape, blur or a hidden tab invalidates
+the pending work. Escape also suppresses a queued refresh before it starts.
+Typing a property name in a JSON object,
 with or without an opening quote, opens a caret-anchored menu of learned names;
 typing `{{` offers variables. Empty property slots still require explicit
 activation. Accepting a bare prefix inserts a JSON-escaped, quoted key and adds

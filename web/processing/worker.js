@@ -8,13 +8,23 @@ async function kernels() {
   return moduleReady;
 }
 
+// Mirror unicode_find.dart before the WASM substring scan. One UTF-16
+// unit in, one out, even for İ. Cache each mapping for the worker lifetime.
+const folded = new Uint16Array(1 << 16);
+function foldFindUnit(code) {
+  if (folded[code] || !code) return folded[code];
+  const upper = String.fromCharCode(code).toUpperCase();
+  const first = upper.charCodeAt(0);
+  folded[code] = upper.length === 1 && (code < 128 || first >= 128) ? first : code;
+  return folded[code];
+}
+
 function run(core, op, left, right, labels) {
   if (op === 5) {
     if (!labels?.length || labels.some(item => item.includes('\0'))) return null;
     left = labels.map(item => item.toLowerCase()).join('\0');
+    right = right.toLowerCase();
   }
-  if (op === 4) left = left.toLowerCase();
-  if (op === 4 || op === 5) right = right.toLowerCase();
   const n = left.length + right.length;
   if (!n || n > 64 * 1024 * 1024) return null;
   const ptr = core.gm_alloc(n);
@@ -24,6 +34,9 @@ function run(core, op, left, right, labels) {
     const words = new Uint16Array(core.memory.buffer, ptr, n);
     for (let i = 0; i < left.length; i++) words[i] = left.charCodeAt(i);
     for (let i = 0; i < right.length; i++) words[left.length + i] = right.charCodeAt(i);
+    if (op === 4) {
+      for (let i = 0; i < n; i++) words[i] = foldFindUnit(words[i]);
+    }
     out = core.gm_process(op, ptr, n, left.length);
   } finally {
     core.gm_free(ptr, n);

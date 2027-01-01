@@ -156,15 +156,18 @@ class RestoreRevision extends TabsEvent {
   List<Object?> get props => [tabId, config];
 }
 
-/// A text input update can arrive before the last edit reaches the BLoC.
-/// Apply only its URL to the request as it exists at handling time.
-class EditTabUrl extends TabsEvent {
-  const new(this.tabId, this.url);
+enum TabTextField { url, body, graphqlVariables }
+
+/// Only the field that changed, so two edits queued before the next frame
+/// never overwrite each other with a stale request snapshot.
+class EditTabText extends TabsEvent {
+  const new(this.tabId, this.field, this.text);
   final String tabId;
-  final String url;
+  final TabTextField field;
+  final String text;
 
   @override
-  List<Object?> get props => [tabId, url];
+  List<Object?> get props => [tabId, field, text];
 }
 
 class UpdateTab extends TabsEvent {

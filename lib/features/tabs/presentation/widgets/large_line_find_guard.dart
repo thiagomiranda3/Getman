@@ -4,6 +4,7 @@
 // Controllers remain owned by their callers; closing search restores editing.
 import 'package:flutter/services.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -45,7 +46,8 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
   }
 
   void _attach() {
-    _finder = widget.findController ?? CodeFindController(widget.controller);
+    _finder =
+        widget.findController ?? IndexedCodeFindController(widget.controller);
     _observedLines = widget.controller.codeLines;
     _findOpen = _finder.value != null;
     _finder.addListener(_changed);
@@ -82,28 +84,6 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
     if (changed) setState(() {});
   }
 
-  bool _hasLongLine() {
-    // Iterative traversal includes folded chunks without recursive stack growth
-    // or CodeLines[index]'s repeated segment scans.
-    final pending = <Iterator<CodeLine>>[];
-    for (final segment in widget.controller.codeLines.segments) {
-      final long = indexedPageHasLongLine(segment, widget.lineLimit);
-      if (long == true) return true;
-      if (long == null) pending.add(segment.iterator);
-    }
-    while (pending.isNotEmpty) {
-      final iterator = pending.last;
-      if (!iterator.moveNext()) {
-        pending.removeLast();
-        continue;
-      }
-      final line = iterator.current;
-      if (line.length > widget.lineLimit) return true;
-      if (line.chunks.isNotEmpty) pending.add(line.chunks.iterator);
-    }
-    return false;
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_finder.value == null) {
@@ -113,18 +93,22 @@ class _LargeLineFindGuardState extends State<LargeLineFindGuard> {
     }
     if (!identical(_checkedLines, widget.controller.codeLines)) {
       _checkedLines = widget.controller.codeLines;
-      _largeText = _hasLongLine()
+      _largeText =
+          needsWindowedFind(widget.controller.codeLines, widget.lineLimit)
           ? currentDocumentText(widget.controller)
           : null;
     }
     final text = _largeText;
     if (text == null) return widget.editorBuilder(_finder);
+    final finder = _finder;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): _finder.close,
       },
       child: LargeBodyFindView(
+        key: ObjectKey(finder),
         body: text,
+        finder: finder is IndexedCodeFindController ? finder : null,
         // Avoid putting an enormous selected body in a single-line TextField.
         initialQuery: _finder.findInputController.text.length <= 1024
             ? _finder.findInputController.text

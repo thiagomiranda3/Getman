@@ -13,7 +13,6 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
-import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
@@ -119,19 +118,31 @@ class _RequestViewState extends State<RequestView> {
     }
   }
 
-  void _onGraphqlVarsChanged() {
-    final tabsBloc = context.read<TabsBloc>();
-    final tab = tabsBloc.state.tabs.byId(widget.tabId);
-    if (tab == null) return;
-    final newText = _graphqlLoader.takeEdit();
-    if (newText == null) return;
-    if (tab.config.graphqlVariables == newText) return;
+  void _onGraphqlVarsChanged() =>
+      _editText(_graphqlLoader, TabTextField.graphqlVariables);
 
-    tabsBloc.add(
-      UpdateTab(
-        tab.copyWith(config: tab.config.copyWith(graphqlVariables: newText)),
-      ),
-    );
+  void _onBodyChanged() => _editText(_bodyLoader, TabTextField.body);
+
+  void _editText(CodeTextLoader loader, TabTextField field) {
+    final text = loader.takeEdit();
+    if (text == null) return;
+    context.read<TabsBloc>().add(EditTabText(widget.tabId, field, text));
+  }
+
+  // External replacements start indexing immediately. Waiting for a frame
+  // here would leave the old document on screen for an extra refresh.
+  void _reloadEditors(TabsState state) {
+    final tab = state.tabs.byId(widget.tabId);
+    if (tab == null) return;
+    final wasLoading = _bodyLoader.loading || _graphqlLoader.loading;
+    final hadError = _bodyLoader.error != null || _graphqlLoader.error != null;
+    _bodyLoader.load(tab.config.body);
+    _graphqlLoader.load(tab.config.graphqlVariables);
+    if (wasLoading != (_bodyLoader.loading || _graphqlLoader.loading) ||
+        hadError !=
+            (_bodyLoader.error != null || _graphqlLoader.error != null)) {
+      setState(() {});
+    }
   }
 
   /// Stores the latest layered variable context for the body editor's span
@@ -144,19 +155,6 @@ class _RequestViewState extends State<RequestView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _bodyController.forceRepaint();
     });
-  }
-
-  void _onBodyChanged() {
-    final tabsBloc = context.read<TabsBloc>();
-    final tab = tabsBloc.state.tabs.byId(widget.tabId);
-    if (tab == null) return;
-    final newText = _bodyLoader.takeEdit();
-    if (newText == null) return;
-    if (tab.config.body == newText) return;
-
-    tabsBloc.add(
-      UpdateTab(tab.copyWith(config: tab.config.copyWith(body: newText))),
-    );
   }
 
   @override
@@ -191,21 +189,7 @@ class _RequestViewState extends State<RequestView> {
             return p?.config.body != n?.config.body ||
                 p?.config.graphqlVariables != n?.config.graphqlVariables;
           },
-          listener: (context, state) {
-            final tab = state.tabs.byId(widget.tabId);
-            if (tab == null) return;
-            final wasLoading = _bodyLoader.loading || _graphqlLoader.loading;
-            final hadError =
-                _bodyLoader.error != null || _graphqlLoader.error != null;
-            _bodyLoader.load(tab.config.body);
-            _graphqlLoader.load(tab.config.graphqlVariables);
-            if (wasLoading != (_bodyLoader.loading || _graphqlLoader.loading) ||
-                hadError !=
-                    (_bodyLoader.error != null ||
-                        _graphqlLoader.error != null)) {
-              setState(() {});
-            }
-          },
+          listener: (_, state) => _reloadEditors(state),
           buildWhen: (prev, next) {
             if (prev.isLoading != next.isLoading) return true;
             final prevExists = prev.tabs.any((t) => t.tabId == widget.tabId);
@@ -231,19 +215,12 @@ class _RequestViewState extends State<RequestView> {
                 ),
                 BeautifyJsonIntent: CallbackAction<BeautifyJsonIntent>(
                   onInvoke: (_) async {
-                    final original = _bodyController.text;
-                    final prettified = await JsonUtils.prettify(original);
-                    // prettify runs in an isolate: guard the gap — the tab
-                    // may have closed (disposed controller) or the user may
-                    // have kept typing (their newer text must win).
-                    if (!mounted || _bodyController.text != original) {
-                      return null;
-                    }
-                    await replaceCodeText(
+                    await beautifyCodeText(
                       _bodyController,
-                      prettified,
                       isCurrent: () =>
-                          mounted && _bodyController.text == original,
+                          mounted &&
+                          !_bodyLoader.loading &&
+                          _bodyLoader.error == null,
                     );
                     return null;
                   },

@@ -31,6 +31,20 @@ try {
   assert.equal(await run(1,'[01]'),null);
   assert.deepEqual(await run(3,'a'.repeat(4095)+'🚀'),new Uint32Array([4095,4097]));
   assert.deepEqual(await run(4,'🚀AAAAA','aa'),new Uint32Array([2,4]));
+  const unicode = 'İ 🚀 To.Ken!\r\nİ to.ken! toXken';
+  assert.deepEqual(await run(4,unicode,'to.ken'),new Uint32Array([
+    unicode.indexOf('To.Ken'), unicode.indexOf('to.ken'),
+  ]));
+  assert.deepEqual(await run(4,'İiıİ','i'),new Uint32Array([1]));
+  assert.deepEqual(await run(4,'ςΣσ','σ'),new Uint32Array([0,1,2]));
+  assert.deepEqual(await run(4,'İ',''),new Uint32Array());
+  const scripts = 'İiıI ßẞ SS ſs Kk ᾀᾈ ςΣσ ﬀff őŐ aA 😀𐐀𐐨';
+  for (const query of new Set(scripts)) {
+    const expected = [...scripts.matchAll(new RegExp(query,'gi'))].map(m => m.index);
+    assert.deepEqual(await run(4,scripts,query),new Uint32Array(expected));
+  }
+  const longQuery = 'Á'.repeat(65536);
+  assert.deepEqual(await run(4,'İ'+longQuery.toLowerCase()+'!',longQuery),new Uint32Array([1]));
   assert.deepEqual(await run(5,'','abc',['ABC','A/B/C','Abc']),new Uint32Array([1,0,2]));
   assert.deepEqual(await run(6,'a\nb','b\na'),new Uint16Array([2,0,1]));
   assert.deepEqual(await run(7,'a\r\nb\rc\n'),new Uint32Array([4,0,0,3,0,5,0,7,0,7,0]));

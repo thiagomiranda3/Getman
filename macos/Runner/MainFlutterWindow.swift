@@ -30,6 +30,17 @@ class MainFlutterWindow: NSWindow {
     // persist the frame to NSUserDefaults whenever the user resizes or moves it.
     // A synthetic desktop session must not replace the user's saved frame.
     let environment = ProcessInfo.processInfo.environment
+    #if GETMAN_PERFORMANCE
+      // Background soak runs own a disposable window. Never ask AppKit to
+      // activate it or leave a pane in front of the user's current work.
+      if environment["GETMAN_PERF_BACKGROUND"] == "1" {
+        NSApp.setActivationPolicy(.accessory)
+        self.ignoresMouseEvents = true
+        self.alphaValue = 0
+        self.isRestorable = false
+        DispatchQueue.main.async { [weak self] in self?.orderOut(nil) }
+      }
+    #endif
     if environment["GETMAN_TEST_WINDOW"] != "1" && environment["GETMAN_PERF_MODE"] == nil {
       let autosaveName = NSWindow.FrameAutosaveName("GetmanMainWindow")
       _ = self.setFrameUsingName(autosaveName)
@@ -63,6 +74,15 @@ class MainFlutterWindow: NSWindow {
           // Only the test harness requests activation during its own lifetime.
           self?.makeKeyAndOrderFront(nil)
           NSApp.activate(ignoringOtherApps: true)
+          result(nil)
+          return
+        }
+      #endif
+      #if GETMAN_PERFORMANCE
+        // Hide only this disposable benchmark process. This is the final
+        // idle measurement. Neither the runner nor the app restores focus.
+        if call.method == "hide", environment["GETMAN_PERF_MODE"] == "session" {
+          NSApp.hide(nil)
           result(nil)
           return
         }

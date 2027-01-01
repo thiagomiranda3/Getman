@@ -79,13 +79,15 @@ BodyCompletionTarget? detectBodyCompletion(
   bool explicit = false,
   bool fieldsEnabled = true,
 }) {
-  if (caret < 0 || caret > text.length || text.length > 1024 * 1024) {
-    return null;
-  }
-  final variable = _variableTarget(text, caret);
-  if (variable != null) return variable;
-  if (!fieldsEnabled) return explicit ? _emptyVariable(caret) : null;
-  return _JsonContext(text, caret, explicit: explicit).scan();
+  final scan = BodyCompletionScan(
+    text,
+    caret,
+    explicit: explicit,
+    fieldsEnabled: fieldsEnabled,
+  );
+  // On an isolate (or a short input) finish without scheduling any frames.
+  while (!scan.advance(text.length + 1)) {}
+  return scan.result;
 }
 
 BodyCompletionTarget _emptyVariable(int caret) => BodyCompletionTarget(
@@ -98,41 +100,6 @@ BodyCompletionTarget _emptyVariable(int caret) => BodyCompletionTarget(
 bool _variableBoundary(int unit) =>
     unit == 123 || unit == 125 || unit == 34 || unit < 32;
 
-BodyCompletionTarget? _variableTarget(String text, int caret) {
-  if (caret < 2) return null;
-  final start = text.lastIndexOf('{{', caret - 2);
-  if (start < 0) return null;
-  for (var index = start + 2; index < caret; index++) {
-    if (_variableBoundary(text.codeUnitAt(index))) return null;
-  }
-  var end = caret;
-  while (end < text.length && !_variableBoundary(text.codeUnitAt(end))) {
-    end++;
-  }
-  if (text.startsWith('}}', end)) {
-    // Paired placeholders have an unambiguous end, so names may contain
-    // punctuation and spaces without being mistaken for surrounding syntax.
-    end += 2;
-  } else {
-    // An incomplete unquoted placeholder can be followed by JSON/GraphQL
-    // syntax. Only replace its name suffix, preserving separators and layout.
-    var suffixEnd = caret;
-    while (suffixEnd < end && !',:[]()'.contains(text[suffixEnd])) {
-      suffixEnd++;
-    }
-    while (suffixEnd > caret && _whitespace(text.codeUnitAt(suffixEnd - 1))) {
-      suffixEnd--;
-    }
-    end = suffixEnd;
-  }
-  return BodyCompletionTarget(
-    kind: BodyCompletionKind.variable,
-    query: text.substring(start + 2, caret),
-    replaceStart: start,
-    replaceEnd: end,
-  );
-}
-
 enum _Slot { key, colon, value, comma }
 
 class _Frame {
@@ -141,195 +108,319 @@ class _Frame {
   _Slot slot;
 }
 
-class _JsonContext {
-  new(this.text, this.caret, {required this.explicit});
+enum _Token { variable, json, string, primitive, bareKey, afterKey, emptyKey }
 
-  final String text;
-  final int caret;
-  final bool explicit;
-  final List<_Frame> stack = [];
-  int index = 0;
-  bool rootConsumed = false;
+/// One cursor on one immutable body. [advance] can stop inside a token,
+/// including an escape, so a single long line need not monopolize the UI.
+/// Drop the cursor to cancel. Offsets are UTF-16 throughout.
+class BodyCompletionScan {
+  new(
+    this._text,
+    this._caret, {
+    this._explicit = false,
+    this._fieldsEnabled = true,
+  }) {
+    if (_caret < 0 || _caret > _text.length || _text.length > 1024 * 1024) {
+      _done = true;
+      return;
+    }
+    _start = _caret < 2 ? -1 : _text.lastIndexOf('{{', _caret - 2);
+    if (_start < 0) {
+      _beginJson();
+    } else {
+      _index = _start + 2;
+      _suffixEnd = _caret;
+    }
+  }
 
-  _Slot get slot => stack.isEmpty
-      ? (rootConsumed ? _Slot.comma : _Slot.value)
-      : stack.last.slot;
+  final String _text;
+  final int _caret;
+  final bool _explicit;
+  final bool _fieldsEnabled;
+  final _stack = <_Frame>[];
+  bool _rootConsumed = false;
 
-  BodyCompletionTarget? scan() {
-    while (index <= text.length) {
-      if (index == caret) return _atBoundary();
-      if (index == text.length) return null;
-      final unit = text.codeUnitAt(index);
+  _Token _token = _Token.variable;
+  int _index = 0;
+  int _limit = 0;
+  int _start = 0;
+  int _suffixEnd = 0;
+  bool _suffixClosed = false;
+  bool _escaped = false;
+  bool _hasEscapes = false;
+  bool _digitsOnly = true;
+  String _prefix = '';
+  bool _done = false;
+  BodyCompletionTarget? _result;
+
+  BodyCompletionTarget? get result => _result;
+
+  _Slot get _slot => _stack.isEmpty
+      ? (_rootConsumed ? _Slot.comma : _Slot.value)
+      : _stack.last.slot;
+
+  /// Return true once [result] is final, including a completed miss.
+  bool advance(int units) {
+    if (units <= 0) throw ArgumentError.value(units, 'units');
+    _limit = _index + units;
+    while (!_done && _index < _limit) {
+      switch (_token) {
+        case _Token.variable:
+          _variable();
+        case _Token.json:
+          _json();
+        case _Token.string:
+          _string();
+        case _Token.primitive:
+          _primitive();
+        case _Token.bareKey:
+          _bareKey();
+        case _Token.afterKey:
+        case _Token.emptyKey:
+          _afterKey();
+      }
+    }
+    return _done;
+  }
+
+  void _finish([BodyCompletionTarget? target]) {
+    _result = target;
+    _done = true;
+  }
+
+  void _variable() {
+    while (_index < _text.length) {
+      if (_index >= _limit) return;
+      final unit = _text.codeUnitAt(_index);
+      if (_variableBoundary(unit)) break;
+      // Until a pair of closing braces proves otherwise, keep JSON/GraphQL
+      // separators and trailing whitespace outside the replacement.
+      if (_index >= _caret && !_suffixClosed) {
+        if (',:[]()'.contains(_text[_index])) {
+          _suffixClosed = true;
+        } else if (!_whitespace(unit)) {
+          _suffixEnd = _index + 1;
+        }
+      }
+      _index++;
+    }
+    if (_index < _caret) {
+      // The nearest opening braces belonged to an earlier token. Parse JSON
+      // from the start with just the unused part of this step's budget.
+      _limit -= _index;
+      return _beginJson();
+    }
+    _finish(
+      BodyCompletionTarget(
+        kind: BodyCompletionKind.variable,
+        query: _text.substring(_start + 2, _caret),
+        replaceStart: _start,
+        replaceEnd: _text.startsWith('}}', _index) ? _index + 2 : _suffixEnd,
+      ),
+    );
+  }
+
+  void _beginJson() {
+    if (!_fieldsEnabled) {
+      return _finish(_explicit ? _emptyVariable(_caret) : null);
+    }
+    _index = 0;
+    _token = _Token.json;
+  }
+
+  void _json() {
+    while (_index < _limit) {
+      if (_index == _caret) return _atBoundary();
+      if (_index >= _text.length) return _finish();
+      final unit = _text.codeUnitAt(_index);
       if (_whitespace(unit)) {
-        index++;
+        _index++;
         continue;
       }
       if (unit == 34) {
-        final result = _string();
-        if (result.target != null || !result.valid) return result.target;
+        if (_slot != _Slot.key && _slot != _Slot.value) return _finish();
+        _start = _index++;
+        _escaped = false;
+        _hasEscapes = false;
+        _string();
+        if (_done || _token != _Token.json) return;
         continue;
       }
-      if (slot == _Slot.value && text.startsWith('{{', index)) {
-        final end = text.indexOf('}}', index + 2);
-        if (end < 0 || end >= caret) return null;
-        index = end + 2;
+      if (_slot == _Slot.value && _text.startsWith('{{', _index)) {
+        final end = _text.indexOf('}}', _index + 2);
+        if (end < 0 || end >= _caret) return _finish();
+        _index = end + 2;
         _consumeValue();
         continue;
       }
       if (unit == 123 || unit == 91) {
-        if (slot != _Slot.value) return null;
+        if (_slot != _Slot.value) return _finish();
         _consumeValue();
-        stack.add(_Frame(object: unit == 123));
-        index++;
+        _stack.add(_Frame(object: unit == 123));
+        _index++;
         continue;
       }
       if (unit == 125 || unit == 93) {
-        if (stack.isEmpty || stack.last.object != (unit == 125)) return null;
-        if (slot != _Slot.comma &&
-            slot != (stack.last.object ? _Slot.key : _Slot.value)) {
-          return null;
+        if (_stack.isEmpty || _stack.last.object != (unit == 125)) {
+          return _finish();
         }
-        stack.removeLast();
-        index++;
+        if (_slot != _Slot.comma &&
+            _slot != (_stack.last.object ? _Slot.key : _Slot.value)) {
+          return _finish();
+        }
+        _stack.removeLast();
+        _index++;
         continue;
       }
-      if (unit == 58 && slot == _Slot.colon) {
-        stack.last.slot = _Slot.value;
-        index++;
+      if (unit == 58 && _slot == _Slot.colon) {
+        _stack.last.slot = _Slot.value;
+        _index++;
         continue;
       }
-      if (unit == 44 && slot == _Slot.comma && stack.isNotEmpty) {
-        stack.last.slot = stack.last.object ? _Slot.key : _Slot.value;
-        index++;
+      if (unit == 44 && _slot == _Slot.comma && _stack.isNotEmpty) {
+        _stack.last.slot = _stack.last.object ? _Slot.key : _Slot.value;
+        _index++;
         continue;
       }
-      if (slot == _Slot.key) return _bareKey();
-      if (slot != _Slot.value || !_primitive()) return null;
-      if (index >= caret) return explicit ? _emptyVariable(caret) : null;
+      _start = _index;
+      if (_slot == _Slot.key) {
+        _token = _Token.bareKey;
+      } else if (_slot == _Slot.value) {
+        _digitsOnly = true;
+        _primitive();
+        if (!_done && _token == _Token.json) continue;
+      } else {
+        _finish();
+      }
+      return;
     }
-    return null;
   }
 
-  BodyCompletionTarget? _bareKey() {
-    final start = index;
-    while (index < text.length && _bareKeyUnit(text.codeUnitAt(index))) {
-      index++;
+  void _bareKey() {
+    while (_index < _text.length && _bareKeyUnit(_text.codeUnitAt(_index))) {
+      if (_index >= _limit) return;
+      _index++;
     }
-    if (caret <= start || caret > index) return null;
-    final prefix = text.substring(start, caret);
-    // A closing quote may remain after deleting an opening quote. Include it
-    // in the replacement, just as _string includes paired quotes.
-    if (index < text.length && text.codeUnitAt(index) == 34) index++;
-    var next = index;
-    while (next < text.length && _whitespace(text.codeUnitAt(next))) {
-      next++;
+    if (_caret <= _start || _caret > _index) return _finish();
+    // A closing quote may remain after deleting an opening quote.
+    if (_index < _text.length && _text.codeUnitAt(_index) == 34) _index++;
+    _key(_text.substring(_start, _caret));
+  }
+
+  void _atBoundary() {
+    if (!_explicit) return _finish();
+    if (_slot == _Slot.key) {
+      _token = _Token.emptyKey;
+      return;
     }
-    return BodyCompletionTarget(
-      kind: BodyCompletionKind.field,
-      query: prefix,
-      replaceStart: start,
-      replaceEnd: index,
-      appendColon: next == text.length || text.codeUnitAt(next) != 58,
+    _finish(_slot == _Slot.value ? _emptyVariable(_caret) : null);
+  }
+
+  void _key(String prefix) {
+    _prefix = prefix;
+    _suffixEnd = _index;
+    _token = _Token.afterKey;
+  }
+
+  void _afterKey() {
+    while (_index < _text.length && _whitespace(_text.codeUnitAt(_index))) {
+      if (_index >= _limit) return;
+      _index++;
+    }
+    final empty = _token == _Token.emptyKey;
+    final next = _index == _text.length ? null : _text.codeUnitAt(_index);
+    // Inserting before an existing token would introduce a second property.
+    if (empty && next != null && next != 125) return _finish();
+    _finish(
+      BodyCompletionTarget(
+        kind: BodyCompletionKind.field,
+        query: empty ? '' : _prefix,
+        replaceStart: empty ? _caret : _start,
+        replaceEnd: empty ? _caret : _suffixEnd,
+        appendColon: next != 58,
+      ),
     );
   }
 
-  BodyCompletionTarget? _atBoundary() {
-    if (!explicit) return null;
-    if (slot == _Slot.key) {
-      // A caret immediately before an existing token is ambiguous: don't
-      // introduce a second property without a separator.
-      var next = index;
-      while (next < text.length && _whitespace(text.codeUnitAt(next))) {
-        next++;
+  void _string() {
+    while (_index < _text.length) {
+      if (_index >= _limit) {
+        _token = _Token.string;
+        return;
       }
-      if (next < text.length && text.codeUnitAt(next) != 125) return null;
-      return BodyCompletionTarget(
-        kind: BodyCompletionKind.field,
-        query: '',
-        replaceStart: caret,
-        replaceEnd: caret,
-        appendColon: true,
-      );
+      final unit = _text.codeUnitAt(_index);
+      if (!_escaped && unit == 34) break;
+      if (unit < 32) return _finish();
+      _escaped = !_escaped && unit == 92;
+      if (_escaped) _hasEscapes = true;
+      _index++;
     }
-    return slot == _Slot.value ? _emptyVariable(caret) : null;
-  }
-
-  ({BodyCompletionTarget? target, bool valid}) _string() {
-    if (slot != _Slot.key && slot != _Slot.value) {
-      return (target: null, valid: false);
-    }
-    final start = index++;
-    var escaped = false;
-    while (index < text.length) {
-      final unit = text.codeUnitAt(index);
-      if (!escaped && unit == 34) break;
-      if (unit < 32) return (target: null, valid: false);
-      if (!escaped && unit == 92) {
-        escaped = true;
-      } else {
-        escaped = false;
+    final contentEnd = _index;
+    final closed = _index < _text.length;
+    if (closed) _index++;
+    if (_caret > _start && _caret <= contentEnd) {
+      if (_slot == _Slot.value) {
+        return _finish(_explicit ? _emptyVariable(_caret) : null);
       }
-      index++;
+      final prefix = _decodeString('${_text.substring(_start, _caret)}"');
+      if (prefix == null) return _finish();
+      return _key(prefix);
     }
-    final contentEnd = index;
-    final closed = index < text.length;
-    if (closed) index++;
-    if (caret > start && caret <= contentEnd) {
-      if (slot == _Slot.value) {
-        return (target: explicit ? _emptyVariable(caret) : null, valid: false);
-      }
-      final prefix = _decodeString('${text.substring(start, caret)}"');
-      if (prefix == null) return (target: null, valid: false);
-      var next = index;
-      while (next < text.length && _whitespace(text.codeUnitAt(next))) {
-        next++;
-      }
-      return (
-        target: BodyCompletionTarget(
-          kind: BodyCompletionKind.field,
-          query: prefix,
-          replaceStart: start,
-          replaceEnd: index,
-          appendColon: next == text.length || text.codeUnitAt(next) != 58,
-        ),
-        valid: true,
-      );
+    // Unescaped strings are already validated by the scan above.
+    if (!closed ||
+        (_hasEscapes &&
+            _decodeString(_text.substring(_start, _index)) == null)) {
+      return _finish();
     }
-    if (!closed || _decodeString(text.substring(start, index)) == null) {
-      return (target: null, valid: false);
-    }
-    if (slot == _Slot.key) {
-      stack.last.slot = _Slot.colon;
+    if (_slot == _Slot.key) {
+      _stack.last.slot = _Slot.colon;
     } else {
       _consumeValue();
     }
-    return (target: null, valid: true);
+    _token = _Token.json;
   }
 
-  bool _primitive() {
-    final start = index;
-    while (index < text.length) {
-      final unit = text.codeUnitAt(index);
-      if (_whitespace(unit) || unit == 44 || unit == 93 || unit == 125) break;
-      index++;
-    }
-    final token = text.substring(start, index);
-    if (token != 'true' && token != 'false' && token != 'null') {
-      try {
-        if (jsonDecode(token) is! num) return false;
-      } on FormatException {
-        return false;
+  void _primitive() {
+    while (_index < _text.length) {
+      if (_index >= _limit) {
+        _token = _Token.primitive;
+        return;
       }
+      final unit = _text.codeUnitAt(_index);
+      if (_whitespace(unit) || unit == 44 || unit == 93 || unit == 125) break;
+      if (unit < 48 || unit > 57) _digitsOnly = false;
+      _index++;
     }
+    if (!_validPrimitive()) return _finish();
     _consumeValue();
-    return true;
+    if (_index >= _caret) {
+      return _finish(_explicit ? _emptyVariable(_caret) : null);
+    }
+    _token = _Token.json;
+  }
+
+  bool _validPrimitive() {
+    // A nonnegative integer needs no allocation or conversion. Let the
+    // decoder check leading zeros, signed numbers, fractions and exponents.
+    if (_digitsOnly &&
+        _index > _start &&
+        (_index == _start + 1 || _text.codeUnitAt(_start) != 48)) {
+      return true;
+    }
+    final token = _text.substring(_start, _index);
+    if (token == 'true' || token == 'false' || token == 'null') return true;
+    try {
+      return jsonDecode(token) is num;
+    } on FormatException {
+      return false;
+    }
   }
 
   void _consumeValue() {
-    if (stack.isEmpty) {
-      rootConsumed = true;
+    if (_stack.isEmpty) {
+      _rootConsumed = true;
     } else {
-      stack.last.slot = _Slot.comma;
+      _stack.last.slot = _Slot.comma;
     }
   }
 }

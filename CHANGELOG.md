@@ -5,6 +5,40 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0] - 2027-01-01
+
+### Changed
+
+- Search long requests and responses while keeping the full match count.
+  The editor highlights the visible matches. If more than 512 fit on the
+  screen, it highlights just the current match. All results stay reachable.
+- You can keep typing in large JSON requests as suggestions and search
+  results update. Esc also dismisses a suggestion that is still loading.
+  Jumping to a result inside a folded block reveals that result.
+- On narrow panes, Find moves the navigation buttons below the query if
+  there is room. Screen readers can identify the controls and the current
+  match count.
+
+### Fixed
+
+- A revealed variable on a hover card disappears when you switch tabs,
+  change the value, open another dialog or leave the window. Press Esc
+  in the field to dismiss the card without losing your selection.
+- Searching a long response brings the highlighted text into view. A
+  manual fold stays closed until you navigate to a hidden result. An
+  automatic search refresh keeps Redo available after Undo.
+- The editor's search and replace shortcuts both focus the visible Find
+  field, keeping your next keystrokes out of the selected body.
+- When a response switches between the editor and the large-text preview,
+  Find keeps your query and selection. It leaves the focus in the field
+  you are editing and stays closed if you dismissed it. Unicode text keeps
+  the same highlights across both views. Switching to the JSON tree and
+  back also resumes a search you just typed.
+- Rapid edits to the URL, GraphQL query and variables preserve each other.
+  A late formatting result cannot overwrite newer edits. Formatting an
+  unchanged body preserves the cursor and undo history. Undoing an edit
+  while formatting is still running leaves Redo available.
+
 ## [1.19.4] - 2027-01-01
 
 ### Fixed

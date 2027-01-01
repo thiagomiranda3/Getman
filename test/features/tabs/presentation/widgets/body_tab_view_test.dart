@@ -653,22 +653,50 @@ void main() {
       controller.text = ugly;
       await tester.pump();
 
-      // prettify hops to a background isolate (compute), which needs the real
-      // event loop — drive the tap and wait for the result under runAsync.
-      String? expected;
-      await tester.runAsync(() async {
-        expected = await JsonUtils.prettify(ugly);
-        await tester.tap(find.widgetWithIcon(IconButton, Icons.auto_fix_high));
-        for (var i = 0; i < 100 && controller.text == ugly; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      });
+      // Keep the editor event and its fold analysis in the test binding's
+      // zone. Only worker I/O needs the real event loop.
+      final expected = await tester.runAsync(() => JsonUtils.prettify(ugly));
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.auto_fix_high));
+      for (var i = 0; i < 100 && controller.text == ugly; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
 
       expect(expected, isNot(ugly));
       expect(controller.text, expected);
       expect(find.byType(SnackBar), findsNothing);
 
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('format and close cannot change the next editor', (
+      tester,
+    ) async {
+      final bloc = await _loadedBloc(
+        repository,
+        sendRequestUseCase,
+        tab(BodyType.raw),
+      );
+      addTearDown(bloc.close);
+      final original = await _pump(tester, bloc, 't');
+      addTearDown(original.dispose);
+      final source = '{"first":"${'x' * 10000}"}';
+      original.text = source;
+      // Finish the mobile editor's initial cursor setup before the tap.
+      // There is no delay between requesting Format and closing the tab.
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.auto_fix_high));
+      await tester.pumpWidget(const SizedBox());
+      final current = await _pump(tester, bloc, 't');
+      addTearDown(current.dispose);
+      current.text = '{"second":true}';
+      await tester.runAsync(() => JsonUtils.prettify(source));
+      await tester.pumpAndSettle();
+      expect(current.text, '{"second":true}');
+      expect(find.byType(SnackBar), findsNothing);
       await tester.pump(const Duration(seconds: 11));
     });
 

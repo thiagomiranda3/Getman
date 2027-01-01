@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,7 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
   SettingsEntity settings = const SettingsEntity(),
   bool settle = true,
   VoidCallback? onSend,
+  FocusNode? neighbor,
 }) async {
   final tabsBloc = _FakeTabsBloc(TabsState(tabs: [_tabWith(body)]));
   final settingsBloc = _FakeSettingsBloc(SettingsState(settings: settings));
@@ -131,6 +133,9 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
                 ),
             },
             child: Scaffold(
+              bottomNavigationBar: neighbor == null
+                  ? null
+                  : TextField(focusNode: neighbor),
               body: ResponseBodyView(
                 tabId: _tabId,
                 responseController: controller,
@@ -195,6 +200,180 @@ void main() {
   group('Reading the next response in the same tab', () {
     final treeFilter = find.byKey(const ValueKey('tree_filter_field'));
     final findButton = find.byKey(const ValueKey('response_find_button'));
+
+    final regular = find.descendant(
+      of: find.byType(CodeFindPanel),
+      matching: find.byType(TextField),
+    );
+    final window = find.byKey(const ValueKey('large_find_field'));
+    const small = 'token\nmore\nmore';
+    final large = 'token\nmore\n${'x' * kLargeResponseViewerChars}';
+    final long = '${'x' * (maxRenderedLineChars + 10)}\nmore\ntoken';
+
+    Future<void> waitForMatches(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await _settleResponseWork(tester);
+    }
+
+    testWidgets('Tree round trip resumes the last unsubmitted find query', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      await _pump(
+        tester,
+        controller: controller,
+        body: '{"id":1,"name":"name"}',
+      );
+      await tester.tap(findButton);
+      await _settleResponseWork(tester);
+      await tester.enterText(regular, 'id');
+      await waitForMatches(tester);
+      expect(find.text('1/1'), findsOneWidget);
+      await tester.enterText(regular, 'name');
+      await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+      await tester.pump();
+      expect(regular, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('body_toggle_PRETTY')));
+      await waitForMatches(tester);
+      expect(tester.widget<TextField>(regular).controller!.text, 'name');
+      expect(find.text('1/2'), findsOneWidget);
+    });
+
+    for (final oversized in [false, true]) {
+      final body = oversized ? large : long;
+      testWidgets(
+        'crossing search thresholds keeps draft and focus, large=$oversized',
+        (tester) async {
+          final controller = createJsonCodeController();
+          addTearDown(controller.dispose);
+          final harness = await _pump(
+            tester,
+            controller: controller,
+            body: small,
+          );
+          await tester.tap(findButton);
+          await _settleResponseWork(tester);
+          await tester.enterText(regular, 'token');
+          const selection = TextSelection(baseOffset: 1, extentOffset: 3);
+          tester.widget<TextField>(regular).controller!.selection = selection;
+          // A different viewer replaces the editor inside the debounce.
+          harness.tabs.push(TabsState(tabs: [_tabWith(body)]));
+          await waitForMatches(tester);
+          expect(window, findsOneWidget);
+          final largeField = tester.widget<TextField>(window);
+          expect(largeField.controller!.text, 'token');
+          expect(largeField.controller!.selection, selection);
+          expect(find.text('1/1'), findsOneWidget);
+          expect(largeField.focusNode!.hasFocus, isTrue);
+          await tester.enterText(window, 'more');
+          harness.tabs.push(TabsState(tabs: [_tabWith(small)]));
+          await waitForMatches(tester);
+          expect(window, findsNothing);
+          final restored = tester.widget<TextField>(regular);
+          expect(restored.controller!.text, 'more');
+          expect(restored.focusNode!.hasFocus, isTrue);
+          expect(find.text('1/2'), findsOneWidget);
+          expect(controller.text, small);
+        },
+      );
+
+      testWidgets(
+        'inactive search never takes focus when crossing, large=$oversized',
+        (tester) async {
+          final neighbor = FocusNode();
+          final controller = createJsonCodeController();
+          addTearDown(neighbor.dispose);
+          addTearDown(controller.dispose);
+          final harness = await _pump(
+            tester,
+            controller: controller,
+            body: body,
+            neighbor: neighbor,
+          );
+          await tester.tap(findButton);
+          await _settleResponseWork(tester);
+          await tester.enterText(window, 'more');
+          await waitForMatches(tester);
+          neighbor.requestFocus();
+          await tester.pump();
+          expect(neighbor.hasFocus, isTrue);
+          harness.tabs.push(TabsState(tabs: [_tabWith(small)]));
+          await waitForMatches(tester);
+          expect(neighbor.hasFocus, isTrue);
+          expect(tester.widget<TextField>(regular).controller!.text, 'more');
+          expect(find.text('1/2'), findsOneWidget);
+          harness.tabs.push(TabsState(tabs: [_tabWith(body)]));
+          await waitForMatches(tester);
+          expect(neighbor.hasFocus, isTrue);
+          expect(tester.widget<TextField>(window).controller!.text, 'more');
+          expect(find.text('1/1'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('dismissed window search stays closed after a smaller send', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(tester, controller: controller, body: small);
+      await tester.tap(findButton);
+      await _settleResponseWork(tester);
+      await tester.enterText(regular, 'more');
+      await waitForMatches(tester);
+      harness.tabs.push(TabsState(tabs: [_tabWith(large)]));
+      await waitForMatches(tester);
+      expect(window, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _settleResponseWork(tester);
+      expect(window, findsNothing);
+      harness.tabs.push(TabsState(tabs: [_tabWith(small)]));
+      await waitForMatches(tester);
+      expect(regular, findsNothing);
+      expect(controller.text, small);
+    });
+
+    testWidgets(
+      'dense response find paints visible hits and follows the latest send',
+      (tester) async {
+        final controller = createJsonCodeController();
+        addTearDown(controller.dispose);
+        const count = 4096;
+        final harness = await _pump(
+          tester,
+          controller: controller,
+          body: List.filled(count, 'token').join('\n'),
+        );
+        await _settleResponseWork(tester);
+        await tester.tap(findButton);
+        await tester.pump();
+        final field = find.descendant(
+          of: find.byType(CodeFindPanel),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(field, 'token');
+        await tester.pump(const Duration(milliseconds: 200));
+        await _settleResponseWork(tester);
+        final editor = tester.widget<JsonCodeEditor>(
+          find.byType(JsonCodeEditor),
+        );
+        final finder = editor.findController!;
+        expect(editor.readOnly, isTrue);
+        expect(finder.value!.result!.matches, hasLength(count));
+        expect(finder.allMatchSelections!.length, inInclusiveRange(2, 200));
+        finder.previousMatch();
+        await tester.pump();
+        expect(finder.currentMatchSelection!.startIndex, count - 1);
+        harness.tabs.push(TabsState(tabs: [_tabWith('new\ntoken')]));
+        await _settleResponseWork(tester);
+        expect(tester.widget<TextField>(field).controller!.text, 'token');
+        expect(finder.value!.result!.matches, hasLength(1));
+        expect(finder.currentMatchSelection!.startIndex, 1);
+        expect(controller.text, 'new\ntoken');
+      },
+    );
 
     for (final large in [false, true]) {
       testWidgets(
@@ -307,13 +486,20 @@ void main() {
       await tester.pump(Duration.zero);
       expect(find.text('"old"').hitTestable(), findsNothing);
       expect(tester.widget<TextField>(treeFilter).controller, same(filter));
-      for (var i = 0; i < 200 && find.text('"new"').evaluate().isEmpty; i++) {
+      // Pretty text can finish indexing after the visible tree on web.
+      // Wait for both views before disposing their pending worker tasks.
+      for (var i = 0; i < 200; i++) {
+        if (find.text('"new"').evaluate().isNotEmpty &&
+            controller.text.contains('"new"')) {
+          break;
+        }
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
         await tester.pump();
       }
       expect(find.text('"new"').hitTestable(), findsOneWidget);
+      expect(controller.text, contains('"new"'));
       expect(find.text('pad'), findsNothing);
       expect(filter.text, 'nam');
       expect(filter.selection, selection);
@@ -342,7 +528,9 @@ void main() {
         expect(find.text('id').hitTestable(), findsOneWidget);
         final stale = '{"large":"${'x' * kTreeInlineDecodeLimit}"}';
         harness.tabs.push(TabsState(tabs: [_tabWith(stale)]));
-        await tester.pump();
+        // Deliver both responses before a frame. An inline browser decode
+        // can otherwise display the intermediate tree and retire its paths.
+        await tester.idle();
         harness.tabs.push(
           TabsState(tabs: [_tabWith('{"user":{"details":{"id":3}}}')]),
         );
@@ -453,16 +641,14 @@ void main() {
         final controller = CodeLineEditingController();
         addTearDown(controller.dispose);
         final clips = _mockClipboard(tester);
-        await _pump(
-          tester,
-          body: '{"current":1}',
-          controller: controller,
-          settle: false,
-        );
+        // Exercise a pending worker job on both native and web. Small
+        // JSON can complete synchronously on the browser's first frame.
+        final raw = '{"current":1}${' ' * 8192}';
+        await _pump(tester, body: raw, controller: controller, settle: false);
         expect(controller.text, isEmpty, reason: 'Formatting is still pending');
         await tester.tap(find.byTooltip('Copy response'));
         await tester.pump();
-        expect(clips, ['{"current":1}']);
+        expect(clips, [raw]);
         expect(find.byIcon(Icons.check), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
 
@@ -485,7 +671,8 @@ void main() {
         body: '{"old":1}',
         controller: controller,
       );
-      harness.tabs.push(TabsState(tabs: [_tabWith('{"new":2}')]));
+      final raw = '{"new":2}${' ' * 8192}';
+      harness.tabs.push(TabsState(tabs: [_tabWith(raw)]));
       await tester.pump();
       expect(
         controller.text,
@@ -494,7 +681,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Copy response'));
       await tester.pump();
-      expect(clips, ['{"new":2}']);
+      expect(clips, [raw]);
 
       await _settle(tester);
       await tester.tap(find.byTooltip('Copy response'));
@@ -582,9 +769,7 @@ void main() {
       },
     );
 
-    testWidgets('a JSON body over 64 KiB decodes off the UI isolate', (
-      tester,
-    ) async {
+    testWidgets('TREE renders a JSON body over 64 KiB', (tester) async {
       final controller = CodeLineEditingController();
       addTearDown(controller.dispose);
       // > kTreeInlineDecodeLimit but < kLargeResponseViewerChars.
@@ -595,11 +780,16 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
       await tester.pump();
-      expect(
-        find.byType(CircularProgressIndicator),
-        findsOneWidget,
-        reason: 'background decode shows a spinner first',
-      );
+      if (kIsWeb) {
+        // compute uses the browser event loop and can finish in this frame.
+        expect(find.text('[0]'), findsOneWidget);
+      } else {
+        expect(
+          find.byType(CircularProgressIndicator),
+          findsOneWidget,
+          reason: 'background decode shows a spinner first',
+        );
+      }
 
       await _settle(tester);
       expect(find.text('[0]'), findsOneWidget);
@@ -713,17 +903,8 @@ void main() {
       await _pump(tester, body: body, controller: controller);
       await tester.tap(find.text('PRETTIFY ANYWAY'));
       await tester.pump();
-      // Real isolate completion, bounded wait; no frame-time assertion in CI.
-      for (var i = 0; i < 200; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 25)),
-        );
-        await tester.pump();
-        if (find.text('PRETTIFY ANYWAY').evaluate().isEmpty &&
-            find.text('FORMATTING…').evaluate().isEmpty) {
-          break;
-        }
-      }
+      // The preview index can still be pending after formatting finishes.
+      await _settleResponseWork(tester);
       await tester.tap(find.byTooltip('Copy response'));
       await tester.pump();
       expect(
@@ -847,13 +1028,7 @@ void main() {
       final body = '[${List.filled(500000, '0').join(',')}]';
       await _pump(tester, body: body, controller: controller);
       await tester.tap(find.text('PRETTIFY ANYWAY'));
-      for (var i = 0; i < 200; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 25)),
-        );
-        await tester.pump();
-        if (find.text('FORMATTING…').evaluate().isEmpty) break;
-      }
+      await _settleResponseWork(tester);
       expect(find.byType(JsonCodeEditor), findsNothing);
       expect(controller.text, isEmpty);
       expect(

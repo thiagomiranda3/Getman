@@ -573,9 +573,182 @@ void main() {
         expected,
         reason:
             'the prettified text must round-trip through _onBodyChanged '
-            'into an UpdateTab',
+            'into an EditTabText',
       );
 
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
+  testWidgets('external body changes start before the next frame', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'external-body',
+      config: HttpRequestConfigEntity(id: 'external-body', body: '{}'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    await _pump(tester, tabsBloc: bloc, tabId: tab.tabId);
+    await tester.tap(find.text('BODY').first);
+    await tester.pumpAndSettle();
+    final editor = tester
+        .widgetList<CodeEditor>(find.byType(CodeEditor))
+        .map((e) => e.controller!)
+        .firstWhere((c) => c.text == '{}');
+    const restored = '{"restored":true}';
+    bloc.add(
+      UpdateTab(tab.copyWith(config: tab.config.copyWith(body: restored))),
+    );
+    // Flush BLoC delivery without drawing the next frame. Waiting for that
+    // frame would delay the start of indexing a large restored document.
+    await tester.idle();
+    expect(bloc.state.activeTab!.config.body, restored);
+    expect(editor.text, restored);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('local editor echoes cannot swallow a same-frame restoration', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'restored',
+      config: HttpRequestConfigEntity(
+        id: 'restored',
+        bodyType: BodyType.graphql,
+        body: 'query { start }',
+        graphqlVariables: '{"a":1}',
+      ),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    tester.view.physicalSize = const Size(2400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pump(tester, tabsBloc: bloc, tabId: tab.tabId);
+    await tester.tap(find.text('BODY').first);
+    await tester.pumpAndSettle();
+    final editors = tester
+        .widgetList<CodeEditor>(find.byType(CodeEditor))
+        .map((e) => e.controller!);
+    final query = editors.firstWhere((c) => c.text == tab.config.body);
+    final variables = editors.firstWhere(
+      (c) => c.text == tab.config.graphqlVariables,
+    );
+
+    Future<void> restore(String body) async {
+      final live = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(live.copyWith(config: live.config.copyWith(body: body))),
+      );
+      await tester.idle();
+      expect(bloc.state.activeTab!.config.body, body);
+      expect(query.text, body);
+    }
+
+    variables.replaceSelection(' ');
+    await tester.idle();
+    await restore('query { restored }');
+    query.replaceSelection(' ');
+    await tester.idle();
+    await restore('query { restored }');
+    query.replaceSelection(' ');
+    await tester.idle();
+    expect(bloc.state.activeTab!.config.body, ' query { restored }');
+    expect(variables.text, ' {"a":1}');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('Beautify keeps the caret when JSON is already formatted', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'same-json',
+      config: HttpRequestConfigEntity(id: 'same-json', body: '{}'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    await _pump(tester, tabsBloc: bloc, tabId: tab.tabId);
+    await tester.tap(find.text('BODY').first);
+    await tester.pumpAndSettle();
+    final editor = tester
+        .widgetList<CodeEditor>(find.byType(CodeEditor))
+        .map((e) => e.controller!)
+        .firstWhere((c) => c.text == '{}');
+    const caret = CodeLineSelection.collapsed(index: 0, offset: 1);
+    editor.selection = caret;
+    final lines = editor.codeLines;
+    await tester.runAsync(() async {
+      final result = Actions.invoke(
+        tester.element(find.byKey(const ValueKey('url_field'))),
+        const BeautifyJsonIntent(),
+      );
+      if (result is Future) await result;
+    });
+    await tester.pump();
+    expect(editor.selection, caret);
+    expect(editor.codeLines, same(lines));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets(
+    'GraphQL query and variables edited in the same frame both survive',
+    (tester) async {
+      const tab = HttpRequestTabEntity(
+        tabId: 'same-frame',
+        config: HttpRequestConfigEntity(
+          id: 'same-frame',
+          bodyType: BodyType.graphql,
+          body: 'query { me { id } }',
+          graphqlVariables: '{"a":1}',
+        ),
+      );
+      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      tester.view.physicalSize = const Size(2400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _pump(tester, tabsBloc: bloc, tabId: tab.tabId);
+      await tester.tap(find.text('BODY').first);
+      await tester.pumpAndSettle();
+      final editors = tester
+          .widgetList<CodeEditor>(find.byType(CodeEditor))
+          .map((e) => e.controller!);
+      final query = editors.firstWhere((c) => c.text == tab.config.body);
+      final variables = editors.firstWhere(
+        (c) => c.text == tab.config.graphqlVariables,
+      );
+      query.replaceSelection(' ');
+      variables.replaceSelection(' ');
+      query
+        ..replaceSelection(' ')
+        ..replaceSelection(' ');
+      final queryCaret = query.selection;
+      final variablesCaret = variables.selection;
+      await tester.pump();
+      final edited = bloc.state.tabs.byId(tab.tabId)!.config;
+      expect(edited.body, '   ${tab.config.body}');
+      expect(edited.graphqlVariables, ' ${tab.config.graphqlVariables}');
+      expect(query.text, edited.body);
+      expect(variables.text, edited.graphqlVariables);
+      expect(query.selection, queryCaret);
+      expect(variables.selection, variablesCaret);
+      variables
+        ..replaceSelection('x')
+        ..deleteBackward();
+      await tester.pump();
+      expect(
+        bloc.state.tabs.byId(tab.tabId)!.config.graphqlVariables,
+        edited.graphqlVariables,
+      );
+      expect(variables.text, edited.graphqlVariables);
+      expect(variables.selection, variablesCaret);
+      await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 11));
     },
   );
@@ -614,7 +787,7 @@ void main() {
           .firstWhere((c) => c?.text == '{"a":1}');
       expect(varsController, isNotNull);
 
-      // Editor → bloc: typing dispatches UpdateTab with the new variables.
+      // Editor → bloc: typing dispatches EditTabText with the new variables.
       varsController!.text = '{"a":2}';
       await tester.pumpAndSettle();
       expect(

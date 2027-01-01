@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show FrameTiming;
 
 import 'package:dio/dio.dart';
 
@@ -33,6 +34,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:hive_ce/hive.dart';
 
 import 'document_tasks.dart';
+import 'session.dart';
 
 Future<void> main() async {
   final entryUs = DateTime.now().microsecondsSinceEpoch;
@@ -98,7 +100,7 @@ Future<void> main() async {
       exit(0);
     }
     final frames = <Map<String, int>>[];
-    binding.addTimingsCallback((timings) {
+    void recordTimings(List<FrameTiming> timings) {
       for (final t in timings) {
         frames.add({
           'build_us': t.buildDuration.inMicroseconds,
@@ -106,7 +108,9 @@ Future<void> main() async {
           'total_us': t.totalSpan.inMicroseconds,
         });
       }
-    });
+    }
+
+    binding.addTimingsCallback(recordTimings);
     var maxGap = 0;
     var last = boot.elapsedMicroseconds;
     final heartbeat = Timer.periodic(const Duration(milliseconds: 1), (_) {
@@ -127,12 +131,15 @@ Future<void> main() async {
         },
       ),
     );
-    await binding.waitUntilFirstFrameRasterized;
+    final background = mode == 'background_soak';
+    // A window outside the screen does not reliably receive vsync or raster
+    // notifications. This run measures resident memory only.
+    if (!background) await binding.waitUntilFirstFrameRasterized;
     final firstUs = boot.elapsedMicroseconds;
     // Foreground activation still uses this report, but network round trips
     // must not be a prerequisite for measuring editor readiness.
     final rasterReport = report({
-      'event': 'first_frame',
+      'event': background ? 'background_start' : 'first_frame',
       'entry_epoch_us': entryUs,
       'dart_us': firstUs,
     });
@@ -145,6 +152,7 @@ Future<void> main() async {
     if (collections.state.isLoading) {
       await collections.stream.firstWhere((s) => !s.isLoading);
     }
+    if (background) binding.scheduleWarmUpFrame();
     await binding.endOfFrame;
     final readyUs = boot.elapsedMicroseconds;
     // Include the last frame even if the heartbeat has not run again.
@@ -153,7 +161,7 @@ Future<void> main() async {
     await rasterReport;
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     await report({
-      'event': 'startup',
+      'event': background ? 'background_ready' : 'startup',
       'settings_us': settingsUs,
       'first_frame_us': firstUs,
       'workspace_frame_us': readyUs,
@@ -184,6 +192,13 @@ Future<void> main() async {
       });
     }
 
+    if (mode == 'session' || background) {
+      // The launch heartbeat itself changes idle CPU. Detach the raw frame
+      // recorder as well so samples stay bounded across a multi-hour run.
+      heartbeat.cancel();
+      binding.removeTimingsCallback(recordTimings);
+      await runSession(binding: binding, tabs: tabs, report: report, env: env);
+    }
     if (mode == 'documents') {
       await report({'event': 'documents', 'samples': await measureDocuments()});
     }

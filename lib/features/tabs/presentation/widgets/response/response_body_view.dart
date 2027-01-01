@@ -40,6 +40,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_body_find_view.dart';
@@ -166,15 +167,15 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   // CodeFindPanel (PRETTY/RAW/opted-in large; caller-owned per
   // JsonCodeEditor's contract — dispose it here). _treeFilterFocusNode is
   // handed to JsonTreeView so the find button can focus the C2 filter.
-  // _findActive toggles the windowed large-body find.
-  late CodeFindController _editorFindController;
+  late IndexedCodeFindController _editorFindController;
   final FocusNode _treeFilterFocusNode = FocusNode();
-  bool _findActive = false;
 
   @override
   void initState() {
     super.initState();
-    _editorFindController = CodeFindController(widget.responseController);
+    _editorFindController = IndexedCodeFindController(
+      widget.responseController,
+    );
   }
 
   AppLocalizations? _strings;
@@ -199,7 +200,9 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.responseController != widget.responseController) {
       _editorFindController.dispose();
-      _editorFindController = CodeFindController(widget.responseController);
+      _editorFindController = IndexedCodeFindController(
+        widget.responseController,
+      );
     }
   }
 
@@ -218,6 +221,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       // Even the first frame uses bounded text layout for a large response.
       // Do not mutate the outgoing editor's controller during its teardown:
       // re_editor schedules a cursor blink on controller notifications.
+      _editorFindController.showPreview(focus: false);
       setState(() {
         _largeBody = rawBody;
         _formattedLargeBody = null;
@@ -266,6 +270,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     // Formatting can expand a compact response beyond the editor's budget.
     // Apply the cap to the OUTPUT too, not only to the incoming body.
     if (!canHighlightBody(text.length)) {
+      _editorFindController.showPreview(focus: false);
       setState(() {
         _largeBody = rawBody;
         _formattedLargeBody = text;
@@ -284,24 +289,13 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
     );
     if (!mounted || syncId != _pendingSyncId) return;
     _pendingCopyBody = null;
-    // re_editor rescans on line replacement, but leaves old results in
-    // place until its worker returns. Avoid navigating into the old body.
-    final find = _editorFindController.value;
-    if (find != null &&
-        find.result != null &&
-        !find.result!.codeLines.equals(widget.responseController.codeLines)) {
-      _editorFindController.value = find.copyWith(
-        result: null,
-        searching: true,
-      );
-    }
+    _editorFindController.resumeEditor();
     setState(() {
       _largeBody = null;
       _formattedLargeBody = null;
       _formatting = false;
       _showFullPreview = false;
       _highlightingOptedIn = false;
-      _findActive = false;
       if (!treeMaybe) _clearTreeState();
     });
   }
@@ -388,12 +382,12 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
       );
       if (!mounted || syncId != _pendingSyncId) return;
     }
+    if (useEditor) _editorFindController.resumeEditor();
     setState(() {
       _formatting = false;
       _highlightingOptedIn = useEditor;
       _formattedLargeBody = useEditor ? null : prettified;
       _showFullPreview = true;
-      if (useEditor) _findActive = false;
     });
   }
 
@@ -402,7 +396,7 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
   /// or the editor's CodeFindPanel (PRETTY/RAW/opted-in large).
   void _onFindPressed() {
     if (_largeBody != null && !_highlightingOptedIn) {
-      setState(() => _findActive = true);
+      setState(() => _editorFindController.showPreview(focus: true));
       return;
     }
     if (_mode == _BodyMode.tree) {
@@ -555,11 +549,13 @@ class _TextualResponseBodyState extends State<_TextualResponseBody> {
         Expanded(
           child: _highlightingOptedIn
               ? _buildEditorMode()
-              : (_findActive
+              : (_editorFindController.value != null
                     ? LargeBodyFindView(
+                        key: ObjectKey(_editorFindController),
+                        finder: _editorFindController,
                         body: body,
                         fallback: _buildPlainTextView(displayText),
-                        onClose: () => setState(() => _findActive = false),
+                        onClose: () => setState(_editorFindController.close),
                       )
                     : _buildPlainTextView(displayText)),
         ),

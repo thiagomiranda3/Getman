@@ -6,6 +6,44 @@ import 'dart:collection';
 import 'package:getman/core/processing/engine.dart';
 import 'package:re_editor/re_editor.dart';
 
+/// Bounds Skia layout for a single minified line. re_editor shows an ellipsis;
+/// the controller retains every character for copying, saving and sending.
+const maxRenderedLineChars = 16384;
+
+// The code finder also checks this before launching a scan. Keep the
+// answer on the immutable revision so a giant selection is never scanned twice.
+final _longLines = Expando<({int limit, bool found})>();
+
+bool needsWindowedFind(CodeLines lines, int limit) {
+  final cached = _longLines[lines];
+  if (cached != null && cached.limit == limit) return cached.found;
+  final found = _hasLongLine(lines, limit);
+  _longLines[lines] = (limit: limit, found: found);
+  return found;
+}
+
+bool _hasLongLine(CodeLines lines, int limit) {
+  // Iterative traversal includes folded chunks without recursive stack growth
+  // or CodeLines[index]'s repeated segment scans.
+  final pending = <Iterator<CodeLine>>[];
+  for (final segment in lines.segments) {
+    final long = indexedPageHasLongLine(segment, limit);
+    if (long == true) return true;
+    if (long == null) pending.add(segment.iterator);
+  }
+  while (pending.isNotEmpty) {
+    final iterator = pending.last;
+    if (!iterator.moveNext()) {
+      pending.removeLast();
+      continue;
+    }
+    final line = iterator.current;
+    if (line.length > limit) return true;
+    if (line.chunks.isNotEmpty) pending.add(line.chunks.iterator);
+  }
+  return false;
+}
+
 Future<CodeLines> indexCodeLines(String text) async {
   final starts = await processDocument<List<int>>(DocumentTask.lines, text);
   if (starts == null) return await text.codeLinesAsync;
@@ -70,11 +108,12 @@ String currentDocumentText(CodeLineEditingController controller) {
       cached.separator == separator) {
     return cached.text;
   }
-  if (lines is _IndexedDocument || !lines.segments.any((s) => s is _Page)) {
-    _snapshots[controller] = null;
-    return controller.text;
-  }
-  final text = _joinPages(lines, separator);
+  // Pasting a document can create ordinary (non-indexed) segments. Share
+  // that join too: diagnostics, completion and find read the same revision.
+  final text =
+      lines is _IndexedDocument || !lines.segments.any((s) => s is _Page)
+      ? controller.text
+      : _joinPages(lines, separator);
   _snapshots[controller] = (lines: lines, separator: separator, text: text);
   return text;
 }

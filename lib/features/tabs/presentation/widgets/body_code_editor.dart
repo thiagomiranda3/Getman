@@ -20,11 +20,44 @@ import 'package:getman/features/tabs/domain/logic/json_field_extractor.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_editor_positions.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
+
+// Keep only the source and caret in the isolate message. Learned entries,
+// environment values and the GraphQL schema stay on the UI isolate.
+typedef _CompletionQuery = ({
+  String text,
+  String separator,
+  int line,
+  int column,
+  bool explicit,
+});
+typedef _CompletionResult = ({int caret, BodyCompletionTarget? target});
+
+int _skipLines(_CompletionQuery query, int start, int count) {
+  var offset = start;
+  for (var i = 0; i < count; i++) {
+    final end = query.text.indexOf(query.separator, offset);
+    if (end < 0) break;
+    offset = end + query.separator.length;
+  }
+  return offset;
+}
+
+int _absoluteCaret(_CompletionQuery query) =>
+    _skipLines(query, 0, query.line) + query.column;
+
+_CompletionResult _scanCompletion(_CompletionQuery query) {
+  final caret = _absoluteCaret(query);
+  return (
+    caret: caret,
+    target: detectBodyCompletion(query.text, caret, explicit: query.explicit),
+  );
+}
 
 class BodyCodeEditor extends StatefulWidget {
   const new({
@@ -69,6 +102,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   }
 
   late final FocusNode _focus;
+  late CodeFindController _finder;
   CodeIndicatorValueNotifier? _indicator;
   Timer? _learnTimer;
   late String _text;
@@ -77,6 +111,10 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   int _revision = 0;
   int _learnedRevision = 0;
   BodyCompletionTarget? _target;
+  int _targetCaret = 0;
+  _CompletionQuery? _pending;
+  bool _scanning = false;
+  bool _diagnosticChanged = false;
   List<({String name, String detail})> _suggestions = [];
   int _selected = 0;
   bool _explicit = false;
@@ -90,6 +128,8 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     super.initState();
     _focus = FocusNode(onKeyEvent: _onKey)..addListener(_onFocus);
     _tabs = context.read<TabsBloc?>();
+    _finder =
+        widget.findController ?? IndexedCodeFindController(widget.controller);
     _attach();
     final positions = _positions;
     final saved = widget.graphqlVariables
@@ -137,21 +177,30 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   @override
   void didUpdateWidget(BodyCodeEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.findController != widget.findController) {
+      if (oldWidget.findController == null) _finder.dispose();
+      _finder =
+          widget.findController ?? IndexedCodeFindController(widget.controller);
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onChanged);
       _learnTimer?.cancel();
       _revision++;
       _target = null;
+      _pending = null;
       _attach();
     } else if (oldWidget.fieldsEnabled != widget.fieldsEnabled) {
       _learnTimer?.cancel();
       _revision++;
       _counts = _fieldCounts(_text);
       _target = null;
+      _pending = null;
     }
     if (oldWidget.graph != widget.graph) {
       _diagnostic = widget.graph?.analyze(_text);
       _target = null;
+      _pending = null;
     }
     if (oldWidget.variableContext != widget.variableContext) {
       _target = null;
@@ -163,6 +212,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!TickerMode.valuesOf(context).enabled) {
+      _pending = null;
       _target = null;
       _explicit = false;
     }
@@ -183,11 +233,16 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       return;
     }
     _lines = widget.controller.codeLines;
+    _pending = null;
     final text = currentDocumentText(widget.controller);
     if (text == _text) return;
     _target = null;
     _text = text;
-    _diagnostic = widget.graph?.analyze(text);
+    final diagnostic = widget.graph?.analyze(text);
+    _diagnosticChanged |=
+        diagnostic?.unknown != _diagnostic?.unknown ||
+        diagnostic?.missing != _diagnostic?.missing;
+    _diagnostic = diagnostic;
     _revision++;
     _learnTimer?.cancel();
     _learnTimer = Timer(const Duration(milliseconds: 200), _learn);
@@ -233,6 +288,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   }
 
   void _scheduleRefresh({bool show = true}) {
+    _pending = null;
     _showOnRefresh = show;
     if (_refreshScheduled) return;
     _refreshScheduled = true;
@@ -247,34 +303,105 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     });
   }
 
-  int get _absoluteCaret {
-    final selection = widget.controller.unfoldLineSelection;
-    final separator = widget.controller.options.lineBreak.value;
-    var offset = 0;
-    for (var i = 0; i < selection.extentIndex; i++) {
-      final end = _text.indexOf(separator, offset);
-      if (end < 0) break;
-      offset = end + separator.length;
-    }
-    return offset + selection.extentOffset;
+  _CompletionQuery get _query {
+    final selection = widget.controller.lineCount == _lines.length
+        ? widget.controller.selection
+        : widget.controller.unfoldLineSelection;
+    return (
+      text: _text,
+      separator: widget.controller.options.lineBreak.value,
+      line: selection.extentIndex,
+      column: selection.extentOffset,
+      explicit: _explicit,
+    );
   }
 
+  bool get _canSuggest =>
+      _text.length <= 1024 * 1024 &&
+      _focus.hasFocus &&
+      TickerMode.valuesOf(context).enabled &&
+      !widget.controller.isComposing &&
+      widget.controller.selection.isCollapsed;
+
   void _refresh() {
-    if (_text.length > 1024 * 1024 ||
-        !_focus.hasFocus ||
-        !TickerMode.valuesOf(context).enabled ||
-        widget.controller.isComposing ||
-        !widget.controller.selection.isCollapsed) {
+    if (!_canSuggest) {
       _dismiss();
       return;
     }
-    final caret = _absoluteCaret;
-    var target = detectBodyCompletion(
-      _text,
+    if (widget.fieldsEnabled && _text.length > 64 * 1024) {
+      _clearSuggestions();
+      _pending = _query;
+      if (!_scanning) unawaited(_scanLatest());
+      return;
+    }
+    final caret = _absoluteCaret(_query);
+    _suggest(
       caret,
-      explicit: _explicit,
-      fieldsEnabled: widget.fieldsEnabled,
+      detectBodyCompletion(
+        _text,
+        caret,
+        explicit: _explicit,
+        fieldsEnabled: widget.fieldsEnabled,
+      ),
     );
+  }
+
+  // A burst of edits needs at most one running scan and the latest snapshot.
+  // Caret moves, losing focus, switching tabs and closing invalidate it too.
+  Future<void> _scanLatest() async {
+    _scanning = true;
+    try {
+      while (mounted && _pending != null) {
+        final query = _pending!;
+        final result = kIsWeb
+            ? await _scanInFrames(query)
+            : await compute(_scanCompletion, query);
+        if (!mounted || _pending != query || result == null) continue;
+        _pending = null;
+        if (_canSuggest) _suggest(result.caret, result.target);
+      }
+    } finally {
+      _scanning = false;
+    }
+  }
+
+  // On web compute shares the input thread. Let a frame paint before
+  // locating the caret, then give the browser another turn between slices.
+  // The unit cap also bounds work when the clock has coarse resolution.
+  Future<_CompletionResult?> _scanInFrames(_CompletionQuery query) async {
+    const units = 4096;
+    const sliceBudget = Duration(milliseconds: 3);
+    final binding = WidgetsBinding.instance;
+    var line = 0;
+    var offset = 0;
+    BodyCompletionScan? scan;
+    while (true) {
+      // An automatic suggestion can start from a post-frame callback.
+      binding.ensureVisualUpdate();
+      await binding.endOfFrame;
+      if (!mounted || _pending != query) return null;
+      final watch = Stopwatch()..start();
+      for (var step = 0; step < 32; step++) {
+        if (line < query.line) {
+          final count = math.min(units, query.line - line);
+          offset = _skipLines(query, offset, count);
+          line += count;
+        } else {
+          final caret = offset + query.column;
+          scan ??= BodyCompletionScan(
+            query.text,
+            caret,
+            explicit: query.explicit,
+          );
+          if (scan.advance(units)) return (caret: caret, target: scan.result);
+        }
+        if (watch.elapsedMicroseconds >= sliceBudget.inMicroseconds) break;
+      }
+    }
+  }
+
+  void _suggest(int caret, BodyCompletionTarget? candidate) {
+    var target = candidate;
     final rows = <({String name, String detail})>[];
     final graph = widget.graph;
     final analysis =
@@ -323,8 +450,14 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
         ));
       }
     }
+    if (rows.isEmpty) {
+      _clearSuggestions();
+      return;
+    }
     setState(() {
-      _target = rows.isEmpty ? null : target;
+      _diagnosticChanged = false;
+      _target = target;
+      _targetCaret = caret;
       _suggestions = rows;
       _selected = 0;
     });
@@ -333,9 +466,19 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   }
 
   void _dismiss() {
+    // A refresh queued before Escape must not restart the dismissed scan.
+    _showOnRefresh = false;
+    _pending = null;
+    _explicit = false;
+    _clearSuggestions();
+  }
+
+  void _clearSuggestions() {
+    if (_suggestions.isEmpty && !_diagnosticChanged) return;
     setState(() {
+      _diagnosticChanged = false;
       _target = null;
-      _explicit = false;
+      _suggestions = [];
     });
   }
 
@@ -354,6 +497,10 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
       _showOnRefresh = true;
       _explicit = true;
       _refresh();
+      return KeyEventResult.handled;
+    }
+    if (_pending != null && event.logicalKey == LogicalKeyboardKey.escape) {
+      _dismiss();
       return KeyEventResult.handled;
     }
     if (_target == null ||
@@ -419,6 +566,13 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   }
 
   CodeLinePosition _positionAt(int offset) {
+    // Completion usually replaces a token on the caret line. Avoid splitting
+    // the entire prefix twice, even for a key on the last line of a large body.
+    final selection = widget.controller.selection;
+    final column = offset - _targetCaret + selection.extentOffset;
+    if (column >= 0 && column <= _lines[selection.extentIndex].length) {
+      return CodeLinePosition(index: selection.extentIndex, offset: column);
+    }
     final separator = widget.controller.options.lineBreak.value;
     final before = _text.substring(0, offset).split(separator);
     var position = widget.controller.lineIndex2Index(before.length - 1);
@@ -453,9 +607,12 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     );
   }
 
-  void _queueCaret() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted) _updateCaret();
-  });
+  void _queueCaret() {
+    if (_target == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _target != null) _updateCaret();
+    });
+  }
 
   void _updateCaret() {
     final stack = _stackKey.currentContext?.findRenderObject();
@@ -501,6 +658,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     _learnTimer?.cancel();
     widget.controller.removeListener(_onChanged);
     _indicator?.removeListener(_queueCaret);
+    if (widget.findController == null) _finder.dispose();
     final positions = _positions;
     if (positions != null) {
       final saved = (
@@ -567,7 +725,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
             child: JsonCodeEditor(
               scrollController: _documentScroll,
               controller: widget.controller,
-              findController: widget.findController,
+              findController: _finder,
               focusNode: _focus,
               indicatorBuilder: _indicatorBuilder,
             ),
