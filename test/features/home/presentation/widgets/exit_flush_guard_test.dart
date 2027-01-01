@@ -36,14 +36,18 @@ import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../../support/memory_editor_library.dart';
 
 class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
 
@@ -113,7 +117,11 @@ void main() {
       drainWorker = () async {};
     });
 
-    Future<void> pump(WidgetTester tester, {SettingsBloc? preferences}) async {
+    Future<void> pump(
+      WidgetTester tester, {
+      SettingsBloc? preferences,
+      EditorLibraryCubit? library,
+    }) async {
       await tester.pumpWidget(
         MultiBlocProvider(
           providers: [
@@ -121,6 +129,8 @@ void main() {
             BlocProvider<CollectionsBloc>.value(value: collections),
             BlocProvider<SettingsBloc>.value(value: preferences ?? settings),
             BlocProvider<EnvironmentsBloc>.value(value: environments),
+            if (library != null)
+              BlocProvider<EditorLibraryCubit>.value(value: library),
           ],
           child: RepositoryProvider<WorkspaceSyncService>.value(
             value: workspace,
@@ -342,6 +352,100 @@ void main() {
         ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       return tester.pump();
     }
+
+    testWidgets('a read failure only locks group and snippet edits', (
+      tester,
+    ) async {
+      final repo = MemoryEditorLibrary()
+        ..stored = const EditorLibrary(groups: {'x': 'Recovered'});
+      final library = EditorLibraryCubit(repo, null);
+      addTearDown(library.close);
+      await pump(tester, library: library);
+      expect(find.text(english.editorLibraryRead), findsOneWidget);
+      unawaited(
+        showDialog<void>(
+          context: page,
+          builder: (_) => const AlertDialog(
+            content: SaveFailureNotice(preferencesOnly: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(english.editorLibraryRead), findsNothing);
+      Navigator.pop(tester.element(find.byType(AlertDialog)));
+      await tester.pumpAndSettle();
+      await ExitFlushGuard.beforeUpdate(page);
+      expect(repo.writes, isEmpty);
+      expect(repo.reads, 0);
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pumpAndSettle();
+      expect(repo.reads, 1);
+      expect(library.state.data.groups['x'], 'Recovered');
+      expect(find.text(english.persistenceRetry), findsNothing);
+    });
+
+    testWidgets('a late group edit during update needs its own storage drain', (
+      tester,
+    ) async {
+      final repo = MemoryEditorLibrary();
+      final library = EditorLibraryCubit(repo, const EditorLibrary());
+      addTearDown(library.close);
+      final gate = Completer<void>();
+      var drains = 0;
+      drainWorker = () async {
+        drains++;
+        if (drains == 1) {
+          repo.beforeSave = (_) => gate.future;
+          library.group('id', 'Local', 1);
+        }
+      };
+      await pump(tester, library: library);
+      var complete = false;
+      final result = ExitFlushGuard.beforeUpdate(page)
+          .then((_) => complete = true);
+      await tester.pump();
+      expect(complete, isFalse);
+      expect(drains, 1);
+      gate.complete();
+      await tester.pump();
+      await result;
+      expect(drains, 2);
+      expect(repo.stored.groups, {'id': 'Local'});
+    });
+
+    testWidgets('hide and exit keep failed snippet edits available for retry', (
+      tester,
+    ) async {
+      final repo = MemoryEditorLibrary()
+        ..beforeSave = (_) => throw StateError('/private/example');
+      final library = EditorLibraryCubit(repo, const EditorLibrary());
+      addTearDown(library.close);
+      await pump(tester, library: library);
+      library.snippet('sample', (kind: SnippetKind.body, text: 'example'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.editorLibraryWrite), findsOneWidget);
+      expect(find.textContaining('/private'), findsNothing);
+      await hide(tester);
+      await resume(tester);
+      expect(repo.writes, hasLength(2));
+      await expectLater(
+        ExitFlushGuard.beforeUpdate(page),
+        throwsA(isA<PersistenceFailure>()),
+      );
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text(english.persistenceExitLocal), findsOneWidget);
+      await tester.tap(find.text(english.persistenceStay));
+      await tester.pumpAndSettle();
+      expect(await exit, AppExitResponse.cancel);
+      expect(find.text(english.editorLibraryWrite), findsOneWidget);
+      repo.beforeSave = null;
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pumpAndSettle();
+      expect(repo.stored.snippets['sample']?.text, 'example');
+      expect(find.text(english.persistenceRetry), findsNothing);
+      expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
+    });
 
     for (final afterResume in [false, true]) {
       final timing = afterResume ? 'after resuming a slow hide' : 'before hide';

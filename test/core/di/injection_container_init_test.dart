@@ -43,6 +43,7 @@ import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_r
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
@@ -101,6 +102,27 @@ void main() {
       await di.sl<SettingsBloc>().close();
     },
   );
+
+  test('unread editor library survives a group edit and reboot', () async {
+    final settings = await di.initSettings(
+      storageDirectoryOverride: tempDir.path,
+    );
+    const key = 'editor_library_v1';
+    // Model a profile written by an app with one additional snippet kind.
+    const payload =
+        '{"groups":{},"colors":{},"collapsed":[],'
+        '"snippets":{"known":["body","keep this"],"new":["future","other"]}}';
+    final meta = await Hive.openBox<dynamic>(HiveBoxes.tabsMeta);
+    await meta.put(key, payload);
+    await meta.close();
+    await di.initServices(settings);
+    final library = di.sl<EditorLibraryCubit>()..group('tab', 'Example', 1);
+    await library.close();
+    await di.reset();
+    await di.initSettings(storageDirectoryOverride: tempDir.path);
+    final reopened = await Hive.openBox<dynamic>(HiveBoxes.tabsMeta);
+    expect(reopened.get(key), payload);
+  });
 
   test(
     'dictionary wiring persists learned names through a full reboot',

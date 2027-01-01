@@ -158,6 +158,9 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   each wait. `getman_tab` can report a pending discard dialog. A successful
   close reports the accepted removal from TabsBloc. Subsequent persistence
   of the tab list uses the standard recovery path.
+- `getman_snippets` and `getman_tab` group changes reject an unread local
+  editor library. Only accept commands after a successful read. Use the
+  same deletion and Undo path as the dialog.
 - `agent_window.dart` renders the Flutter RepaintBoundary to a PNG MCP
   image and routes pointer, focus and text events inside the app. It
   excludes the session management dialog and does not synthesize OS events.

@@ -88,6 +88,9 @@ extension _LibraryCommands on _Editor {
   }
 
   AgentJson _snippets() {
+    if (library.state.loadFailed) {
+      throw const FormatException('Snippet library unavailable');
+    }
     final snippets = library.state.data.snippets;
     if (action == 'list') {
       return {
@@ -111,13 +114,17 @@ extension _LibraryCommands on _Editor {
       if (item == null) throw const FormatException('Unknown snippet');
       if (action == 'delete') {
         final label = name;
-        final cubit = library..snippet(label, null);
+        final undo = SnippetUndo();
+        library.removeSnippet(label, item, undo);
+        if (!undo.accepted) {
+          throw const FormatException('Snippet changed');
+        }
         showAppSnackBar(
           ctx,
           ctx.l10n.deletedNamed(label),
           actionLabel: ctx.l10n.undo,
           duration: const Duration(seconds: 5),
-          onAction: () => cubit.snippet(label, item),
+          onAction: undo.restore,
         );
         return _Editor.ok;
       }

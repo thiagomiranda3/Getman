@@ -154,8 +154,9 @@ action in the editor. Until a panel can be read, hide the tab strip and new
 request prompt. The notice uses generic messages because
 storage errors may contain paths or request data.
 
-The guard drains pending tab, collection, settings and environment edits,
-the workspace folder mirror and the storage worker. Exit and update first
+The guard drains pending tab, collection, snippet, tab group, settings and
+environment edits, the workspace folder mirror and the storage worker.
+Exit and update first
 commit a focused number field, including the focus remembered by a suspended
 desktop focus scope. Hiding the window or retrying a failed write flushes
 only committed settings. Repeating that drain after resume must never submit

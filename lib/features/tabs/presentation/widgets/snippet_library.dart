@@ -11,6 +11,7 @@ import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/editor_library_retry.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -24,25 +25,28 @@ String _label(AppLocalizations s, SnippetKind kind) => switch (kind) {
 Future<void> showSnippets(BuildContext context, String? id) async {
   final cubit = context.read<EditorLibraryCubit>();
   final s = context.l10n;
-  await showResponsiveDialog<void>(
+  await showDialogWithFeedback(
     context,
     builder: (ctx) => BlocBuilder<EditorLibraryCubit, LibraryState>(
       bloc: cubit,
       buildWhen: (p, n) =>
-          p.data.snippets != n.data.snippets || p.error != n.error,
+          p.data.snippets != n.data.snippets ||
+          p.loadFailed != n.loadFailed ||
+          p.saveFailed != n.saveFailed,
       builder: (ctx, state) {
+        if (state.loadFailed) {
+          return ToolDialog(s.workSnippets, [EditorLibraryRetry(cubit)]);
+        }
         void remove(String name, Snippet item) {
-          cubit.snippet(name, null);
+          final undo = SnippetUndo();
+          cubit.removeSnippet(name, item, undo);
+          if (!undo.accepted) return;
           showAppSnackBar(
             ctx,
             s.workDeleted,
             duration: const Duration(seconds: 5),
             actionLabel: s.undo,
-            onAction: () {
-              if (!cubit.state.data.snippets.containsKey(name)) {
-                cubit.snippet(name, item);
-              }
-            },
+            onAction: undo.restore,
           );
         }
 
@@ -78,9 +82,10 @@ Future<void> showSnippets(BuildContext context, String? id) async {
           s.workSnippets,
           [
             Text(s.workSnippetWarn),
-            if (state.error) Text(s.journalError),
+            if (state.saveFailed) EditorLibraryRetry(cubit),
             for (final e in state.data.snippets.entries)
               ExpansionTile(
+                key: ValueKey(e.key),
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: EdgeInsets.all(ctx.appLayout.controlSpacing),
                 expandedAlignment: AlignmentDirectional.centerStart,
@@ -97,6 +102,7 @@ Future<void> showSnippets(BuildContext context, String? id) async {
                   ),
                   SizedBox(height: ctx.appLayout.controlSpacing),
                   Wrap(
+                    key: ObjectKey(e.value),
                     spacing: ctx.appLayout.tabSpacing,
                     runSpacing: ctx.appLayout.tabSpacing,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -112,7 +118,12 @@ Future<void> showSnippets(BuildContext context, String? id) async {
                         ),
                       ],
                       IconButton(
-                        onPressed: () => _edit(ctx, id, cubit, name: e.key),
+                        tooltip: s.editSnippet,
+                        onPressed: () {
+                          if (cubit.state.data.snippets[e.key] == e.value) {
+                            unawaited(_edit(ctx, id, cubit, name: e.key));
+                          }
+                        },
                         icon: const Icon(Icons.edit),
                       ),
                       IconButton(
@@ -153,14 +164,16 @@ Future<void> _edit(
   var text = existing?.text ?? '';
   var generation = 0;
   var invalid = false;
+  var conflict = false;
   await showResponsiveDialog<void>(
     context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) => ToolDialog(
         name ?? s.workNewSnippet,
         [
-          if (name == null)
-            TextField(
+          if (name == null || conflict)
+            TextFormField(
+              initialValue: title,
               decoration: InputDecoration(labelText: s.name),
               onChanged: (v) => title = v.trim(),
             ),
@@ -201,6 +214,7 @@ Future<void> _edit(
                   : s.value,
             ),
           ),
+          if (conflict) Text(s.snippetChanged),
           if (invalid) Text(s.workInvalid),
         ],
         icon: Icons.code,
@@ -210,11 +224,20 @@ Future<void> _edit(
               try {
                 if (title.isEmpty ||
                     text.trim().isEmpty ||
-                    name == null &&
+                    title != name &&
                         cubit.state.data.snippets.containsKey(title)) {
                   throw const FormatException();
                 }
                 if (kind == SnippetKind.headers) snippetHeaders(text);
+                if (name != null &&
+                    title == name &&
+                    (conflict || cubit.state.data.snippets[name] != existing)) {
+                  update(() {
+                    invalid = false;
+                    conflict = true;
+                  });
+                  return;
+                }
                 cubit.snippet(title, (kind: kind, text: text));
                 Navigator.pop(ctx);
               } on FormatException {

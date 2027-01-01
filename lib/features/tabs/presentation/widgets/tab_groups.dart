@@ -13,6 +13,7 @@ import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/editor_library_retry.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:getman/l10n/network_failure_copy.dart';
@@ -37,67 +38,81 @@ Color tabColor(BuildContext context, EditorLibrary data, String group) {
 Future<void> showTabGroups(BuildContext context, String id) async {
   final cubit = context.read<EditorLibraryCubit>();
   final s = context.l10n;
-  final data = cubit.state.data;
-  final current = data.groups[id];
-  var color = data.colors[current] ?? 0;
   final colors = groupColors(context);
   await showResponsiveDialog<void>(
     context,
-    builder: (dialog) => StatefulBuilder(
-      builder: (ctx, update) {
-        void assign(String? name, {bool fresh = false}) {
-          if (liveTab(ctx, id) == null) return;
-          cubit.group(id, name, fresh ? color : data.colors[name] ?? color);
-          Navigator.pop(ctx);
+    builder: (dialog) => BlocSelector<EditorLibraryCubit, LibraryState, bool>(
+      bloc: cubit,
+      selector: (state) => state.loadFailed,
+      builder: (ctx, unread) {
+        if (unread) {
+          return ToolDialog(s.workGroups, [EditorLibraryRetry(cubit)]);
         }
+        final data = cubit.state.data;
+        final current = data.groups[id];
+        var color = data.colors[current] ?? 0;
+        return StatefulBuilder(
+          builder: (ctx, update) {
+            void assign(String? name, {bool fresh = false}) {
+              if (liveTab(ctx, id) == null) return;
+              cubit.group(id, name, fresh ? color : data.colors[name] ?? color);
+              Navigator.pop(ctx);
+            }
 
-        return ToolDialog(
-          s.workGroups,
-          [
-            Text(s.workGroupHint),
-            if (current != null)
-              ListTile(
-                leading: const Icon(Icons.link_off),
-                title: Text(s.workUngroup),
-                onTap: () => assign(null),
-              ),
-            for (final group in data.colors.keys)
-              ListTile(
-                leading: Icon(Icons.circle, color: tabColor(ctx, data, group)),
-                title: Text(group),
-                selected: group == current,
-                onTap: () => assign(group),
-              ),
-            if (current != null || data.colors.isNotEmpty) const Divider(),
-            Wrap(
-              spacing: ctx.appLayout.tabSpacing,
-              runSpacing: ctx.appLayout.tabSpacing,
-              children: [
-                for (var i = 0; i < colors.length; i++)
-                  IconButton(
-                    onPressed: () => update(() => color = i),
-                    icon: Icon(
-                      color == i ? Icons.check_circle : Icons.circle_outlined,
-                      color: colors[i],
+            return ToolDialog(
+              s.workGroups,
+              [
+                Text(s.workGroupHint),
+                if (current != null)
+                  ListTile(
+                    leading: const Icon(Icons.link_off),
+                    title: Text(s.workUngroup),
+                    onTap: () => assign(null),
+                  ),
+                for (final group in data.colors.keys)
+                  ListTile(
+                    leading: Icon(
+                      Icons.circle,
+                      color: tabColor(ctx, data, group),
+                    ),
+                    title: Text(group),
+                    selected: group == current,
+                    onTap: () => assign(group),
+                  ),
+                if (current != null || data.colors.isNotEmpty) const Divider(),
+                Wrap(
+                  spacing: ctx.appLayout.tabSpacing,
+                  runSpacing: ctx.appLayout.tabSpacing,
+                  children: [
+                    for (var i = 0; i < colors.length; i++)
+                      IconButton(
+                        onPressed: () => update(() => color = i),
+                        icon: Icon(
+                          color == i
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
+                          color: colors[i],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              icon: Icons.folder_copy_outlined,
+              actions: [
+                FilledButton.icon(
+                  icon: const Icon(Icons.add),
+                  label: Text(s.workNewGroup),
+                  onPressed: () => unawaited(
+                    NamePromptDialog.show(
+                      ctx,
+                      title: s.workNewGroup,
+                      onConfirm: (name) => assign(name.trim(), fresh: true),
                     ),
                   ),
-              ],
-            ),
-          ],
-          icon: Icons.folder_copy_outlined,
-          actions: [
-            FilledButton.icon(
-              icon: const Icon(Icons.add),
-              label: Text(s.workNewGroup),
-              onPressed: () => unawaited(
-                NamePromptDialog.show(
-                  ctx,
-                  title: s.workNewGroup,
-                  onConfirm: (name) => assign(name.trim(), fresh: true),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     ),

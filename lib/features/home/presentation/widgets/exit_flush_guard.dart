@@ -17,6 +17,7 @@ import 'package:getman/features/environments/presentation/bloc/environments_bloc
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -106,6 +107,17 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     }
   }
 
+  // A watch can fail without replacing its list while the worker drains.
+  static bool _preferenceFailure(
+    SettingsBloc? settings,
+    EnvironmentsBloc? environments,
+    EditorLibraryCubit? library,
+  ) =>
+      settings?.state.saveFailed == true ||
+      library?.state.saveFailed == true ||
+      environments?.state.saveFailed == true ||
+      environments?.state.loadFailed == true;
+
   Future<_FlushResult> _flushAll({bool commitDraft = false}) async {
     final request = ++_latest;
     final tabs = context.read<TabsBloc>();
@@ -113,6 +125,7 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     final workspace = context.read<WorkspaceSyncService>();
     final settings = context.read<SettingsBloc?>();
     final environments = context.read<EnvironmentsBloc?>();
+    final library = context.read<EditorLibraryCubit?>();
     // Hide and retry drain committed changes only. A request can finish
     // while a history limit is half typed, even after the window returns.
     if (commitDraft) SettingsNumberField.flushFocused(settings);
@@ -123,18 +136,21 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
       var beforeTree = collections.state;
       final beforeSettings = settings?.state.settings;
       final beforeEnvironments = environments?.state.environments;
+      final beforeLibrary = library?.state.data;
       final path = beforeSettings?.workspacePath;
       var (
         tabsSaved,
         treeSaved,
         settingsSaved,
         environmentsSaved,
+        librarySaved,
         folder,
       ) = await (
         _attempt(tabs.flushPendingSaves),
         _attempt(collections.flushPendingSaves),
         _attempt(settings?.flushPendingSaves),
         _attempt(environments?.flushPendingSaves),
+        _attempt(library?.flushPendingSaves),
         // On the next boot the folder wins over Hive. An unacknowledged
         // mirror can therefore lose an edit even after a local save.
         _attempt(() async {
@@ -168,17 +184,19 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
           !identical(beforeTree.collections, collections.state.collections) ||
           !identical(beforeTree.library, collections.state.library) ||
           !identical(beforeSettings, settings?.state.settings) ||
+          !identical(beforeLibrary, library?.state.data) ||
           !identical(beforeEnvironments, environments?.state.environments);
-      // A watch can fail without replacing the list while the worker drains.
-      final preferenceFailure =
-          settings?.state.saveFailed == true ||
-          environments?.state.saveFailed == true ||
-          environments?.state.loadFailed == true;
+      final preferenceFailure = _preferenceFailure(
+        settings,
+        environments,
+        library,
+      );
       final local =
           tabsSaved &&
           treeSaved &&
           settingsSaved &&
           environmentsSaved &&
+          librarySaved &&
           !preferenceFailure &&
           worker;
       // Another edit may have arrived while a different queue was busy.
@@ -235,6 +253,11 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
         ]);
         return;
       }
+      final library = context.read<EditorLibraryCubit?>();
+      if (library?.state.loadFailed == true) {
+        await _ExitFlushGuardState._attempt(library?.retryLoad);
+        if (!mounted) return;
+      }
       context.read<WorkspaceSyncService>().retryMirror(
         context.read<SettingsBloc?>()?.state.settings.workspacePath,
         context.read<CollectionsBloc>().state.collections,
@@ -272,6 +295,20 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
       return _bar(context, preference);
     }
     if (owner == null) return const SizedBox.shrink();
+    final library = context
+        .select<EditorLibraryCubit?, ({bool read, bool write})>(
+          (b) => (
+            read: b?.state.loadFailed ?? false,
+            write: b?.state.saveFailed ?? false,
+          ),
+        );
+    final notice =
+        preference ??
+        switch (library) {
+          (read: true, write: _) => strings.editorLibraryRead,
+          (read: _, write: true) => strings.editorLibraryWrite,
+          _ => null,
+        };
     final tabsFailed = context.select<TabsBloc, bool>(
       // A failed initial read already offers retry in the empty editor.
       (b) => b.state.saveFailed && !b.state.workspaceUnread,
@@ -293,9 +330,9 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
             path != null &&
             (issue != null || !owner._confirmed.value.workspace);
         if (!local &&
-            preference != null &&
+            notice != null &&
             ModalRoute.isCurrentOf(context) != false) {
-          return _bar(context, preference, owner: owner);
+          return _bar(context, notice, owner: owner);
         }
         if (!local && !folder) return const SizedBox.shrink();
         final message = local

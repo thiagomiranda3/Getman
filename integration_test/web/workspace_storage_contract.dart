@@ -13,6 +13,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 
 Future<void> checkWorkspaceStorage(Future<void> Function() boot) async {
   await boot();
@@ -97,7 +98,14 @@ Future<void> checkWorkspaceStorage(Future<void> Function() boot) async {
       'Trace': (kind: SnippetKind.headers, text: 'X-Trace: {{trace}}'),
     },
   );
-  await di.sl<EditorLibraryRepository>().save(library);
+  final editor = di.sl<EditorLibraryCubit>();
+  expect(editor.state.loadFailed, isFalse);
+  editor
+    ..group('tab', 'Orders', 1)
+    ..snippet('Trace', library.snippets['Trace']!)
+    ..collapse('Orders');
+  await editor.flushPendingSaves();
+  await editor.close();
   final journal = di.sl<RequestJournal>();
   await journal.checkpoint(request, name: 'Before edit');
   await journal.setBaseline(request.id, response);
@@ -150,6 +158,9 @@ Future<void> checkWorkspaceStorage(Future<void> Function() boot) async {
   ));
   expect(hits.single.title, 'Shop / Payments / Invoice');
   expect(await di.sl<EditorLibraryRepository>().load(), library);
+  final reopened = di.sl<EditorLibraryCubit>();
+  expect(reopened.state.data, library);
+  await reopened.close();
   final after = di.sl<RequestJournal>();
   final revision = (await after.revisions(request.id)).single;
   expect(revision.name, 'Before edit');

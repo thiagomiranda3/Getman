@@ -236,6 +236,16 @@ named snippets share the existing portable backup. The library never
 enters the Git mirror. Treat snippets as local plaintext. Old profiles
 start with an empty library. Zen mode and the MRU order are transient.
 
+Only a missing key decodes as an editable empty library. An exception
+during initial load creates an unavailable cubit. Reject group and snippet
+changes until an explicit read succeeds. Keep unrelated editors and Zen
+mode available. The storage schema stays unchanged.
+
+`EditorLibraryCubit` writes one immutable snapshot at a time and coalesces
+later changes into the newest record. Only report the final result. Concurrent
+drains wait for the same writer. A failed last write stays in memory for
+retry, even with the dialog closed. A failed read has no pending edits.
+
 ## Local collection library
 
 `HiveBoxes.tabsMeta` holds `collection_library_v1`, a JSON value written by

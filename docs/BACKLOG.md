@@ -27,14 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### Q220 — Protect local snippets and tab groups
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q220 | Distinguish a missing editor library from a failed read. Keep the rest of the app usable without allowing a group or snippet to overwrite unread data. Offer a quiet retry, cover invalid and transient reads on both storage paths and keep data out of error text. | Editor library load and mutation boundaries | M |
-| Q221 | Wait for group and snippet edits when hiding, updating, closing or exporting a backup. Confirm only the latest saved snapshot. Retry the latest edit after a failure even if the library dialog has closed. Test consecutive writes and a change during a drain. | EditorLibraryCubit, save recovery and backup | M |
-| Q222 | Check that editing, deleting or undoing a snippet still applies to the reviewed name and contents. Preserve unsaved text and a newer snippet using the same name. Cover the dialog and desktop commands. | Snippet library and agent | M |
-
 ### Q228 — Finish streaming work when a connection ends
 
 | ID | Work and acceptance check | Main seam | Effort |
