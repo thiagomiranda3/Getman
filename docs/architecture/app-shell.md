@@ -196,6 +196,12 @@ controller for the lifetime of the editing controller. Large response text
 uses SelectionArea. Selected text goes directly into the local dialog with
 an inferred tool and stays available when switching tools.
 
+In a code menu, wrap the toolbar in `CodeEditorTapRegion` to retain
+the selection between mouse down and up. The outer `TapRegion` also
+handles clicks back in the document. A menu owns the early Escape handler
+only while it is visible. Remove it on dismissal and reject a late release
+if the menu closed or the owning editor was detached.
+
 ## Request tools and focus
 
 On desktop, use `TextFieldTapRegion` for the tab strip and the sidebar

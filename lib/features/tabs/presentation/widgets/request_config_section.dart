@@ -90,44 +90,50 @@ class _RequestConfigSectionState extends State<RequestConfigSection>
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        BrandedTabBar(
-          controller: _tabController,
-          labels: [
-            context.l10n.params,
-            context.l10n.auth,
-            context.l10n.headers,
-            context.l10n.body,
-            context.l10n.scripts,
-          ],
-          isScrollable: true,
-          tabKeyPrefix: 'reqtab',
-          tabIds: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
-        ),
-        Expanded(
-          child: WorkspaceSurface(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                ParamsTabView(tabId: widget.tabId),
-                AuthTabView(tabId: widget.tabId),
-                HeadersTabView(tabId: widget.tabId),
-                BodyTabView(
-                  tabId: widget.tabId,
-                  controller: widget.bodyController,
-                  variablesController: widget.variablesController,
-                ),
-                ScriptsTabView(
-                  key: ValueKey('scripts_${widget.tabId}'),
-                  tabId: widget.tabId,
-                ),
-              ],
+    // A tall editor overlaps every toolbar row in the reading-order
+    // geometry. Walk the strip, controls and editor in their source order
+    // before leaving this pane. The separate response pane keeps its policy.
+    return FocusTraversalGroup(
+      policy: WidgetOrderTraversalPolicy(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BrandedTabBar(
+            controller: _tabController,
+            labels: [
+              context.l10n.params,
+              context.l10n.auth,
+              context.l10n.headers,
+              context.l10n.body,
+              context.l10n.scripts,
+            ],
+            isScrollable: true,
+            tabKeyPrefix: 'reqtab',
+            tabIds: const ['PARAMS', 'AUTH', 'HEADERS', 'BODY', 'SCRIPTS'],
+          ),
+          Expanded(
+            child: WorkspaceSurface(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  ParamsTabView(tabId: widget.tabId),
+                  AuthTabView(tabId: widget.tabId),
+                  HeadersTabView(tabId: widget.tabId),
+                  BodyTabView(
+                    tabId: widget.tabId,
+                    controller: widget.bodyController,
+                    variablesController: widget.variablesController,
+                  ),
+                  ScriptsTabView(
+                    key: ValueKey('scripts_${widget.tabId}'),
+                    tabId: widget.tabId,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

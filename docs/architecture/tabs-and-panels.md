@@ -235,6 +235,14 @@ entry on such edits, and skip writing an unchanged tab to storage.
 
 ## URL bar, Smart Paste, request editor tabs
 
+In a split view, `RequestConfigSection` uses a local focus traversal group
+in widget order. It keeps the section tabs together, followed by controls
+such as wrapped body types or script settings, then the code editor. Using
+only screen coordinates here can interleave two rows and the editor. The
+response pane and unified layout retain their own navigation. Exercise
+the full path from the URL in `main_screen_boot_test.dart` and the native
+journey in `workspace_continuity_test.dart`.
+
 `HttpSendButton` reserves space for both localized labels so that cancellation
 stays under the pointer. A linked request keeps space for Revert and
 unresolved variable warnings appear inside `UrlField`. SEND changes to CANCEL
@@ -511,6 +519,9 @@ hits in folded text. The arrows and Enter submit any pending query first.
 Explicit navigation reveals even a single folded result. A passive
 reindex after a fold or undo cannot reopen the fold or consume Redo.
 Both re_editor search shortcuts direct input to the visible Find field.
+The field sits outside re_editor's shortcut scope. Handle Escape there
+before it reaches a containing dialog and restore the previously focused
+editor. While composing a query, leave Escape to the input method.
 
 `FindBar` shares query, count and keyboard controls across both editors.
 `AppLayout.findBarMetrics` uses the local pane and text scale to move

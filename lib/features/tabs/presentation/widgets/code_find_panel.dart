@@ -179,6 +179,20 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
   /// once and then unfocuses the field, so the second Enter was silently
   /// dropped. Intercepting here keeps focus, so the keys repeat.
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    // re_editor mounts Find next to its shortcuts, outside their scope.
+    // Return focus to the opener before the field leaves the focus tree.
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (!_query.value.composing.isCollapsed) {
+        return KeyEventResult.skipRemainingHandlers;
+      }
+      if (event is KeyDownEvent) {
+        widget.controller.findInputFocusNode.unfocus(
+          disposition: UnfocusDisposition.previouslyFocusedChild,
+        );
+        widget.controller.close();
+      }
+      return KeyEventResult.handled;
+    }
     final step = findMatchStep(event);
     if (step == null) return KeyEventResult.ignored;
     _navigate(step);

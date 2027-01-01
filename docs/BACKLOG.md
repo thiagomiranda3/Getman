@@ -27,15 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M18 — A keyboard path through the editors
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q120 | Exercise keyboard-only editing, navigation and dismissal in a real request, scripts and a dialog. Verify the new focus is visible in short viewports, stays on the current route, skips hidden panes, and never activates a control, changes text or sends. Keep the shortcuts guide accurate. | Focus traversal, keyboard help, integration tests | M |
-| Q123 | Verify editor context menus survive a real pointer press, a painted frame and release. Select All and selection tools must act once on their original text, while Escape, focus loss and an outside click still dismiss safely. | ToolboxCodeMenu, CodeEditorTapRegion | M |
-| Q125 | Starting at the URL, Tab on a short split currently zigzags between section tabs, wrapped body types and the editor. Keep adjacent controls together in visual groups. Check both directions, script toolbars and the unified layout without changing the request or stealing focus across panes. | RequestConfigSection, UnifiedRequestPanel, scripts and body toolbar | M |
-| Q173 | Escape in the focused Find field should close just Find and return focus to the originating code editor. Preserve the draft and outer dialog, honor composition and suggestions, and verify repeated Escape, Tab, Undo and reopen. | CodeFindPanel, folder scripts, editor keyboard routing | M |
-
 ### M19 — Dismiss obsolete overlays
 
 | ID | Work and acceptance check | Main seam | Effort |

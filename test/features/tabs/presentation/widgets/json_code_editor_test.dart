@@ -178,6 +178,74 @@ void main() {
     expect(controller.codeLines, same(lines));
   });
 
+  for (final readOnly in [false, true]) {
+    testWidgets(
+      'Escape closes only Find and restores its editor, readOnly $readOnly',
+      (tester) async {
+        final document = createJsonCodeController()..text = 'abc';
+        final focus = FocusNode();
+        addTearDown(document.dispose);
+        addTearDown(focus.dispose);
+        var exits = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: aurisTheme(Brightness.light),
+            home: Scaffold(
+              body: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): () =>
+                      exits++,
+                },
+                child: JsonCodeEditor(
+                  controller: document,
+                  focusNode: focus,
+                  readOnly: readOnly,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
+        final finder = editor.findController!..findMode();
+        await tester.pump();
+        await tester.pump();
+        expect(finder.findInputFocusNode.hasPrimaryFocus, isTrue);
+        await tester.showKeyboard(find.byType(TextField));
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '文字',
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 0, end: 2),
+          ),
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(
+          (
+            finder.value != null,
+            finder.findInputFocusNode.hasPrimaryFocus,
+            exits,
+          ),
+          (true, true, 0),
+        );
+        await tester.enterText(find.byType(TextField), 'a');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(
+          (finder.value == null, focus.hasPrimaryFocus, exits),
+          (true, true, 0),
+        );
+        expect(document.text, 'abc');
+        expect(find.byType(TextField), findsNothing);
+      },
+    );
+  }
+
   testWidgets(
     'find searches beyond the preview and restores complete editing',
     (tester) async {

@@ -13,6 +13,7 @@ import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:patrol_finders/patrol_finders.dart';
@@ -191,6 +192,77 @@ void main() {
       expect($.tester.takeException(), isNull);
     },
   );
+
+  patrolWidgetTest('navigate between body, scripts and Help without sending', (
+    $,
+  ) async {
+    final server = await MockServer.start();
+    addTearDown(server.close);
+    // sendKeyEvent produces a Flutter key, without the AppKit text
+    // selector that follows an unhandled Tab. Register the test input
+    // client so editable text receives the same insertTab: command.
+    final input = $.tester.testTextInput;
+    if (!input.isRegistered) {
+      input.register();
+      addTearDown(input.unregister);
+    }
+    await bootGetman($);
+    // Patrol's enterText unregisters the client immediately afterwards.
+    await $.tester.enterText(_visible('url_field'), server.baseUrl);
+    expect(input.isRegistered, isTrue);
+    await $.tester.pump();
+    final tabs = $.tester.element(_visible('url_field')).read<TabsBloc>();
+    final original = tabs.state.activeTab!;
+    expect(original.config.url, server.baseUrl);
+    bool focused(Finder finder) =>
+        finder.evaluate().length == 1 &&
+        Focus.of($.tester.element(finder)).hasPrimaryFocus;
+    bool editing() =>
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<JsonCodeEditor>() !=
+        null;
+    Future<void> stepUntil(bool Function() ready, String label) async {
+      for (var i = 0; i < 24 && !ready(); i++) {
+        expect(editing(), isFalse, reason: 'Unexpected editor before $label');
+        await sendShortcut($, LogicalKeyboardKey.tab, settle: false);
+      }
+      expect(ready(), isTrue, reason: 'Could not reach $label by keyboard');
+    }
+
+    Future<void> selectSection(String name) async {
+      await _command($, LogicalKeyboardKey.keyL);
+      final tab = find.byKey(ValueKey('reqtab_tab_$name'));
+      await stepUntil(() => focused(tab), name);
+      await sendShortcut($, LogicalKeyboardKey.enter);
+      await _command($, LogicalKeyboardKey.keyL);
+      await stepUntil(editing, '$name editor');
+    }
+
+    Future<void> leaveBackwards() =>
+        sendShortcut($, LogicalKeyboardKey.f6, shift: true);
+
+    await selectSection('BODY');
+    await leaveBackwards();
+    expect(focused(find.text('GRAPHQL').hitTestable()), isTrue);
+    await sendShortcut($, LogicalKeyboardKey.tab);
+    expect(editing(), isTrue);
+    await sendShortcut($, LogicalKeyboardKey.f6);
+    expect(editing(), isFalse);
+
+    await selectSection('SCRIPTS');
+    await leaveBackwards();
+    final help = find.text('HELP').hitTestable();
+    expect(focused(help), isTrue);
+    await sendShortcut($, LogicalKeyboardKey.enter);
+    expect(find.text('SCRIPT HELP'), findsOneWidget);
+    await sendShortcut($, LogicalKeyboardKey.escape);
+    expect(find.text('SCRIPT HELP'), findsNothing);
+    expect(focused(help), isTrue);
+
+    expect(tabs.state.activeTab!.config, original.config);
+    expect(tabs.state.activeTab!.tabId, original.tabId);
+    expect(server.received, isEmpty);
+  });
 
   patrolWidgetTest(
     '20 tabs preserve URL selections across search, keyboard and rapid resize',

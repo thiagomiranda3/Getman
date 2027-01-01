@@ -1,5 +1,6 @@
 // Exercise the real folder defaults route. Drafts stay local until SAVE.
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/folder_defaults.dart';
@@ -42,6 +43,7 @@ const _source = FolderDefaults(
 Future<_Collections> _open(
   WidgetTester tester, {
   Size size = _wide,
+  bool keyboard = false,
   Locale locale = const Locale('en'),
 }) async {
   tester.view
@@ -73,7 +75,13 @@ Future<_Collections> _open(
       ),
     ),
   );
-  await tester.tap(find.text('open'));
+  if (keyboard) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  } else {
+    await tester.tap(find.text('open'));
+  }
   await tester.pumpAndSettle();
   return bloc;
 }
@@ -111,6 +119,60 @@ FolderDefaults _saved(_Collections bloc) {
 }
 
 void main() {
+  for (final size in [const Size(960, 540), const Size(390, 590)]) {
+    testWidgets(
+      'a keyboard-only folder visit keeps focus on this route $size',
+      (tester) async {
+        final bloc = await _open(tester, size: size, keyboard: true);
+        const tab = LogicalKeyboardKey.tab;
+        const shift = LogicalKeyboardKey.shiftLeft;
+        const f6 = LogicalKeyboardKey.f6;
+        Future<void> key(LogicalKeyboardKey value, {bool back = false}) async {
+          if (back) await tester.sendKeyDownEvent(shift);
+          await tester.sendKeyEvent(value);
+          if (back) await tester.sendKeyUpEvent(shift);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump();
+        }
+
+        bool focused(Finder child) =>
+            Focus.of(tester.element(child)).hasPrimaryFocus;
+        bool editing() =>
+            FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<JsonCodeEditor>() !=
+            null;
+        final post = find.widgetWithText(Tab, english.postResponse);
+        for (var i = 0; i < 12 && !focused(post); i++) {
+          await key(tab);
+        }
+        expect(focused(post), isTrue);
+        expect(post.hitTestable(), findsOneWidget);
+        await key(LogicalKeyboardKey.enter);
+        await key(tab);
+        expect(editing(), isTrue);
+        final editor = _script(tester).controller;
+        expect(editor.text, _source.postResponse);
+        final initial = editor.selection;
+        await key(f6, back: true);
+        expect(focused(post), isTrue);
+        await key(tab);
+        expect(editing(), isTrue);
+        await key(f6);
+        expect(focused(find.text(english.cancel).hitTestable()), isTrue);
+        expect(editor.text, _source.postResponse);
+        expect(editor.selection, initial);
+        expect(bloc.edits, isEmpty);
+        await key(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.byType(JsonCodeEditor), findsNothing);
+        expect(focused(find.text('open')), isTrue);
+        expect(bloc.edits, isEmpty);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  }
+
   for (final (key, size, locale) in const [
     ('X', _wide, Locale('en')),
     (' X ', Size(800, 600), Locale('en')),
