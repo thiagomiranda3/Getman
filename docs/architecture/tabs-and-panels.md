@@ -783,6 +783,12 @@ the tab queue. Reserve only one new link per opening while that runs. If
 the tab changes after acceptance, keep the separate copy and warn the user.
 Panel review still confirms the local write before removing drafts.
 
+Capture `CollectionsState.workspaceOpening` before the name prompt,
+panel review or Save all. Check the same opening in the collection queue
+and again before linking a new copy. Even identical saved requests can
+belong to different Git branches. A pending Save all only coalesces
+repeats in its own workspace. A fresh Save can target the new workspace.
+
 ## Temporary tabs, versions and response comparisons
 
 Request Playground starts a tab with fresh tab and request IDs. Its

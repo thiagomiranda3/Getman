@@ -16,6 +16,7 @@ class CollectionsState extends Equatable {
   new({
     this.collections = const [],
     this.library = const CollectionLibrary(),
+    this.workspaceOpening = const Object(),
     this.isLoading = false,
     this.saveFailed = false,
   });
@@ -23,6 +24,10 @@ class CollectionsState extends Equatable {
   final bool isLoading;
   final bool saveFailed;
   final CollectionLibrary library;
+
+  /// Transient identity of the current workspace. A new branch can contain
+  /// the same request IDs or even the same tree. Ordinary edits keep it.
+  final Object workspaceOpening;
 
   /// Flat index of every node id → its request config, built lazily and
   /// memoized once per state instance. Lets [TabDirtyChecker] do an O(1) lookup
@@ -49,17 +54,25 @@ class CollectionsState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [collections, isLoading, library, saveFailed];
+  List<Object?> get props => [
+    collections,
+    isLoading,
+    library,
+    saveFailed,
+    workspaceOpening,
+  ];
 
   CollectionsState copyWith({
     List<CollectionNodeEntity>? collections,
     bool? isLoading,
     bool? saveFailed,
     CollectionLibrary? library,
+    Object? workspaceOpening,
   }) {
     return CollectionsState(
       collections: collections ?? this.collections,
       library: library ?? this.library,
+      workspaceOpening: workspaceOpening ?? this.workspaceOpening,
       isLoading: isLoading ?? this.isLoading,
       saveFailed: saveFailed ?? this.saveFailed,
     );

@@ -34,6 +34,7 @@ Future<bool> saveTabToCollection(
   final source = tabs.openRevision(tab);
   final nodeId = source.nodeId;
   if (review?.canSave(nodeId) == false) return false;
+  final opening = collections.state.workspaceOpening;
   final expected = collections.state.configById[nodeId];
   final strings = context.l10n;
   final messenger = ScaffoldMessenger.of(context);
@@ -44,6 +45,7 @@ Future<bool> saveTabToCollection(
       tabs: tabs,
       collections: collections,
       source: source,
+      workspaceOpening: opening,
       expected: expected,
       name: name,
       approval: review?.plan,
@@ -63,6 +65,7 @@ Future<bool> saveTabToCollection(
       showAppSnackBarVia(messenger, strings.nothingToSave, routine: true);
     } else if (!applied) {
       final destinationChanged =
+          !identical(collections.state.workspaceOpening, opening) ||
           collections.state.configById[nodeId] != expected;
       showAppSnackBarVia(
         messenger,
@@ -103,6 +106,7 @@ saveReviewedRequest({
   required TabsBloc tabs,
   required CollectionsBloc collections,
   required OpenTabRevision source,
+  required Object workspaceOpening,
   required HttpRequestConfigEntity? expected,
   String? name,
   String? parentId,
@@ -113,8 +117,11 @@ saveReviewedRequest({
 }) async {
   final tabId = source.tabId;
   final nodeId = source.nodeId;
+  bool sameWorkspace() =>
+      identical(collections.state.workspaceOpening, workspaceOpening);
   if (tabs.isClosed ||
       collections.isClosed ||
+      !sameWorkspace() ||
       (name == null && (nodeId == null || expected == null))) {
     return null;
   }
@@ -145,7 +152,10 @@ saveReviewedRequest({
   }
 
   bool currentDraft() {
-    if (tabs.isClosed || collections.isClosed || active?.call() == false) {
+    if (tabs.isClosed ||
+        collections.isClosed ||
+        !sameWorkspace() ||
+        active?.call() == false) {
       return false;
     }
     final live = tabs.state.findTab(tabId);
@@ -175,7 +185,7 @@ saveReviewedRequest({
         canSave: currentDraft,
       ),
     );
-    return await accepted.future
+    return await accepted.future && sameWorkspace()
         ? (nodeId: nodeId, config: config, linked: true)
         : null;
   }
@@ -203,7 +213,7 @@ saveReviewedRequest({
                 )),
       ),
     );
-    if (!await accepted.future) return null;
+    if (!await accepted.future || !sameWorkspace()) return null;
     var linked = false;
     if (linkCopy && currentDraft()) {
       final applied = Completer<HttpRequestConfigEntity?>();
@@ -221,7 +231,10 @@ saveReviewedRequest({
       );
       linked = await applied.future != null;
     }
-    if (!linked && collections.state.configById[id] != copy) return null;
+    if (!sameWorkspace() ||
+        !linked && collections.state.configById[id] != copy) {
+      return null;
+    }
     return (nodeId: id, config: copy, linked: linked);
   } finally {
     if (opening != null) _linking[opening] = null;

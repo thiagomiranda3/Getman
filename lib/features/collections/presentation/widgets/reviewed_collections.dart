@@ -13,10 +13,18 @@ Future<bool> replaceReviewedCollections(
   CollectionsBloc collections, {
   required List<CollectionNodeEntity> before,
   required List<CollectionNodeEntity> next,
+  bool keepWorkspace = false,
 }) async {
   if (collections.isClosed) return false;
   final applied = Completer<List<CollectionNodeEntity>?>();
-  collections.add(ReplaceCollections(next, expected: before, applied: applied));
+  collections.add(
+    ReplaceCollections(
+      next,
+      expected: before,
+      applied: applied,
+      keepWorkspace: keepWorkspace,
+    ),
+  );
   final imported = await applied.future;
   if (imported == null) return false;
   // A mirroring gate must still cover the import's own notification.

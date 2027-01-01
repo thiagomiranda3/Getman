@@ -570,9 +570,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Delete folder?'), findsOneWidget);
 
-        // Background mutation while the dialog is open (e.g. a git-pull
-        // reload or Cmd+S saving into the folder — shortcuts fire above the
-        // modal): a request lands inside the folder.
+        // A request lands inside the same workspace while confirming.
+        // An actual branch reload would retire the old confirmation.
         const interimChild = CollectionNodeEntity(
           id: 'r-new',
           name: 'Added While Confirming',
@@ -583,9 +582,12 @@ void main() {
           ),
         );
         bloc.add(
-          ReplaceCollections([
-            _folderNode.copyWith(children: const [interimChild]),
-          ]),
+          SaveRequestToCollection(
+            interimChild.name,
+            interimChild.config!,
+            id: interimChild.id,
+            parentId: _folderNode.id,
+          ),
         );
         await tester.pump();
         expect(
