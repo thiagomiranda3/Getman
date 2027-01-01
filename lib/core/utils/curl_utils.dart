@@ -37,6 +37,21 @@ import 'package:getman/core/utils/curl_tokenizer.dart';
 class CurlUtils {
   static final RegExp _domainish = RegExp(r'^[\w.-]+\.[\w.-]+');
   static final RegExp _hostPort = RegExp(r'^[\w.-]+:\d+');
+  static final _nonAscii = RegExp(r'[^\x00-\x7f]+');
+  static final _quotedFormPath = RegExp(
+    r'^"((?:[^"\\]|\\.)*)"(?:;|$)',
+    dotAll: true,
+  );
+  static final _commandStart = RegExp(r'^curl\s', caseSensitive: false);
+  static final _scriptNotice = RegExp(
+    '^\\s*# ${RegExp.escape(CodeGenService.scriptsOmittedWarning)}'
+    r"\r?\n(?=curl --request \S+ \\\r?\n  --url ')",
+  );
+
+  /// Classify a trimmed snippet by prefix only. Getman's own notice must be
+  /// followed by its generated request line. Skip no other comments or text.
+  static bool looksLikeCommand(String input) =>
+      _commandStart.hasMatch(input) || _scriptNotice.hasMatch(input);
 
   /// Parses a curl command into an [HttpRequestConfigEntity]. Returns null only
   /// when [curl] clearly isn't a curl invocation or carries no URL. Never
@@ -45,7 +60,8 @@ class CurlUtils {
     // Tokenize first; the first token tells us whether this really is a curl
     // invocation. The tokenizer handles leading whitespace, shell quoting, and
     // `\`-newline line continuations.
-    final args = tokenizeCurl(curl).iterator;
+    final start = _scriptNotice.matchAsPrefix(curl)?.end ?? 0;
+    final args = tokenizeCurl(curl, start: start).iterator;
     if (!args.moveNext() || args.current.toLowerCase() != 'curl') {
       return null;
     }
@@ -123,6 +139,7 @@ class CurlUtils {
       headers: state.headers,
       body: body,
       hasForm: state.hasForm,
+      hasData: state.hasData && !state.forceGet,
       bodyFilePath: state.bodyFilePath,
       // --data-urlencode is an explicit pre-encoded value: keep it raw so the
       // body editor shows it verbatim instead of re-splitting into form rows.
@@ -162,20 +179,24 @@ class CurlUtils {
     required Map<String, String> headers,
     required String body,
     required bool hasForm,
+    required bool hasData,
     required String? bodyFilePath,
     required bool preferRaw,
   }) {
     if (hasForm) return BodyType.multipart;
     if (bodyFilePath != null && body.isEmpty) return BodyType.binary;
-    if (body.isEmpty) return BodyType.none;
+    if (!hasData) return BodyType.none;
 
-    final contentType = _headerValue(headers, 'content-type')?.toLowerCase();
-    if (contentType != null) {
-      if (contentType.contains('application/json')) return BodyType.raw;
-      if (contentType.contains('application/x-www-form-urlencoded')) {
-        return BodyType.urlencoded;
-      }
+    final contentType = _headerValue(
+      headers,
+      'content-type',
+    )?.split(';').first.trim().toLowerCase();
+    if (contentType == 'application/x-www-form-urlencoded') {
+      return BodyType.urlencoded;
     }
+    if (body.isEmpty) return BodyType.none;
+    // A text document can also look like k=v. Guess only without a type.
+    if (contentType != null && contentType.isNotEmpty) return BodyType.raw;
 
     if (preferRaw) return BodyType.raw;
     if (_isJson(body)) return BodyType.raw;
@@ -203,19 +224,33 @@ class CurlUtils {
 
   /// `name=value` / `name=@file` (and `@file;type=...` style hints, ignored
   /// beyond the path) -> a multipart field row. Returns null if there's no `=`.
-  static MultipartFieldEntity? _parseFormField(String spec) {
+  static MultipartFieldEntity? _parseFormField(
+    String spec, {
+    required bool literal,
+  }) {
     final eq = spec.indexOf('=');
     if (eq == -1) return null;
     final name = spec.substring(0, eq);
     final rest = spec.substring(eq + 1);
-    if (rest.startsWith('@') || rest.startsWith('<')) {
-      var path = rest.substring(1);
-      // Drop curl per-field hints like `;type=image/png` / `;filename=...`.
-      final semi = path.indexOf(';');
-      if (semi != -1) path = path.substring(0, semi);
-      return MultipartFieldEntity(name: name, isFile: true, filePath: path);
+    if (!literal && (rest.startsWith('@') || rest.startsWith('<'))) {
+      return MultipartFieldEntity(
+        name: name,
+        isFile: true,
+        filePath: _formPath(rest.substring(1)),
+      );
     }
     return MultipartFieldEntity(name: name, value: rest);
+  }
+
+  // The generator quotes punctuation inside the form value, independently
+  // of shell quoting. Only a semicolon outside that path begins a hint.
+  static String _formPath(String source) {
+    final quoted = _quotedFormPath.matchAsPrefix(source)?[1];
+    if (quoted != null) {
+      return quoted.replaceAll(r'\"', '"').replaceAll(r'\\', r'\');
+    }
+    final semi = source.indexOf(';');
+    return semi == -1 ? source : source.substring(0, semi);
   }
 
   /// `-u user:pass` -> a structured basic-auth map. The serializer derives the
@@ -305,11 +340,24 @@ class CurlUtils {
   }
 
   static String _tryDecodeComponent(String s) {
-    // Uri.decodeComponent throws ArgumentError (an Error subtype) on malformed
+    if (!s.contains('%')) return s.replaceAll('+', ' ');
+    // Uri.decodeQueryComponent throws ArgumentError on malformed
     // percent-escapes. Pre-validate instead of catching the Error: every `%`
     // must be followed by two hex digits, else return the verbatim segment.
     if (!_hasWellFormedPercentEscapes(s)) return s;
-    return Uri.decodeComponent(s);
+    try {
+      // The URI decoder requires ASCII around escapes. Accept mixed input
+      // without encoding its %HH sequences twice. + is space, %2B is plus.
+      final encoded = s.replaceAllMapped(
+        _nonAscii,
+        (match) => Uri.encodeComponent(match[0]!),
+      );
+      return Uri.decodeQueryComponent(encoded);
+    } on FormatException {
+      // Complete percent escapes can still contain invalid UTF-8. Preserve
+      // just this component so the other rows remain editable.
+      return s;
+    }
   }
 
   static bool _hasWellFormedPercentEscapes(String s) {
@@ -449,7 +497,7 @@ class _CurlParseState {
     return true;
   }
 
-  /// Body-data flags: the -d/--data* family, --json and -F/--form. Returns
+  /// Body-data flags: -d/--data*, --json and -F/--form/--form-string. Returns
   /// true when [flag] was one of them (handled).
   bool applyDataFlag(String flag, String? Function() takeValue) {
     if (flag == '-d' ||
@@ -487,11 +535,14 @@ class _CurlParseState {
           headers['Accept'] = 'application/json';
         }
       }
-    } else if (flag == '-F' || flag == '--form') {
+    } else if (flag == '-F' || flag == '--form' || flag == '--form-string') {
       final v = takeValue();
       if (v != null) {
         hasForm = true;
-        final field = CurlUtils._parseFormField(v);
+        final field = CurlUtils._parseFormField(
+          v,
+          literal: flag == '--form-string',
+        );
         if (field != null) formFields.add(field);
       }
     } else {

@@ -86,8 +86,8 @@ void main() {
 
   test('HTTP file export includes just the visible Form values', () {
     final text = writeHttp([(name: 'Form', config: _form)]);
-    expect(text, endsWith('tag=first&tag=%7B%7Bother%7D%7D'));
-    expect(text, isNot(contains('upload%7D')));
+    expect(text, endsWith('tag=first&tag={{other}}'));
+    expect(text, isNot(contains('{{upload}}')));
   });
 
   test('the API document lists the file only in Multipart', () {

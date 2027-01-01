@@ -10,7 +10,7 @@ String _nodeAxios(_Effective e) {
   final isMultipart = e.bodyType == BodyType.multipart;
   if (e.headers.isNotEmpty || isMultipart) {
     opts.write('  headers: {\n');
-    _writeHeaders(opts, e.headers, '    ');
+    _writeHeaders(opts, e.headers, '    ', javaScript: true);
     // form.getHeaders() carries the multipart boundary content-type.
     if (isMultipart) opts.write('    ...form.getHeaders(),\n');
     opts.write('  },\n');
@@ -25,7 +25,9 @@ String _nodeAxios(_Effective e) {
         opts.write('  data: ${_jsString(e.rawBody)},\n');
       }
     case BodyType.urlencoded:
-      opts.write('  data: new URLSearchParams(${_jsObject(e.formFields)}),\n');
+      opts.write(
+        '  data: new URLSearchParams(${_jsSearchParams(e.formFields)}),\n',
+      );
     case BodyType.multipart:
       opts.write('  data: form,\n');
     case BodyType.binary:
@@ -37,10 +39,9 @@ String _nodeAxios(_Effective e) {
       ..write("const FormData = require('form-data');\n")
       ..write('const form = new FormData();\n');
     for (final f in e.formFields) {
-      if (f.name.isEmpty) continue;
       if (f.isFile) {
         pre.write(
-          "// form.append('${f.name}', fs.createReadStream('${f.filePath ?? ''}'));\n",
+          "// form.append('${_sq(f.name)}', fs.createReadStream('${_sq(f.filePath ?? '')}'));\n",
         );
       } else {
         pre.write("form.append('${_sq(f.name)}', '${_sq(f.value)}');\n");
@@ -48,7 +49,7 @@ String _nodeAxios(_Effective e) {
     }
   } else if (e.bodyType == BodyType.binary) {
     pre.write(
-      '// Read the file at ${e.binaryPath ?? ''} (e.g. fs.readFileSync) and set it as `data`.\n',
+      '// Read the file at ${_singleLine(e.binaryPath ?? '')} (e.g. fs.readFileSync) and set it as `data`.\n',
     );
   }
 

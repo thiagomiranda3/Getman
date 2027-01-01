@@ -9,9 +9,7 @@
 // (ImplyContentTypeInterceptor sends application/json for a String body with
 // no Content-Type) — callers must only apply it when a body is actually sent
 // (non-empty raw), because Dio implies nothing for a null body. Callers also
-// own WHEN to apply the binary rule: the serializer only calls this for binary
-// after confirming a file exists, while the code generator applies it
-// unconditionally (it always shows the header). multipart REMOVES the header
+// apply the binary rule only with a selected path. Multipart removes the header
 // here so Dio can add the boundary; code-gen re-adds a boundary-less
 // `multipart/form-data` for targets whose form encoder tolerates it.
 
@@ -22,10 +20,8 @@ import 'package:getman/core/utils/header_utils.dart';
 /// importers, the send-path serializer and the code generator so none of them
 /// can drift on what header a body type implies.
 ///
-/// NOTE: callers own *when* to apply the binary rule. The send-path serializer
-/// only invokes this for binary after confirming a file exists, so a binary
-/// request with no file stays header-free (matching prior behavior); the code
-/// generator applies it unconditionally because it always shows the header.
+/// The serializer and code generator leave existing headers alone for a
+/// binary body with no selected file.
 class BodyTypeUtils {
   new _();
 

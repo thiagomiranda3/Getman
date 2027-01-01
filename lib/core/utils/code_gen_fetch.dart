@@ -7,7 +7,7 @@ String _fetch(_Effective e) {
   final headers = e.headersForFormEncoder();
   if (headers.isNotEmpty) {
     opts.write('  headers: {\n');
-    _writeHeaders(opts, headers, '    ');
+    _writeHeaders(opts, headers, '    ', javaScript: true);
     opts.write('  },\n');
   }
   switch (e.bodyType) {
@@ -19,18 +19,18 @@ String _fetch(_Effective e) {
         opts.write('  body: ${_jsString(e.rawBody)},\n');
       }
     case BodyType.urlencoded:
-      opts.write('  body: new URLSearchParams(${_jsObject(e.formFields)}),\n');
+      opts.write(
+        '  body: new URLSearchParams(${_jsSearchParams(e.formFields)}),\n',
+      );
     case BodyType.multipart:
       b.write(
         '// Content-Type (with the multipart boundary) is set by fetch.\n'
         'const form = new FormData();\n',
       );
       for (final f in e.formFields) {
-        if (f.name.isEmpty) continue;
         if (f.isFile) {
-          b.write(
-            "// form.append('${f.name}', /* File for ${f.filePath ?? ''} */);\n",
-          );
+          final path = _singleLine(f.filePath ?? '').replaceAll('*/', r'*\/');
+          b.write("// form.append('${_sq(f.name)}', /* File for $path */);\n");
         } else {
           b.write("form.append('${_sq(f.name)}', '${_sq(f.value)}');\n");
         }
@@ -38,7 +38,7 @@ String _fetch(_Effective e) {
       opts.write('  body: form,\n');
     case BodyType.binary:
       b.write(
-        '// Attach the file at ${e.binaryPath ?? ''} as the request body.\n',
+        '// Attach the file at ${_singleLine(e.binaryPath ?? '')} as the request body.\n',
       );
   }
   b

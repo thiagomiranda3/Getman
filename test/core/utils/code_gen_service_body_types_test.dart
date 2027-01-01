@@ -10,6 +10,7 @@ import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/code_gen_service.dart';
+import 'package:getman/core/utils/environment_resolver.dart';
 
 void main() {
   const multipart = HttpRequestConfigEntity(
@@ -42,6 +43,268 @@ void main() {
       MultipartFieldEntity(name: 'upload', isFile: true, filePath: '/f'),
     ],
   );
+
+  group('ordered form snippets', () {
+    String resolve(String value) => EnvironmentResolver.resolve(value, const {
+      'field': 'tag',
+      'alias': '{{field}}',
+      'empty': '',
+    });
+    const fields = [
+      MultipartFieldEntity(name: 'tag', value: 'first'),
+      MultipartFieldEntity(name: 'other', value: 'a+b & c'),
+      MultipartFieldEntity(name: '', value: 'skip-unnamed'),
+      MultipartFieldEntity(name: '{{field}}', value: '{{empty}}'),
+      MultipartFieldEntity(name: 'file', isFile: true, filePath: '/hidden'),
+      MultipartFieldEntity(name: '{{alias}}', value: 'last'),
+    ];
+    final repeated = urlencoded.copyWith(formFields: fields);
+    final upload = multipart.copyWith(
+      formFields: const [
+        MultipartFieldEntity(name: 'tag', value: 'first'),
+        MultipartFieldEntity(
+          name: '{{field}}',
+          isFile: true,
+          filePath: 'a.txt',
+        ),
+        MultipartFieldEntity(name: 'other', value: 'middle'),
+        MultipartFieldEntity(name: '{{alias}}', value: '{{empty}}'),
+        MultipartFieldEntity(name: 'tag', isFile: true, filePath: 'b.txt'),
+      ],
+    );
+
+    for (final target in [CodeGenTarget.jsFetch, CodeGenTarget.nodeAxios]) {
+      test('${target.label} keeps resolved names in URLSearchParams', () {
+        final out = CodeGenService.generate(repeated, target, resolve: resolve);
+        expect(
+          out,
+          contains(
+            "new URLSearchParams([['tag', 'first'], ['other', 'a+b & c'], "
+            "['tag', ''], ['tag', 'last']])",
+          ),
+        );
+        expect(out, isNot(contains('/hidden')));
+        expect(out, isNot(contains('skip-unnamed')));
+      });
+
+      test('${target.label} treats JS property names as form data', () {
+        for (final key in ['__proto__', 'constructor', 'prototype']) {
+          final config = urlencoded.copyWith(
+            formFields: const [MultipartFieldEntity(name: '{{key}}')],
+          );
+          final out = CodeGenService.generate(
+            config,
+            target,
+            resolve: (value) => value.replaceAll('{{key}}', key),
+          );
+          expect(out, contains("new URLSearchParams([['$key', '']])"));
+        }
+      });
+
+      test('${target.label} keeps numeric keys in row order', () {
+        final config = urlencoded.copyWith(
+          formFields: const [
+            MultipartFieldEntity(name: 'z', value: 'a'),
+            MultipartFieldEntity(name: '12', value: 'b'),
+            MultipartFieldEntity(name: '2', value: 'c'),
+          ],
+        );
+        final out = CodeGenService.generate(config, target);
+        expect(out, contains("[['z', 'a'], ['12', 'b'], ['2', 'c']]"));
+      });
+
+      test('${target.label} keeps each file hint between text appends', () {
+        final out = CodeGenService.generate(upload, target, resolve: resolve);
+        String file(String path) => target == CodeGenTarget.jsFetch
+            ? "// form.append('tag', /* File for $path */);"
+            : "// form.append('tag', fs.createReadStream('$path'));";
+        expect(out.split('\n').where((line) => line.contains('form.append(')), [
+          "form.append('tag', 'first');",
+          file('a.txt'),
+          "form.append('other', 'middle');",
+          "form.append('tag', '');",
+          file('b.txt'),
+        ]);
+      });
+    }
+
+    test('identical empty rows stay distinct without a resolver', () {
+      const empty = MultipartFieldEntity(name: 'tag');
+      final input = urlencoded.copyWith(formFields: const [empty, empty]);
+      for (final target in [CodeGenTarget.jsFetch, CodeGenTarget.nodeAxios]) {
+        final out = CodeGenService.generate(input, target);
+        expect(
+          out,
+          contains("new URLSearchParams([['tag', ''], ['tag', '']])"),
+        );
+      }
+      final python = CodeGenService.generate(
+        input,
+        CodeGenTarget.pythonRequests,
+      );
+      expect(python, contains("data = [('tag', ''), ('tag', '')]\n"));
+    });
+
+    test('Python passes all resolved urlencoded pairs to requests', () {
+      final out = CodeGenService.generate(
+        repeated,
+        CodeGenTarget.pythonRequests,
+        resolve: resolve,
+      );
+      expect(
+        out,
+        contains(
+          "data = [('tag', 'first'), ('other', 'a+b & c'), "
+          "('tag', ''), ('tag', 'last')]\n",
+        ),
+      );
+      expect(
+        out,
+        contains("requests.request('POST', url, headers=headers, data=data)"),
+      );
+      expect(out, isNot(contains('/hidden')));
+    });
+
+    test('Python preserves mixed multipart values and files with one name', () {
+      final out = CodeGenService.generate(
+        upload,
+        CodeGenTarget.pythonRequests,
+        resolve: resolve,
+      );
+      expect(
+        out,
+        contains(
+          'files = [\n'
+          "    ('tag', (None, 'first')),\n"
+          "    ('tag', open('a.txt', 'rb')),\n"
+          "    ('other', (None, 'middle')),\n"
+          "    ('tag', (None, '')),\n"
+          "    ('tag', open('b.txt', 'rb')),\n"
+          ']\n',
+        ),
+      );
+      expect(
+        out,
+        contains("requests.request('POST', url, headers=headers, files=files)"),
+      );
+      expect(out, isNot(contains("'Content-Type'")));
+    });
+
+    test('cURL, Go and Java already keep each resolved urlencoded row', () {
+      for (final target in [CodeGenTarget.curl, CodeGenTarget.goNetHttp]) {
+        final out = CodeGenService.generate(repeated, target, resolve: resolve);
+        expect(out, contains('tag=first&other=a%2Bb+%26+c&tag=&tag=last'));
+      }
+      final java = CodeGenService.generate(
+        repeated,
+        CodeGenTarget.javaOkHttp,
+        resolve: resolve,
+      );
+      expect(java.split('\n').where((line) => line.contains('.add(')), [
+        '  .add("tag", "first")',
+        '  .add("other", "a+b & c")',
+        '  .add("tag", "")',
+        '  .add("tag", "last")',
+      ]);
+    });
+  });
+
+  group('single-line form values and file hints', () {
+    const path = 'folder\\u000a\r\nline\u2028next\u2029file.txt';
+    const escapedPath = r'folder\\u000a\r\nline\u2028next\u2029file.txt';
+    final upload = multipart.copyWith(
+      formFields: const [
+        MultipartFieldEntity(name: "id'\r\n", value: 'one\r\ntwo'),
+        MultipartFieldEntity(name: "id'\r\n", isFile: true, filePath: path),
+      ],
+    );
+
+    for (final target in [CodeGenTarget.jsFetch, CodeGenTarget.nodeAxios]) {
+      test('${target.label} escapes names and paths in file comments', () {
+        final out = CodeGenService.generate(upload, target);
+        final hint = target == CodeGenTarget.jsFetch
+            ? '/* File for $escapedPath */'
+            : "fs.createReadStream('$escapedPath')";
+        expect(
+          out,
+          contains(
+            r"form.append('id\'\r\n', 'one\r\ntwo');"
+            '\n'
+            r"// form.append('id\'\r\n', "
+            '$hint);\n',
+          ),
+        );
+      });
+    }
+
+    test('Python file tuples escape quotes, backslashes and CRLF', () {
+      final out = CodeGenService.generate(upload, CodeGenTarget.pythonRequests);
+      expect(out, contains(r"('id\'\r\n', (None, 'one\r\ntwo'))"));
+      expect(
+        out,
+        contains(
+          r"('id\'\r\n', "
+          "open('$escapedPath', 'rb'))",
+        ),
+      );
+    });
+
+    test('each file hint escapes its own delimiters', () {
+      final input = multipart.copyWith(
+        formFields: const [
+          MultipartFieldEntity(
+            name: 'doc',
+            isFile: true,
+            filePath: '''demo*/it's "one".txt''',
+          ),
+        ],
+      );
+      String snippet(CodeGenTarget target) =>
+          CodeGenService.generate(input, target);
+      expect(
+        snippet(CodeGenTarget.jsFetch),
+        contains(r'''/* File for demo*\/it's "one".txt */'''),
+      );
+      expect(
+        snippet(CodeGenTarget.nodeAxios),
+        contains(r'''fs.createReadStream('demo*/it\'s "one".txt')'''),
+      );
+      expect(
+        snippet(CodeGenTarget.javaOkHttp),
+        contains(r'''new File("demo*/it's \"one\".txt")'''),
+      );
+    });
+
+    test('Java commented file parts use escaped string literals', () {
+      final out = CodeGenService.generate(upload, CodeGenTarget.javaOkHttp);
+      expect(
+        out,
+        contains(
+          '// .addFormDataPart("id\'\\r\\n", "$escapedPath", '
+          'RequestBody.create(new File("$escapedPath"), null))\n',
+        ),
+      );
+    });
+
+    for (final target in [
+      CodeGenTarget.jsFetch,
+      CodeGenTarget.nodeAxios,
+      CodeGenTarget.goNetHttp,
+      CodeGenTarget.javaOkHttp,
+    ]) {
+      test('${target.label} binary file hint stays on one line', () {
+        final out = CodeGenService.generate(
+          binary.copyWith(bodyFilePath: path),
+          target,
+        );
+        final hint = out
+            .split('\n')
+            .singleWhere((line) => line.contains('folder'));
+        expect(hint.trimLeft(), startsWith('//'));
+        expect(hint, contains(escapedPath));
+      });
+    }
+  });
 
   group('graphql envelope variables parsing (lenient)', () {
     test('invalid variables JSON degrades to an empty object', () {

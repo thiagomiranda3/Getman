@@ -303,6 +303,18 @@ event with fresh IDs. HAR excludes credential headers and cookies by
 default. The text reader accepts ### boundaries, @variables, headers and
 inline bodies. Embedded scripts and external bodies are unsupported.
 Export serializes the active request using enabled headers and inline data.
+The HTTP text reader preserves body line endings and strips only the
+separator before the next request. The writer refuses ambiguous header
+lines, request delimiters in a body, client script lines and external
+body references. A header starting with `&` can coexist with URL continuation
+lines. Transport-managed headers still follow the existing import filter.
+
+`http_file_form.dart` recognizes canonical URL-encoded pairs with the
+standard form content type. Split outside literal `{{name}}` references
+before expanding file variables. Decode literals only when re-encoding
+would reproduce the input. Preserve noncanonical bodies as raw text so
+an encoded placeholder does not become an active variable. HAR keeps its
+own capture format.
 
 ## Universal search, tags, smart collections and trash
 

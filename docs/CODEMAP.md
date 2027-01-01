@@ -277,7 +277,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | One-time inputs and draft ownership | `lib/features/tabs/presentation/widgets/request_input.dart` (`promptForRequest`), `lib/features/tabs/domain/logic/one_time_input.dart`, `TabsState.activeDraft` in `lib/features/tabs/presentation/bloc/tabs_state.dart`. |
 | Variable explorer and request preflight | `lib/features/tabs/presentation/widgets/variable_explorer.dart`, `lib/features/tabs/presentation/widgets/request_preflight.dart`, `lib/features/tabs/domain/logic/request_edits.dart` |
 | Playground merge and Time Machine timeline | `lib/features/tabs/domain/logic/request_edits.dart`, `lib/features/tabs/presentation/widgets/request_time_machine.dart` |
-| HAR import and HTTP file support (.http, .rest) | `lib/features/tabs/domain/logic/request_files.dart`, `lib/features/tabs/presentation/widgets/request_file_dialog.dart` |
+| HAR import and HTTP file support (.http, .rest) | `lib/features/tabs/domain/logic/request_files.dart`, `lib/features/tabs/domain/logic/http_file_form.dart`, `lib/features/tabs/presentation/widgets/request_file_dialog.dart` |
 | GraphQL explorer, schema introspection and autocomplete | `lib/features/tabs/domain/logic/graphql_schema.dart`, `lib/features/tabs/presentation/widgets/graphql_explorer.dart` |
 | Response insights and pagination navigator | `lib/features/tabs/domain/logic/response_analysis.dart`, `lib/features/tabs/presentation/widgets/response/insights_and_pages.dart` |
 | Command palette | `lib/features/command_palette/presentation/widgets/command_palette.dart`, `lib/core/utils/fuzzy_matcher.dart` |

@@ -5,6 +5,23 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.0] - 2027-01-01
+
+### Changed
+
+- Open supported URL-encoded .http and .rest bodies as editable Form rows.
+  Repeated names, empty values, literal plus signs and template references
+  survive export and import. Keep other encodings as raw body text.
+
+### Fixed
+
+- Keep repeated form fields and empty values in generated code. Ignore
+  unfilled file slots and insert a query API key before the URL fragment.
+- Pasting generated cURL keeps literal multipart text and raw bodies that
+  start with an at sign. It also recognizes the script omission comment.
+- Preserve line endings in inline HTTP bodies. Reject ambiguous export
+  lines that would split a request or silently change its headers.
+
 ## [1.29.0] - 2027-01-01
 
 ### Changed

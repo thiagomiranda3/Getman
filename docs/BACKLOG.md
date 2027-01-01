@@ -27,16 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M14 — Keep copies faithful to the request
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q70 | Keep repeated form names and empty values in generated fetch, axios and Python examples. Verify multipart text and file pairs too, including collisions after variable substitution and the other three targets. Compare the actual request shape without live services. | CodeGenService and six snippet renderers | M |
-| Q71 | Review URL-encoded and raw requests going to .http and back. Preserve repeated fields, escaping, enabled headers, literal plus signs and supported templates. Reject unrepresentable input without silently creating a different request. Do not add new import formats. | RequestFiles, RequestSerializer, HTTP export confirmation | M |
-| Q72 | Verify that a request generated as cURL and pasted back keeps its existing body and enabled parameters, including repeated values, leading markers, empty values and encoded text. Fix reproducible losses in supported input without running external commands. | CurlUtils, CurlTokenizer, cURL output and Smart Paste | M |
-| Q75 | Filter unfilled rows and missing attachments consistently in code examples. Match the serializer when a real field resolves to an empty name. Keep existing language limitations explicit and ensure file placeholders remain a single comment line. | CodeGenService, snippet renderers and request serialization | M |
-| Q76 | Preserve enabled header names in JavaScript examples and keep the request query ahead of any URL fragment. Check the other renderers against the existing URL builder using placeholder data and normal functional tests. | CodeGenService and shared URL helpers | S |
-
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -164,6 +154,24 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q192 | Reproduce the slowdown after a small edit in a document with many foldable blocks. Preserve current folding, selection, indentation and undo behavior. Check matching against the pinned editor on nested, incomplete, multiline and escaped inputs. | Code editor folding analysis and controller updates | M |
+
+### M34 — Keep saving out of the way of typing
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q194 | Measure UI work and queue depth while editing a request in a large workspace. Avoid repeated copies or writes where a trace confirms them. Keep local recovery, FIFO flush, backup and errors correct. | StorageConnection, background repositories and collection/tab saves | M |
+
+### M35 — Avoid pauses while resolving request variables
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q195 | Measure small request templates whose variables expand to large text. Compare with literal text, including Send, cancellation and web fallback. Keep exact expansion, preview and error behavior. | EnvironmentResolver and request preparation | M |
+
+### M36 — Keep the active input within reach
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q196 | Simulate the keyboard opening, window height changes and text scaling while editing a request. Keep the caret and a way to finish editing in view without moving a reader who has scrolled away. | RequestView and focused form or body fields | M |
 
 ## ✨ Delight & Differentiation
 
