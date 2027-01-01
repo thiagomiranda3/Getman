@@ -28,6 +28,46 @@ void main() {
       const args = PlainTextFindArgs(haystack: 'aaaa', query: 'aa');
       expect(findMatchOffsets(args), [0, 2]);
     });
+
+    test('Unicode case matching uses offsets in the original text', () {
+      const text = 'İ 🚀 To.Ken!\r\nİ to.ken! toXken';
+      expect(
+        findMatchOffsets(
+          const PlainTextFindArgs(haystack: text, query: 'to.ken'),
+        ),
+        [text.indexOf('To.Ken'), text.indexOf('to.ken')],
+      );
+      expect(
+        findMatchOffsets(const PlainTextFindArgs(haystack: 'İiıİ', query: 'i')),
+        [1],
+      );
+      expect(
+        findMatchOffsets(const PlainTextFindArgs(haystack: 'ςΣσ', query: 'σ')),
+        [0, 1, 2],
+      );
+    });
+
+    test('a long pasted literal stays searchable in a Unicode body', () {
+      final query = 'Á' * 65536;
+      final input = PlainTextFindArgs(
+        haystack: 'İ${query.toLowerCase()}!',
+        query: query,
+      );
+      expect(findMatchOffsets(input), [1]);
+    });
+
+    test('literal matches agree with the editor across scripts', () {
+      const text = 'İiıI ßẞ SS ſs Kk ᾀᾈ ςΣσ ﬀff őŐ aA 😀𐐀𐐨';
+      for (final rune in text.runes.toSet()) {
+        final query = String.fromCharCode(rune);
+        final literal = RegExp(RegExp.escape(query), caseSensitive: false);
+        expect(
+          findMatchOffsets(PlainTextFindArgs(haystack: text, query: query)),
+          literal.allMatches(text).map((m) => m.start),
+          reason: query,
+        );
+      }
+    });
   });
 
   group('buildPlainTextFindWindow', () {

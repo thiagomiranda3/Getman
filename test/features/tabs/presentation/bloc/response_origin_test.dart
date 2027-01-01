@@ -89,6 +89,55 @@ void main() {
     },
   );
 
+  for (final cancel in [true, false]) {
+    test(
+      'large edits stay on the sending tab across a switch, cancel=$cancel',
+      () async {
+        bloc.add(const SendRequest(tabId: 't'));
+        await pumpEventQueue();
+        expect(live().isSending, isTrue);
+        final body = List.filled(8192, '  {"label":1}').join(',\n');
+        final variables = '{"ids":[${'0,' * 32768}1]}';
+        bloc
+          ..add(EditTabText('t', TabTextField.body, '[$body]'))
+          ..add(
+            const EditTabText(
+              't',
+              TabTextField.url,
+              'https://example.test/latest',
+            ),
+          )
+          ..add(const AddTab())
+          ..add(EditTabText('t', TabTextField.graphqlVariables, variables));
+        if (cancel) bloc.add(const CancelRequest('t'));
+        await pumpEventQueue();
+        final other = live().tabId;
+        expect(other, isNot('t'));
+        pending.complete(_response.copyWithBody(body));
+        await pumpEventQueue();
+        expect(live().tabId, other);
+        expect(live().config.body, isEmpty);
+        expect(live().config.graphqlVariables, isEmpty);
+        expect(live().response, isNull);
+        bloc.add(const ActivateTab('t'));
+        await pumpEventQueue();
+        expect(live().config.url, 'https://example.test/latest');
+        expect(live().config.body, '[$body]');
+        expect(live().config.graphqlVariables, variables);
+        expect(live().isSending, isFalse);
+        if (cancel) {
+          expect(live().scriptExecutionResult?.cancelled, isTrue);
+          expect(live().response, isNull);
+          expect(live().responseHistory, isEmpty);
+        } else {
+          expect(live().response?.body, body);
+          expect(live().editedSinceResponse, isTrue);
+          expect(live().responseHistory, hasLength(1));
+        }
+      },
+    );
+  }
+
   test('a late cancel preserves the completed response', () async {
     bloc.add(const SendRequest(tabId: 't'));
     pending.complete(_response);

@@ -12,12 +12,14 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/l10n/l10n.dart';
+import 'package:getman/features/tabs/presentation/widgets/find_bar.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:re_editor/re_editor.dart';
 
 /// How long the find box waits after the last keystroke before actually running
-/// a search. re_editor's finder is O(matches × lines): an early prefix like the
-/// single character `r` can match tens of thousands of times in a large
+/// a search. The default re_editor finder is O(matches × lines), and even the
+/// indexed finder scans the text once per query. A prefix like
+/// `r` can match tens of thousands of times in a large
 /// response, and without this gate every keystroke (`r`, `ra`, `rai`, …) kicks
 /// off one of those expensive scans — and they queue on the finder's single
 /// isolate. Debouncing means only the query the user actually paused on runs,
@@ -48,10 +50,16 @@ int? findMatchStep(KeyEvent event) {
 /// editor's top edge (padding the content down by this amount), so any
 /// control floated over that corner (e.g. the body editor's Beautify button)
 /// must offset itself by this height while find mode is active.
-const double kFindPanelHeight = 54;
+const double kFindPanelHeight = AppLayout.findRowMinHeight;
 
 class CodeFindPanel extends StatefulWidget implements PreferredSizeWidget {
-  const new({required this.controller, required this.readOnly, super.key});
+  const new({
+    required this.controller,
+    required this.readOnly,
+    this.metrics,
+    super.key,
+  });
+  final FindBarMetrics? metrics;
   final CodeFindController controller;
   final bool readOnly;
 
@@ -61,7 +69,7 @@ class CodeFindPanel extends StatefulWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize => controller.value == null
       ? Size.zero
-      : const Size.fromHeight(kFindPanelHeight);
+      : Size.fromHeight(metrics?.height ?? kFindPanelHeight);
 }
 
 class _CodeFindPanelState extends State<CodeFindPanel> {
@@ -81,16 +89,22 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
   void initState() {
     super.initState();
     _lastSynced = widget.controller.findInputController.text;
-    _query = TextEditingController(text: _lastSynced)
-      // Mirror find-mode's own select-all of a prefilled query (see
-      // _onFinderTextChanged) when the panel mounts with one already set.
-      ..selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _lastSynced.length,
-      );
+    final finder = widget.controller;
+    _query = finder is IndexedCodeFindController
+        ? finder.draft
+        : (TextEditingController(text: _lastSynced)
+            ..selection = TextSelection(
+              baseOffset: 0,
+              extentOffset: _lastSynced.length,
+            ));
     _query.addListener(_onQueryChanged);
     widget.controller.addListener(_update);
     widget.controller.findInputController.addListener(_onFinderTextChanged);
+    // A trip through Tree can unmount this panel mid-debounce. The draft
+    // belongs to the editor and survives. Resume its search without focus.
+    if (finder.value != null && _query.text != _lastSynced) {
+      _debounce = Timer(kFindDebounce, _flush);
+    }
   }
 
   @override
@@ -98,9 +112,8 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
     _debounce?.cancel();
     widget.controller.findInputController.removeListener(_onFinderTextChanged);
     widget.controller.removeListener(_update);
-    _query
-      ..removeListener(_onQueryChanged)
-      ..dispose();
+    _query.removeListener(_onQueryChanged);
+    if (widget.controller is! IndexedCodeFindController) _query.dispose();
     super.dispose();
   }
 
@@ -112,7 +125,14 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
   /// touch the finder yet; that is what keeps intermediate, high-match prefixes
   /// from running.
   void _onQueryChanged() {
-    if (_query.text == _lastSynced) return; // our own echo, nothing to do
+    if (_query.text == _lastSynced) {
+      // Typing back to the committed query needs no new scan or spinner.
+      if (_debounce != null) {
+        _debounce!.cancel();
+        setState(() => _debounce = null);
+      }
+      return;
+    }
     _debounce?.cancel();
     _debounce = Timer(kFindDebounce, _flush);
     setState(() {}); // reflect the "searching" (pending) state immediately
@@ -155,17 +175,23 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     final step = findMatchStep(event);
     if (step == null) return KeyEventResult.ignored;
-    // A still-pending query has to run before navigation means anything.
+    _navigate(step);
+    return KeyEventResult.handled;
+  }
+
+  // Both buttons and Enter submit any pending text before stepping. Never
+  // move the editor selection to a result belonging to the previous query.
+  void _navigate(int step) {
     if (_debounce?.isActive ?? false) {
       _flush();
-      return KeyEventResult.handled;
+      return;
     }
+    if (widget.controller.value?.searching ?? false) return;
     if (step < 0) {
       widget.controller.previousMatch();
     } else {
       widget.controller.nextMatch();
     }
-    return KeyEventResult.handled;
   }
 
   @override
@@ -174,86 +200,35 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
       return const SizedBox.shrink();
     }
 
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final matchCount = widget.controller.value?.result?.matches.length ?? 0;
+    final result = widget.controller.value?.result;
     final busy =
         (_debounce?.isActive ?? false) ||
         (widget.controller.value?.searching ?? false);
+    final node = widget.controller.findInputFocusNode;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          bottom: BorderSide(
-            color: theme.dividerColor,
-            width: layout.borderThick,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Focus(
-              // Observe Enter/Shift+Enter without joining tab traversal or
-              // stealing focus from the field.
-              skipTraversal: true,
-              canRequestFocus: false,
-              onKeyEvent: _handleKeyEvent,
-              child: TextField(
-                controller: _query,
-                focusNode: widget.controller.findInputFocusNode,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: context.l10n.find,
-                  isDense: true,
-                  prefixIcon: Icon(Icons.search, size: layout.iconSize),
-                  // While a search is pending/running show a spinner instead of a
-                  // stale "0/0" — previously the panel sat on "0/0" during the
-                  // (multi-second, on a big response) scan, reading as "no
-                  // results" until they suddenly appeared.
-                  suffixIcon: busy
-                      ? Padding(
-                          key: const ValueKey('find_searching'),
-                          padding: const EdgeInsets.all(12),
-                          child: SizedBox(
-                            width: layout.iconSize,
-                            height: layout.iconSize,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
-                          ),
-                        )
-                      : null,
-                  suffixText: busy
-                      ? null
-                      : (matchCount > 0
-                            ? '${(widget.controller.value?.result?.index ?? 0) + 1}/$matchCount'
-                            : '0/0'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                ),
-              ),
+    return FindBar(
+      metrics:
+          widget.metrics ??
+          context.appLayout.findBarMetrics(
+            BoxConstraints.tightFor(
+              width: MediaQuery.sizeOf(context).width,
+              height: kFindPanelHeight,
             ),
+            MediaQuery.textScalerOf(context),
           ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: Icon(Icons.keyboard_arrow_up, size: layout.iconSize),
-            onPressed: () => widget.controller.previousMatch(),
-          ),
-          IconButton(
-            icon: Icon(Icons.keyboard_arrow_down, size: layout.iconSize),
-            onPressed: () => widget.controller.nextMatch(),
-          ),
-          IconButton(
-            icon: Icon(Icons.close, size: layout.iconSize),
-            onPressed: () => widget.controller.close(),
-          ),
-        ],
-      ),
+      query: _query,
+      focus: node,
+      // The indexed finder requests focus on explicit open. Remounting
+      // after an incoming result keeps the user's current input focused.
+      autofocus:
+          widget.controller is! IndexedCodeFindController || node.hasFocus,
+      onKey: _handleKeyEvent,
+      busy: busy,
+      current: result?.index ?? 0,
+      total: result?.matches.length ?? 0,
+      previous: () => _navigate(-1),
+      next: () => _navigate(1),
+      close: widget.controller.close,
     );
   }
 }

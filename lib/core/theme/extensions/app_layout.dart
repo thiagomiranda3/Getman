@@ -6,6 +6,13 @@ import 'dart:math' as math;
 
 import 'package:getman/core/ui/material.dart';
 
+typedef FindBarMetrics = ({
+  bool stacked,
+  double height,
+  bool showIcon,
+  double counterWidth,
+});
+
 class AppLayout extends ThemeExtension<AppLayout> {
   const new({
     required this.isCompact,
@@ -95,6 +102,31 @@ class AppLayout extends ThemeExtension<AppLayout> {
   /// Soft target height of the Settings dialog content in the modal layout;
   /// capped at 70% of the screen height by the dialog itself.
   final double settingsDialogHeight;
+
+  // re_editor pads the document by this height before laying out the
+  // overlay. Its Find widget and the floating format control need the same
+  // answer, computed from the pane itself rather than the whole window.
+  static const double findRowMinHeight = 54;
+
+  FindBarMetrics findBarMetrics(BoxConstraints pane, TextScaler scaler) {
+    final textHeight = scaler.scale(fontSizeNormal);
+    final rowHeight = math.max(
+      findRowMinHeight,
+      textHeight * 2 + inputPaddingVertical * 2 + borderThick,
+    );
+    // Leave room for a query, the current/total count and three actions.
+    // Short split panes keep one row to leave text visible beneath it.
+    const actions = kMinInteractiveDimension * 3;
+    final room = pane.maxWidth - actions - tabSpacing * 3;
+    final narrow = room < textHeight * 18 + inputPadding * 2;
+    final stacked = narrow && pane.maxHeight >= rowHeight * 3;
+    return (
+      stacked: stacked,
+      height: rowHeight * (stacked ? 2 : 1),
+      showIcon: !narrow || stacked,
+      counterWidth: math.max(0, room * 0.4),
+    );
+  }
 
   double get kvActionSize => iconSize;
   double get kvButtonExtent => isCompact ? 32 : 40;

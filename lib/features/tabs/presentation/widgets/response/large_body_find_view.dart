@@ -8,16 +8,10 @@
 // matches via a raw KeyEvent handler (TextField.onSubmitted unfocuses on
 // desktop after the first Enter — same gotcha as code_find_panel.dart).
 // Highlight colors come from AppPalette.findMatchHighlight/-ActiveHighlight.
-// Every padding/spacing literal routes through AppLayout rather than a
-// hardcoded EdgeInsets, per the theme-adherence mandate (matching the
-// f4419a2/0b86cf9 fixes to json_tree_view.dart / response_row_filter_bar.dart):
-// the bar's own padding uses pagePadding/tabSpacing, the TextField's
-// contentPadding uses inputPadding/inputPaddingVertical, the field↔buttons
-// gap uses tabSpacing, and the inline spinner's padding uses the
-// isCompact ? 8 : 12 idiom seen throughout (e.g. auth_tab_view.dart).
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/rendering.dart' show RenderEditable;
 import 'package:flutter/services.dart';
 import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -25,7 +19,8 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
     show findMatchStep, kFindDebounce;
-import 'package:getman/l10n/l10n.dart';
+import 'package:getman/features/tabs/presentation/widgets/find_bar.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 
 /// Find bar + windowed snippet view over a large plain-text [body].
 ///
@@ -38,6 +33,7 @@ class LargeBodyFindView extends StatefulWidget {
     required this.fallback,
     required this.onClose,
     this.initialQuery = '',
+    this.finder,
     super.key,
   });
 
@@ -46,6 +42,9 @@ class LargeBodyFindView extends StatefulWidget {
 
   /// Optional selected text when entering search. Read only on first mount.
   final String initialQuery;
+
+  /// Optional shared input for transitions to or from a code editor.
+  final IndexedCodeFindController? finder;
 
   /// Shown below the bar while the query is empty or matchless — the caller
   /// passes its normal plain-text view so behavior is unchanged until a
@@ -61,8 +60,11 @@ class LargeBodyFindView extends StatefulWidget {
 }
 
 class _LargeBodyFindViewState extends State<LargeBodyFindView> {
-  final TextEditingController _query = TextEditingController();
+  late final TextEditingController _query;
   Timer? _debounce;
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final GlobalKey _window = GlobalKey();
+  bool _needsReveal = false;
 
   // Scan results. _matchLength is captured when the scan lands (the query
   // may have changed since); _scanGen discards stale isolate results.
@@ -75,17 +77,23 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   @override
   void initState() {
     super.initState();
-    _query.text = widget.initialQuery;
+    _query =
+        widget.finder?.draft ??
+        TextEditingController(text: widget.initialQuery);
     _query.addListener(_onQueryChanged);
-    if (_query.text.isNotEmpty) _onQueryChanged();
+    if (_query.text.isNotEmpty) {
+      // A prefilled query is ready. Debounce only new keystrokes.
+      _lastScheduledText = _query.text;
+      unawaited(_scan());
+    }
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
-    _query
-      ..removeListener(_onQueryChanged)
-      ..dispose();
+    _scroll.dispose();
+    _query.removeListener(_onQueryChanged);
+    if (widget.finder == null) _query.dispose();
     super.dispose();
   }
 
@@ -153,6 +161,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
     if (!mounted || gen != _scanGen) return;
     setState(() {
       _offsets = offsets;
+      _needsReveal = offsets.isNotEmpty;
       _current = offsets.isEmpty ? 0 : _current.clamp(0, offsets.length - 1);
       _matchLength = q.length;
       _scanning = false;
@@ -162,7 +171,10 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   void _step(int delta) {
     final n = _offsets.length;
     if (n == 0) return;
-    setState(() => _current = (_current + delta + n) % n);
+    setState(() {
+      _current = (_current + delta + n) % n;
+      _needsReveal = true;
+    });
   }
 
   /// Enter → next, Shift+Enter → previous (raw key handler; see header).
@@ -179,98 +191,82 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, pane) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildBar(context),
+        FindBar(
+          metrics: context.appLayout.findBarMetrics(
+            pane,
+            MediaQuery.textScalerOf(context),
+          ),
+          windowed: true,
+          query: _query,
+          focus: widget.finder?.findInputFocusNode,
+          autofocus: widget.finder?.findInputFocusNode.hasFocus ?? true,
+          onKey: _handleKeyEvent,
+          busy: _scanning,
+          current: _current,
+          total: _offsets.length,
+          previous: () => _step(-1),
+          next: () => _step(1),
+          close: widget.onClose,
+        ),
         Expanded(
           child: _offsets.isEmpty ? widget.fallback : _buildWindow(context),
         ),
       ],
-    );
+    ),
+  );
+
+  // Centering the text slice does not center the painted match. Wrapped
+  // lines and line breaks can put it several screens below the top. Use
+  // the actual selection boxes after layout, without moving the user's
+  // selection, taking focus or scrolling an enclosing panel.
+  void _revealMatch(TextRange match) {
+    final generation = _scanGen;
+    final index = _current;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          generation != _scanGen ||
+          index != _current ||
+          !_scroll.hasClients) {
+        return;
+      }
+      final viewport = _window.currentContext?.findRenderObject();
+      if (viewport is! RenderBox || !viewport.hasSize) return;
+      final editable = _findEditable(viewport);
+      if (editable == null || !editable.hasSize) return;
+      final boxes = editable.getBoxesForSelection(
+        TextSelection(baseOffset: match.start, extentOffset: match.end),
+      );
+      final first = boxes.isNotEmpty
+          ? boxes.first.toRect()
+          : editable.getLocalRectForCaret(TextPosition(offset: match.start));
+      var area = first;
+      for (final box in boxes.skip(1)) {
+        area = area.expandToInclude(box.toRect());
+      }
+      final position = _scroll.position;
+      final height = position.viewportDimension;
+      if (height <= 0) return;
+      if (area.height > height) area = first;
+      final top = editable.localToGlobal(area.topLeft, ancestor: viewport).dy;
+      if (top >= 0 && top + area.height <= height) return;
+      final target = position.pixels + top + (area.height - height) / 2;
+      position.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
   }
 
-  Widget _buildBar(BuildContext context) {
-    final theme = Theme.of(context);
-    final layout = context.appLayout;
-    final n = _offsets.length;
-
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: layout.pagePadding,
-        vertical: layout.tabSpacing,
-      ),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          bottom: BorderSide(
-            color: theme.dividerColor,
-            width: layout.borderThick,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Focus(
-              // Observe Enter/Shift+Enter without joining tab traversal or
-              // stealing focus from the field.
-              skipTraversal: true,
-              canRequestFocus: false,
-              onKeyEvent: _handleKeyEvent,
-              child: TextField(
-                key: const ValueKey('large_find_field'),
-                selectAllOnFocus: false,
-                controller: _query,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: context.l10n.find,
-                  isDense: true,
-                  prefixIcon: Icon(Icons.search, size: layout.iconSize),
-                  suffixIcon: _scanning
-                      ? Padding(
-                          key: const ValueKey('large_find_searching'),
-                          padding: EdgeInsets.all(layout.isCompact ? 8 : 12),
-                          child: SizedBox(
-                            width: layout.iconSize,
-                            height: layout.iconSize,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
-                          ),
-                        )
-                      : null,
-                  suffixText: _scanning
-                      ? null
-                      : (n > 0 ? '${_current + 1}/$n' : '0/0'),
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: layout.inputPadding,
-                    vertical: layout.inputPaddingVertical,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(width: layout.tabSpacing),
-          IconButton(
-            key: const ValueKey('large_find_prev'),
-            icon: Icon(Icons.keyboard_arrow_up, size: layout.iconSize),
-            onPressed: () => _step(-1),
-          ),
-          IconButton(
-            key: const ValueKey('large_find_next'),
-            icon: Icon(Icons.keyboard_arrow_down, size: layout.iconSize),
-            onPressed: () => _step(1),
-          ),
-          IconButton(
-            key: const ValueKey('large_find_close'),
-            icon: Icon(Icons.close, size: layout.iconSize),
-            onPressed: widget.onClose,
-          ),
-        ],
-      ),
-    );
+  // SelectableText owns its EditableText key. Limit the walk to the
+  // snippet so the query field and other panels can never be targets.
+  static RenderEditable? _findEditable(RenderObject root) {
+    if (root is RenderEditable) return root;
+    RenderEditable? result;
+    root.visitChildren((child) => result ??= _findEditable(child));
+    return result;
   }
 
   Widget _buildWindow(BuildContext context) {
@@ -297,18 +293,24 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
       activeMatchColor: palette.findMatchActiveHighlight,
     );
 
+    const prefix = '…\n';
+    if (_needsReveal) {
+      _needsReveal = false;
+      final offset = window.clippedStart ? prefix.length : 0;
+      final hit = window.highlights[window.activeHighlight];
+      _revealMatch(TextRange(start: hit.start + offset, end: hit.end + offset));
+    }
     return ColoredBox(
+      key: _window,
       color: palette.codeBackground,
       child: SingleChildScrollView(
-        // Keyed by window position: stepping to a match in a different
-        // window region remounts the scroll view, resetting its offset —
-        // that is the "re-center" behavior, for the cost of a 4 KiB rebuild.
         key: ValueKey('large_find_scroll_${window.windowStart}'),
+        controller: _scroll,
         padding: EdgeInsets.all(layout.pagePadding),
         child: SelectableText.rich(
           TextSpan(
             children: [
-              if (window.clippedStart) TextSpan(text: '…\n', style: baseStyle),
+              if (window.clippedStart) TextSpan(text: prefix, style: baseStyle),
               ...spans,
               if (window.clippedEnd) TextSpan(text: '\n…', style: baseStyle),
             ],

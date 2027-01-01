@@ -80,7 +80,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<StartPlayground>(_onStartPlayground);
     on<ApplyPlayground>(_onApplyPlayground);
     on<RestoreRevision>(_onRestoreRevision);
-    on<EditTabUrl>(_onEditTabUrl);
+    on<EditTabText>(_onEditTabText);
     on<UpdateTab>(_onUpdateTab);
     on<RevertTab>(_onRevertTab);
     on<CloseRelatedTabs>(_onCloseRelated);
@@ -273,17 +273,6 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     );
   }
 
-  Future<void> _onEditTabUrl(EditTabUrl event, Emitter<TabsState> emit) async {
-    final current = state.findTab(event.tabId);
-    if (current == null || current.config.url == event.url) return;
-    await _onUpdateTab(
-      UpdateTab(
-        current.copyWith(config: current.config.copyWith(url: event.url)),
-      ),
-      emit,
-    );
-  }
-
   Future<void> _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) async {
     final current = state.findTab(event.tab.tabId);
     if (current == null) return;
@@ -322,6 +311,23 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       return;
     }
     _writes.schedule(event.tab.tabId);
+  }
+
+  Future<void> _onEditTabText(
+    EditTabText event,
+    Emitter<TabsState> emit,
+  ) async {
+    final current = state.findTab(event.tabId);
+    if (current == null) return;
+    final config = switch (event.field) {
+      TabTextField.url => current.config.copyWith(url: event.text),
+      TabTextField.body => current.config.copyWith(body: event.text),
+      TabTextField.graphqlVariables => current.config.copyWith(
+        graphqlVariables: event.text,
+      ),
+    };
+    if (config == current.config) return;
+    await _onUpdateTab(UpdateTab(current.copyWith(config: config)), emit);
   }
 
   /// A4 revert: swap the config back to the saved baseline, keep everything

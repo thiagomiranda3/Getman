@@ -102,7 +102,10 @@ void main() {
       value: 'https://api.example.com',
     );
 
-    Future<BuildContext> pumpHost(WidgetTester tester) async {
+    Future<BuildContext> pumpHost(
+      WidgetTester tester,
+      VariableHoverController controller,
+    ) async {
       late BuildContext ctx;
       await tester.pumpWidget(
         MaterialApp(
@@ -114,7 +117,7 @@ void main() {
             body: Builder(
               builder: (c) {
                 ctx = c;
-                return const SizedBox.expand();
+                return controller.wrap(const SizedBox.expand());
               },
             ),
           ),
@@ -128,7 +131,7 @@ void main() {
     ) async {
       final controller = VariableHoverController();
       addTearDown(controller.dispose);
-      final ctx = await pumpHost(tester);
+      final ctx = await pumpHost(tester, controller);
 
       controller.showFor(ctx, data, const Offset(100, 100));
       await tester.pump();
@@ -145,7 +148,7 @@ void main() {
     ) async {
       final controller = VariableHoverController();
       addTearDown(controller.dispose);
-      final ctx = await pumpHost(tester);
+      final ctx = await pumpHost(tester, controller);
 
       controller.showFor(ctx, data, const Offset(100, 50));
       await tester.pump();
@@ -173,7 +176,7 @@ void main() {
     ) async {
       final controller = VariableHoverController();
       addTearDown(controller.dispose);
-      final ctx = await pumpHost(tester);
+      final ctx = await pumpHost(tester, controller);
 
       controller.showFor(ctx, data, const Offset(100, 100));
       await tester.pump();
@@ -196,7 +199,7 @@ void main() {
     testWidgets('scheduleHide hides after the travel delay', (tester) async {
       final controller = VariableHoverController();
       addTearDown(controller.dispose);
-      final ctx = await pumpHost(tester);
+      final ctx = await pumpHost(tester, controller);
 
       controller.showFor(ctx, data, const Offset(100, 100));
       await tester.pump();
@@ -218,7 +221,7 @@ void main() {
     ) async {
       final controller = VariableHoverController();
       addTearDown(controller.dispose);
-      final ctx = await pumpHost(tester);
+      final ctx = await pumpHost(tester, controller);
 
       controller.showFor(ctx, data, const Offset(100, 100));
       await tester.pump();
@@ -235,7 +238,7 @@ void main() {
       (tester) async {
         final controller = VariableHoverController();
         addTearDown(controller.dispose);
-        final ctx = await pumpHost(tester);
+        final ctx = await pumpHost(tester, controller);
 
         final gesture = await tester.createGesture(
           kind: PointerDeviceKind.mouse,
@@ -268,7 +271,7 @@ void main() {
 
     testWidgets('dispose removes a visible popover', (tester) async {
       final controller = VariableHoverController();
-      final ctx = await pumpHost(tester);
+      final ctx = await pumpHost(tester, controller);
 
       controller.showFor(ctx, data, const Offset(100, 100));
       await tester.pump();

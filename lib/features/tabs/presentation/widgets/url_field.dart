@@ -131,8 +131,12 @@ class _UrlFieldState extends State<UrlField> {
       );
   }
 
-  void _syncVariables() {
-    _variables = readTabVariables(context, widget.tabId);
+  void _syncVariables({bool sourceChanged = false}) {
+    final next = readTabVariables(context, widget.tabId);
+    if (_hoverController.isShowing && (sourceChanged || next != _variables)) {
+      _hoverController.hideNow();
+    }
+    _variables = next;
     _urlController.updateVariables(_variables.allVariables);
   }
 
@@ -167,7 +171,12 @@ class _UrlFieldState extends State<UrlField> {
 
   void _showVariablePopover(String name, Offset position) {
     if (mounted) {
-      _hoverController.showFor(context, _variables.classify(name), position);
+      _hoverController.showFor(
+        context,
+        _variables.classify(name),
+        position,
+        field: _urlController,
+      );
     }
   }
 
@@ -202,7 +211,7 @@ class _UrlFieldState extends State<UrlField> {
         BlocListener<SettingsBloc, SettingsState>(
           listenWhen: (p, n) =>
               p.settings.activeEnvironmentId != n.settings.activeEnvironmentId,
-          listener: (_, _) => _syncVariables(),
+          listener: (_, _) => _syncVariables(sourceChanged: true),
         ),
         BlocListener<EnvironmentsBloc, EnvironmentsState>(
           listenWhen: (p, n) => p.environments != n.environments,
@@ -216,10 +225,10 @@ class _UrlFieldState extends State<UrlField> {
           listenWhen: (p, n) =>
               p.tabs.byId(widget.tabId)?.variableNodeId !=
               n.tabs.byId(widget.tabId)?.variableNodeId,
-          listener: (_, _) => _syncVariables(),
+          listener: (_, _) => _syncVariables(sourceChanged: true),
         ),
       ],
-      child: _editor(context, layout, theme),
+      child: _hoverController.wrap(_editor(context, layout, theme)),
     );
   }
 
@@ -403,7 +412,7 @@ class _UrlFieldState extends State<UrlField> {
       }
     }
 
-    tabsBloc.add(EditTabUrl(current.tabId, val));
+    tabsBloc.add(EditTabText(current.tabId, TabTextField.url, val));
   }
 
   Future<void> _prettifyAndUpdateBody(

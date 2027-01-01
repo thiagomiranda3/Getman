@@ -16,7 +16,6 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
-import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/core/utils/path_utils.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
@@ -27,11 +26,10 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_json_validation.dart';
-import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
-    show kFindPanelHeight;
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/graphql_explorer.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
@@ -246,7 +244,7 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
   @override
   void initState() {
     super.initState();
-    _findController = CodeFindController(widget.controller);
+    _findController = IndexedCodeFindController(widget.controller);
   }
 
   @override
@@ -254,7 +252,7 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       _findController.dispose();
-      _findController = CodeFindController(widget.controller);
+      _findController = IndexedCodeFindController(widget.controller);
     }
   }
 
@@ -295,12 +293,29 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
         ),
         ValueListenableBuilder<CodeFindValue?>(
           valueListenable: _findController,
-          builder: (context, findValue, child) => Positioned(
-            // The find panel overlays the editor's top edge; clear it while
-            // open so the button doesn't cover the panel's close button.
-            top: 8 + (findValue == null ? 0 : kFindPanelHeight),
-            right: 8,
-            child: child!,
+          builder: (context, findValue, child) => Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, pane) {
+                final barHeight = findValue == null
+                    ? 0.0
+                    : layout
+                          .findBarMetrics(
+                            pane,
+                            MediaQuery.textScalerOf(context),
+                          )
+                          .height;
+                return Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      top: layout.tabSpacing + barHeight,
+                      end: layout.tabSpacing,
+                    ),
+                    child: child,
+                  ),
+                );
+              },
+            ),
           ),
           child: context.appDecoration.wrapInteractive(
             child: IconButton(
@@ -314,23 +329,12 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
                 final messenger = ScaffoldMessenger.of(context);
                 final strings = context.l10n;
                 final controller = widget.controller;
-                final original = controller.text;
-                bool isCurrent() =>
-                    mounted &&
-                    identical(widget.controller, controller) &&
-                    controller.text == original;
-                final prettified = await JsonUtils.prettify(original);
-                // prettify runs in an isolate: the tab may have closed
-                // (disposed controller) or the user may have kept typing
-                // (their newer text must win) while it ran.
-                if (!isCurrent()) return;
-                if (prettified != original) {
-                  await replaceCodeText(
-                    controller,
-                    prettified,
-                    isCurrent: isCurrent,
-                  );
-                } else {
+                final result = await beautifyCodeText(
+                  controller,
+                  isCurrent: () =>
+                      mounted && identical(widget.controller, controller),
+                );
+                if (mounted && result == BeautifyResult.unchanged) {
                   showAppSnackBarVia(
                     messenger,
                     strings.alreadyFormatted,

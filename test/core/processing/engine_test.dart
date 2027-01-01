@@ -120,6 +120,14 @@ void main() {
       await processDocument<List<int>>(DocumentTask.find, '🚀FoOfOoFoo', 'FOO'),
       [2, 5, 8],
     );
+    expect(await processDocument<List<int>>(DocumentTask.find, 'İiıİ', 'i'), [
+      1,
+    ]);
+    expect(await processDocument<List<int>>(DocumentTask.find, 'ςΣσ', 'σ'), [
+      0,
+      1,
+      2,
+    ]);
   });
   test(
     'native token offsets survive moving a line and invalidate on edit',

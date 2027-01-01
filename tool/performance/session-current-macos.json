@@ -1,0 +1,354 @@
+{
+  "revision": "b4261be5 + editor, ordered updates and Unicode find (b93a6e53)",
+  "machine": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "app": {
+    "dart_aot_sha256": "a39565ac6e5f9e917b64773e1ffcb4ed292e56334a9ba363f77d660580ce6d2d",
+    "bundle_bytes": 79756916,
+    "executable_sha256": "1dedc48e69d88d5350666f6f758913c11b055d7261546813e42c168e5aac5e07"
+  },
+  "hardware": {
+    "hw.memsize": "38654705664",
+    "hw.ncpu": "14",
+    "machdep.cpu.brand_string": "Apple M3 Max"
+  },
+  "harness_sha256": {
+    "run.py": "5bc5aa67c6f7248a3fe16cfcac6aeb9c052686af1e964abc1c1b1959d2bed5a7",
+    "app.dart": "9f23792f2a68fd4126ab6bbb122e71c650585dff82ea9b70ff36df97d7d4c5a1",
+    "session.dart": "707baf5cff0532a0c8f52ca1819e83cad0d65fe969e24cae7bd906bb18401b50",
+    "session_metrics.py": "502b6fa07d972dfe0306913e43a61471308d13727189dd895eb7a35997e3b2a5"
+  },
+  "startup": {
+    "0": {
+      "launch_ms": {
+        "count": 10,
+        "median": 317.901,
+        "p95": 445.506,
+        "maximum": 445.506
+      },
+      "first_raster_ms": {
+        "count": 10,
+        "median": 277.876,
+        "p95": 329.456,
+        "maximum": 329.456
+      },
+      "workspace_ms": {
+        "count": 10,
+        "median": 66.319,
+        "p95": 151.312,
+        "maximum": 151.312
+      },
+      "resident_mib": {
+        "count": 10,
+        "median": 167.164,
+        "p95": 167.875,
+        "maximum": 167.875
+      },
+      "peak_mib": {
+        "count": 10,
+        "median": 168.883,
+        "p95": 171.531,
+        "maximum": 171.531
+      }
+    },
+    "500": {
+      "launch_ms": {
+        "count": 10,
+        "median": 346.276,
+        "p95": 380.88,
+        "maximum": 380.88
+      },
+      "first_raster_ms": {
+        "count": 10,
+        "median": 276.466,
+        "p95": 296.668,
+        "maximum": 296.668
+      },
+      "workspace_ms": {
+        "count": 10,
+        "median": 95.222,
+        "p95": 115.405,
+        "maximum": 115.405
+      },
+      "resident_mib": {
+        "count": 10,
+        "median": 296.68,
+        "p95": 298.578,
+        "maximum": 298.578
+      },
+      "peak_mib": {
+        "count": 10,
+        "median": 357.414,
+        "p95": 370.391,
+        "maximum": 370.391
+      }
+    }
+  },
+  "sessions": [
+    {
+      "theme": "classic",
+      "scale": 2.0,
+      "lifecycle": [
+        "resumed",
+        "resumed"
+      ],
+      "actions_ms": {
+        "new_tab_frame": {
+          "count": 19,
+          "median": 16.602,
+          "p95": 18.784,
+          "maximum": 18.784
+        },
+        "tab_ready": {
+          "count": 20,
+          "median": 16.506,
+          "p95": 17.217,
+          "maximum": 17.618
+        },
+        "url_frame": {
+          "count": 30,
+          "median": 13.442,
+          "p95": 15.077,
+          "maximum": 16.209
+        },
+        "send_frame": {
+          "count": 30,
+          "median": 16.163,
+          "p95": 17.276,
+          "maximum": 33.515
+        },
+        "result_frame": {
+          "count": 30,
+          "median": 14.887,
+          "p95": 15.975,
+          "maximum": 31.888
+        },
+        "cancel_frame": {
+          "count": 3,
+          "median": 15.049,
+          "p95": 16.425,
+          "maximum": 16.425
+        },
+        "resize_frame": {
+          "count": 16,
+          "median": 33.174,
+          "p95": 34.3,
+          "maximum": 34.3
+        },
+        "document_frame": {
+          "count": 1,
+          "median": 27.856,
+          "p95": 27.856,
+          "maximum": 27.856
+        },
+        "search_frame": {
+          "count": 1,
+          "median": 21.843,
+          "p95": 21.843,
+          "maximum": 21.843
+        },
+        "document_edit_frame": {
+          "count": 10,
+          "median": 3.766,
+          "p95": 16.534,
+          "maximum": 16.534
+        },
+        "dense_send_frame": {
+          "count": 2,
+          "median": 17.88,
+          "p95": 18.817,
+          "maximum": 18.817
+        },
+        "dense_result_frame": {
+          "count": 2,
+          "median": 14.15,
+          "p95": 14.374,
+          "maximum": 14.374
+        },
+        "response_search_frame": {
+          "count": 1,
+          "median": 15.959,
+          "p95": 15.959,
+          "maximum": 15.959
+        },
+        "response_refresh_frame": {
+          "count": 1,
+          "median": 31.91,
+          "p95": 31.91,
+          "maximum": 31.91
+        }
+      },
+      "frames": {
+        "build_ms": {
+          "count": 262,
+          "median": 1.456,
+          "p95": 7.19,
+          "maximum": 9.924
+        },
+        "raster_ms": {
+          "count": 262,
+          "median": 0.641,
+          "p95": 1.279,
+          "maximum": 4.256
+        },
+        "total_ms": {
+          "count": 262,
+          "median": 2.612,
+          "p95": 8.545,
+          "maximum": 11.835
+        }
+      },
+      "resident_mib": 215.86,
+      "idle": {
+        "visible": {
+          "start": "resumed",
+          "end": "resumed",
+          "frames": 0,
+          "wall_seconds": 20.01,
+          "cpu_percent_of_one_core": 0.15,
+          "rss_mib": 218.05
+        },
+        "hidden": {
+          "start": "hidden",
+          "end": "hidden",
+          "frames": 0,
+          "wall_seconds": 20.01,
+          "cpu_percent_of_one_core": 0.0,
+          "rss_mib": 218.41
+        }
+      }
+    },
+    {
+      "theme": "matrix",
+      "scale": 2.0,
+      "lifecycle": [
+        "resumed",
+        "resumed"
+      ],
+      "actions_ms": {
+        "new_tab_frame": {
+          "count": 19,
+          "median": 16.447,
+          "p95": 19.659,
+          "maximum": 19.659
+        },
+        "tab_ready": {
+          "count": 20,
+          "median": 16.535,
+          "p95": 17.198,
+          "maximum": 21.239
+        },
+        "url_frame": {
+          "count": 30,
+          "median": 13.51,
+          "p95": 15.966,
+          "maximum": 16.061
+        },
+        "send_frame": {
+          "count": 30,
+          "median": 16.143,
+          "p95": 16.988,
+          "maximum": 31.528
+        },
+        "result_frame": {
+          "count": 30,
+          "median": 14.864,
+          "p95": 15.941,
+          "maximum": 30.012
+        },
+        "cancel_frame": {
+          "count": 3,
+          "median": 13.505,
+          "p95": 15.785,
+          "maximum": 15.785
+        },
+        "resize_frame": {
+          "count": 16,
+          "median": 33.063,
+          "p95": 33.836,
+          "maximum": 33.836
+        },
+        "document_frame": {
+          "count": 1,
+          "median": 27.194,
+          "p95": 27.194,
+          "maximum": 27.194
+        },
+        "search_frame": {
+          "count": 1,
+          "median": 22.836,
+          "p95": 22.836,
+          "maximum": 22.836
+        },
+        "document_edit_frame": {
+          "count": 10,
+          "median": 4.167,
+          "p95": 18.062,
+          "maximum": 18.062
+        },
+        "dense_send_frame": {
+          "count": 2,
+          "median": 17.537,
+          "p95": 18.507,
+          "maximum": 18.507
+        },
+        "dense_result_frame": {
+          "count": 2,
+          "median": 13.841,
+          "p95": 16.245,
+          "maximum": 16.245
+        },
+        "response_search_frame": {
+          "count": 1,
+          "median": 14.989,
+          "p95": 14.989,
+          "maximum": 14.989
+        },
+        "response_refresh_frame": {
+          "count": 1,
+          "median": 31.992,
+          "p95": 31.992,
+          "maximum": 31.992
+        }
+      },
+      "frames": {
+        "build_ms": {
+          "count": 263,
+          "median": 1.467,
+          "p95": 7.29,
+          "maximum": 9.418
+        },
+        "raster_ms": {
+          "count": 263,
+          "median": 1.29,
+          "p95": 1.795,
+          "maximum": 2.984
+        },
+        "total_ms": {
+          "count": 263,
+          "median": 3.181,
+          "p95": 9.181,
+          "maximum": 12.095
+        }
+      },
+      "resident_mib": 216.91,
+      "idle": {
+        "visible": {
+          "start": "resumed",
+          "end": "resumed",
+          "frames": 1159,
+          "wall_seconds": 20.01,
+          "cpu_percent_of_one_core": 10.645,
+          "rss_mib": 224.97
+        },
+        "hidden": {
+          "start": "hidden",
+          "end": "hidden",
+          "frames": 0,
+          "wall_seconds": 20.01,
+          "cpu_percent_of_one_core": 0.05,
+          "rss_mib": 225.23
+        }
+      }
+    }
+  ]
+}

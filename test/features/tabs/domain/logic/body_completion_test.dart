@@ -27,6 +27,70 @@ String complete(String marked, String name, {bool explicit = false}) {
 }
 
 void main() {
+  group('resumable completion', () {
+    test('keeps UTF-16 ranges and grammar across token boundaries', () {
+      for (final marked in [
+        r'{"😀":"a\\"b","na|me":1}',
+        r'{"é":"a\"b","n\u0061|me":1}',
+        r'{"bad\q": 0,"na|me":1}',
+        r'{"a":"\u007a","😀na|me"  :1}',
+        '{"a": {{title}}, "na|me":1}',
+        '{"a": {{token |other, name}}}',
+        '{"a": {{us|er  , "b": 1}',
+        '{"a": [0, -2.4e+9, true, false, null], "na|me":1}',
+        '{"a": [0, 01, true], "na|me":1}',
+        '{"a": {"na|me": 1}, "b": 2}',
+        '{"a":1, |   }',
+        '{"a":1, na|me"    :1}',
+        '{"a":1, "na|me',
+        '{"a":tr|ue}',
+        '{"a":"🚀|text"}',
+        '{{us|er}}',
+        '{{bad{|}',
+      ]) {
+        final text = marked.replaceFirst('|', '');
+        final caret = marked.indexOf('|');
+        for (final explicit in [true, false]) {
+          final expected = target(marked, explicit: explicit);
+          for (final size in [1, 2, 3, 7]) {
+            final scan = BodyCompletionScan(text, caret, explicit: explicit);
+            var steps = 0;
+            while (!scan.advance(size)) {
+              expect(++steps, lessThan(text.length * 5));
+            }
+            expect(scan.result, expected, reason: '$marked ($size, $explicit)');
+          }
+        }
+      }
+    });
+
+    test('large tokens yield before the target and resume in place', () {
+      final chars = 'a' * 100000;
+      final spaces = ' ' * 100000;
+      for (final marked in [
+        '{"x":"$chars","na|me":1}',
+        '{"x":$spaces[0],"na|me":1}',
+        '{"x":${'1' * 100000},"na|me":1}',
+        '{na|$chars:1}',
+        '{"na|me"$spaces:1}',
+        '{"x":"{{na|$chars}}"}',
+        '{"x":"{{$chars|}}"}',
+      ]) {
+        final scan = BodyCompletionScan(
+          marked.replaceFirst('|', ''),
+          marked.indexOf('|'),
+        );
+        var steps = 0;
+        while (!scan.advance(4096)) {
+          expect(++steps, lessThan(100));
+        }
+        expect(steps, greaterThanOrEqualTo(20));
+        expect(scan.result, target(marked));
+        expect(scan.result, isNotNull);
+      }
+    });
+  });
+
   group('JSON property completion', () {
     test('automatically completes unquoted property prefixes', () {
       final result = target('{sess|}')!;
@@ -98,6 +162,33 @@ void main() {
     test('ignores braces and escaped quotes in string values', () {
       expect(target(r'{"x":"a\" { , }", "na|"}')?.query, 'na');
     });
+    test('prefix scans preserve JSON escape and numeric validation', () {
+      for (final value in [
+        '0',
+        '23716',
+        '-12.4e5',
+        'false',
+        'null',
+        '"plain 😀"',
+        r'"\u00e9"',
+      ]) {
+        expect(target('{"field": $value, "na|"}')?.query, 'na', reason: value);
+      }
+      for (final value in [
+        '00',
+        '012',
+        '-01',
+        '2.',
+        '1e',
+        '+2',
+        '"raw\nnewline"',
+        r'"\q"',
+        r'"\u1"',
+      ]) {
+        expect(target('{"field": $value, "na|"}'), isNull, reason: value);
+      }
+    });
+
     test('never interprets ordinary values as property names', () {
       // Suggestions distinguish property keys from values by syntax.
       for (final input in [

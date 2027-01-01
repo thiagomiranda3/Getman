@@ -3,9 +3,70 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
+import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:re_editor/re_editor.dart';
 
 void main() {
+  test('a pasted multiline document shares one text snapshot per revision', () {
+    final editor = CodeLineEditingController.fromText(
+      List.filled(9000, '{"id":1}').join('\n'),
+    );
+    addTearDown(editor.dispose);
+    final before = currentDocumentText(editor);
+    expect(currentDocumentText(editor), same(before));
+    editor.replaceSelection(' ');
+    final after = currentDocumentText(editor);
+    expect(after, ' $before');
+    expect(currentDocumentText(editor), same(after));
+  });
+
+  test(
+    'beautify rejects newer revisions and closed editors, preserving undo',
+    () async {
+      final editor = CodeLineEditingController.fromText('{"id":1}');
+      final pending = beautifyCodeText(editor, isCurrent: () => true);
+      editor.replaceSelection(' ');
+      expect(await pending, BeautifyResult.obsolete);
+      expect(editor.text, ' {"id":1}');
+      expect(
+        await beautifyCodeText(editor, isCurrent: () => true),
+        BeautifyResult.applied,
+      );
+      expect(editor.text, contains('\n'));
+      editor.undo();
+      expect(editor.text, ' {"id":1}');
+      var active = true;
+      final closing = beautifyCodeText(editor, isCurrent: () => active);
+      active = false;
+      editor.dispose();
+      expect(await closing, BeautifyResult.obsolete);
+    },
+  );
+
+  test(
+    'an edit then undo invalidates pending formatting and keeps Redo',
+    () async {
+      final editor = CodeLineEditingController.fromText('{"id":1}');
+      addTearDown(editor.dispose);
+      final pending = beautifyCodeText(editor, isCurrent: () => true);
+      editor
+        ..replaceSelection(' ')
+        ..undo();
+      expect(editor.text, '{"id":1}');
+      expect(await pending, BeautifyResult.obsolete);
+      editor.redo();
+      expect(editor.text, ' {"id":1}');
+    },
+  );
+
+  test('cursor changes alone keep pending formatting valid', () async {
+    final editor = CodeLineEditingController.fromText('{"id":1}');
+    addTearDown(editor.dispose);
+    final pending = beautifyCodeText(editor, isCurrent: () => true);
+    editor.selection = const CodeLineSelection.collapsed(index: 0, offset: 2);
+    expect(await pending, BeautifyResult.applied);
+  });
+
   test(
     'prepared user replacement keeps undo and rejects obsolete work',
     () async {

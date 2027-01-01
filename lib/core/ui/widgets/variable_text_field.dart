@@ -47,6 +47,18 @@ class _VariableTextFieldState extends State<VariableTextField> {
   final VariableHoverController _hover = VariableHoverController();
 
   @override
+  void didUpdateWidget(VariableTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_hover.isShowing) return;
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.focusNode != widget.focusNode ||
+        oldWidget.obscureText != widget.obscureText ||
+        oldWidget.variables != widget.variables) {
+      _hover.hideNow();
+    }
+  }
+
+  @override
   void dispose() {
     _hover.dispose();
     super.dispose();
@@ -54,7 +66,12 @@ class _VariableTextFieldState extends State<VariableTextField> {
 
   void _showPopover(String name, Offset globalPosition) {
     if (!mounted) return;
-    _hover.showFor(context, widget.variables.classify(name), globalPosition);
+    _hover.showFor(
+      context,
+      widget.variables.classify(name),
+      globalPosition,
+      field: widget.controller,
+    );
   }
 
   @override
@@ -88,16 +105,18 @@ class _VariableTextFieldState extends State<VariableTextField> {
     // Always offer autocomplete: dynamic built-ins ({{$guid}}, {{$timestamp}}…)
     // are suggestable even with no active environment, matching the URL bar.
     // The overlay self-closes when a query matches nothing.
-    return VariableAutocomplete(
-      controller: widget.controller,
-      focusNode: widget.focusNode,
-      suggestionsFor: (query) => buildVariableSuggestions(
-        query: query,
-        userVariableNames: ctx.allVariables.keys,
-        classify: ctx.classify,
+    return _hover.wrap(
+      VariableAutocomplete(
+        controller: widget.controller,
+        focusNode: widget.focusNode,
+        suggestionsFor: (query) => buildVariableSuggestions(
+          query: query,
+          userVariableNames: ctx.allVariables.keys,
+          classify: ctx.classify,
+        ),
+        onAccepted: widget.onChanged,
+        child: field,
       ),
-      onAccepted: widget.onChanged,
-      child: field,
     );
   }
 }

@@ -75,15 +75,156 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> complete(WidgetTester tester) async {
+  Future<void> complete(WidgetTester tester, {bool paint = true}) async {
     final modifier = defaultTargetPlatform == TargetPlatform.macOS
         ? LogicalKeyboardKey.altLeft
         : LogicalKeyboardKey.controlLeft;
     await tester.sendKeyDownEvent(modifier);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.sendKeyUpEvent(modifier);
-    await tester.pump();
+    if (paint) await tester.pump();
   }
+
+  for (final multiline in [true, false]) {
+    testWidgets(
+      'near-tail completion preserves the suffix, multiline=$multiline',
+      (tester) async {
+        const count = 10000;
+        final row = multiline ? '{"n":1},\n' : '{"n":1},';
+        final prefix = '[${row * count}';
+        controller.text = '$prefix{"na": 42}]';
+        await mount(tester);
+        controller.selection = CodeLineSelection.collapsed(
+          index: multiline ? count : 0,
+          offset: multiline ? 4 : prefix.length + 4,
+        );
+        await complete(tester);
+        // No JSON prefix scan should run on the input event's synchronous path.
+        expect(find.text('name'), findsNothing);
+        for (var i = 0; i < 200 && find.text('name').evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+        }
+        expect(find.text('name'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(controller.text == '$prefix{"name": 42}]', isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 500));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  }
+
+  testWidgets(
+    'rapid near-tail edits supersede the old prefix before accepting',
+    (tester) async {
+      final prefix = '[${'{"😀":1},\r\n' * 10000}{"na';
+      controller.dispose();
+      controller = CodeLineEditingController(
+        options: const CodeLineOptions(lineBreak: TextLineBreak.crlf),
+        spanBuilder: jsonHighlightSpanBuilder,
+      )..text = '${prefix}me": 42}]';
+      await mount(tester);
+      controller.selection = const CodeLineSelection.collapsed(
+        index: 10000,
+        offset: 4,
+      );
+      await complete(tester);
+      expect(find.text('name'), findsNothing);
+      controller.replaceSelection('t');
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 200 && find.text('nationality').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+        expect(find.text('name'), findsNothing);
+      }
+      expect(find.text('nationality'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(controller.text == '${prefix}tionality": 42}]', isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 500));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  for (final immediate in [false, true]) {
+    testWidgets('Escape cancels a pending long token, immediate=$immediate', (
+      tester,
+    ) async {
+      final prefix = '{"description":"${'x' * 500000}","na';
+      final source = '${prefix}me": 42}';
+      controller.text = source;
+      await mount(tester);
+      controller.selection = CodeLineSelection.collapsed(
+        index: 0,
+        offset: prefix.length,
+      );
+      await complete(tester, paint: !immediate);
+      if (kIsWeb && !immediate) {
+        // Even a fast browser must return control between slices.
+        await tester.pump();
+        expect(find.text('name'), findsNothing);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('name'), findsNothing);
+      expect(controller.text == source, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 500));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
+
+  testWidgets(
+    'late completion cannot reopen on a changed, hidden or disposed editor',
+    (tester) async {
+      final source = '[${'{"n":1},\n' * 10000}{"na": 42}]';
+      controller.text = source;
+      await mount(tester);
+      const end = CodeLineSelection.collapsed(index: 10000, offset: 4);
+      controller.selection = end;
+      await complete(tester);
+      controller.selection = const CodeLineSelection.collapsed(
+        index: 0,
+        offset: 0,
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      expect(find.text('name'), findsNothing);
+      controller.selection = end;
+      await complete(tester);
+      await mount(tester, offstage: true);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await mount(tester);
+      expect(find.text('name'), findsNothing);
+      await complete(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      expect(controller.text, source);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('manual completion ranks keys and inserts without losing value', (
     tester,

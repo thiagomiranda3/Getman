@@ -6,6 +6,7 @@
 // come from AppPalette.findMatchHighlight/-ActiveHighlight at the call site.
 import 'package:equatable/equatable.dart';
 import 'package:flutter/painting.dart';
+import 'package:getman/core/processing/unicode_find.dart';
 
 /// Total characters of the snippet window sliced around the current match.
 /// 4 KiB keeps RichText span building trivially cheap regardless of body size.
@@ -33,9 +34,11 @@ class PlainTextFindArgs extends Equatable {
 /// Top-level (not a method) so callers can run it via `compute()` — the scan
 /// over a multi-MiB body must stay off the UI isolate.
 List<int> findMatchOffsets(PlainTextFindArgs args) {
-  final query = args.query.toLowerCase();
-  if (query.isEmpty) return const [];
-  final haystack = args.haystack.toLowerCase();
+  if (args.query.isEmpty || args.query.length > args.haystack.length) {
+    return const [];
+  }
+  final query = foldFindText(args.query);
+  final haystack = foldFindText(args.haystack);
   final out = <int>[];
   var i = haystack.indexOf(query);
   while (i != -1) {

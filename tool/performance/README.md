@@ -13,7 +13,19 @@ the mTLS case configures a client but does not make a remote connection.
 Use the pinned SDK. On the measured Apple Silicon machine, the temporary
 xcconfig contained `MACOSX_DEPLOYMENT_TARGET = 12.0`, `ARCHS = arm64` and
 `ONLY_ACTIVE_ARCH = YES`. This avoids building an unused architecture and
-retains the normal app sandbox. Put those three lines in `/tmp/getman-perf.xcconfig`.
+retains the normal app sandbox. For interactive sessions, include the Swift
+condition below as well. It enables the hidden idle measurement and keeps
+the standalone memory probe off screen. Both controls are compiled only
+into this test build.
+
+```xcconfig
+MACOSX_DEPLOYMENT_TARGET = 12.0
+ARCHS = arm64
+ONLY_ACTIVE_ARCH = YES
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) GETMAN_PERFORMANCE
+```
+
+Save the settings to `/tmp/getman-perf.xcconfig`, then build a fresh bundle.
 
 ```sh
 XCODE_XCCONFIG_FILE=/tmp/getman-perf.xcconfig fvm flutter build macos --release --no-pub --target tool/performance/app.dart
@@ -33,8 +45,78 @@ Ten fresh-process samples per variant and fixture alternate before/after
 order. `--counts 0 --runs 1` is useful for a shorter workload run;
 `--skip-workloads` measures startup only. `--sample-editors` adds native stack
 sampling for diagnosis; **do not use sampled runs as clean timing evidence**.
-Do not run builds, tests or other benchmarks concurrently. Keep the machine
-awake. This activates real windows; run when foreground interaction is idle.
+For latency and CPU comparisons, keep the machine awake and run without
+concurrent builds, tests or benchmarks. Reserve the foreground for these
+windows. The separate background memory mode can tolerate other activity.
+Report it since system pressure may affect resident memory.
+
+## Interactive desktop sessions
+
+Use the release executable built above. The first run activates and resizes
+its own windows. The long memory run below uses a separate off-screen
+process. Use a fresh output file for each run. Keep original checkpoints
+local because they include paths on the test machine.
+
+```sh
+app=/tmp/getman-perf-current.app/Contents/MacOS/getman
+rev=$(git rev-parse HEAD)
+out=$(mktemp -d)
+caffeinate -i python3 -B tool/performance/run.py "$app" "$out/launch.json" \
+  --revision "$rev" --skip-workloads --counts 0 500 --runs 10 \
+  --session --themes classic matrix --idle-seconds 20
+python3 -B tool/performance/session_report.py "$out/launch.json" \
+  --output "$out/launch-summary.json" --check-startup --check-interactive
+caffeinate -i python3 -B tool/performance/run.py "$app" "$out/long.json" \
+  --revision "$rev" --background-soak --themes classic --soak-seconds 7200
+python3 -B tool/performance/session_report.py "$out/long.json" \
+  --output "$out/long-summary.json" --check-soak
+python3 -B -m unittest discover -s tool/performance -p 'test_*.py'
+```
+
+- **Startup** uses ten fresh processes per fixture on a warm filesystem.
+  Each of the 500 restored tabs has a 128 KiB response. Pair process launch
+  and Dart workspace readiness within each trial before computing medians.
+  Record the first raster separately. Seeding and cleanup are outside timing.
+- **Interaction** rotates through 20 tabs, edits the URL 30 times, waits for
+  30 distinct loopback responses, cancels three delayed sends and resizes
+  the window 16 times. It searches a 32,768-row JSON document with 32,768
+  hits, inserts ten characters while Find stays open, then searches and
+  refreshes an 8,192-hit response. The runner verifies complete editor text,
+  current BLoC state, match counts, marker changes and the cancel result.
+- **Timing** starts at a programmatic controller, input or action event.
+  Readiness ends at a UI frame in which the expected control or content is
+  present. These numbers omit physical input and display latency. Search
+  probes set the query directly, excluding the normal 180 ms typing delay.
+  Flutter build, raster and total frame timings cover the whole exercise.
+- **Idle** waits three seconds, samples the visible app and then hides only
+  the benchmark using AppKit. Darwin `ps` measures the child PID's cumulative
+  CPU time and resident memory. CPU is a percentage of one core. A 20-second
+  window has roughly 0.05 percentage point resolution. Frame counts include
+  every Flutter frame, even if a theme skips a particular repaint.
+- **Soak** rotates tabs, edits and sends with a three-second pause between
+  iterations. A checkpoint roughly every 30 seconds tracks RSS. Compare the
+  median for minutes 10–20 with the last ten minutes to reduce sensitivity
+  to garbage-collection timing. Sampled RSS can include caches and allocator
+  reserves. A passing run alone cannot rule out leaks.
+- **Background memory mode** runs the same editor checks with explicit
+  Flutter warm-up frames when the OS does not deliver display callbacks.
+  The window never needs activation. The runner checks the mounted tree,
+  requests and response markers, then measures RSS. The summary excludes
+  action latency and idle CPU. It cannot pass `--check-interactive`.
+  To measure a long visible session instead, use `--skip-workloads --counts 0
+  --runs 0 --session --themes classic --soak-seconds 7200` and leave the
+  window visible until the final hidden idle sample.
+
+The report rejects incomplete runs and duplicate launch samples. It omits
+machine-local paths and retains hashes, hardware, action counts, nearest-rank
+p95 and maximums. `--check-startup` applies the per-fixture medians in
+`STARTUP`. `--check-interactive` checks sample counts, medians in `MEDIAN_MS`,
+actual window lifecycle, at least ten seconds per idle state and at most
+one hidden frame and 1% of one core while hidden. `--check-soak` requires
+two hours, at least 180 checkpoints with gaps no longer than 90 seconds,
+1,800 completed rounds with matching sends and switches, and median RSS
+growth at most 64 MiB. These are regression checks
+for the documented release fixture on Apple Silicon.
 
 ## Native document core
 

@@ -4,6 +4,8 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:getman/core/processing/unicode_find.dart';
+
 @Native<Pointer<Uint16> Function(Size)>(symbol: 'gm_alloc')
 external Pointer<Uint16> _allocate(int count);
 
@@ -33,14 +35,18 @@ Future<Object?> process(
 
 Object? _process(int op, String left, String right, List<String>? labels) {
   var source = left;
-  final other = op == 4 || op == 5 ? right.toLowerCase() : right;
+  final other = switch (op) {
+    4 => foldFindText(right),
+    5 => right.toLowerCase(),
+    _ => right,
+  };
   if (op == 5 && labels != null) {
     if (labels.isEmpty || labels.any((s) => s.contains('\u0000'))) return null;
     source = labels.map((s) => s.toLowerCase()).join('\u0000');
   }
-  if (op == 4) source = source.toLowerCase();
   final size = source.length + other.length;
   if (size == 0 || size > 64 * 1024 * 1024) return null;
+  if (op == 4) source = foldFindText(source);
   final Pointer<Uint16> input;
   try {
     input = _allocate(size);

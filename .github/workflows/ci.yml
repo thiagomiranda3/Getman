@@ -34,6 +34,9 @@ jobs:
       - name: Test release safeguards without production credentials
         run: python3 -B -m unittest discover -s tool/update_pilot -p 'test_*.py'
 
+      - name: Test desktop performance calculations and regression checks
+        run: python3 -B -m unittest discover -s tool/performance -p 'test_*.py'
+
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
