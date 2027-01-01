@@ -27,6 +27,21 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
+### Q220 — Protect local snippets and tab groups
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q220 | Distinguish a missing editor library from a failed read. Keep the rest of the app usable without allowing a group or snippet to overwrite unread data. Offer a quiet retry, cover invalid and transient reads on both storage paths and keep data out of error text. | Editor library load and mutation boundaries | M |
+| Q221 | Wait for group and snippet edits when hiding, updating, closing or exporting a backup. Confirm only the latest saved snapshot. Retry the latest edit after a failure even if the library dialog has closed. Test consecutive writes and a change during a drain. | EditorLibraryCubit, save recovery and backup | M |
+| Q222 | Check that editing, deleting or undoing a snippet still applies to the reviewed name and contents. Preserve unsaved text and a newer snippet using the same name. Cover the dialog and desktop commands. | Snippet library and agent | M |
+
+### Q228 — Finish streaming work when a connection ends
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q228 | Disconnect or close a tab while an MCP streaming call is waiting. Cancel the underlying stream, complete pending calls and avoid leftover listeners after reconnecting. Check independent and concurrent sessions with synthetic streams. | MCP requests and connection lifetime | M |
+| Q229 | Verify whether a fragmented SSE line repeatedly scans or copies old input. Limit work to each incoming fragment while retaining the existing size policy, event IDs, split line endings and recovery. Benchmark the same local data at several chunk sizes. | Shared SSE parsing | M |
+
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -53,6 +68,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q85 | A folder default or variable with a duplicate name can overwrite a previous row before the user sees a validation error. Evaluate trimmed and case-insensitive header names and distinguish real duplicated keys from temporary blank rows. Keep the draft editable and protect existing entries. | FolderDefaultsDialog and shared key/value validation | M |
 | Q88 | When Undo restores a row in Bulk, preserve partial lines, local spacing, caret, selection and IME state during a simple insertion. Still accept genuinely replaced data and keep the documented Bulk grammar. | BulkKvEditor | M |
 | Q92 | An environment edit can cross the phone breakpoint during a rename or with Undo pending. Preserve the selected draft, selection, masked state and usable feedback when resizing. Hide a local action when its editor goes away, without losing newer notices. Verify small screens and text scaling. | EnvironmentsDialog, EnvironmentEditor, local action ownership | M |
+| Q223 | Clearing a variable name during rename or temporarily duplicating a key can discard edits on navigation. Keep the last valid saved row until an intentional delete or valid rename, and give unfinished rows a way to stay for correction. Cover masked values, concurrent changes, switching, Esc and phone Back. | Environment row editor and dialog | M |
 
 ### M18 — A keyboard path through the editors
 
@@ -68,6 +84,7 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q124 | Keep the selected variable or history entry visible before acceptance, including wrapping past the first item, filtering while scrolled, large type and fields near the bottom of the viewport. Preserve mouse access and never send on acceptance. | VariableAutocomplete, UrlField, KeyValueListEditor | M |
+| Q224 | Show the active or highlighted environment on opening, stepping and resizing Quick switch. Expose the selection to assistive technology. An offscreen choice must never take effect unseen with Enter. Check translated labels, larger text, pointer scrolling, keyboard focus and Escape. | Quick environment switcher | M |
 
 ### M20 — First screen and application chrome
 
@@ -91,6 +108,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
 | Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
 | Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
+| Q225 | Preserve an unambiguous accessible name in sidebar, command and open-tab searches while typing, clearing and reopening. Verify the value remains separate, including with saved filters, in each language. | Search fields and screen reader hints | S |
 
 ### M23 — Preserve Undo and Redo across navigation
 
@@ -142,6 +160,7 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q190 | Stress quick sequences of single-item deletions, delayed saves, overlapping notices, keyboard navigation and dismissal. Check that a useful Undo or retry stays reachable, acts on the right item once and is never invoked in a different workspace. | Shared notices, Undo actions and save recovery | M |
+| Q226 | Make Undo reachable while Settings is still open after removing a client certificate association. Verify dialog-local notices on wide screens, through resize and with keyboard without taking remote settings or paths from a real profile. | Settings and dialog feedback | S |
 
 ### M32 — Keep response formatting bounded
 
