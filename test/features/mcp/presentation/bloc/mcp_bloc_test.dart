@@ -15,6 +15,13 @@ class _MockService extends Mock implements McpService;
 
 class _MockConnection extends Mock implements McpConnection;
 
+Future<McpConnection> _connect(_MockService service, [String? url]) =>
+    service.connect(
+      url ?? any(),
+      headers: any(named: 'headers'),
+      cancelHandle: any(named: 'cancelHandle'),
+    );
+
 void main() {
   late _MockService service;
   late _MockConnection conn;
@@ -38,8 +45,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'connect → connected with tools',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       return McpBloc(service: service);
     },
     act: (b) =>
@@ -55,8 +61,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'connect failure → error status with message',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenThrow(McpException('nope', code: -1));
+      when(() => _connect(service)).thenThrow(McpException('nope', code: -1));
       return McpBloc(service: service);
     },
     act: (b) =>
@@ -71,8 +76,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'call tool → lastResult populated',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       when(
         () =>
             conn.callTool(any(), any(), cancelToken: any(named: 'cancelToken')),
@@ -104,8 +108,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'disconnect closes the connection and resets status',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       return McpBloc(service: service);
     },
     act: (b) async {
@@ -122,8 +125,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     're-tapping the already-selected tool keeps the displayed result',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       when(
         () =>
             conn.callTool(any(), any(), cancelToken: any(named: 'cancelToken')),
@@ -169,8 +171,7 @@ void main() {
     // different tool's argument form would misattribute the output — see
     // _onToolSelected's comment in mcp_bloc.dart.
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       when(
         () =>
             conn.callTool(any(), any(), cancelToken: any(named: 'cancelToken')),
@@ -207,8 +208,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'McpTabsClosed closes the connection and drops the session entry',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       return McpBloc(service: service);
     },
     act: (b) async {
@@ -231,8 +231,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'McpTabsClosed for an id with no session emits nothing',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       return McpBloc(service: service);
     },
     act: (b) async {
@@ -257,7 +256,7 @@ void main() {
       when(conn2.listTools).thenAnswer((_) async => [tool]);
       when(conn2.close).thenAnswer((_) async {});
       var calls = 0;
-      when(() => service.connect(any(), headers: any(named: 'headers')))
+      when(() => _connect(service))
           .thenAnswer((_) async => calls++ == 0 ? conn : conn2);
       return McpBloc(service: service);
     },
@@ -276,8 +275,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'connections are isolated per tab',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       return McpBloc(service: service);
     },
     act: (b) async {
@@ -298,8 +296,7 @@ void main() {
   blocTest<McpBloc, McpState>(
     'a failed tool call keeps the prior result and records the error',
     build: () {
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       var calls = 0;
       when(
         () =>
@@ -374,7 +371,7 @@ void main() {
 
     setUp(() async {
       callCompleter = Completer<McpToolResult>();
-      when(() => service.connect(any())).thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       when(conn.listTools).thenAnswer(
         (_) async => [
           tool,
@@ -455,7 +452,7 @@ void main() {
       'repeat activation is dropped per tab, and retry is allowed',
       () async {
         final other = _MockConnection();
-        when(() => service.connect('B')).thenAnswer((_) async => other);
+        when(() => _connect(service, 'B')).thenAnswer((_) async => other);
         when(() => other.session).thenReturn(session);
         when(other.listTools).thenAnswer((_) async => [tool]);
         when(other.close).thenAnswer((_) async {});
@@ -541,7 +538,7 @@ void main() {
       when(conn2.listTools).thenAnswer((_) async => [tool]);
       when(conn2.close).thenAnswer((_) => closeCompleter.future);
       var calls = 0;
-      when(() => service.connect(any(), headers: any(named: 'headers')))
+      when(() => _connect(service))
           .thenAnswer((_) async => calls++ == 0 ? conn : conn2);
       when(
         () =>
@@ -591,8 +588,7 @@ void main() {
     'session',
     build: () {
       callCompleter = Completer<McpToolResult>();
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       when(
         () =>
             conn.callTool(any(), any(), cancelToken: any(named: 'cancelToken')),
@@ -628,8 +624,7 @@ void main() {
     'a tool call failing after a disconnect does not overwrite the reset',
     build: () {
       callCompleter = Completer<McpToolResult>();
-      when(() => service.connect(any(), headers: any(named: 'headers')))
-          .thenAnswer((_) async => conn);
+      when(() => _connect(service)).thenAnswer((_) async => conn);
       when(
         () =>
             conn.callTool(any(), any(), cancelToken: any(named: 'cancelToken')),
@@ -663,6 +658,49 @@ void main() {
     },
   );
 
+  for (final queued in [true, false]) {
+    test(
+      'shutdown handles a slow MCP close with a sibling, queued=$queued',
+      () async {
+        final gate = Completer<void>();
+        final other = _MockConnection();
+        var otherClosed = false;
+        when(() => other.session).thenReturn(session);
+        when(other.listTools).thenAnswer((_) async => [tool]);
+        when(other.close).thenAnswer((_) async {
+          otherClosed = true;
+        });
+        when(conn.close).thenAnswer((_) => gate.future);
+        when(() => _connect(service, 'https://one'))
+            .thenAnswer((_) async => conn);
+        when(() => _connect(service, 'https://two'))
+            .thenAnswer((_) async => other);
+        final bloc = McpBloc(service: service)
+          ..add(const McpConnectRequested(tabId: 'a', url: 'https://one'));
+        await bloc.stream.firstWhere(
+          (s) => s.sessionFor('a').status == McpConnectionStatus.connected,
+        );
+        bloc.add(const McpConnectRequested(tabId: 'b', url: 'https://two'));
+        if (!queued) {
+          await bloc.stream.firstWhere(
+            (s) => s.sessionFor('b').status == McpConnectionStatus.connected,
+          );
+        }
+        final closing = bloc.close();
+        await pumpEventQueue();
+        final started = otherClosed;
+        gate.complete();
+        await closing;
+        if (queued) {
+          verifyNever(() => _connect(service, 'https://two'));
+        } else {
+          expect(started, isTrue);
+        }
+        verify(conn.close).called(1);
+      },
+    );
+  }
+
   test('close() survives a connect resuming mid-teardown '
       '(no concurrent map mutation)', () async {
     final closeGate = Completer<void>();
@@ -673,10 +711,9 @@ void main() {
     when(conn2.close).thenAnswer((_) async {});
     when(() => conn.close()).thenAnswer((_) => closeGate.future);
     var calls = 0;
-    when(() => service.connect(any(), headers: any(named: 'headers')))
-        .thenAnswer(
-          (_) => calls++ == 0 ? Future.syncValue(conn) : connectGate.future,
-        );
+    when(() => _connect(service)).thenAnswer(
+      (_) => calls++ == 0 ? Future.syncValue(conn) : connectGate.future,
+    );
 
     final bloc = McpBloc(service: service)
       ..add(const McpConnectRequested(tabId: 't1', url: 'https://mcp.dev/'));
@@ -697,8 +734,7 @@ void main() {
   test('a connect resolving after close() closes the connection instead of '
       'leaking it', () async {
     final connectGate = Completer<McpConnection>();
-    when(() => service.connect(any(), headers: any(named: 'headers')))
-        .thenAnswer((_) => connectGate.future);
+    when(() => _connect(service)).thenAnswer((_) => connectGate.future);
 
     final bloc = McpBloc(service: service)
       ..add(const McpConnectRequested(tabId: 't1', url: 'https://mcp.dev/'));
@@ -717,8 +753,7 @@ void main() {
     // tab closing while the handshake was in flight — the handler then
     // stored the connection and emitted a session for a dead tab.
     final connectGate = Completer<McpConnection>();
-    when(() => service.connect(any(), headers: any(named: 'headers')))
-        .thenAnswer((_) => connectGate.future);
+    when(() => _connect(service)).thenAnswer((_) => connectGate.future);
 
     final bloc = McpBloc(service: service)
       ..add(const McpConnectRequested(tabId: 't1', url: 'https://mcp.dev/'));
@@ -770,7 +805,7 @@ void main() {
           serverName: 'new',
           serverVersion: '1',
         );
-        when(() => service.connect('A'))
+        when(() => _connect(service, 'A'))
             .thenAnswer((_) => old('connect', conn));
         when(conn.listTools).thenAnswer((_) => old('list', [tool]));
         when(() => conn.callTool(any(), any())).thenAnswer(
@@ -783,7 +818,7 @@ void main() {
             ),
           ),
         );
-        when(() => service.connect('B')).thenAnswer((_) async => fresh);
+        when(() => _connect(service, 'B')).thenAnswer((_) async => fresh);
         when(() => fresh.session).thenReturn(newSession);
         when(fresh.listTools).thenAnswer((_) async => [tool]);
         when(fresh.close).thenAnswer((_) async {});
@@ -843,7 +878,7 @@ void main() {
     );
     var calls = 0;
     when(
-      () => service.connect(any(), headers: any(named: 'headers')),
+      () => _connect(service),
     ).thenAnswer((_) => calls++ == 0 ? gate1.future : Future.syncValue(conn2));
 
     final bloc = McpBloc(service: service)

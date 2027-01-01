@@ -94,6 +94,50 @@ void main() {
     },
   );
 
+  test('shutdown never opens a queued realtime connection', () async {
+    final gate = fake.closeGate = Completer<void>();
+    final next = _FakeConnection();
+    addTearDown(next.close);
+    when(() => service.connectWebSocket('wss://next')).thenReturn(next);
+    await connect();
+    bloc.add(
+      const Connect(
+        tabId: 't2',
+        kind: RequestKind.webSocket,
+        url: 'wss://next',
+      ),
+    );
+    final closing = bloc.close();
+    await pumpEventQueue();
+    gate.complete();
+    await closing;
+    verifyNever(() => service.connectWebSocket('wss://next'));
+    expect(next.controller.hasListener, isFalse);
+  });
+
+  test('shutdown starts every live realtime close before waiting', () async {
+    final gate = fake.closeGate = Completer<void>();
+    final other = _FakeConnection();
+    when(() => service.connectWebSocket('wss://other')).thenReturn(other);
+    await connect();
+    bloc.add(
+      const Connect(
+        tabId: 't2',
+        kind: RequestKind.webSocket,
+        url: 'wss://other',
+      ),
+    );
+    await bloc.stream.firstWhere((s) => s.sessionFor('t2').connected);
+    final closing = bloc.close();
+    await pumpEventQueue();
+    final started = other.closed;
+    final listening = other.controller.hasListener;
+    gate.complete();
+    await closing;
+    expect(started, isTrue);
+    expect(listening, isFalse);
+  });
+
   test('Connect opens a WebSocket session', () async {
     await connect();
     expect(bloc.state.sessionFor('t1').connected, isTrue);

@@ -283,7 +283,9 @@ void main() {
     }) async {
       final service = _Service();
       conn = _Connection();
-      when(() => service.connect(any())).thenAnswer((_) async => conn);
+      when(
+        () => service.connect(any(), cancelHandle: any(named: 'cancelHandle')),
+      ).thenAnswer((_) async => conn);
       when(conn.close).thenAnswer((_) async {});
       when(() => conn.session)
           .thenReturn(McpSession.fromInitializeResult(const {}));

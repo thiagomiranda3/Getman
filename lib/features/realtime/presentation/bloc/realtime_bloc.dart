@@ -67,6 +67,7 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
       !isClosed && identical(_epochs[id], epoch);
 
   Future<void> _onConnect(Connect event, Emitter<RealtimeState> emit) async {
+    if (isClosed) return;
     final id = event.tabId;
     final epoch = Object();
     await _disconnect(
@@ -315,21 +316,16 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     }
     _flushTimers.clear();
     _pending.clear();
-    // Snapshot + clear BEFORE awaiting (same hardening as McpBloc.close):
-    // an in-flight _onConnect parked on a slow teardown can resume during
-    // these awaits and insert into the live maps — mutating a map mid-await-
-    // iteration throws ConcurrentModificationError, and a cleared-but-open
-    // socket would leak.
     final subs = [..._subs.values];
     final conns = [..._connections.values];
     _subs.clear();
     _connections.clear();
-    for (final sub in subs) {
-      await sub.cancel();
-    }
-    for (final conn in conns) {
-      await conn.close();
-    }
-    return await super.close();
+    // Close the event intake before a queued connect can acquire a new
+    // transport. Start every teardown even if one peer is slow to release.
+    await Future.wait<void>([
+      super.close(),
+      for (final sub in subs) Future<void>.sync(sub.cancel),
+      for (final conn in conns) Future<void>.sync(conn.close),
+    ]);
   }
 }

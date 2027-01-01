@@ -17,9 +17,8 @@ import 'package:getman/core/utils/byte_format.dart';
 /// Hard cap on the text buffered while an event is still incomplete (the
 /// partial line carry + the accumulated `data:` payload), in UTF-16 code
 /// units. A server that never sends a line terminator — or a maliciously
-/// huge event — would otherwise grow the buffers (and the per-chunk line
-/// rescan) without bound. 4 MiB comfortably exceeds any SSE payload this
-/// client renders while keeping the rescan cost per chunk bounded.
+/// huge event — would otherwise grow the buffers without bound. 4 MiB
+/// comfortably exceeds any SSE payload this client renders.
 const int kSseMaxBufferedChars = 4 * 1024 * 1024;
 
 /// Incremental parser for Server-Sent Events. Feed it raw chunks; it returns
@@ -38,7 +37,11 @@ class SseParser {
   /// registers (it contributes an empty segment to the newline join, and an
   /// event whose only data line is empty dispatches an empty string).
   bool _hasData = false;
-  String _carry = '';
+
+  // Only an unfinished line needs a buffer. Drop it once consumed so the
+  // next event cannot retain its fragments. A trailing CR might start a CRLF.
+  StringBuffer? _partial;
+  bool _heldCr = false;
 
   static const int _cr = 0x0D; // '\r'
   static const int _lf = 0x0A; // '\n'
@@ -46,38 +49,48 @@ class SseParser {
   /// Adds a decoded text [chunk], returning any events completed by it.
   List<String> addChunk(String chunk) {
     final events = <String>[];
-    _carry += chunk;
     var start = 0;
-    var i = 0;
-    while (i < _carry.length) {
-      final code = _carry.codeUnitAt(i);
-      if (code == _lf) {
-        _consumeLine(_carry.substring(start, i), events);
-        i += 1;
-        start = i;
-      } else if (code == _cr) {
-        // A chunk-final CR may be the first half of a CRLF — keep it in the
-        // carry so the LF opening the next chunk doesn't read as a phantom
-        // blank line.
-        if (i + 1 == _carry.length) break;
-        _consumeLine(_carry.substring(start, i), events);
-        i += _carry.codeUnitAt(i + 1) == _lf ? 2 : 1;
-        start = i;
-      } else {
-        i += 1;
-      }
+    if (_heldCr && chunk.isNotEmpty) {
+      _heldCr = false;
+      _consumeLine('', events);
+      if (chunk.codeUnitAt(0) == _lf) start = 1;
     }
-    _carry = _carry.substring(start);
+
+    // Never concatenate or rescan the prefix on each incoming fragment.
+    var i = start;
+    while (i < chunk.length) {
+      final code = chunk.codeUnitAt(i);
+      if (code == _lf || code == _cr) {
+        if (code == _cr && i + 1 == chunk.length) {
+          _heldCr = true;
+          break;
+        }
+        _consumeLine(chunk.substring(start, i), events);
+        if (code == _cr && chunk.codeUnitAt(i + 1) == _lf) i++;
+        start = i + 1;
+      }
+      i++;
+    }
     // Cap AFTER consuming complete lines: only text still waiting on a
     // terminator/dispatch counts, so a large chunk of small events is fine.
-    if (_carry.length + _data.length > _maxBufferedChars) {
-      _carry = '';
+    final pending = (_partial?.length ?? 0) + (i - start) + (_heldCr ? 1 : 0);
+    if (pending + _data.length > _maxBufferedChars) {
+      _partial = null;
+      _heldCr = false;
       _data.clear();
       _hasData = false;
       events.add(
         '[SSE event exceeded ${formatBytes(_maxBufferedChars)} — '
         'stream truncated]',
       );
+    } else if (start < i) {
+      // A JavaScript substring can retain the whole consumed prefix. Join
+      // two nonempty pieces to copy just the tail in one native Array.join,
+      // without decoding UTF-16 or iterating its code units in Dart.
+      final tail = kIsWeb && start > 0 && i - start > 1
+          ? [chunk[start], chunk.substring(start + 1, i)].join()
+          : chunk.substring(start, i);
+      (_partial ??= StringBuffer()).write(tail);
     }
     return events;
   }
@@ -87,15 +100,9 @@ class SseParser {
   /// `data:` would otherwise lose its last event.
   List<String> flush() {
     final events = <String>[];
-    if (_carry.isNotEmpty) {
-      // At stream end a held trailing CR is a complete terminator (there is
-      // no next chunk whose LF could pair with it), so strip it — the text
-      // before it (possibly none: a blank line) is the final line.
-      final line = _carry.endsWith('\r')
-          ? _carry.substring(0, _carry.length - 1)
-          : _carry;
-      _consumeLine(line, events);
-      _carry = '';
+    if (_partial != null || _heldCr) {
+      _heldCr = false;
+      _consumeLine('', events);
     }
     if (_hasData) {
       events.add(_data.toString());
@@ -105,7 +112,14 @@ class SseParser {
     return events;
   }
 
-  void _consumeLine(String line, List<String> events) {
+  void _consumeLine(String suffix, List<String> events) {
+    var line = suffix;
+    final prefix = _partial;
+    if (prefix != null) {
+      _partial = null;
+      if (suffix.isNotEmpty) prefix.write(suffix);
+      line = prefix.toString();
+    }
     if (line.isEmpty) {
       if (_hasData) {
         events.add(_data.toString());
@@ -114,17 +128,17 @@ class SseParser {
       }
       return;
     }
-    // Per spec, a colon-less line is a field name with an empty value, and a
-    // leading-colon comment parses as an empty field name (ignored below).
-    final colon = line.indexOf(':');
-    final field = colon < 0 ? line : line.substring(0, colon);
-    var value = colon < 0 ? '' : line.substring(colon + 1);
-    if (value.startsWith(' ')) value = value.substring(1);
-    if (field == 'data') {
-      if (_hasData) _data.write('\n');
-      _data.write(value);
-      _hasData = true;
+    // Only data contributes to the payload. Bare "data" is an empty field
+    // and at most one ASCII space is removed after the colon.
+    const field = 'data:';
+    if (line != 'data' && !line.startsWith(field)) return;
+    if (_hasData) _data.write('\n');
+    _hasData = true;
+    if (line.length > field.length) {
+      final start = line.startsWith(' ', field.length)
+          ? field.length + 1
+          : field.length;
+      _data.write(line.substring(start));
     }
-    // Other field lines (event:/id:/retry:) and comments are ignored.
   }
 }

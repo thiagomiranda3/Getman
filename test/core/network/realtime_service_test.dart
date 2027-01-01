@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/cookie_interceptor.dart';
 import 'package:getman/core/network/cookie_store.dart';
@@ -245,7 +246,13 @@ void main() {
 
       expect(dio.options.responseType, ResponseType.stream);
       expect(dio.options.validateStatus(404), isTrue);
-      expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
+      if (kIsWeb) {
+        final browserAdapter = HttpClientAdapter();
+        addTearDown(browserAdapter.close);
+        expect(dio.httpClientAdapter.runtimeType, browserAdapter.runtimeType);
+      } else {
+        expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
+      }
     });
 
     test('buildSseDio honors the configured connect timeout and leaves the '
@@ -287,14 +294,17 @@ void main() {
       );
 
       expect(dio.interceptors, contains(interceptor));
-      // Prove it is actually wired, not just appended: it must add the jar's
-      // cookie header to an outgoing request.
+      // Only native clients may supply cookies from the Getman jar.
       final options = RequestOptions(path: 'https://api.dev/events');
       dio.interceptors.whereType<CookieInterceptor>().single.onRequest(
         options,
         RequestInterceptorHandler(),
       );
-      expect(options.headers['Cookie'], 'sid=abc');
+      if (kIsWeb) {
+        expect(options.headers, isNot(contains('Cookie')));
+      } else {
+        expect(options.headers['Cookie'], 'sid=abc');
+      }
     });
 
     test('applyConfig reconfigures the adapter and preserves interceptors', () {
@@ -311,8 +321,12 @@ void main() {
         const NetworkConfig(verifySsl: false, proxyUrl: 'localhost:8080'),
       );
 
-      expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
-      expect(dio.httpClientAdapter, isNot(same(firstAdapter)));
+      if (kIsWeb) {
+        expect(dio.httpClientAdapter, same(firstAdapter));
+      } else {
+        expect(dio.httpClientAdapter, isA<IOHttpClientAdapter>());
+        expect(dio.httpClientAdapter, isNot(same(firstAdapter)));
+      }
       expect(dio.interceptors, contains(interceptor));
     });
 
@@ -327,7 +341,7 @@ void main() {
       expect(dio.httpClientAdapter, same(adapter));
     });
 
-    test('applyConfig closes the replaced adapter on a proxy change', () {
+    test('a proxy change closes only adapters that get replaced', () {
       final dio = RealtimeService.buildSseDio(NetworkConfig.defaults);
       final service = RealtimeService(dio: dio)
         ..applyConfig(const NetworkConfig(proxyUrl: 'a:1'));
@@ -336,8 +350,8 @@ void main() {
 
       service.applyConfig(const NetworkConfig(proxyUrl: 'b:2'));
 
-      expect(spy.closed, isTrue);
-      expect(dio.httpClientAdapter, isNot(same(spy)));
+      expect(spy.closed, !kIsWeb);
+      expect(dio.httpClientAdapter, kIsWeb ? same(spy) : isNot(same(spy)));
     });
   });
 

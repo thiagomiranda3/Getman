@@ -13,7 +13,19 @@ MCP is a fourth **request kind** alongside HTTP / WebSocket / SSE (`RequestKind.
 - **Handshake:** `connect()` performs `initialize` (negotiating `kMcpProtocolVersion = '2025-06-18'` and sending `clientInfo` `Getman/1.0`), captures the `Mcp-Session-Id` response header into the `McpSession`, then sends the `notifications/initialized` notification.
 - **Requests:** each call is a discrete JSON-RPC POST (`initialize` / `tools/list` / `tools/call`) carrying the session id + protocol-version headers. The response may arrive as a plain `application/json` body **or** a `text/event-stream` body, parsed INCREMENTALLY via `SseParser` — the call completes the moment an event carries the matching `id` AND a `result`/`error` (id compared via `toString()`, batch arrays unwrapped, server-initiated requests/notifications skipped), then the still-open stream is cancelled, so a server that never closes its SSE stream can't hang the call.
 - **Errors:** `validateStatus` is always true (an MCP server may answer a JSON-RPC error at HTTP 200 or with 4xx/5xx), and a JSON-RPC `error` or an empty/unparseable body becomes an `McpException` (with the optional numeric code).
-- **`close()` is a v1 no-op** — each call is a discrete POST, so there's nothing to release; HTTP-DELETE session termination is deferred.
+
+Each POST has a private Dio token and a body iterator. Releasing the
+downstream iterator alone can leave Dio reading from the adapter. A
+matching SSE reply, an interrupted read or `close()` cancels both. Only
+the last cleanup step ignores an already closed stream's error. Disposal
+is local. Getman sends no HTTP DELETE to the server.
+
+An opening handle owns the handshake until `connect` returns. Each caller
+token has a single cancellation listener for its set of active POSTs, even
+if several sessions share it. Remove completed POSTs from both sets in
+`finally` so a long-lived token does not retain their response data.
+Closing a connection stops only its own work. The BLoC invalidates queued
+opens before waiting for the last connections to close.
 
 ## Entities (`lib/features/mcp/domain/`)
 

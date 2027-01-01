@@ -142,4 +142,82 @@ void main() {
     // terminator/dispatch counts against it.
     expect(p.addChunk('data: a\n\ndata: b\n\ndata: c\n\n'), ['a', 'b', 'c']);
   });
+
+  test('only exact data fields contribute and only one space is removed', () {
+    final p = SseParser();
+    expect(
+      p.addChunk(
+        'data\nid: 7\nData: hidden\ndatabase: other\ndata : skipped\n'
+        'data:  two\ndata:\tvalue:tail\ndata:\n\n',
+      ),
+      ['\n two\n\tvalue:tail\n'],
+    );
+  });
+
+  test('every split preserves field boundaries and Unicode data', () {
+    const text =
+        'id: 9\r\n: note\rdata: 🚲漢\r\ndata\r\ndata: é\n\r\ndata: end\r';
+    for (var first = 0; first <= text.length; first++) {
+      for (var second = first; second <= text.length; second++) {
+        final p = SseParser();
+        final events = [
+          ...p.addChunk(text.substring(0, first)),
+          ...p.addChunk(text.substring(first, second)),
+          ...p.addChunk(text.substring(second)),
+          ...p.flush(),
+        ];
+        expect(events, ['🚲漢\n\né', 'end'], reason: '$first/$second');
+        expect(p.flush(), isEmpty);
+      }
+    }
+  });
+
+  test('a short tail after a large comment preserves a split surrogate', () {
+    final p = SseParser(maxBufferedChars: 12);
+    final comment = 'ignored' * 8192;
+    expect(p.addChunk(': $comment\ndata: \ud83d'), isEmpty);
+    expect(p.addChunk('\ude80\r\n\r\n'), ['🚀']);
+    expect(p.flush(), isEmpty);
+  });
+
+  test('a held CR counts towards the limit even after empty chunks', () {
+    final p = SseParser(maxBufferedChars: 9);
+    // The emoji takes two UTF-16 code units, so this exactly fills the cap.
+    expect(p.addChunk('data: '), isEmpty);
+    expect(p.addChunk('🚲\r'), isEmpty);
+    expect(p.addChunk(''), isEmpty);
+    expect(p.addChunk('\n\r'), isEmpty);
+    expect(p.addChunk(''), isEmpty);
+    expect(p.addChunk('\n'), ['🚲']);
+    expect(p.addChunk('data: one'), isEmpty);
+    expect(p.addChunk('\r'), ['[SSE event exceeded 9 B — stream truncated]']);
+    expect(p.addChunk('data: ok\n\n'), ['ok']);
+    expect(p.flush(), isEmpty);
+  });
+
+  test('accumulated fields and a fragmented tail share one budget', () {
+    final p = SseParser(maxBufferedChars: 12);
+    expect(p.addChunk('data: hello\nda'), isEmpty);
+    expect(p.addChunk('ta: a'), isEmpty);
+    expect(p.addChunk('b'), ['[SSE event exceeded 12 B — stream truncated]']);
+    expect(p.addChunk('data: next\r\r'), isEmpty);
+    expect(p.flush(), ['next']);
+    // A terminator in the next chunk can complete a line larger than the
+    // carry budget. The existing limit applies only to unfinished events.
+    expect(p.addChunk('data: ok'), isEmpty);
+    expect(p.addChunk(' after a long suffix\n\n'), ['ok after a long suffix']);
+  });
+
+  test('long fragmented JSON dispatches once and leaves no pending prefix', () {
+    final p = SseParser();
+    final payload = 'ab🚲' * 65536;
+    expect(p.addChunk('data: {"text":"'), isEmpty);
+    for (var i = 0; i < payload.length; i += 1024) {
+      expect(p.addChunk(payload.substring(i, i + 1024)), isEmpty);
+    }
+    expect(p.addChunk('"}\r'), isEmpty);
+    expect(p.addChunk('\n\r'), isEmpty);
+    expect(p.addChunk('\ndata: next\n\n'), ['{"text":"$payload"}', 'next']);
+    expect(p.flush(), isEmpty);
+  });
 }

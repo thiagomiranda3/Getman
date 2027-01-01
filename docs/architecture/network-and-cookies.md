@@ -172,6 +172,19 @@ WebSocket rides on `web_socket_channel`; SSE rides on a `dio` response stream vi
 
 `RealtimeBloc` holds one connection + frame log per tab; `realtime_panel.dart` is the live WS/SSE view (the composer is WS-only).
 
+The browser owns proxy, certificates and cookies. A settings change keeps
+the browser adapter in place. On desktop a change to adapter settings
+closes the old adapter after replacing it.
+
+`SseParser` scans each new fragment once and buffers only an unfinished
+line and the pending data fields. A final CR waits for the next chunk or
+`flush()`. Keep the pending-text limit in UTF-16 code units after scanning
+complete lines. The same parser handles MCP response streams.
+
+On shutdown, both realtime and MCP BLoCs stop accepting new opens, detach
+their current sessions and start each teardown before waiting. One slow
+socket must not keep unrelated sessions open.
+
 A unique object identifies each connection. Transfer ownership synchronously
 before awaiting teardown. Queued batches, sends and connection callbacks
 must still belong to the current session. Disconnect flushes the last batch

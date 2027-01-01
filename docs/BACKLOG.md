@@ -27,15 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### Q228 — Finish streaming work when a connection ends
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q228 | Disconnect or close a tab while an MCP streaming call is waiting. Cancel the underlying stream, complete pending calls and avoid leftover listeners after reconnecting. Check independent and concurrent sessions with synthetic streams. | MCP requests and connection lifetime | M |
-| Q229 | Verify whether a fragmented SSE line repeatedly scans or copies old input. Limit work to each incoming fragment while retaining the existing size policy, event IDs, split line endings and recovery. Benchmark the same local data at several chunk sizes. | Shared SSE parsing | M |
-| Q230 | Queue a new connection just before application shutdown while an older close is slow. Reject pending opens, release all live sessions and detach every listener promptly even if a sibling takes longer. Check both MCP and WebSocket or SSE. | Realtime and MCP BLoC close | S |
-| Q232 | Check SSE adapter lifetime and cookie ownership in both desktop and browser tests. Assert each platform's behavior on the same network settings changes without opening a real connection. | Realtime service tests | S |
-
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |

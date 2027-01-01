@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/dio_adapter_config.dart';
 import 'package:getman/core/network/network_config.dart';
 import 'package:getman/core/network/sse_parser.dart';
@@ -116,14 +117,20 @@ class McpService {
 
   /// Performs the `initialize` handshake, captures the `Mcp-Session-Id`
   /// header, sends the `notifications/initialized` notification, and returns a
-  /// ready connection.
+  /// ready connection. [cancelHandle] only controls the handshake.
   Future<McpConnection> connect(
     String url, {
     Map<String, String> headers = const {},
+    NetworkCancelHandle? cancelHandle,
   }) async {
     final conn = _HttpMcpConnection(_dio, url, headers);
-    await conn._initialize();
-    return conn;
+    cancelHandle?.bindCancel((_) => unawaited(conn.close()));
+    try {
+      await conn._initialize();
+      return conn;
+    } finally {
+      cancelHandle?.bindCancel((_) {});
+    }
   }
 }
 
@@ -180,10 +187,44 @@ class _HttpMcpConnection implements McpConnection {
     return McpToolResult.fromJson(result);
   }
 
+  // Each POST owns a private transport token. Dio's response stream does not
+  // forward cancellation of the consumer's subscription to its adapter.
+  final _posts = <_McpPost>{};
+  bool _closed = false;
+
   @override
   Future<void> close() async {
-    // v1: nothing to release (each call is a discrete POST). Session
-    // termination via HTTP DELETE is deferred.
+    _closed = true;
+    await Future.wait([for (final post in _posts) post.cancel()]);
+  }
+
+  Future<(Response<ResponseBody>, Map<String, dynamic>?)> _post(
+    Map<String, dynamic> envelope, {
+    CancelToken? caller,
+  }) async {
+    if (_closed) throw McpException('Connection closed');
+    if (caller?.cancelError case final error?) throw error;
+    final post = _McpPost();
+    final group = caller == null ? null : _McpPost.group(caller);
+    group?.add(post);
+    _posts.add(post);
+    try {
+      final response = await _dio.post<ResponseBody>(
+        _url,
+        data: jsonEncode(envelope),
+        options: _options(),
+        cancelToken: post.token,
+      );
+      final message = await _readMessage(
+        response,
+        envelope['id'] as int?,
+        post,
+      );
+      return (response, message);
+    } finally {
+      _posts.remove(post);
+      group?.remove(post);
+    }
   }
 
   Map<String, dynamic> _envelope(String method, Map<String, dynamic> params) =>
@@ -208,14 +249,10 @@ class _HttpMcpConnection implements McpConnection {
     Map<String, dynamic> params, {
     CancelToken? cancelToken,
   }) async {
-    final envelope = _envelope(method, params);
-    final response = await _dio.post<ResponseBody>(
-      _url,
-      data: jsonEncode(envelope),
-      options: _options(),
-      cancelToken: cancelToken,
+    final (response, message) = await _post(
+      _envelope(method, params),
+      caller: cancelToken,
     );
-    final message = await _readMessage(response, envelope['id'] as int);
     if (message == null) {
       final ct =
           response.headers.map[Headers.contentTypeHeader]?.join(',') ??
@@ -246,94 +283,72 @@ class _HttpMcpConnection implements McpConnection {
 
   /// Fire-and-forget JSON-RPC notification (no id, no response body expected).
   Future<void> _notify(String method, Map<String, dynamic> params) async {
-    final response = await _dio.post<ResponseBody>(
-      _url,
-      data: jsonEncode({'jsonrpc': '2.0', 'method': method, 'params': params}),
-      options: _options(),
-    );
-    // Drain so the connection is released; the body is ignored (202 Accepted).
-    await _drain(response.data);
+    await _post({'jsonrpc': '2.0', 'method': method, 'params': params});
   }
 
-  /// Reads the JSON-RPC reply to [expectedId] from either an
-  /// `application/json` body or a `text/event-stream` body. SSE bodies are
-  /// parsed incrementally and complete as soon as the reply arrives — see
-  /// [_readSseReply]. Plain JSON bodies are drained to EOF (they close).
+  /// Drain notifications without keeping their bodies. A request gets either
+  /// a JSON body or a stream of SSE messages. Return the first matching reply
+  /// without waiting for the server to close a long-lived stream.
   Future<Map<String, dynamic>?> _readMessage(
     Response<ResponseBody> response,
-    int expectedId,
+    int? expectedId,
+    _McpPost post,
   ) async {
     final body = response.data;
+    // A custom adapter may still deliver a body after its token was stopped.
+    if (post.token.cancelError case final cancelled?) {
+      await post.cancel(unread: body);
+      throw cancelled;
+    }
     if (body == null) return null;
-    // In real Dio (streaming), Content-Type appears in both Response.headers
-    // and ResponseBody.headers. In tests, only one side may be set.
     final headerValues =
         response.headers.map[Headers.contentTypeHeader] ??
         body.headers[Headers.contentTypeHeader] ??
         const <String>[];
-    final contentType = headerValues.isNotEmpty ? headerValues.first : '';
-
-    if (contentType.contains('text/event-stream')) {
-      return await _readSseReply(body, expectedId);
-    }
-
-    final decoded = _tryDecode(await _drain(body));
-    return _replyIn(decoded, expectedId) ?? _fallbackMessage(decoded);
-  }
-
-  /// Incrementally parses a `text/event-stream` [body], completing as soon
-  /// as an event decodes to the reply for [expectedId], then cancelling the
-  /// body subscription. The MCP spec says the server SHOULD close the
-  /// POST's SSE stream after the reply — not MUST — so draining to EOF
-  /// hangs forever against servers that hold it open (keep-alive comments
-  /// defeat the inter-chunk receiveTimeout, too). Non-matching events are
-  /// notifications/server-initiated requests: they are skipped, with the
-  /// last decodable message kept as a bounded fallback used only if the
-  /// stream ends without a proper id-matched reply.
-  Future<Map<String, dynamic>?> _readSseReply(
-    ResponseBody body,
-    int expectedId,
-  ) {
-    final completer = Completer<Map<String, dynamic>?>();
-    final parser = SseParser();
+    final sse =
+        expectedId != null &&
+        (headerValues.firstOrNull?.contains('text/event-stream') ?? false);
+    final parser = sse ? SseParser() : null;
+    final jsonBody = StringBuffer();
     Map<String, dynamic>? lastMessage;
-    late final StreamSubscription<String> subscription;
 
-    void deliver(Map<String, dynamic>? message) {
-      if (completer.isCompleted) return;
-      completer.complete(message);
-      unawaited(subscription.cancel());
-    }
-
-    void scan(List<String> events) {
-      for (final raw in events) {
-        if (completer.isCompleted) return;
-        final decoded = _tryDecode(raw);
-        final reply = _replyIn(decoded, expectedId);
-        if (reply != null) {
-          deliver(reply);
-          return;
-        }
+    Map<String, dynamic>? scan(List<String> events) {
+      for (final event in events) {
+        final decoded = _tryDecode(event);
+        final reply = _replyIn(decoded, expectedId!);
+        if (reply != null) return reply;
         lastMessage = _fallbackMessage(decoded) ?? lastMessage;
       }
+      return null;
     }
 
-    subscription = utf8.decoder
-        .bind(body.stream)
-        .listen(
-          (chunk) => scan(parser.addChunk(chunk)),
-          onDone: () {
-            scan(parser.flush());
-            deliver(lastMessage);
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            if (!completer.isCompleted) {
-              completer.completeError(error, stackTrace);
-            }
-          },
-          cancelOnError: true,
-        );
-    return completer.future;
+    final chunks = StreamIterator(
+      Utf8Decoder(allowMalformed: !sse).bind(body.stream),
+    );
+    post.body = chunks;
+    var drained = false;
+    try {
+      while (await chunks.moveNext()) {
+        post.checkCancelled();
+        if (expectedId == null) continue;
+        if (parser == null) {
+          jsonBody.write(chunks.current);
+        } else {
+          final reply = scan(parser.addChunk(chunks.current));
+          if (reply != null) return reply;
+        }
+      }
+      post.checkCancelled();
+      drained = true;
+      if (expectedId == null) return null;
+      if (parser != null) return scan(parser.flush()) ?? lastMessage;
+      final decoded = _tryDecode(jsonBody.toString());
+      return _replyIn(decoded, expectedId) ?? _fallbackMessage(decoded);
+    } finally {
+      // A matching SSE reply, decoding error or disconnected session still
+      // owns both the local subscription and the adapter's response stream.
+      if (!drained) await post.cancel();
+    }
   }
 
   /// True when [message] is the JSON-RPC reply to [expectedId]: id-equal
@@ -390,12 +405,48 @@ class _HttpMcpConnection implements McpConnection {
       return null;
     }
   }
+}
 
-  /// Drains a streamed [ResponseBody] to a UTF-8 string.
-  Future<String> _drain(ResponseBody? body) async {
-    if (body == null) return '';
-    final bytes = <int>[];
-    await body.stream.forEach(bytes.addAll);
-    return utf8.decode(bytes, allowMalformed: true);
+/// Only live requests belong to a connection and (optionally) to their
+/// caller's cancel group. A caller can share one token across connections.
+class _McpPost {
+  final token = CancelToken();
+  StreamIterator<String>? body;
+
+  void checkCancelled() {
+    if (token.cancelError case final error?) throw error;
+  }
+
+  Future<void> cancel({Object? reason, ResponseBody? unread}) async {
+    if (!token.isCancelled) token.cancel(reason);
+    try {
+      if (unread != null) {
+        await unread.stream.listen(null).cancel();
+      } else {
+        await body?.cancel();
+      }
+    } on Object {
+      // Only the final release is best-effort. A stream already torn down
+      // by the adapter cannot replace a valid reply or the original error.
+    }
+  }
+
+  // Future.then cannot be detached. Register just once per caller token and
+  // remove each completed POST from the group in _post's finally block.
+  static final _groups = Expando<Set<_McpPost>>();
+
+  static Set<_McpPost> group(CancelToken caller) =>
+      _groups[caller] ??= _listen(caller);
+
+  static Set<_McpPost> _listen(CancelToken caller) {
+    final active = <_McpPost>{};
+    unawaited(
+      caller.whenCancel.then((error) async {
+        await Future.wait([
+          for (final post in active) post.cancel(reason: error.error),
+        ]);
+      }),
+    );
+    return active;
   }
 }
