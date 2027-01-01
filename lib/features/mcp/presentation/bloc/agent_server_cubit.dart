@@ -337,12 +337,15 @@ class AgentServerCubit extends Cubit<AgentServerState> {
         _publish();
         return {'tab': key};
       case AgentTool.send:
-        if (tab.isSending || _pending != null) {
+        if (tab.isSending ||
+            _pending != null ||
+            workspace.hasPendingEdit(tab.tabId)) {
           return {'error': 'Busy or awaiting approval'};
         }
         final variables = workspace.snapshot(tab);
         final issues = await workspace.preflight(tab, variables);
         if (generation != _generation ||
+            workspace.hasPendingEdit(tab.tabId) ||
             _lookup(alias)?.config != tab.config ||
             workspace.snapshot(tab) != variables) {
           return {'error': 'Request changed'};
@@ -396,6 +399,7 @@ class AgentServerCubit extends Cubit<AgentServerState> {
       _finish(approval, 'expired');
     } else if (tab == null ||
         tab.isSending ||
+        _workspace!.hasPendingEdit(tab.tabId) ||
         tab.config != review.tab.config ||
         tab.executionId != review.tab.executionId ||
         _workspace!.snapshot(tab) != review.variables) {

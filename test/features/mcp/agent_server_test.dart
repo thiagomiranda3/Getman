@@ -54,6 +54,8 @@ class _Editor implements AgentWorkspace {
   @override
   HttpRequestTabEntity? lookup(String id) => id == activeId ? tab : null;
   @override
+  bool hasPendingEdit(String id) => false;
+  @override
   ScriptVariableSnapshot snapshot(HttpRequestTabEntity tab) => variables;
   @override
   Future<AgentJson> compare(HttpRequestTabEntity tab) async =>

@@ -503,6 +503,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
       Expanded(
         child: JsonCodeEditor(
           key: ValueKey(pre ? 'script_editor_pre' : 'script_editor_post'),
+          tabId: widget.tabId,
           controller: controller,
           autofocus: false,
         ),

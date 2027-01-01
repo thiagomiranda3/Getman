@@ -86,6 +86,15 @@ intent: rapid switching, dispose-mid-async, state mutation while offstage,
 resize, theme switch, ESC-dismissed dialogs. `integration_test/BACKLOG.md`
 tracks the e2e side of this.
 
+## Both keyboard conventions in the browser
+
+Run both `json_code_editor_shortcuts*_test.dart` files when changing shortcuts.
+The editor caches the platform at first use. Each suite gets its own VM
+isolate or browser page and runs the same checks with a different platform.
+Changing a debug override mid-suite can test one map twice. Spawning an
+isolate from the test fails on the web. The checks include the underlying
+editor bindings and physical key sequences against the app shortcut map.
+
 ## Desktop integration isolation
 
 Run through `integration_test/run_macos.sh`. The runner marks the window as

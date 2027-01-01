@@ -289,6 +289,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Auto-generated headers (Host / Content-Length / User-Agent / Accept-Encoding / AUTH) | `lib/core/network/auto_generated_headers.dart`, `lib/core/network/default_user_agent.dart`, `lib/features/tabs/presentation/widgets/auto_generated_headers_section.dart` |
 | Cookie parsing (Set-Cookie) | `lib/core/utils/cookie_parser.dart`, `lib/core/network/network_cookie.dart` |
 | Cookies (jar + interceptor) | `lib/core/network/cookie_interceptor.dart`, `lib/core/network/in_memory_cookie_store.dart`, `lib/features/cookies/data/hive_cookie_persistence.dart`, `lib/features/cookies/presentation/widgets/cookie_manager_dialog.dart` |
+| Code editor Cut, Copy, Paste and pending sends | `lib/features/tabs/presentation/widgets/code_clipboard.dart`, `code_edit_redo.dart`, `smart_paste_action.dart`, `http_send_button.dart` and `request_preflight.dart` |
 | Smart Paste (URL bar and command palette) | `lib/core/utils/smart_paste.dart`, `lib/features/tabs/presentation/widgets/smart_paste_action.dart` |
 | HTTP scheme inference | `lib/core/utils/http_url.dart`, `lib/features/tabs/data/repositories/tabs_repository_impl.dart`, `lib/core/utils/code_gen_service.dart` |
 | cURL parse / paste | `lib/core/utils/curl_utils.dart`, `lib/features/tabs/presentation/widgets/url_field.dart` |

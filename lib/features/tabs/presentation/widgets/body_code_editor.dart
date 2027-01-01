@@ -671,6 +671,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
         children: [
           Positioned.fill(
             child: JsonCodeEditor(
+              tabId: widget.tabId,
               scrollController: _documentScroll,
               controller: widget.controller,
               findController: _finder,

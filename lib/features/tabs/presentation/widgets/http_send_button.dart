@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
@@ -14,7 +15,9 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/l10n/l10n.dart';
+import 'package:re_editor/re_editor.dart' show CodeEditor, CodeEditorTapRegion;
 
 class HttpSendButton extends StatefulWidget {
   const new({required this.tabId, required this.isNarrow, super.key});
@@ -32,7 +35,12 @@ typedef _Action = ({
   bool visible,
 });
 
-typedef _Draft = ({String tabId, String requestId, int revision});
+typedef _Draft = ({
+  String tabId,
+  String requestId,
+  int revision,
+  RequestClipboardEdit? clipboard,
+});
 
 class _HttpSendButtonState extends State<HttpSendButton> {
   // Replacing a button retires its pending tap. Keep its keyboard position.
@@ -40,17 +48,40 @@ class _HttpSendButtonState extends State<HttpSendButton> {
   final _presses = <int, _Draft>{};
   _Draft? _released;
 
-  _Draft _draft(HttpRequestTabEntity tab) => (
+  // The platform can refuse a paste between down and up, leaving the
+  // same revision but a document the user wasn't trying to send.
+  _Draft _draft(HttpRequestTabEntity tab, RequestClipboardEdit? edit) => (
+    clipboard: edit,
     tabId: tab.tabId,
     requestId: tab.config.id,
     revision: tab.requestRevision,
   );
 
+  // On mobile re_editor clears the selection as soon as a tap leaves
+  // its region. Keep Send in that region and defer only this blur while
+  // the editor still owns a clipboard edit. Check at down, before InkWell.
+  bool get _mobile =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
   void _press(PointerDownEvent event) {
     // Read on demand. Selecting the revision would rebuild on every key.
     // In split view the pressed pane may still be gaining focus.
-    final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
-    if (tab != null && !tab.isSending) _presses[event.pointer] = _draft(tab);
+    final tabs = context.read<TabsBloc>();
+    final edit = pendingRequestEdit(tabs, widget.tabId);
+    if (_mobile && edit == null) {
+      final focus = FocusManager.instance.primaryFocus;
+      final owner = focus?.context;
+      if (owner != null &&
+          owner.mounted &&
+          owner.findAncestorWidgetOfExactType<CodeEditor>() != null) {
+        focus!.unfocus();
+      }
+    }
+    final tab = tabs.state.tabs.byId(widget.tabId);
+    if (tab != null && !tab.isSending) {
+      _presses[event.pointer] = _draft(tab, edit);
+    }
   }
 
   void _release(PointerUpEvent event) {
@@ -141,7 +172,8 @@ class _HttpSendButtonState extends State<HttpSendButton> {
             }
             if (sending) {
               bloc.add(CancelRequest(tabId));
-            } else if (_released == null || _released == _draft(live)) {
+            } else if (_released == null ||
+                _released == _draft(live, pendingRequestEdit(bloc, tabId))) {
               dispatchPreflight(context, tabId);
             }
           },
@@ -206,7 +238,7 @@ class _HttpSendButtonState extends State<HttpSendButton> {
         onPointerDown: _press,
         onPointerUp: _release,
         onPointerCancel: (event) => _presses.remove(event.pointer),
-        child: button,
+        child: _mobile ? CodeEditorTapRegion(child: button) : button,
       ),
     );
   }

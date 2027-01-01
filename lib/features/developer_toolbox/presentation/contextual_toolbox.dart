@@ -101,6 +101,7 @@ class ToolboxCodeMenu implements SelectionToolbarController {
     required ValueNotifier<bool> visibility,
     Rect? renderRect,
   }) {
+    final original = controller.value;
     final text = controller.selectedText;
     void dismiss() => _menu.remove();
     ContextMenuButtonItem action(
@@ -110,7 +111,12 @@ class ToolboxCodeMenu implements SelectionToolbarController {
       type: type,
       onPressed: () {
         dismiss();
-        callback();
+        // The menu can stay mounted from press to release while the
+        // selection changes. Never redirect a clipboard gesture.
+        if (type == ContextMenuButtonType.selectAll ||
+            identical(controller.value, original)) {
+          callback();
+        }
       },
     );
     final items = [

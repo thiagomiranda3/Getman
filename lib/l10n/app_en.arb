@@ -877,6 +877,7 @@
   "pasteApply": "Apply",
   "pasteRequest": "Replace this request with the pasted cURL?",
   "pasteUrl": "Replace the request URL?",
+  "cutPending": "Nothing sent. Wait for the cut to finish.",
   "pastePending": "Nothing sent. Wait for the paste to finish.",
   "pasteFailed": "Could not paste from the clipboard",
   "pasteUnknown": "Copy a URL, cURL, JSON, headers, query, Bearer token, .env or OpenAPI spec.",

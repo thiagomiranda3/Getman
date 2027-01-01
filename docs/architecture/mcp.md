@@ -123,6 +123,14 @@ The web stub and mobile platforms hide the command.
   on macOS or Linux with Python 3. The full boot harness verifies the dialog,
   default mode, session banner and stop action.
 
+### Sending while the editor is busy
+
+`AgentWorkspace.hasPendingEdit` checks the live tab for an unfinished
+clipboard edit. Check when handling `getman_request_send`, again after
+preflight and when approving a scoped send. Reject the old request if
+the draft is still being edited. Clipboard completion does not dispatch
+a request or reuse an approval.
+
 ### Full access
 
 This mode requires explicit confirmation. A paired full session reuses

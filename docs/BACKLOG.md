@@ -87,15 +87,6 @@ and pointer, in translated layouts and with reduced motion.
 | Q225 | Preserve an unambiguous accessible name in sidebar, command and open-tab searches while typing, clearing and reopening. Verify the value remains separate, including with saved filters, in each language. | Search fields and screen reader hints | S |
 | Q231 | Keep the cookie retry notice, search and remaining rows reachable in a short dialog at 1.5 text scale. Check the Chrome failure at 320 by 400, translations and keyboard reach without showing stored contents outside the dialog. | Cookie manager layout | S |
 
-### M23 — Preserve Undo and Redo across navigation
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
-| Q172 | After replacing an entire body or script by pasting, selecting all and typing again, Undo can skip the pasted text. Keep explicit replacement as its own revision for single and multiple lines, while retaining normal typing and IME grouping. | Editor revision grouping, paste and selection | M |
-| Q174 | Holding Backspace or Delete on a long line can retain a full text revision per repeated character. Group a continuous deletion gesture without losing the ability to Undo each separate action. Stop at a selection, direction change, pause, focus change, line boundary, IME or unrelated edit. Verify single actions and memory with a 2 MiB line. | Editable code history, key repeat and cursor movement | M |
-| Q185 | Test whether moving the caret to a different position on the same line combines unrelated typing into one Undo. Preserve continuous typing and active IME composition, but stop the group on an explicit move. | CodeEditHistoryController | S |
-
 ### M24 — Protect unsaved dialog edits
 
 | ID | Work and acceptance check | Main seam | Effort |

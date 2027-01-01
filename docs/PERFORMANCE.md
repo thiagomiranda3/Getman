@@ -5,6 +5,18 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Deleting on a long line — 2027-01-01
+
+A local controller probe held Backspace or Delete for 32 deletions
+on a 2 MiB ASCII line. Before grouping, Undo could reach 33 distinct
+line texts including the current one, totaling 69,205,488 code units.
+After grouping, two remained, totaling 4,194,272 units. Separate
+keypresses still left 33 distinct texts. This counts reachable text,
+not process memory. A single deletion on this deliberately extreme
+line still took about 12–13 ms in the debug VM and 94 ms in Chrome.
+Grouping bounds the number of revisions per hold. It does not remove
+the work of editing the current line.
+
 ## Checking unresolved names after URL edits — 2027-01-01
 
 `UnresolvedVariableCollector.collectLarge` can reuse the active editor’s
