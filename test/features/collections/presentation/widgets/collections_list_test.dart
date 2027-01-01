@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -1058,6 +1059,65 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Postman batch reports skipped files and pending writes together',
+    (tester) async {
+      final gate = Completer<void>();
+      when(() => repo.saveCollections(any())).thenAnswer(
+        (_) => gate.isCompleted ? Future<void>.value() : gate.future,
+      );
+      const channel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (_) async => [
+          {
+            'name': 'valid.json',
+            'bytes': utf8.encode(
+              '{"info":{"name":"Demo","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[]}',
+            ),
+          },
+          {
+            'name': 'broken.json',
+            'bytes': utf8.encode('synthetic-private-content'),
+          },
+          {
+            'name': 'hooks.json',
+            'bytes': utf8.encode(
+              '{"info":{"name":"Hooks","schema":'
+              '"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},'
+              '"event":[{"script":{"exec":["synthetic-private-source"]}}]}',
+            ),
+          },
+        ],
+      );
+      final bloc = build();
+      addTearDown(bloc.close);
+      final tabs = MockTabsBloc();
+      addTearDown(tabs.close);
+      await tester.pumpWidget(host(bloc, tabs));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.file_upload));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('FROM POSTMAN'));
+      await tester.pumpAndSettle();
+      final early = find.byType(SnackBar).evaluate().isNotEmpty;
+      gate.completeError(const PersistenceFailure('private-storage'));
+      await tester.pumpAndSettle();
+      expect(early, isFalse);
+      expect(bloc.state.collections.single.name, 'Demo');
+      expect(bloc.state.saveFailed, isTrue);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.textContaining('Imported 1 collection'), findsNothing);
+      expect(find.textContaining('Retry'), findsOneWidget);
+      expect(find.textContaining('broken.json'), findsOneWidget);
+      expect(
+        find.textContaining('Postman scripts are not supported'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private'), findsNothing);
+    },
+  );
+
   testWidgets('Postman v3 preview is read only until confirmation', (
     tester,
   ) async {
@@ -1504,6 +1564,53 @@ void _workspaceGestureTests(
         expect(bloc.state.collections, nodes);
       },
     );
+
+    for (final menu in [false, true]) {
+      testWidgets(
+        'a stale Postman import stays out of this workspace ($menu)',
+        (tester) async {
+          await mount(tester, nodes: [request(0)]);
+          final picker = Completer<Object?>();
+          var picks = 0;
+          const channel = MethodChannel(
+            'miguelruivo.flutter.plugins.filepicker',
+          );
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (_) {
+              picks++;
+              return picker.future;
+            },
+          );
+          await tester.tap(find.byIcon(Icons.file_upload));
+          await tester.pumpAndSettle();
+          if (menu) await change(tester, const CollectionWorkspaceChanged());
+          await tester.tap(find.text('FROM POSTMAN'));
+          await tester.pumpAndSettle();
+          if (!menu) {
+            final settings = tester.element(row(0)).read<SettingsBloc>();
+            when(() => settings.state).thenReturn(
+              const SettingsState(
+                settings: SettingsEntity(workspacePath: 'synthetic/new'),
+              ),
+            );
+          }
+          picker.complete([
+            {
+              'name': 'demo.json',
+              'bytes': utf8.encode(
+                '{"info":{"name":"Old","schema":"https://schema.getpostman.com/'
+                'json/collection/v2.1.0/collection.json"},"item":[]}',
+              ),
+            },
+          ]);
+          await tester.pumpAndSettle();
+          expect(picks, menu ? 0 : 1);
+          expect(bloc.state.collections, [request(0)]);
+          expect(find.textContaining('Imported'), findsNothing);
+        },
+      );
+    }
 
     testWidgets('a settings path change alone invalidates a pending press', (
       tester,

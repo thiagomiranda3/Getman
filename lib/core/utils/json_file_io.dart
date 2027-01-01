@@ -210,38 +210,109 @@ Future<void> saveBytesFileWithFeedback(
   result.showFeedback(messenger, strings, binary: true);
 }
 
+/// A newer picker supersedes an older one even when the new choice is Cancel.
+/// The navigator owns only an opaque token, never a context or file contents.
+class FileImportAttempt {
+  new(BuildContext context)
+    : _navigator = Navigator.of(context, rootNavigator: true),
+      _origin = ModalRoute.of(context) {
+    _latest[_navigator] = _token;
+  }
+
+  static final _latest = Expando<Object>();
+  final Object _token = Object();
+  final NavigatorState _navigator;
+  final ModalRoute<Object?>? _origin;
+
+  // A preview may be covering its own launching route. In that case check
+  // the preview's current route separately before accepting its result.
+  bool get active =>
+      _navigator.mounted &&
+      _origin?.isActive != false &&
+      identical(_latest[_navigator], _token);
+
+  bool get current => active && _origin?.isCurrent != false;
+}
+
 /// Lets the user pick one or more `.json` files, runs each through [parse]
 /// (a top-level/static callback, which may yield several entities per file),
 /// parses large inputs in a worker on native platforms, reports failures in
 /// a snackbar, and hands all successfully parsed entities to [onImported].
+/// A caller with asynchronous storage can enqueue the batch via [save].
+/// Its receipt gates feedback, while [onImported] can select the new rows
+/// immediately. A null result suppresses a superseded confirmation while
+/// preserving warnings about files skipped before the write.
 Future<void> importJsonFilesWithFeedback<T>(
   BuildContext context, {
   required List<T> Function(String content) parse,
   required void Function(List<T> imported) onImported,
   required String noun,
+  Future<bool?> Function(List<T> imported)? save,
 }) async {
   final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final batch = await pickJsonFiles(context, parse: parse);
+  if (batch == null || !context.mounted) return;
+  final (:imported, :failures) = batch;
+  final receipt = save?.call(imported);
+  onImported(imported);
+  if (receipt != null) {
+    final saved = await receipt;
+    if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
+    if (saved != true) {
+      final notices = [
+        if (saved == false) strings.importPendingSave,
+        if (failures.isNotEmpty)
+          '${strings.workSkipped} · ${failures.join('; ')}',
+      ];
+      if (messenger != null && notices.isNotEmpty) {
+        showAppSnackBarVia(messenger, notices.join('\n'));
+      }
+      return;
+    }
+  }
+  final message = importSummaryMessage(
+    localizations: strings,
+    importedCount: imported.length,
+    failures: failures,
+    noun: noun,
+  );
+  if (message != null && messenger != null) {
+    showAppSnackBarVia(messenger, message, routine: failures.isEmpty);
+  }
+}
+
+/// Return the successful rows and any skipped files without assuming the
+/// caller's persistence queue has already committed them.
+Future<({List<T> imported, List<String> failures})?> pickJsonFiles<T>(
+  BuildContext context, {
+  required List<T> Function(String content) parse,
+  bool Function()? canApply,
+}) async {
+  final strings = context.l10n;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final attempt = FileImportAttempt(context);
+  bool current() => attempt.current && canApply?.call() != false;
   final List<PlatformFile> result;
   try {
     result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['json'],
     );
-  } on Object catch (e) {
-    debugPrint(strings.pickerFailed(e));
-    if (messenger != null) {
-      showAppSnackBarVia(messenger, strings.importFailed(e));
+  } on Object {
+    if (context.mounted && current() && messenger != null) {
+      showAppSnackBarVia(messenger, strings.importFailed(strings.readFailed));
     }
-    return;
+    return null;
   }
-  if (result.isEmpty) return;
+  if (result.isEmpty || !context.mounted || !current()) return null;
 
   final imported = <T>[];
   final failures = <String>[];
   for (final file in result) {
     try {
       final content = await readPickedFile(file);
+      if (!context.mounted || !current()) return null;
       if (content == null) {
         failures.add(strings.unreadable(file.name));
         continue;
@@ -251,23 +322,25 @@ Future<void> importJsonFilesWithFeedback<T>(
             ? parse(content)
             : await compute(parse, content, debugLabel: 'import.parseJson'),
       );
-    } on Object catch (e) {
-      failures.add('${file.name}: $e');
+    } on FormatException catch (error) {
+      // Keep the mapper's explanation (e.g. unsupported scripts), never the
+      // source excerpt or a platform error that could include credentials.
+      final reason = error.message.split('\n').first;
+      failures.add(
+        error.source == null && reason.isNotEmpty
+            ? '${file.name}: $reason'
+            : strings.unreadable(file.name),
+      );
+    } on Object {
+      failures.add(strings.unreadable(file.name));
     }
+    if (!context.mounted || !current()) return null;
   }
-
-  if (imported.isNotEmpty) {
-    onImported(imported);
+  if (imported.isNotEmpty) return (imported: imported, failures: failures);
+  if (failures.isNotEmpty && messenger != null) {
+    showAppSnackBarVia(messenger, strings.importFailed(failures.join('; ')));
   }
-  final message = importSummaryMessage(
-    localizations: strings,
-    importedCount: imported.length,
-    failures: failures,
-    noun: noun,
-  );
-  if (message != null && messenger != null) {
-    showAppSnackBarVia(messenger, message);
-  }
+  return null;
 }
 
 // Top-level entry points keep widget contexts out of worker messages.

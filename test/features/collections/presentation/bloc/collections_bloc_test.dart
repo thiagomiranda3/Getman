@@ -436,6 +436,8 @@ void main() {
 
   _saveRecoveryTests(() => repo, build, folder);
 
+  _importTests(() => repo, build, folder);
+
   group('save serialization (race regression)', () {
     test('a flush triggered while a save is in flight never runs the '
         'repository save concurrently', () async {
@@ -1320,6 +1322,129 @@ void _destinationTests(
     expect(
       CollectionsTreeHelper.parentIdOf(bloc.state.collections, 'R'),
       'root',
+    );
+  });
+}
+
+void _importTests(
+  MockCollectionsRepository Function() source,
+  CollectionsBloc Function({Duration debounce}) build,
+  CollectionNodeEntity Function(String id, String name) folder,
+) {
+  group('import confirmation', () {
+    late MockCollectionsRepository repo;
+    setUp(() => repo = source());
+
+    for (final fail in [true, false]) {
+      test(
+        'waits for the original read and preserves local roots (fail=$fail)',
+        () async {
+          final reading = Completer<List<CollectionNodeEntity>>();
+          final saving = Completer<void>();
+          final saved = Completer<bool>();
+          when(() => repo.getCollections()).thenAnswer((_) => reading.future);
+          when(() => repo.saveCollections(any()))
+              .thenAnswer((_) => saving.future);
+          final bloc = build(debounce: const Duration(hours: 1));
+          addTearDown(bloc.close);
+          bloc.add(const LoadCollections());
+          await bloc.stream.firstWhere((s) => s.isLoading);
+          final incoming = folder('a', 'New');
+          bloc.add(ImportCollections([incoming], saved: saved));
+          await bloc.stream.firstWhere((s) => s.collections.isNotEmpty);
+          expect(saved.isCompleted, isFalse);
+          verifyNever(() => repo.saveCollections(any()));
+          final local = [folder('b', 'Existing')];
+          if (fail) {
+            reading.completeError(const PersistenceFailure('read'));
+            expect(await saved.future, isFalse);
+            expect(bloc.state.saveFailed, isTrue);
+            verifyNever(() => repo.saveCollections(any()));
+            when(() => repo.getCollections()).thenAnswer((_) async => local);
+            saving.complete();
+            await bloc.flushPendingSaves();
+          } else {
+            reading.complete(local);
+            await untilCalled(() => repo.saveCollections(any()));
+            expect(saved.isCompleted, isFalse);
+            saving.complete();
+            expect(await saved.future, isTrue);
+          }
+          final roots = verify(() => repo.saveCollections(captureAny()))
+              .captured
+              .single;
+          expect(roots, unorderedEquals([...local, incoming]));
+          expect(bloc.state.saveFailed, isFalse);
+        },
+      );
+    }
+
+    test('close skips placeholder writes and resolves the import', () async {
+      final reading = Completer<List<CollectionNodeEntity>>();
+      final saved = Completer<bool>();
+      when(() => repo.getCollections()).thenAnswer((_) => reading.future);
+      final bloc = build()..add(const LoadCollections());
+      await bloc.stream.firstWhere((s) => s.isLoading);
+      bloc.add(ImportCollections([folder('a', 'New')], saved: saved));
+      await bloc.stream.firstWhere((s) => s.collections.isNotEmpty);
+      await bloc.close();
+      expect(await saved.future, isFalse);
+      reading.complete([]);
+      await Future<void>.delayed(Duration.zero);
+      verifyNever(() => repo.saveCollections(any()));
+    });
+
+    test(
+      'coalesced imports reflect the write that actually contained them',
+      () async {
+        final first = Completer<void>();
+        final results = List.generate(3, (_) => Completer<bool>());
+        var writes = 0;
+        when(() => repo.saveCollections(any())).thenAnswer((_) async {
+          if (++writes == 1) await first.future;
+          if (writes == 2) throw const PersistenceFailure('write');
+        });
+        final bloc = build();
+        addTearDown(bloc.close);
+        for (final (i, result) in results.indexed) {
+          bloc.add(ImportCollections([folder('$i', 'New $i')], saved: result));
+        }
+        await bloc.stream.firstWhere((s) => s.collections.length == 3);
+        expect(results.any((r) => r.isCompleted), isFalse);
+        first.complete();
+        expect(await Future.wait(results.map((r) => r.future)), [
+          true,
+          false,
+          false,
+        ]);
+        // A later pass cannot change the original result.
+        await bloc.flushPendingSaves();
+        expect(bloc.state.collections, hasLength(3));
+      },
+    );
+
+    test(
+      'a rejected input resolves without writing or replacing existing data',
+      () async {
+        final bloc = build();
+        addTearDown(bloc.close);
+        final original = folder('same', 'Original');
+        bloc.add(ReplaceCollections([original]));
+        await bloc.flushPendingSaves();
+        clearInteractions(repo);
+        for (final roots in [
+          <CollectionNodeEntity>[],
+          [folder('same', 'Other')],
+        ]) {
+          final accepted = Completer<bool>();
+          final saved = Completer<bool>();
+          bloc.add(ImportCollections(roots, accepted: accepted, saved: saved));
+          expect(await accepted.future, isFalse);
+          expect(await saved.future, isFalse);
+        }
+        expect(bloc.state.collections, [original]);
+        verifyNever(() => repo.saveCollections(any()));
+      },
     );
   });
 }

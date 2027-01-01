@@ -52,6 +52,13 @@ save was pending. Local script approvals, Git bookmarks,
 workspace and mTLS configuration stay out. Reconnect external files after
 restoring. A verified restore can be cancelled until the next launch.
 
+`BackupSettingsTile` scopes pending work to the current backup repository.
+A weak table shares presentation flags across Settings routes. Never cache
+the file, password, route or operation there. Acquire the busy state
+synchronously and reject callbacks from an earlier visit or state. The
+repository owns the scheduled restore. A cancellation error must leave
+the consequence and retry action visible even after reopening Settings.
+
 ## History
 
 The **Recent values** menu looks up up to eight distinct literal values on

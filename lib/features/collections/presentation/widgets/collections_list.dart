@@ -37,6 +37,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/branch_chip.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_import.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_library_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_node_row.dart';
 import 'package:getman/features/collections/presentation/widgets/example_row.dart';

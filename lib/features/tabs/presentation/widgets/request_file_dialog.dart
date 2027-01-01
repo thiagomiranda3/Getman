@@ -4,7 +4,6 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
@@ -12,8 +11,8 @@ import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_import.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/request_files.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -21,13 +20,19 @@ import 'package:uuid/uuid.dart';
 
 Future<void> importRequests(BuildContext context, {required bool har}) async {
   final s = context.l10n;
+  final attempt = FileImportAttempt(context);
+  final origin = CollectionActionOrigin.of(context);
+  bool current() => attempt.current && origin.current();
+  final CollectionNodeEntity root;
+  final int skipped;
   try {
     final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: har ? ['har', 'json'] : ['http', 'rest'],
     );
-    if (file == null) return;
+    if (file == null || !context.mounted || !current()) return;
     final text = await readPickedFile(file);
+    if (!context.mounted || !current()) return;
     if (text == null) throw const FormatException();
     final result = await compute(readRequests, (
       har: har,
@@ -35,9 +40,13 @@ Future<void> importRequests(BuildContext context, {required bool har}) async {
       sensitive: false,
     ));
     if (result.items.isEmpty) throw const FormatException();
-    if (!context.mounted) return;
+    if (!context.mounted || !current()) return;
     final selection = await showImportSelection(context, result, har: har);
-    if (selection == null || !context.mounted) return;
+    if (selection == null || !context.mounted || !attempt.current) return;
+    if (!origin.current()) {
+      showAppSnackBar(context, s.importRejected);
+      return;
+    }
     final (:selected, :allow) = selection;
     final items = allow
         ? (await compute(readRequests, (
@@ -46,30 +55,35 @@ Future<void> importRequests(BuildContext context, {required bool har}) async {
             sensitive: true,
           ))).items
         : result.items;
-    if (!context.mounted) return;
+    if (!context.mounted || !attempt.current) return;
     const uuid = Uuid();
-    context.read<CollectionsBloc>().add(
-      ImportCollections([
-        CollectionNodeEntity(
-          id: uuid.v4(),
-          name: file.name,
-          children: [
-            for (final (i, item) in items.indexed)
-              if (selected.contains(i))
-                CollectionNodeEntity(
-                  id: uuid.v4(),
-                  name: item.name,
-                  isFolder: false,
-                  config: item.config,
-                ),
-          ],
-        ),
-      ]),
+    skipped = result.skipped;
+    root = CollectionNodeEntity(
+      id: uuid.v4(),
+      name: file.name,
+      children: [
+        for (final (i, item) in items.indexed)
+          if (selected.contains(i))
+            CollectionNodeEntity(
+              id: uuid.v4(),
+              name: item.name,
+              isFolder: false,
+              config: item.config,
+            ),
+      ],
     );
-    showAppSnackBar(context, s.importedCollection(file.name));
   } on Object {
-    if (context.mounted) showAppSnackBar(context, s.workUnsupported);
+    if (context.mounted && current()) {
+      showAppSnackBar(context, s.workUnsupported);
+    }
+    return;
   }
+  await importCollectionsWithFeedback(
+    context,
+    [root],
+    origin: origin,
+    warning: skipped == 0 ? null : '${s.workSkipped} · $skipped',
+  );
 }
 
 Future<void> exportHttp(BuildContext context, HttpRequestTabEntity tab) async {
@@ -192,13 +206,19 @@ Future<({Set<int> selected, bool allow})?> showImportSelection(
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => dismissCurrentDialog(ctx),
             child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: selected.isEmpty
                 ? null
-                : () => Navigator.pop(ctx, (selected: selected, allow: allow)),
+                : () {
+                    if (selected.isEmpty) return;
+                    dismissCurrentDialog(ctx, (
+                      selected: Set<int>.unmodifiable(selected),
+                      allow: allow,
+                    ));
+                  },
             child: Text('${s.importAction} (${selected.length})'),
           ),
         ],

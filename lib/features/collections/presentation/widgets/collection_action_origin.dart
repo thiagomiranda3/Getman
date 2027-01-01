@@ -9,6 +9,9 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 
 class CollectionActionOrigin {
+  factory of(BuildContext context) =>
+      CollectionActionOrigin.capture(context, context.read<CollectionsBloc>());
+
   new capture(BuildContext context, this.bloc)
     : _opening = bloc.state.workspaceOpening,
       _settings = context.read<SettingsBloc?>() {

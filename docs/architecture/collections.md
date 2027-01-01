@@ -229,6 +229,40 @@ A request must explicitly select inheritance. Empty request auth disables it.
 Empty folder auth inherits and `noauth` blocks the walk. Omitted Postman auth
 inherits, explicit Postman `noauth` stays public.
 
+## Import confirmation and recovery
+
+Use `importCollectionsWithFeedback` in `collection_import.dart` for
+Postman, migration, OpenAPI and request file previews. The
+`ImportCollections.accepted` receipt rejects empty batches, duplicate
+root IDs within a batch and existing root IDs. Only an accepted batch
+can import its associated environments. The `saved` receipt follows
+the queued local write which includes that batch. Multiple imports can
+share a write. Failure reaches the recovery UI before a failed receipt
+tells the user to retry. Do not infer success from the optimistic tree.
+
+Capture a `CollectionActionOrigin` before showing a picker or preview.
+Recheck the opening and settings path before applying and in the queued
+collection and environment events. A matching root ID cannot validate an
+old preview after a reload. An unrelated edit within one opening is fine.
+OpenAPI attachment and sync also verify the original root and operation
+links. Keep the editable OpenAPI import visible until the tree accepts
+its source revision and selection. Retire only the accepted route, even
+if another dialog opened in the meantime.
+
+Environment and collection writes are independent. Wait for both original
+attempts and retain warnings about skipped inputs. A newer tree can remove
+an import while a write is pending. Suppress its stale confirmation. A
+successful local receipt says nothing about the Git mirror.
+
+`FileImportAttempt` scopes file selection to a navigator and its originating
+route. Superseding or cancelling a selection invalidates older results.
+An OpenAPI preview also tracks changes to pasted text, URL and source.
+The selected entries belong to that preview alone. `SpecYamlException`
+reduces a YAML parser error to a category and optional one-based coordinates
+before it leaves the loader. The import, attachment and synchronization
+dialogs share translated hints. Avoid rendering a span or parser message,
+which can include private input.
+
 ## Script sharing
 
 Workspace request JSON stores a nonempty `request.scripts` primitive bundle

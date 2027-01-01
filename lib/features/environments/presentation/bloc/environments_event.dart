@@ -3,6 +3,8 @@
 // MergeEnvironmentVariables merges into the bloc's live entity (see its own
 // doc comment) for the variable patch's concurrent-capture safety.
 
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environment_writes.dart';
@@ -59,10 +61,17 @@ class DeleteEnvironment extends EnvironmentsEvent {
 }
 
 class ImportEnvironments extends EnvironmentsEvent {
-  const new(this.environments);
+  const new(this.environments, {this.canApply, this.saved});
   final List<EnvironmentEntity> environments;
+
+  /// An associated collection import must still own the workspace.
+  final bool Function()? canApply;
+
+  /// Outcome of this batch's original repository write, before any retry.
+  final Completer<bool>? saved;
+
   @override
-  List<Object?> get props => [environments];
+  List<Object?> get props => [environments, canApply, saved];
 }
 
 /// Committed repository snapshot, including writes from script execution.

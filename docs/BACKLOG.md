@@ -27,15 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M15 — Trust the import result
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q73 | Only confirm a collection import once its actual outcome is known. A rejected, failed or partial import must not display a competing success or prompt duplicate imports. Keep session-only data, recovery actions and warnings accurate. Exercise HAR, .http, migration and API specification imports. | CollectionsBloc, import dialogs and collection recovery | L |
-| Q74 | Closing or superseding a file preview, validating another source or pressing the Import button twice must not apply stale data. Keep the visible choice and selection bound to the exact input. Preserve local credential opt-in and leave cancellation quiet. | Import previews, migration, specification and shared file selection | M |
-| Q83 | Independently importing environments can summarize the planned changes before they succeed. Use the existing import receipt, prevent duplicate actions while pending, and accurately report recoverable or partial failures without exposing values. | EnvironmentsDialog, ImportEnvironments and recovery actions | M |
-| Q87 | An OpenAPI YAML parse error can include an entire source line in a dialog. Keep the location and useful guidance, omit source text and platform errors. Verify paste and file paths with synthetic malformed inputs and a corrected retry. | spec_loader, SpecImportDialog, OpenAPI preview | M |
-
 ### M16 — Keep nearby edits independent
 
 | ID | Work and acceptance check | Main seam | Effort |

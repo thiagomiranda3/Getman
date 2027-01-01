@@ -1,12 +1,9 @@
 // Encrypted backup controls. Keep file selection, confirmation and password
 // fields in the UI. The repository validates and stages a cold-start restore.
-import 'dart:async';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/ui/widgets/settings_section.dart';
@@ -28,20 +25,25 @@ class BackupSettingsTile extends StatefulWidget {
   State<BackupSettingsTile> createState() => _BackupSettingsTileState();
 }
 
-class _BackupSettingsTileState extends State<BackupSettingsTile> {
-  bool _busy = false;
+enum _BackupFailure { operation, cancellation }
 
-  Future<void> _run(Future<void> Function(BackupRepository) task) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await task(context.read<BackupRepository>());
-    } on Object {
-      if (mounted) showAppSnackBar(context, context.l10n.backupError);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+// Each transition has a fresh identity, so an old Cancel callback cannot
+// target a later restore. Keep only presentation flags between visits.
+class _BackupStatus {
+  new({this.busy = false, this.failure});
+
+  final bool busy;
+  final _BackupFailure? failure;
+}
+
+class _BackupSettingsTileState extends State<BackupSettingsTile> {
+  // The same repository outlives Workspace and the Settings route. Neither
+  // the operation nor any of its arguments are stored in this weak table.
+  static final _activity = Expando<ValueNotifier<_BackupStatus>>();
+
+  bool _current(BackupRepository backups) =>
+      ModalRoute.of(context)?.isCurrent != false &&
+      identical(context.read<BackupRepository?>(), backups);
 
   Future<String?> _password({required bool create}) =>
       showResponsiveDialog<String>(
@@ -51,7 +53,7 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
 
   Future<void> _export(BackupRepository backups) async {
     final password = await _password(create: true);
-    if (!mounted || password == null) return;
+    if (!mounted || !_current(backups) || password == null) return;
     final settings = context.read<SettingsBloc>();
     final environments = context.read<EnvironmentsBloc>();
     final library = context.read<EditorLibraryCubit?>();
@@ -63,14 +65,14 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
       environments.flushPendingSaves(),
       if (library != null) library.flushPendingSaves(),
     ]);
-    if (!mounted) return;
+    if (!mounted || !_current(backups)) return;
     // A group change may have arrived while a different editor was saving.
     if (library != null && !identical(before, library.state.data)) {
       await library.flushPendingSaves();
-      if (!mounted) return;
+      if (!mounted || !_current(backups)) return;
     }
     final bytes = await backups.export(settings.state.settings, password);
-    if (!mounted) return;
+    if (!mounted || !_current(backups)) return;
     await saveBytesFileWithFeedback(
       context,
       bytes: bytes,
@@ -85,11 +87,11 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
       type: FileType.custom,
       allowedExtensions: const ['getman'],
     );
-    if (selected == null || !mounted) return;
+    if (selected == null || !mounted || !_current(backups)) return;
     final file = await selected.readAsBytes();
-    if (!mounted) return;
+    if (!mounted || !_current(backups)) return;
     final password = await _password(create: false);
-    if (!mounted || password == null) return;
+    if (!mounted || !_current(backups) || password == null) return;
     var confirmed = false;
     await ConfirmDialog.show(
       context,
@@ -98,15 +100,58 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
       confirmLabel: context.l10n.importBackup,
       onConfirm: () => confirmed = true,
     );
-    if (!mounted || !confirmed) return;
+    if (!mounted || !_current(backups) || !confirmed) return;
     await backups.scheduleRestore(file, password);
-    if (mounted) showAppSnackBar(context, context.l10n.restoreReady);
   }
 
   @override
   Widget build(BuildContext context) {
-    final backups = context.read<BackupRepository?>();
+    final backups = context.watch<BackupRepository?>();
     if (backups == null) return const SizedBox.shrink();
+    final activity = _activity[backups] ??= ValueNotifier(_BackupStatus());
+    return ListenableBuilder(
+      listenable: activity,
+      builder: (_, _) => _controls(backups, activity),
+    );
+  }
+
+  Widget _controls(
+    BackupRepository backups,
+    ValueNotifier<_BackupStatus> activity,
+  ) {
+    final shown = activity.value;
+    final pending = backups.restorePending;
+    final cancelFailed =
+        pending && shown.failure == _BackupFailure.cancellation;
+
+    VoidCallback? action(
+      Future<void> Function(BackupRepository) task, {
+      bool cancellation = false,
+    }) {
+      if (shown.busy) return null;
+      return () async {
+        if (!mounted ||
+            !_current(backups) ||
+            !identical(shown, activity.value) ||
+            pending != backups.restorePending) {
+          return;
+        }
+        // Starting another action, such as export, never dismisses a
+        // failed cancellation while the original restore is still queued.
+        var failure = cancelFailed ? shown.failure : null;
+        activity.value = _BackupStatus(busy: true, failure: failure);
+        try {
+          await task(backups);
+          if (!backups.restorePending) failure = null;
+        } on Object {
+          failure ??= cancellation
+              ? _BackupFailure.cancellation
+              : _BackupFailure.operation;
+        }
+        activity.value = _BackupStatus(failure: failure);
+      };
+    }
+
     final vault = context.read<VaultRepository?>();
     final inspector = context.read<StorageInspector?>();
     final strings = context.l10n;
@@ -124,33 +169,47 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
             strings.backupTitle,
           ),
           SizedBox(height: layout.tabSpacing),
-          Text(
-            backups.restorePending ? strings.restoreReady : strings.backupHint,
-            style: settingsDescriptionStyle(context),
-          ),
+          if (!cancelFailed)
+            Semantics(
+              liveRegion: pending,
+              child: Text(
+                pending ? strings.restoreReady : strings.backupHint,
+                style: settingsDescriptionStyle(context),
+              ),
+            ),
+          if (shown.failure != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                cancelFailed ? strings.cancelRestoreError : strings.backupError,
+                style: settingsDescriptionStyle(context)
+                    .copyWith(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           SizedBox(height: layout.controlSpacing),
-          if (_busy) const LinearProgressIndicator(),
+          if (shown.busy) const LinearProgressIndicator(),
           Wrap(
             spacing: layout.controlSpacing,
             runSpacing: layout.tabSpacing,
             children: [
               OutlinedButton.icon(
-                onPressed: _busy ? null : () => unawaited(_run(_export)),
+                onPressed: action(_export),
                 icon: const Icon(Icons.download),
                 label: Text(strings.exportBackup),
               ),
-              if (backups.restorePending)
+              if (pending)
                 TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => unawaited(_run((repo) => repo.cancelRestore())),
+                  onPressed: action(
+                    (repo) => repo.cancelRestore(),
+                    cancellation: true,
+                  ),
                   child: Text(strings.cancelRestore),
                 )
               else
                 OutlinedButton.icon(
-                  onPressed: _busy || (vault?.pending ?? false)
+                  onPressed: (vault?.pending ?? false)
                       ? null
-                      : () => unawaited(_run(_restore)),
+                      : action(_restore),
                   icon: const Icon(Icons.restore),
                   label: Text(strings.importBackup),
                 ),
@@ -180,30 +239,34 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
                   label: Text(
                     vault.enabled ? strings.vaultRotate : strings.vaultEnable,
                   ),
-                  onPressed: _busy || backups.restorePending
+                  onPressed: pending
                       ? null
-                      : () => unawaited(
-                          _run((_) async {
-                            final password = await showResponsiveDialog<String>(
-                              context,
-                              builder: (_) => _PasswordDialog(
-                                create: true,
-                                title: vault.enabled
-                                    ? strings.vaultRotate
-                                    : strings.vaultEnable,
-                              ),
-                            );
-                            if (password != null && mounted) {
-                              await vault.setPassword(password);
-                            }
-                          }),
-                        ),
+                      : action((_) async {
+                          final password = await showResponsiveDialog<String>(
+                            context,
+                            builder: (_) => _PasswordDialog(
+                              create: true,
+                              title: vault.enabled
+                                  ? strings.vaultRotate
+                                  : strings.vaultEnable,
+                            ),
+                          );
+                          if (password != null &&
+                              mounted &&
+                              _current(backups) &&
+                              identical(
+                                context.read<VaultRepository?>(),
+                                vault,
+                              )) {
+                            await vault.setPassword(password);
+                          }
+                        }),
                 ),
                 if (inspector != null)
                   TextButton.icon(
                     icon: const Icon(Icons.storage),
                     label: Text(strings.storageInspect),
-                    onPressed: _busy
+                    onPressed: shown.busy
                         ? null
                         : () => showResponsiveDialog<void>(
                             context,
