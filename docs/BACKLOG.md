@@ -38,6 +38,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q112 | If a history result has been replaced before activation, keep the command palette open with its query, refresh the options, and wait for a deliberate choice. Verify mouse and keyboard on a real route. | CommandPalette, CommandCatalog | M |
 | Q114 | When a palette result targets a deleted request, closed tab or missing environment, refresh just on use. Keep the current query and keyboard focus. A second event in the same frame must not run the replacement, even during async ranking. | CommandCatalog, CommandPalette | M |
 | Q175 | A Revert confirmation may outlive a collection refresh, newer draft, changed link or removed node. Apply only to the exact reviewed pair of draft and saved request, from the tab menu and the editor. Preserve later edits, the response and timeline. Explain why the action stopped. Cover queued changes and same-ID replacements. | RevertTabButton, tab context menu, TabsBloc and CollectionsBloc | M |
+| Q176 | Duplicating a temporary Playground can accidentally persist its contents and lose the original folder scope. Keep all copies temporary, preserve the source and variable scope with fresh IDs, and check normal duplicates, Apply, explicit Save as new, checkpoint, backup, pinning, panel moves, sending and reopening. | Tab lifecycle and Playground | M |
 
 ### M11 — Keep live sessions attached to their tabs
 
@@ -66,6 +67,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q69 | Keep warnings, unresolved variables, prompt collection and text exports aligned with the active form editor. Hidden file names must not trigger input requests or appear as empty text fields in URL-encoded exports. Preserve the full request for saving and future multipart edits. | HttpRequestConfigEntity, RequestValidation, UnresolvedVariableCollector and request files | M |
 | Q106 | Measure and bound the browser cost of learning field names in large JSON bodies, including an active dictionary during typing. Preserve exact usage counts across interruptions and tab switches. | BodyCodeEditor, JSON field extractor | M |
 | Q116 | Profile the first paste with thousands of new JSON names through actual dictionary ranking and local persistence. If it stalls, keep the 2,000-name cap, exact ordering and shutdown flush while bounding the work. | BodyFieldDictionaryCubit, dictionary store | M |
+| Q177 | Measure first paint and repeated edits of a long JavaScript line in request and folder scripts. Bound highlighting only where it stalls the editor. Retain text, valid emoji, Undo, caret and short-line coloring on VM and Chrome. | ScriptsTabView, folder defaults and code highlighting | M |
 
 ### M13 — Keep the sidebar useful at every width
 
