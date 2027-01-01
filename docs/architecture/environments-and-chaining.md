@@ -29,6 +29,13 @@ The variable explorer checks exact names and rename collisions across the
 workspace. Smart Paste and manual .env file selection share the assignment
 parser. Only explicitly selected keys enter the edited environment.
 
+`EnvFileImportButton` discards a picker interrupted by a different route
+or environment. Re-read the editor after the frame, freeze the selected
+names when review closes and check their values, locks and restrictions
+before confirmation and again before applying the batch. Unrelated
+captures stay intact. A cancelled picker or interrupted visit stays quiet.
+
+
 `EnvironmentEntity.restricted` stores individual literal secrets alongside
 their permitted HTTPS origins, separately from the ordinary variable map.
 The editor moves a masked value into this map when a binding is saved.

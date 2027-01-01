@@ -5,6 +5,28 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.2] - 2026-12-31
+
+### Fixed
+
+- Export as API docs checks the current collection and environment before
+  preparing the file and again before opening the save panel. If a variable
+  became secret while the dialog was open, its old value stays out of
+  environment substitution. Review literal values and response examples
+  before sharing.
+- Cancelling that save panel keeps your choices. A failed save leaves
+  the dialog open with a localized message. The browser reports a download
+  request. Save errors and warnings omit raw file and platform details.
+- Closing the environment editor while choosing a .env file discards
+  the pending selection. A change to a selected value, lock or restriction
+  during review requires another look before any variables are replaced.
+
+### Changed
+
+- Generate code explains that copies can contain resolved values and
+  credentials. Scroll a long preview with **COPY** and **CLOSE** in reach,
+  including with larger text. A failed conversion clears the previous copy.
+
 ## [1.19.1] - 2026-12-31
 
 ### Fixed

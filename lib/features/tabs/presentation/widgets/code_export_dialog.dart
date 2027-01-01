@@ -55,14 +55,28 @@ class CodeExportDialog extends StatefulWidget {
 class _CodeExportDialogState extends State<CodeExportDialog> {
   CodeGenTarget _target = CodeGenTarget.curl;
 
-  late FutureOr<String> _snippet = _generate();
+  late FutureOr<String?> _snippet = _generate();
 
-  FutureOr<String> _generate() => generateRequestSnippet(
-    widget.config,
-    _target,
-    variables: widget.vars,
-    inheritedScripts: widget.inheritedScripts,
-  );
+  // A rejected conversion can contain values from the original request. Keep
+  // the same private failure message for inline and worker conversions, even
+  // if the user switches targets before a worker finishes.
+  FutureOr<String?> _generate() {
+    try {
+      final snippet = generateRequestSnippet(
+        widget.config,
+        _target,
+        variables: widget.vars,
+        inheritedScripts: widget.inheritedScripts,
+      );
+      if (snippet is String) return snippet;
+      return snippet.then<String?>(
+        (value) => value,
+        onError: (Object _) => null,
+      );
+    } on Object {
+      return null;
+    }
+  }
 
   @override
   void didUpdateWidget(CodeExportDialog oldWidget) {
@@ -77,64 +91,80 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
   @override
   Widget build(BuildContext context) {
     final code = _snippet;
-    if (code is String) return _dialog(context, code);
+    if (code is String?) return _dialog(context, code);
     // Changing targets drops the previous snapshot and disables stale copies.
-    return FutureBuilder<String>(
+    return FutureBuilder<String?>(
       key: ObjectKey(code),
       future: code,
-      builder: (context, result) =>
-          _dialog(context, result.data, error: result.error),
+      builder: (context, result) => _dialog(
+        context,
+        result.data,
+        pending: result.connectionState != ConnectionState.done,
+      ),
     );
   }
 
-  Widget _dialog(BuildContext context, String? code, {Object? error}) {
+  Widget _dialog(BuildContext context, String? code, {bool pending = false}) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
       title: DialogHeading(Icons.code, context.l10n.generateCode),
       content: SizedBox(
-        width: context.isDialogFullscreen ? double.maxFinite : 520,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DropdownButton<CodeGenTarget>(
-              key: const ValueKey('code_gen_target_dropdown'),
-              value: _target,
-              isExpanded: true,
-              items: [
-                for (final t in CodeGenTarget.values)
-                  DropdownMenuItem(value: t, child: Text(t.label)),
-              ],
-              onChanged: (next) {
-                if (next == null || next == _target) return;
-                setState(() {
-                  _target = next;
-                  _snippet = _generate();
-                });
-              },
-            ),
-            SizedBox(height: layout.sectionSpacing),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
-              child: Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(layout.pagePadding),
-                decoration: BoxDecoration(
-                  color: context.appPalette.codeBackground,
-                  border: Border.all(
-                    color: theme.dividerColor,
-                    width: layout.borderThin,
-                  ),
-                  borderRadius: BorderRadius.circular(
-                    context.appShape.panelRadius,
-                  ),
+        width: context.isDialogFullscreen
+            ? double.infinity
+            : layout.settingsDialogWidth,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: layout.settingsDialogHeight),
+          // A single scroll area leaves the actions in view even when the
+          // target label wraps or the notice fills a short viewport.
+          child: SingleChildScrollView(
+            primary: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButton<CodeGenTarget>(
+                  key: const ValueKey('code_gen_target_dropdown'),
+                  value: _target,
+                  isExpanded: true,
+                  itemHeight: null,
+                  items: [
+                    for (final t in CodeGenTarget.values)
+                      DropdownMenuItem(value: t, child: Text(t.label)),
+                  ],
+                  onChanged: (next) {
+                    if (next == null || next == _target) return;
+                    setState(() {
+                      _target = next;
+                      _snippet = _generate();
+                    });
+                  },
                 ),
-                child: SingleChildScrollView(
-                  child: error != null
-                      ? Text(context.l10n.exportFailed(error.toString()))
-                      : code == null
+                if (code != null) ...[
+                  SizedBox(height: layout.controlSpacing),
+                  Text(
+                    context.l10n.codeCopyNotice,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                SizedBox(height: layout.sectionSpacing),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(layout.pagePadding),
+                  decoration: BoxDecoration(
+                    color: context.appPalette.codeBackground,
+                    border: Border.all(
+                      color: theme.dividerColor,
+                      width: layout.borderThin,
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      context.appShape.panelRadius,
+                    ),
+                  ),
+                  child: pending
                       ? const Center(child: CircularProgressIndicator())
+                      : code == null
+                      ? Text(context.l10n.codeGenerationFailed)
                       : SelectableText(
                           code,
                           key: const ValueKey('generated_code_text'),
@@ -145,9 +175,9 @@ class _CodeExportDialogState extends State<CodeExportDialog> {
                           ),
                         ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
       actions: [

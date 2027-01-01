@@ -7,7 +7,8 @@
 // reimplement picker/snackbar logic per feature. saveJsonFileWithFeedback
 // (and the underlying saveTextFileWithFeedback) take an `allowedExtensions`
 // param (default `['json']`); the response body's Save action passes
-// `['json','txt']`. The picker writes the bytes on all platforms.
+// `['json','txt']`. Use saveFileBytes when the caller owns a dialog
+// and must wait for the outcome before closing or showing feedback.
 
 import 'dart:async';
 import 'dart:convert';
@@ -68,23 +69,77 @@ Future<String?> readPickedFile(PlatformFile file) async {
   }
 }
 
-Future<String?> _saveFile({
+enum FileSaveStatus { saved, downloadRequested, cancelled, failed }
+
+/// Safe feedback for native pickers and the browser download adapter. Never
+/// retain a platform exception, a content URI or the bytes of the file.
+class FileSaveResult {
+  const new _(this.status, [this._path]);
+
+  factory fromPicker(
+    Uri? uri, {
+    required String fileName,
+    bool isWeb = kIsWeb,
+  }) {
+    // file_picker_web's default download mode clicks an anchor and returns
+    // null. The browser cannot report whether the user kept the download.
+    if (isWeb) return const FileSaveResult._(FileSaveStatus.downloadRequested);
+    if (uri == null) return const FileSaveResult._(FileSaveStatus.cancelled);
+    return FileSaveResult._(
+      FileSaveStatus.saved,
+      uri.scheme == 'file' ? uri.toFilePath() : fileName,
+    );
+  }
+
+  final FileSaveStatus status;
+  final String? _path;
+
+  String? message(AppLocalizations strings, {bool binary = false}) =>
+      switch (status) {
+        FileSaveStatus.saved =>
+          binary ? strings.savedTo(_path!) : strings.exportedTo(_path!),
+        FileSaveStatus.downloadRequested => strings.fileDownloadRequested,
+        FileSaveStatus.cancelled => null,
+        FileSaveStatus.failed => strings.saveFailed,
+      };
+
+  void showFeedback(
+    ScaffoldMessengerState? messenger,
+    AppLocalizations strings, {
+    bool binary = false,
+    String? warning,
+  }) {
+    final text = message(strings, binary: binary);
+    if (messenger == null || text == null) return;
+    final note = status == FileSaveStatus.failed ? null : warning;
+    showAppSnackBarVia(
+      messenger,
+      note == null ? text : '$text\n$note',
+      routine: note == null && status != FileSaveStatus.failed,
+    );
+  }
+}
+
+/// Save bytes once, leaving feedback ownership with the caller.
+Future<FileSaveResult> saveFileBytes({
   required String dialogTitle,
   required String fileName,
   required List<String> allowedExtensions,
   required Uint8List bytes,
 }) async {
-  final uri = await FilePicker.saveFile(
-    dialogTitle: dialogTitle,
-    fileName: fileName,
-    bytes: bytes,
-    darwinOptions: DarwinOptions(saveExtensions: allowedExtensions),
-    windowsOptions: WindowsOptions(saveExtensions: allowedExtensions),
-    linuxOptions: LinuxOptions(saveExtensions: allowedExtensions),
-  );
-  if (uri == null) return null;
-  // A browser data URI may contain the entire export, including secrets.
-  return uri.scheme == 'file' ? uri.toFilePath() : fileName;
+  try {
+    final uri = await FilePicker.saveFile(
+      dialogTitle: dialogTitle,
+      fileName: fileName,
+      bytes: bytes,
+      darwinOptions: DarwinOptions(saveExtensions: allowedExtensions),
+      windowsOptions: WindowsOptions(saveExtensions: allowedExtensions),
+      linuxOptions: LinuxOptions(saveExtensions: allowedExtensions),
+    );
+    return FileSaveResult.fromPicker(uri, fileName: fileName);
+  } on Object {
+    return const FileSaveResult._(FileSaveStatus.failed);
+  }
 }
 
 /// Prompts for a destination and writes [content] there. Shows the outcome in a
@@ -98,27 +153,24 @@ Future<void> saveTextFileWithFeedback(
 }) async {
   final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final Uint8List bytes;
   try {
     final text = await content;
-    final bytes = text.length <= 64 * 1024
+    bytes = text.length <= 64 * 1024
         ? utf8.encode(text)
         : await compute(_encodeUtf8, text, debugLabel: 'export.encodeText');
-    final path = await _saveFile(
-      dialogTitle: dialogTitle,
-      fileName: fileName,
-      allowedExtensions: allowedExtensions,
-      bytes: bytes,
-    );
-    if (path == null) return;
-    if (messenger != null) {
-      showAppSnackBarVia(messenger, strings.exportedTo(path));
-    }
-  } on Object catch (e) {
-    debugPrint(strings.exportFailed(e));
-    if (messenger != null) {
-      showAppSnackBarVia(messenger, strings.exportFailed(e));
-    }
+  } on Object {
+    // An encoding or serialization exception can include the private source.
+    if (messenger != null) showAppSnackBarVia(messenger, strings.exportFailed);
+    return;
   }
+  final result = await saveFileBytes(
+    dialogTitle: dialogTitle,
+    fileName: fileName,
+    allowedExtensions: allowedExtensions,
+    bytes: bytes,
+  );
+  result.showFeedback(messenger, strings);
 }
 
 /// Back-compat JSON wrapper around [saveTextFileWithFeedback].
@@ -149,23 +201,13 @@ Future<void> saveBytesFileWithFeedback(
 }) async {
   final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  try {
-    final path = await _saveFile(
-      dialogTitle: dialogTitle,
-      fileName: fileName,
-      allowedExtensions: allowedExtensions,
-      bytes: bytes,
-    );
-    if (path == null) return;
-    if (messenger != null) {
-      showAppSnackBarVia(messenger, strings.savedTo(path));
-    }
-  } on Object catch (e) {
-    debugPrint(strings.saveFailed(e));
-    if (messenger != null) {
-      showAppSnackBarVia(messenger, strings.saveFailed(e));
-    }
-  }
+  final result = await saveFileBytes(
+    dialogTitle: dialogTitle,
+    fileName: fileName,
+    allowedExtensions: allowedExtensions,
+    bytes: bytes,
+  );
+  result.showFeedback(messenger, strings, binary: true);
 }
 
 /// Lets the user pick one or more `.json` files, runs each through [parse]

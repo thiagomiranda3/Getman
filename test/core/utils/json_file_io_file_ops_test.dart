@@ -7,11 +7,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/json_file_io.dart';
+import 'package:getman/l10n/l10n.dart';
 
 import '../../support/test_file_picker.dart';
 
@@ -38,10 +40,26 @@ void main() {
         .setMockMethodCallHandler(_pickerChannel, handler);
   }
 
-  Future<BuildContext> pumpHost(WidgetTester tester) async {
+  List<String> captureLogs() {
+    final messages = <String>[];
+    final previous = debugPrint;
+    debugPrint = (message, {wrapWidth}) {
+      if (message != null) messages.add(message);
+    };
+    addTearDown(() => debugPrint = previous);
+    return messages;
+  }
+
+  Future<BuildContext> pumpHost(
+    WidgetTester tester, {
+    String lang = 'en',
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: classicTheme(Brightness.light),
+        locale: Locale(lang),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: const Scaffold(body: SizedBox.shrink()),
       ),
     );
@@ -89,7 +107,66 @@ void main() {
     });
   });
 
+  group('FileSaveResult', () {
+    test(
+      'a browser handoff has no local path or claim of a completed write',
+      () {
+        final handoff = FileSaveResult.fromPicker(
+          null,
+          fileName: 'private-name.json',
+          isWeb: true,
+        );
+        expect(handoff.status, FileSaveStatus.downloadRequested);
+        expect(handoff.message(english), 'Download requested');
+      },
+    );
+
+    test('only a native file URI is displayed as a path', () {
+      for (final uri in [
+        Uri.dataFromString('private-content'),
+        Uri.parse('content://private-provider/private-file'),
+        Uri.parse('blob:private-data'),
+      ]) {
+        final result = FileSaveResult.fromPicker(uri, fileName: 'out.json');
+        expect(result.status, FileSaveStatus.saved);
+        expect(result.message(english), 'Exported to out.json');
+      }
+    });
+  });
+
   group('saveTextFileWithFeedback', () {
+    testWidgets(
+      'preparation failure keeps the payload out of feedback and logs',
+      (tester) async {
+        var calls = 0;
+        mockPicker((call) async {
+          calls++;
+          return null;
+        });
+        final context = await pumpHost(tester);
+        final logs = captureLogs();
+        await saveTextFileWithFeedback(
+          context,
+          content: Future<String>.error(
+            const FormatException('Bad data', 'private-source', 2),
+          ),
+          fileName: 'private-name.json',
+          dialogTitle: 'Export',
+        );
+        await tester.pump();
+
+        expect(calls, 0);
+        expect(logs.join(), isNot(contains('private-')));
+        expect(find.textContaining('private-'), findsNothing);
+        expect(
+          find.text(
+            'Could not prepare the file. Check the content and try again.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('writes the picked path and reports it in a snackbar', (
       tester,
     ) async {
@@ -137,25 +214,44 @@ void main() {
       expect(tempDir.listSync(), isEmpty);
     });
 
-    testWidgets('a picker failure surfaces an Export failed snackbar', (
-      tester,
-    ) async {
-      mockPicker(
-        (call) async => throw PlatformException(code: 'fail', message: 'boom'),
-      );
-      final context = await pumpHost(tester);
-      await tester.runAsync(
-        () => saveTextFileWithFeedback(
+    for (final (lang, message) in [
+      ('en', 'Could not save the file. Try again or choose another location.'),
+      (
+        'pt',
+        'Não foi possível salvar o arquivo. '
+            'Tente de novo ou escolha outro local.',
+      ),
+      (
+        'es',
+        'No se pudo guardar el archivo. '
+            'Inténtalo de nuevo o elige otra ubicación.',
+      ),
+    ]) {
+      testWidgets('picker errors give safe recovery guidance in $lang', (
+        tester,
+      ) async {
+        mockPicker(
+          (call) async => throw PlatformException(
+            code: 'private-code',
+            message: '/private-folder/out.json',
+            details: 'private-content',
+          ),
+        );
+        final context = await pumpHost(tester, lang: lang);
+        final logs = captureLogs();
+        await saveTextFileWithFeedback(
           context,
-          content: 'x',
+          content: 'private-content',
           fileName: 'out.json',
           dialogTitle: 'Export',
-        ),
-      );
-      await tester.pump();
+        );
+        await tester.pump();
 
-      expect(find.textContaining('Export failed:'), findsOneWidget);
-    });
+        expect(logs.join(), isNot(contains('private-')));
+        expect(find.textContaining('private-'), findsNothing);
+        expect(find.text(message), findsOneWidget);
+      });
+    }
 
     testWidgets('custom allowedExtensions reach the picker', (tester) async {
       MethodCall? saveCall;
@@ -220,24 +316,49 @@ void main() {
       expect(find.text('Saved to $target'), findsOneWidget);
     });
 
-    testWidgets('a picker failure surfaces a Save failed snackbar', (
+    testWidgets('binary write failure conceals paths and platform details', (
       tester,
     ) async {
       mockPicker(
-        (call) async => throw PlatformException(code: 'fail', message: 'boom'),
+        (call) async => throw PlatformException(
+          code: 'private-code',
+          message: '/private-folder/img.bin',
+          details: 'private-content',
+        ),
       );
       final context = await pumpHost(tester);
-      await tester.runAsync(
-        () => saveBytesFileWithFeedback(
-          context,
-          bytes: Uint8List.fromList([1]),
-          fileName: 'img.bin',
-          dialogTitle: 'Save bytes',
-        ),
+      final logs = captureLogs();
+      await saveBytesFileWithFeedback(
+        context,
+        bytes: Uint8List.fromList([1]),
+        fileName: 'img.bin',
+        dialogTitle: 'Save bytes',
       );
       await tester.pump();
 
-      expect(find.textContaining('Save failed:'), findsOneWidget);
+      expect(logs.join(), isNot(contains('private-')));
+      expect(find.textContaining('private-'), findsNothing);
+      expect(
+        find.text(
+          'Could not save the file. Try again or choose another location.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('canceling a binary save stays silent', (tester) async {
+      mockPicker((call) async => null);
+      final context = await pumpHost(tester);
+      await saveBytesFileWithFeedback(
+        context,
+        bytes: Uint8List.fromList([1]),
+        fileName: 'img.bin',
+        dialogTitle: 'Save bytes',
+      );
+      await tester.pump();
+
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tempDir.listSync(), isEmpty);
     });
   });
 
