@@ -129,6 +129,7 @@ void main() {
 
   setUp(() {
     bloc = MockTabsBloc();
+    when(() => bloc.isClosed).thenReturn(false);
   });
 
   group('panel row — chips', () {
@@ -605,11 +606,47 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final reviewed = bloc.openRevision(_tab('t1'));
         verify(
-          () => bloc.add(RemoveTab('t1', approvedConfig: _tab('t1').config)),
+          () => bloc.add(
+            RemoveTab(
+              't1',
+              approvedConfig: _tab('t1').config,
+              approvedRevision: reviewed,
+            ),
+          ),
         ).called(1);
       },
     );
+
+    testWidgets('an old approval cannot close a newly loaded row', (
+      tester,
+    ) async {
+      final start = _twoPanelState();
+      final before = start.withPanels(start.panels, start.activePanelId);
+      final approval = Completer<bool>();
+      await _pumpSheet(
+        tester,
+        bloc,
+        state: before,
+        onRequestClose: (_) => approval.future,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('switcher_t1')),
+          matching: find.byIcon(Icons.close),
+        ),
+      );
+      final after = before.withPanels(
+        before.panels,
+        before.activePanelId,
+        reload: true,
+      );
+      when(() => bloc.state).thenReturn(after);
+      approval.complete(true);
+      await tester.pumpAndSettle();
+      verifyNever(() => bloc.add(any(that: isA<RemoveTab>())));
+    });
 
     testWidgets('row close button is a no-op when onRequestClose declines', (
       tester,

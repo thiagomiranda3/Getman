@@ -239,6 +239,7 @@ class _KeyValueListEditorState<T extends Object>
   late List<TextEditingController> _valControllers;
   late List<bool> _rowEnabledFlags;
   T? _lastEmitted;
+  bool _pendingRowAction = false;
 
   // A key may be blank or the same as a neighbor while typing. A lock
   // belongs to its row until the user explicitly removes it. Persist only
@@ -305,9 +306,17 @@ class _KeyValueListEditorState<T extends Object>
   void didUpdateWidget(KeyValueListEditor<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     final lastEmitted = _lastEmitted;
-    if ((lastEmitted != null && widget.equals(widget.items, lastEmitted)) ||
-        (widget.equals(widget.items, oldWidget.items) &&
-            _sameDecodedOrder(widget.items, oldWidget.items))) {
+    // Multiple edits and a restore can collapse into a single frame. When
+    // the controllers changed, compare against their latest output even if
+    // the incoming items equal the previous frame's.
+    final sameRows = lastEmitted != null
+        ? widget.equals(widget.items, lastEmitted)
+        : widget.equals(widget.items, oldWidget.items) &&
+              _sameDecodedOrder(widget.items, oldWidget.items);
+    _lastEmitted = null;
+    final rowAction = _pendingRowAction;
+    _pendingRowAction = false;
+    if (sameRows && !rowAction) {
       // Host echoes can temporarily collapse two names into one. Never
       // transfer that lock to the other row when the user keeps typing.
       if (!setEquals(oldWidget.secretKeys, widget.secretKeys) &&
@@ -328,7 +337,6 @@ class _KeyValueListEditorState<T extends Object>
     }
     _reconcile(widget.decode(widget.items));
     _syncLocks();
-    _lastEmitted = null;
   }
 
   /// Pair each new row with at most one previous row. Duplicate parameters
@@ -513,6 +521,9 @@ class _KeyValueListEditorState<T extends Object>
     // An empty-key row exists only in this editor — there is no canonical
     // row for the host to toggle.
     if (_keyControllers[index].text.isEmpty) return;
+    // A restore can cancel this toggle before the next frame. Map-backed
+    // headers refresh their mask by key, lists must consult the live rows.
+    if (!_useMapHostIndexing) _pendingRowAction = true;
     widget.onToggleEnabled?.call(
       _hostIndexFor(index),
       _keyControllers[index].text,
@@ -558,6 +569,9 @@ class _KeyValueListEditorState<T extends Object>
     // only crossed such rows, has nothing for the host to move — the local
     // pre-move above already matches what the host's decoded rows echo.
     if (!draggedCountsInHost || hostNew == hostOld) return;
+    // A restore can also cancel a local move. Reconcile with canonical
+    // rows even if the incoming model matches the previous frame.
+    _pendingRowAction = true;
     host(hostOld, hostNew);
   }
 

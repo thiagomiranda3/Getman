@@ -264,6 +264,39 @@ void main() {
     expect(tabs.canReopenClosedTab, isTrue);
   });
 
+  for (final reload in [false, true]) {
+    testWidgets('close belongs to its opening and edit, reload=$reload', (
+      tester,
+    ) async {
+      final tab = _linkedTab();
+      final tabs = await pumpTab(tester, tab);
+      final before = tabs.openRevision(tabs.state.activeTab!);
+      final close = find.byKey(const ValueKey('tab_close_tab1'));
+      await tester.tap(close);
+      await tester.pump();
+      if (reload) {
+        tabs.add(const LoadTabs());
+      } else {
+        tabs
+          ..add(EditTabText(tab.tabId, TabTextField.body, 'another draft'))
+          ..add(EditTabText(tab.tabId, TabTextField.body, tab.config.body));
+      }
+      await tester.pump();
+      expect(tabs.state.activeTab!.config, tab.config);
+      final latest = tabs.openRevision(tabs.state.activeTab!);
+      expect(latest, isNot(before));
+      await tester.pumpAndSettle();
+      expect(tabs.state.activeTab, isNotNull);
+      expect(tabs.openRevision(tabs.state.activeTab!), latest);
+      expect(close.hitTestable(), findsOneWidget);
+      expect(tabs.canReopenClosedTab, isFalse);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(tabs.state.activeTab, isNull);
+      expect(tabs.canReopenClosedTab, isTrue);
+    });
+  }
+
   testWidgets('editing while a tab closes keeps the new changes open', (
     tester,
   ) async {

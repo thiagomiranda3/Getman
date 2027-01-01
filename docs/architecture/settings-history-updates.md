@@ -58,6 +58,10 @@ the file, password, route or operation there. Acquire the busy state
 synchronously and reject callbacks from an earlier visit or state. The
 repository owns the scheduled restore. A cancellation error must leave
 the consequence and retry action visible even after reopening Settings.
+When the user asks to cancel, replace the restart hint while the operation
+runs. Only a cleared `restorePending` confirms cancellation. Expose this
+state to `ExitFlushGuard`, including after the Settings route is gone.
+The updater can retry once the old restore is no longer scheduled.
 
 ## History
 

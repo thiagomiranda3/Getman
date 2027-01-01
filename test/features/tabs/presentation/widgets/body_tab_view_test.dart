@@ -34,6 +34,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_mode_button.dart';
 import 'package:getman/main.dart' show buildAppShortcuts;
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
@@ -305,6 +306,48 @@ void main() {
       ),
     );
   }
+
+  testWidgets('queued text and custom headers survive a body mode change', (
+    tester,
+  ) async {
+    final tabBefore = tab(BodyType.raw);
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tabBefore);
+    addTearDown(bloc.close);
+    final editor = await _pump(tester, bloc, 't');
+    addTearDown(editor.dispose);
+    final button = tester.widget<RequestModeButton>(
+      find
+          .ancestor(
+            of: find.text('GRAPHQL'),
+            matching: find.byType(RequestModeButton),
+          )
+          .first,
+    );
+    bloc
+      ..add(
+        UpdateTab(
+          tabBefore.copyWith(
+            config: tabBefore.config.copyWith(
+              headers: const {
+                'Content-Type': 'application/example',
+                'X-Local': 'latest',
+              },
+            ),
+          ),
+        ),
+      )
+      ..add(const EditTabText('t', TabTextField.body, 'query { updated }'));
+    button.onTap();
+    await tester.pumpAndSettle();
+    final config = bloc.state.activeTab!.config;
+    expect(config.bodyType, BodyType.graphql);
+    expect(config.body, 'query { updated }');
+    expect(config.headers, {
+      'Content-Type': 'application/example',
+      'X-Local': 'latest',
+    });
+    await tester.pump(const Duration(seconds: 11));
+  });
 
   testWidgets('defaults to RAW with the JSON code editor', (tester) async {
     final bloc = await _loadedBloc(

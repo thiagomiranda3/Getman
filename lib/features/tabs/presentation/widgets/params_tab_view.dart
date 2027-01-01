@@ -4,7 +4,7 @@
 // (single source of truth); disabled rows are "parked" outside the URL in
 // config.disabledParams and interleave at their remembered rowIndex, greyed
 // and read-only (re-check to edit). Toggling updates URL + parked list in
-// one UpdateTab via ParamRowComposer. Composed by RequestConfigSection
+// one event via ParamRowComposer. Composed by RequestConfigSection
 // (split view) and UnifiedRequestPanel (phone).
 //
 // B2: drag-reorder and duplicate operate on display indices over the
@@ -16,12 +16,11 @@
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
-import 'package:getman/core/domain/entities/query_param_entity.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/param_row_composer.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_rows.dart';
 
@@ -69,7 +68,9 @@ class ParamsTabView extends StatelessWidget {
           );
         }
 
-        final edits = _ParamEdits(context.read<TabsBloc>(), tabId);
+        final bloc = context.read<TabsBloc>();
+        // Track consecutive text edits, including Undo before the next build.
+        var previous = composed;
         return RequestRows<List<ParamRow>>(
           tabId: tabId,
           header: false,
@@ -79,107 +80,32 @@ class ParamsTabView extends StatelessWidget {
           equals: _paramRowListEquality.equals,
           rowEnabled: (index) =>
               index >= composed.length || composed[index].enabled,
-          onToggleEnabled: (index, key, {required enabled}) =>
-              edits.toggle(index, enabled: enabled),
-          onChanged: edits.emit,
-          onReorder: edits.reorder,
-          onDuplicate: edits.duplicate,
+          onToggleEnabled: (index, key, {required enabled}) => bloc.add(
+            SetTabParamEnabled(tabId, previous, index, enabled: enabled),
+          ),
+          onChanged: (rows) {
+            bloc.add(EditTabParams(tabId, rows, previous: previous));
+            previous = rows;
+          },
+          onReorder: (from, to) {
+            final move = ArrangeTabParam.move(tabId, previous, from, to);
+            bloc.add(move);
+            previous = move.movedRows;
+          },
+          onDuplicate: (index) =>
+              bloc.add(ArrangeTabParam.duplicate(tabId, previous, index)),
           bulkRows: () => [
             for (final r in composed)
               (key: r.key, value: r.value, disabled: !r.enabled),
           ],
-          onBulk: (rows) => edits.emit([
-            for (final r in rows)
-              ParamRow(key: r.key, value: r.value, enabled: !r.disabled),
-          ]),
+          onBulk: (rows) => bloc.add(
+            EditTabParams.bulk(tabId, [
+              for (final r in rows)
+                ParamRow(key: r.key, value: r.value, enabled: !r.disabled),
+            ]),
+          ),
         );
       },
-    );
-  }
-}
-
-class _ParamEdits {
-  new(this.bloc, this.tabId);
-  final TabsBloc bloc;
-  final String tabId;
-  void emit(List<ParamRow> rows) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    bloc.add(
-      UpdateTab(
-        current.copyWith(
-          config: current.config.copyWith(
-            params: [
-              for (final r in rows)
-                if (r.enabled) QueryParamEntity(key: r.key, value: r.value),
-            ],
-            disabledParams: [
-              for (final (i, r) in rows.indexed)
-                if (!r.enabled)
-                  ParkedParamEntity(key: r.key, value: r.value, rowIndex: i),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void reorder(int oldIndex, int newIndex) =>
-      _editEnabled(oldIndex, destination: newIndex);
-  void duplicate(int index) => _editEnabled(index);
-
-  // Disabled rows keep their display anchors. Only enabled rows appear in
-  // the URL, so translate both display indices before editing that sequence.
-  void _editEnabled(int index, {int? destination}) {
-    final tab = bloc.state.tabs.byId(tabId);
-    if (tab == null) return;
-    final params = tab.config.params;
-    final rows = ParamRowComposer.compose(
-      params: params,
-      parked: tab.config.disabledParams,
-    );
-    if (index < 0 || index >= rows.length || !rows[index].enabled) return;
-    int position(int end) => rows.take(end).where((r) => r.enabled).length;
-    final source = position(index);
-    final edited = [...params];
-    if (destination == null) {
-      edited.insert(source + 1, params[source]);
-    } else {
-      final target = destination.clamp(0, rows.length - 1);
-      // A destination beyond the source indexes the list after removal.
-      final to = target > index ? position(target + 1) - 1 : position(target);
-      final row = edited.removeAt(source);
-      edited.insert(to, row);
-    }
-    bloc.add(
-      UpdateTab(tab.copyWith(config: tab.config.copyWith(params: edited))),
-    );
-  }
-
-  void toggle(int displayIndex, {required bool enabled}) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    final result = enabled
-        ? ParamRowComposer.unpark(
-            params: current.config.params,
-            parked: current.config.disabledParams,
-            displayIndex: displayIndex,
-          )
-        : ParamRowComposer.park(
-            params: current.config.params,
-            parked: current.config.disabledParams,
-            displayIndex: displayIndex,
-          );
-    // Single UpdateTab: URL rewrite + parked list change atomically.
-    bloc.add(
-      UpdateTab(
-        current.copyWith(
-          config: current.config.copyWith(
-            params: result.params,
-            disabledParams: result.parked,
-          ),
-        ),
-      ),
     );
   }
 }

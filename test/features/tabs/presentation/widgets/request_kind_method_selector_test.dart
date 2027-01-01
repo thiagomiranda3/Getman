@@ -113,6 +113,47 @@ void main() {
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
+  for (final field in ['method', 'kind']) {
+    testWidgets('queued URL and body survive a $field change', (tester) async {
+      const tab = HttpRequestTabEntity(
+        tabId: 't',
+        config: HttpRequestConfigEntity(id: 'id'),
+      );
+      final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc, 't');
+      bloc
+        ..add(
+          const EditTabText(
+            't',
+            TabTextField.url,
+            'https://edited.invalid/path',
+          ),
+        )
+        ..add(const EditTabText('t', TabTextField.body, 'updated'));
+      if (field == 'method') {
+        tester
+            .widget<DropdownButton<String>>(
+              find.byKey(const ValueKey('method_selector')),
+            )
+            .onChanged!('POST');
+      } else {
+        tester
+            .widget<DropdownButton<RequestKind>>(
+              find.byKey(const ValueKey('request_kind_selector')),
+            )
+            .onChanged!(RequestKind.sse);
+      }
+      await tester.pumpAndSettle();
+      final config = bloc.state.activeTab!.config;
+      expect(config.url, 'https://edited.invalid/path');
+      expect(config.body, 'updated');
+      expect(config.method, field == 'method' ? 'POST' : 'GET');
+      expect(config.kind, field == 'kind' ? RequestKind.sse : RequestKind.http);
+      await tester.pump(const Duration(seconds: 11));
+    });
+  }
+
   testWidgets('shows HTTP kind selector and GET method badge by default', (
     tester,
   ) async {

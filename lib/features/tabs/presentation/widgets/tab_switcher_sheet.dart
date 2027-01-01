@@ -51,6 +51,29 @@ class TabSwitcherSheet extends StatelessWidget {
     );
   }
 
+  Future<void> _close(
+    BuildContext context,
+    TabsState shown,
+    HttpRequestTabEntity tab,
+  ) async {
+    final tabs = context.read<TabsBloc>();
+    final id = tab.tabId;
+    if (!identical(shown.openings[id], tabs.state.openings[id])) return;
+    final removal = RemoveTab(
+      id,
+      approvedConfig: tab.config,
+      approvedRevision: tabs.openRevision(tab),
+    );
+    bool current() {
+      final live = tabs.state.findTab(id);
+      return live != null &&
+          removal.matches(shown.activePanelId, live, tabs.openRevision(live));
+    }
+
+    if (!current() || !await onRequestClose(id)) return;
+    if (context.mounted && !tabs.isClosed && current()) tabs.add(removal);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -59,6 +82,7 @@ class TabSwitcherSheet extends StatelessWidget {
     return BlocBuilder<TabsBloc, TabsState>(
       // The sheet renders panels + tab list; rebuild when any of these change.
       buildWhen: (prev, next) =>
+          !identical(prev.openings, next.openings) ||
           prev.tabs != next.tabs ||
           prev.activeIndex != next.activeIndex ||
           prev.panels != next.panels ||
@@ -126,18 +150,7 @@ class TabSwitcherSheet extends StatelessWidget {
                                     );
                                     Navigator.of(context).pop();
                                   },
-                                  onClose: () async {
-                                    final confirmed = await onRequestClose(
-                                      tab.tabId,
-                                    );
-                                    if (!confirmed || !context.mounted) return;
-                                    context.read<TabsBloc>().add(
-                                      RemoveTab(
-                                        tab.tabId,
-                                        approvedConfig: tab.config,
-                                      ),
-                                    );
-                                  },
+                                  onClose: () => _close(context, state, tab),
                                 );
                               },
                             ),

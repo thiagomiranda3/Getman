@@ -11,6 +11,8 @@
 // a parked row's display slot must reorder only the enabled/URL sequence
 // and leave the parked row's remembered rowIndex anchor untouched.
 
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
@@ -269,6 +271,477 @@ void main() {
       );
     }
   }
+
+  group('Queued row edits', () {
+    const parked = ParkedParamEntity(key: 'tag', value: 'off', rowIndex: 1);
+    const original = HttpRequestConfigEntity(
+      id: 'request',
+      url: 'https://gallery.invalid/old?tag=first&tag=last#old',
+      headers: {'X-A': 'first', 'X-M': 'off', 'X-Z': 'last'},
+      disabledHeaderKeys: {'X-M'},
+      disabledParams: [parked],
+    );
+    const latestUrl = 'https://gallery.invalid/new?tag=first&tag=last#bookmark';
+
+    Future<TabsBloc> mount(WidgetTester tester, {required bool header}) async {
+      final bloc = await _loadedBloc(
+        repository,
+        sendRequestUseCase,
+        const HttpRequestTabEntity(tabId: 't', config: original),
+      );
+      addTearDown(bloc.close);
+      await _pump(
+        tester,
+        bloc,
+        Builder(
+          builder: (context) {
+            final active = context.select<TabsBloc, bool>(
+              (b) => b.state.activeTab?.tabId == 't',
+            );
+            return Offstage(
+              offstage: !active,
+              child: TickerMode(
+                enabled: active,
+                child: header
+                    ? const HeadersTabView(tabId: 't')
+                    : const ParamsTabView(tabId: 't'),
+              ),
+            );
+          },
+        ),
+      );
+      return bloc;
+    }
+
+    // Use the real TextInput and row callbacks synchronously. Waiting even
+    // one microtask between them would hide a stale UpdateTab snapshot.
+    for (final header in [true, false]) {
+      final prefix = header ? 'header' : 'param';
+      testWidgets('$prefix pending edits survive a tab switch and resize', (
+        tester,
+      ) async {
+        final bloc = await mount(tester, header: header);
+        const other = HttpRequestConfigEntity(
+          id: 'other',
+          url: 'https://other.invalid',
+        );
+        final field = find.byKey(ValueKey('${prefix}_val_2'));
+        await tester.showKeyboard(field);
+        bloc
+          ..add(const EditTabText('t', TabTextField.body, 'new body'))
+          ..add(const AddTab(config: other));
+        tester.testTextInput.enterText('background');
+        await tester.pump();
+        expect(field.hitTestable(), findsNothing);
+        expect(bloc.state.activeTab!.config, other);
+        final tab = bloc.state.tabs.byId('t')!;
+        expect(tab.config.body, 'new body');
+        expect(
+          header ? tab.config.headers['X-Z'] : tab.config.params.last.value,
+          'background',
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.binding.setSurfaceSize(const Size(390, 850));
+        bloc.add(
+          UpdateTab(
+            tab.copyWith(
+              config: tab.config.copyWith(
+                headers: {...tab.config.headers, 'X-A': 'returned'},
+                url: tab.config.url.replaceFirst('first', 'returned'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        bloc.add(const ActivateTab('t'));
+        await tester.idle();
+        await tester.pump();
+        expect(field.hitTestable(), findsOneWidget);
+        expect(find.text('returned'), findsOneWidget);
+        expect(find.text('background'), findsOneWidget);
+        expect(bloc.state.tabs.last.config, other);
+        await tester.pump(const Duration(seconds: 11));
+      });
+      for (final action in ['toggle', 'move']) {
+        testWidgets(
+          '$prefix restore after $action matches the displayed rows',
+          (tester) async {
+            final bloc = await mount(tester, header: header);
+            final tab = bloc.state.activeTab!;
+            final check = find.byKey(ValueKey('${prefix}_enabled_0'));
+            if (action == 'toggle') {
+              tester.widget<Checkbox>(check).onChanged!(false);
+            } else {
+              tester
+                  .widget<ReorderableListView>(find.byType(ReorderableListView))
+                  .onReorderItem!(2, 0);
+            }
+            bloc.add(UpdateTab(tab));
+            await tester.pump();
+            expect(bloc.state.activeTab!.config, tab.config);
+            expect(tester.widget<Checkbox>(check).value, isTrue);
+            expect(
+              find.descendant(
+                of: find.byKey(ValueKey('${prefix}_val_0')),
+                matching: find.text('first'),
+              ),
+              findsOneWidget,
+            );
+            await tester.pump(const Duration(seconds: 11));
+          },
+        );
+      }
+      for (final restore in [false, true]) {
+        testWidgets(
+          '$prefix rapid typing matches the live draft (restore=$restore)',
+          (tester) async {
+            final bloc = await mount(tester, header: header);
+            final tab = bloc.state.activeTab!;
+            final trailing = find.byKey(ValueKey('${prefix}_val_3'));
+            await tester.enterText(trailing, 'unnamed');
+            await tester.pump();
+            final target = find.descendant(
+              of: find.byKey(ValueKey('${prefix}_val_0')),
+              matching: find.byType(TextField),
+            );
+            await tester.showKeyboard(target);
+            final controller = tester.widget<TextField>(target).controller!;
+            const editing = TextEditingValue(
+              text: 'lápis',
+              selection: TextSelection(baseOffset: 4, extentOffset: 1),
+              composing: TextRange(start: 1, end: 4),
+            );
+            tester.testTextInput
+              ..enterText('láp')
+              ..updateEditingValue(editing);
+            if (restore) bloc.add(UpdateTab(tab));
+            await tester.pump();
+            final current = tester.widget<TextField>(target.hitTestable());
+            final config = bloc.state.activeTab!.config;
+            final expected = restore ? 'first' : editing.text;
+            expect(
+              header ? config.headers['X-A'] : config.params.first.value,
+              expected,
+            );
+            expect(current.controller!.text, expected);
+            expect(find.text('unnamed'), findsOneWidget);
+            if (!restore) {
+              expect(current.controller, same(controller));
+              expect(current.controller!.value, editing);
+              expect(current.focusNode!.hasPrimaryFocus, isTrue);
+            }
+            await tester.pump(const Duration(seconds: 11));
+          },
+        );
+      }
+      testWidgets('$prefix a sibling edit preserves a queued toggle', (
+        tester,
+      ) async {
+        final bloc = await mount(tester, header: header);
+        await tester.showKeyboard(find.byKey(ValueKey('${prefix}_val_2')));
+        tester
+            .widget<Checkbox>(find.byKey(ValueKey('${prefix}_enabled_0')))
+            .onChanged!(false);
+        tester.testTextInput.enterText('updated');
+        await tester.pump();
+        final config = bloc.state.activeTab!.config;
+        if (header) {
+          expect(config.headers['X-Z'], 'updated');
+          expect(config.disabledHeaderKeys, {'X-M', 'X-A'});
+        } else {
+          expect(config.url, 'https://gallery.invalid/old?tag=updated#old');
+          expect(
+            config.disabledParams,
+            containsAll([
+              parked,
+              const ParkedParamEntity(key: 'tag', value: 'first', rowIndex: 0),
+            ]),
+          );
+        }
+        await tester.pump(const Duration(seconds: 11));
+      });
+      for (final action in ['toggle', 'duplicate', 'move', 'undo']) {
+        testWidgets('$prefix typing then $action keeps pending text', (
+          tester,
+        ) async {
+          final bloc = await mount(tester, header: header);
+          final field = find.byKey(ValueKey('${prefix}_val_2'));
+          await tester.showKeyboard(field);
+          // Register the initial value with Flutter's UndoHistory.
+          await tester.pump(const Duration(milliseconds: 600));
+          bloc
+            ..add(const EditTabText('t', TabTextField.url, latestUrl))
+            ..add(const EditTabText('t', TabTextField.body, 'new body'));
+          tester.testTextInput.enterText('updated');
+          switch (action) {
+            case 'toggle':
+              tester
+                  .widget<Checkbox>(find.byKey(ValueKey('${prefix}_enabled_2')))
+                  .onChanged!(false);
+            case 'duplicate':
+              tester
+                  .widget<IconButton>(
+                    find.widgetWithIcon(IconButton, Icons.content_copy).at(2),
+                  )
+                  .onPressed!();
+            case 'move':
+              tester
+                  .widget<ReorderableListView>(find.byType(ReorderableListView))
+                  .onReorderItem!(2, 0);
+            case 'undo':
+              tester
+                  .state<UndoHistoryState<TextEditingValue>>(
+                    find.descendant(
+                      of: field,
+                      matching: find.byType(UndoHistory<TextEditingValue>),
+                    ),
+                  )
+                  .undo();
+          }
+          expect(bloc.state.activeTab!.config, original);
+          final ready = Completer<HttpRequestConfigEntity?>();
+          bloc.add(
+            PrepareTabSave(tabId: 't', previousNodeId: null, ready: ready),
+          );
+          await tester.pump();
+          final config = bloc.state.activeTab!.config;
+          expect(await ready.future, config);
+          expect(config.body, 'new body');
+          if (header) {
+            expect(config.url, latestUrl);
+            expect(config.disabledParams, [parked]);
+            expect(
+              config.headers['X-Z'],
+              action == 'undo' ? 'last' : 'updated',
+            );
+            expect(config.headers.keys, switch (action) {
+              'move' => ['X-Z', 'X-A', 'X-M'],
+              'duplicate' => ['X-A', 'X-M', 'X-Z', 'X-Z-copy'],
+              _ => ['X-A', 'X-M', 'X-Z'],
+            });
+            if (action == 'duplicate') {
+              expect(config.headers['X-Z-copy'], 'updated');
+            }
+            expect(config.disabledHeaderKeys, {
+              'X-M',
+              if (action == 'toggle') 'X-Z',
+            });
+          } else {
+            expect(config.headers, original.headers);
+            expect(config.disabledHeaderKeys, original.disabledHeaderKeys);
+            final query = switch (action) {
+              'move' => 'tag=updated&tag=first',
+              'duplicate' => 'tag=first&tag=updated&tag=updated',
+              'toggle' => 'tag=first',
+              _ => 'tag=first&tag=last',
+            };
+            expect(config.url, 'https://gallery.invalid/new?$query#bookmark');
+            expect(config.disabledParams, [
+              parked,
+              if (action == 'toggle')
+                const ParkedParamEntity(
+                  key: 'tag',
+                  value: 'updated',
+                  rowIndex: 2,
+                ),
+            ]);
+          }
+          expect(
+            find.text(action == 'undo' ? 'last' : 'updated'),
+            findsNWidgets(action == 'duplicate' ? 2 : 1),
+          );
+          await tester.pump(const Duration(seconds: 11));
+          verify(() => repository.putTab(bloc.state.activeTab!)).called(1);
+        });
+      }
+    }
+
+    testWidgets('typing after a move follows the focused param controller', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: false);
+      await tester.showKeyboard(find.byKey(const ValueKey('param_val_2')));
+      tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .onReorderItem!(2, 0);
+      tester.testTextInput.enterText('moved');
+      await tester.pump();
+      final result = bloc.state.activeTab!.config;
+      expect(result.url, 'https://gallery.invalid/old?tag=moved&tag=first#old');
+      expect(result.disabledParams, [parked]);
+      expect(find.text('moved'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    for (final action in ['toggle', 'duplicate']) {
+      testWidgets(
+        'param $action targets the visible occurrence after a URL insertion',
+        (tester) async {
+          final bloc = await mount(tester, header: false);
+          await tester.showKeyboard(find.byKey(const ValueKey('param_val_2')));
+          bloc.add(
+            const EditTabText(
+              't',
+              TabTextField.url,
+              'https://gallery.invalid/new?extra=q&tag=first&tag=last#bookmark',
+            ),
+          );
+          tester.testTextInput.enterText('edited');
+          if (action == 'toggle') {
+            tester
+                .widget<Checkbox>(find.byKey(const ValueKey('param_enabled_2')))
+                .onChanged!(false);
+          } else {
+            tester
+                .widget<IconButton>(
+                  find.widgetWithIcon(IconButton, Icons.content_copy).at(2),
+                )
+                .onPressed!();
+          }
+          await tester.pump();
+          final result = bloc.state.activeTab!.config;
+          final suffix = action == 'toggle' ? '' : '&tag=edited&tag=edited';
+          expect(
+            result.url,
+            'https://gallery.invalid/new?extra=q&tag=first$suffix#bookmark',
+          );
+          expect(result.disabledParams, [
+            parked,
+            if (action == 'toggle')
+              const ParkedParamEntity(key: 'tag', value: 'edited', rowIndex: 3),
+          ]);
+          await tester.pump(const Duration(seconds: 11));
+        },
+      );
+    }
+
+    testWidgets(
+      'identical query pairs keep their occurrence after a prefix insertion',
+      (tester) async {
+        final bloc = await mount(tester, header: false);
+        bloc.add(
+          const EditTabText(
+            't',
+            TabTextField.url,
+            'https://gallery.invalid/?tag=same&tag=same',
+          ),
+        );
+        await tester.idle();
+        await tester.pump();
+        expect(find.text('same'), findsNWidgets(2));
+        await tester.showKeyboard(find.byKey(const ValueKey('param_val_2')));
+        bloc.add(
+          const EditTabText(
+            't',
+            TabTextField.url,
+            'https://gallery.invalid/?extra=q&tag=same&tag=same',
+          ),
+        );
+        tester.testTextInput.enterText('second');
+        await tester.pump();
+        final result = bloc.state.activeTab!.config;
+        expect(
+          result.url,
+          'https://gallery.invalid/?extra=q&tag=same&tag=second',
+        );
+        expect(result.disabledParams, [parked]);
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+
+    testWidgets('the trailing draft appends after new query pairs', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: false);
+      await tester.enterText(
+        find.byKey(const ValueKey('param_val_3')),
+        'draft',
+      );
+      await tester.showKeyboard(find.byKey(const ValueKey('param_key_3')));
+      bloc.add(
+        const EditTabText(
+          't',
+          TabTextField.url,
+          'https://gallery.invalid/?new=q&tag=first&tag=last',
+        ),
+      );
+      tester.testTextInput
+        ..enterText('a')
+        ..enterText('added');
+      await tester.pump();
+      final result = bloc.state.activeTab!.config;
+      expect(
+        result.url,
+        'https://gallery.invalid/?new=q&tag=first&tag=last&added=draft',
+      );
+      expect(result.disabledParams, [parked]);
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('an unnamed draft leaves raw query spelling untouched', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: false);
+      const url = 'https://gallery.invalid/?q=a+b&item=%2f#about';
+      bloc.add(const EditTabText('t', TabTextField.url, url));
+      await tester.idle();
+      await tester.pump();
+      final before = bloc.state.activeDraft;
+      await tester.enterText(
+        find.byKey(const ValueKey('param_val_3')),
+        'draft',
+      );
+      await tester.pump();
+      expect(bloc.state.activeTab!.config.url, url);
+      expect(bloc.state.activeDraft, before);
+      expect(find.text('draft'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('adding a generated header keeps a just-edited sibling', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: true);
+      await tester.showKeyboard(find.byKey(const ValueKey('header_val_0')));
+      bloc.add(const EditTabText('t', TabTextField.body, 'other'));
+      tester.testTextInput.enterText('updated');
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('auto_header_add_Accept-Encoding')),
+          )
+          .onPressed!();
+      await tester.pump();
+      final result = bloc.state.activeTab!.config;
+      expect(result.headers['X-A'], 'updated');
+      expect(result.headers['Accept-Encoding'], 'gzip');
+      expect(result.disabledHeaderKeys, {'X-M'});
+      expect(result.body, 'other');
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('a row edit keeps different query values entered in the URL', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: false);
+      await tester.showKeyboard(find.byKey(const ValueKey('param_val_2')));
+      bloc.add(
+        const EditTabText(
+          't',
+          TabTextField.url,
+          'https://gallery.invalid/new?tag=remote&tag=last&extra=added#bookmark',
+        ),
+      );
+      tester.testTextInput.enterText('updated');
+      await tester.pump();
+      final result = bloc.state.activeTab!.config;
+      expect(
+        result.url,
+        'https://gallery.invalid/new?tag=remote&tag=updated&extra=added#bookmark',
+      );
+      expect(result.disabledParams, [parked]);
+      await tester.pump(const Duration(seconds: 11));
+    });
+  });
 
   group('ParamsTabView (URL is the single source of truth)', () {
     const tab = HttpRequestTabEntity(

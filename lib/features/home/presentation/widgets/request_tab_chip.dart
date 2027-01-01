@@ -94,6 +94,7 @@ class _RequestTabChipState extends State<RequestTabChip>
     final id = widget.tabId;
     final original = tabs.state.tabs.byId(id);
     if (original == null) return;
+    final reviewed = tabs.openRevision(original);
     final animate = !MediaQuery.disableAnimationsOf(context);
     _hideTooltip();
     _closeRequestInFlight = true;
@@ -116,7 +117,12 @@ class _RequestTabChipState extends State<RequestTabChip>
     // Check the approved version in event order, even with motion disabled.
     final accepted = Completer<bool>();
     tabs.add(
-      RemoveTab(id, approvedConfig: original.config, accepted: accepted),
+      RemoveTab(
+        id,
+        approvedConfig: original.config,
+        approvedRevision: reviewed,
+        accepted: accepted,
+      ),
     );
     if (!await accepted.future && mounted) {
       _isClosing = false;

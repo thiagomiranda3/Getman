@@ -107,7 +107,9 @@ Future<void> _pump(
   String tabId, {
   List<EnvironmentEntity> environments = const [],
   String? activeEnvironmentId,
+  ValueNotifier<bool>? visible,
 }) async {
+  final editor = AuthTabView(tabId: tabId);
   final settingsBloc = _settingsBloc(
     SettingsEntity(activeEnvironmentId: activeEnvironmentId),
   );
@@ -128,7 +130,16 @@ Future<void> _pump(
             BlocProvider<EnvironmentsBloc>.value(value: environmentsBloc),
             BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
           ],
-          child: AuthTabView(tabId: tabId),
+          child: visible == null
+              ? editor
+              : ValueListenableBuilder(
+                  valueListenable: visible,
+                  child: editor,
+                  builder: (_, shown, child) => Offstage(
+                    offstage: !shown,
+                    child: TickerMode(enabled: shown, child: child!),
+                  ),
+                ),
         ),
       ),
     ),
@@ -169,6 +180,168 @@ void main() {
         tabId: tabId,
         config: HttpRequestConfigEntity(id: tabId, auth: auth),
       );
+
+  testWidgets('queued URL and a new collection link survive a field edit', (
+    tester,
+  ) async {
+    final bloc = await _loadedBloc(
+      repository,
+      sendRequestUseCase,
+      tabWithAuth('t', const {'type': 'bearer', 'token': 'old'}),
+    );
+    addTearDown(bloc.close);
+    await _pump(tester, bloc, 't');
+    final input = tester.widget<TextField>(
+      find.byKey(const ValueKey('auth_field_TOKEN')),
+    );
+    final original = bloc.state.activeTab!;
+    bloc
+      ..add(
+        UpdateTab(
+          original.copyWith(
+            collectionNodeId: 'saved',
+            collectionName: 'Example',
+          ),
+        ),
+      )
+      ..add(
+        const EditTabText('t', TabTextField.url, 'https://updated.invalid/'),
+      );
+    input.controller!.text = 'edited';
+    input.onChanged!('edited');
+    await tester.pumpAndSettle();
+    final current = bloc.state.activeTab!;
+    expect(current.config.authConfig.token, 'edited');
+    expect(current.config.url, 'https://updated.invalid/');
+    expect(current.collectionNodeId, 'saved');
+    expect(current.collectionName, 'Example');
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  for (final (type, id, key) in [
+    ('basic', 'USERNAME', 'username'),
+    ('bearer', 'TOKEN', 'token'),
+    ('apikey', 'VALUE', 'value'),
+    ('oauth2', 'clientId', 'clientId'),
+  ]) {
+    testWidgets('auth $id keeps IME and focus through consecutive edits', (
+      tester,
+    ) async {
+      final bloc = await _loadedBloc(
+        repository,
+        sendRequestUseCase,
+        tabWithAuth('t', {'type': type, key: 'initial'}),
+      );
+      addTearDown(bloc.close);
+      await _pump(tester, bloc, 't');
+      final target = find.byKey(ValueKey('auth_field_$id'));
+      await tester.showKeyboard(target);
+      final field = tester.widget<TextField>(target);
+      final controller = field.controller!;
+      final focus = field.focusNode!;
+      expect(focus.hasPrimaryFocus, isTrue);
+      const editing = TextEditingValue(
+        text: 'lápis',
+        selection: TextSelection(baseOffset: 4, extentOffset: 1),
+        composing: TextRange(start: 1, end: 4),
+      );
+      controller.text = 'láp';
+      field.onChanged!(controller.text);
+      controller.value = editing;
+      field.onChanged!(editing.text);
+      await tester.pump();
+
+      expect(bloc.state.tabs.single.config.auth[key], editing.text);
+      final current = tester.widget<TextField>(target.hitTestable());
+      expect(current.controller, same(controller));
+      expect(current.controller!.value, editing);
+      expect(current.focusNode, same(focus));
+      expect(focus.hasPrimaryFocus, isTrue);
+      await tester.pump(const Duration(seconds: 11));
+    });
+  }
+
+  testWidgets('an auth restore wins after consecutive edits and offstage', (
+    tester,
+  ) async {
+    HttpRequestTabEntity tab(String value) => tabWithAuth('t', {
+      'type': 'basic',
+      'username': value,
+      'password': 'other',
+    });
+    final original = tab('base');
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, original);
+    addTearDown(bloc.close);
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await _pump(tester, bloc, 't', visible: visible);
+    final target = find.byKey(const ValueKey('auth_field_USERNAME'));
+    await tester.showKeyboard(target);
+    final field = tester.widget<TextField>(target);
+    for (final value in ['draft', 'latest']) {
+      field.controller!.text = value;
+      field.onChanged!(value);
+    }
+    bloc.add(UpdateTab(original));
+    await tester.pump();
+    expect(bloc.state.tabs.single.config.auth, original.config.auth);
+    expect(tester.widget<TextField>(target).controller!.text, 'base');
+
+    visible.value = false;
+    await tester.pump();
+    bloc.add(UpdateTab(tab('draft')));
+    await tester.pump();
+    visible.value = true;
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(target.hitTestable()).controller!.text,
+      'draft',
+    );
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('an external template can replace a focused auth field', (
+    tester,
+  ) async {
+    final original = tabWithAuth('t', const {
+      'type': 'basic',
+      'username': 'base',
+    });
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, original);
+    addTearDown(bloc.close);
+    await _pump(
+      tester,
+      bloc,
+      't',
+      environments: [
+        EnvironmentEntity(
+          id: 'e',
+          name: 'Test',
+          variables: const {'host': 'example.invalid'},
+        ),
+      ],
+      activeEnvironmentId: 'e',
+    );
+    final target = find.byKey(const ValueKey('auth_field_USERNAME'));
+    await tester.showKeyboard(target);
+    bloc.add(
+      UpdateTab(tabWithAuth('t', const {'type': 'basic', 'username': '{{ho'})),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<TextField>(target).controller!.text, '{{ho');
+    expect(tester.widget<TextField>(target).focusNode!.hasPrimaryFocus, isTrue);
+    expect(
+      tester.widget<TextField>(target).controller!.selection,
+      const TextSelection.collapsed(offset: 4),
+    );
+    final suggestion = find.text('host').hitTestable();
+    expect(suggestion, findsOneWidget);
+    await tester.tap(suggestion);
+    await tester.pump();
+    expect(bloc.state.tabs.single.config.auth['username'], '{{host}}');
+    await tester.pump(const Duration(seconds: 11));
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('OAuth credentials and PKCE settings round trip', (tester) async {
     final bloc = await _loadedBloc(

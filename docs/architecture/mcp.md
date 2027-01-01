@@ -173,8 +173,9 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   copy. Check its returned node before creating another copy. The receipt
   describes the live tree, and local persistence can still be pending.
   When closing a linked tab, confirm any unacknowledged local request
-  write first. Check the live panel, link, revision and configuration again
-  in `RemoveTab`. A changed target stays open. Recheck the session after
+  write first. Check the live panel, link, opening, edit revision and
+  configuration again in `RemoveTab`. A reopened tab with the same ID
+  and content stays open. Recheck the session after
   each wait. `getman_tab` can report a pending discard dialog. A successful
   close reports the accepted removal from TabsBloc. Subsequent persistence
   of the tab list uses the standard recovery path.

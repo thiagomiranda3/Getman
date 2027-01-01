@@ -202,7 +202,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
       } on Object {
         if (!mounted) return;
         _controller.updateFromGate(phase: UpdatePhase.error);
-        showAppSnackBar(context, messages.updateSaveFailed);
+        showAppSnackBar(context, ExitFlushGuard.updateFailureMessage(context));
         return;
       }
       if (!mounted) return;

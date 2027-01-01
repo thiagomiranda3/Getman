@@ -1402,6 +1402,33 @@ void main() {
       expect(_chipTabIds(tester), seededIds);
     });
 
+    testWidgets('Ctrl+W confirmation belongs to its original opening', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final tabs = di.sl<TabsBloc>();
+      await tester.enterText(
+        find.byKey(const ValueKey('url_field')),
+        'https://review.invalid/',
+      );
+      await tester.pump();
+      await _awaitWithPumps(tester, tabs.flushPendingSaves());
+      final tab = tabs.state.activeTab!;
+      final original = tabs.openRevision(tab);
+      await _pressCtrl(tester, LogicalKeyboardKey.keyW);
+      await _pumpBounded(tester);
+      expect(find.text('UNSAVED CHANGES'), findsOneWidget);
+      tabs.add(const LoadTabs());
+      await _pumpBounded(tester);
+      expect(tabs.state.activeTab!.tabId, tab.tabId);
+      expect(tabs.state.activeTab!.config, tab.config);
+      expect(tabs.openRevision(tabs.state.activeTab!), isNot(original));
+      await tester.tap(find.text('CLOSE ANYWAY'));
+      await _pumpBounded(tester);
+      expect(_chipTabIds(tester), [tab.tabId]);
+      expect(tabs.canReopenClosedTab, isFalse);
+    });
+
     testWidgets('closing the dirty seeded tab asks for confirmation and '
         'CLOSE ANYWAY leads to the empty placeholder', (tester) async {
       await _bootGetman(tester);

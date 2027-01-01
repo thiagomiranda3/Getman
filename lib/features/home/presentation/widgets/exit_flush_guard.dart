@@ -14,8 +14,10 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/backup_settings_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -31,10 +33,23 @@ class ExitFlushGuard extends StatefulWidget {
     final owner = context.findAncestorStateOfType<_ExitFlushGuardState>();
     if (owner == null) throw StateError('Missing exit persistence guard');
     final result = await owner._flushAll(commitDraft: true);
-    if (!result.local || !result.workspace) {
+    if (!owner.mounted ||
+        !result.local ||
+        !result.workspace ||
+        _restoreAtRisk(owner.context)) {
       throw const PersistenceFailure('Could not save before update');
     }
   }
+
+  static bool _restoreAtRisk(BuildContext context) =>
+      BackupSettingsTile.cancellationUnconfirmed(
+        context.read<BackupRepository?>(),
+      );
+
+  static String updateFailureMessage(BuildContext context) =>
+      _restoreAtRisk(context)
+      ? context.l10n.cancelRestoreUpdateBlocked
+      : context.l10n.updateSaveFailed;
 
   final Widget child;
   final Future<void> Function()? flushStorage;
@@ -76,7 +91,11 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
 
   Future<AppExitResponse> _requestExit() async {
     final result = await _flushAll(commitDraft: true);
-    if (result.local && result.workspace) return AppExitResponse.exit;
+    if (!mounted) return AppExitResponse.cancel;
+    final restore = ExitFlushGuard._restoreAtRisk(context);
+    if (result.local && result.workspace && !restore) {
+      return AppExitResponse.exit;
+    }
     // The guard is above MaterialApp. Use the mounted shell for its
     // Navigator, localization and theme, even when Settings is open.
     final page = _surface.currentContext;
@@ -85,15 +104,27 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     var confirmed = false;
     await ConfirmDialog.show(
       page,
-      title: strings.persistenceExitTitle,
-      message: result.local
-          ? strings.persistenceExitFolder
-          : strings.persistenceExitLocal,
+      title: restore
+          ? strings.cancelRestoreExitTitle
+          : strings.persistenceExitTitle,
+      message: [
+        if (restore) strings.cancelRestoreExitWarning,
+        if (!result.local)
+          strings.persistenceExitLocal
+        else if (!result.workspace)
+          strings.persistenceExitFolder,
+      ].join('\n\n'),
       confirmLabel: strings.persistenceQuit,
       cancelLabel: strings.persistenceStay,
       onConfirm: () => confirmed = true,
     );
-    return confirmed ? AppExitResponse.exit : AppExitResponse.cancel;
+    if (!confirmed || !mounted) return AppExitResponse.cancel;
+    // Consent to quit despite an unrelated write failure does not include
+    // a new risk of restoring the backup.
+    if (!restore && ExitFlushGuard._restoreAtRisk(context)) {
+      return AppExitResponse.cancel;
+    }
+    return AppExitResponse.exit;
   }
 
   static Future<bool> _attempt(Future<void> Function()? save) async {
@@ -130,6 +161,13 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     // while a history limit is half typed, even after the window returns.
     if (commitDraft) SettingsNumberField.flushFocused(settings);
     final drainWorker = widget.flushStorage;
+    // Observe a known cancellation alongside the other saves so a slow
+    // worker does not add a second timeout to the same exit decision.
+    final backups = commitDraft ? context.read<BackupRepository?>() : null;
+    var cancellation = BackupSettingsTile.waitForCancellation(
+      backups,
+      _timeout,
+    );
     final started = Stopwatch()..start();
     while (true) {
       final beforeTabs = tabs.state;
@@ -177,6 +215,13 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
       }
       // Still flush the successful writes if any sibling failed.
       final worker = await _attempt(drainWorker);
+      // A cancellation can start while any of the saves above is pending.
+      // It lives outside the worker. Wait before testing for later edits.
+      cancellation ??= BackupSettingsTile.waitForCancellation(
+        backups,
+        _timeout,
+      );
+      if (cancellation != null) await cancellation;
       final changed =
           (commitDraft && SettingsNumberField.flushFocused(settings)) ||
           !identical(beforeTabs.panels, tabs.state.panels) ||
@@ -191,14 +236,15 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
         environments,
         library,
       );
-      final local =
-          tabsSaved &&
-          treeSaved &&
-          settingsSaved &&
-          environmentsSaved &&
-          librarySaved &&
-          !preferenceFailure &&
-          worker;
+      final local = [
+        tabsSaved,
+        treeSaved,
+        settingsSaved,
+        environmentsSaved,
+        librarySaved,
+        !preferenceFailure,
+        worker,
+      ].every((confirmed) => confirmed);
       // Another edit may have arrived while a different queue was busy.
       if (changed && local && folder && started.elapsed < _timeout && mounted) {
         continue;

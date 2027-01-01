@@ -1,6 +1,5 @@
 // Leading HTTP-method / request-kind (HTTP/WS/SSE/MCP) dropdown cluster of
-// the URL bar; the method dropdown only shows for HTTP requests and always
-// re-reads the live tab before dispatching UpdateTab.
+// the URL bar. Each selection updates only that field on the live request.
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/http_methods.dart';
 import 'package:getman/core/network/request_kind.dart';
@@ -12,8 +11,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 
 /// The leading kind (HTTP / WS / SSE) + HTTP-method selector cluster of the URL
-/// bar. The method dropdown only shows for HTTP requests. Dispatches UpdateTab
-/// directly so the URL bar stays a thin composition.
+/// bar. The method dropdown only shows for HTTP requests.
 class RequestKindMethodSelector extends StatelessWidget {
   const new({required this.tab, required this.isNarrow, super.key});
   final HttpRequestTabEntity tab;
@@ -70,17 +68,7 @@ class RequestKindMethodSelector extends StatelessWidget {
               ],
               onChanged: (k) {
                 if (k == null) return;
-                // `tab` comes from the URL bar's builder, whose buildWhen
-                // excludes url/body edits — re-read the live tab so this
-                // dispatch can't revert them.
-                final bloc = context.read<TabsBloc>();
-                final current = bloc.state.tabs.byId(tab.tabId);
-                if (current == null || current.config.kind == k) return;
-                bloc.add(
-                  UpdateTab(
-                    current.copyWith(config: current.config.copyWith(kind: k)),
-                  ),
-                );
+                context.read<TabsBloc>().add(EditTabKind(tab.tabId, k));
               },
             ),
           ),
@@ -135,16 +123,8 @@ class RequestKindMethodSelector extends StatelessWidget {
                     .toList(),
                 onChanged: (val) {
                   if (val == null) return;
-                  // Same live-read guard as the kind dropdown above.
-                  final bloc = context.read<TabsBloc>();
-                  final current = bloc.state.tabs.byId(tab.tabId);
-                  if (current == null || current.config.method == val) return;
-                  bloc.add(
-                    UpdateTab(
-                      current.copyWith(
-                        config: current.config.copyWith(method: val),
-                      ),
-                    ),
+                  context.read<TabsBloc>().add(
+                    EditTabText(tab.tabId, TabTextField.method, val),
                   );
                 },
               ),

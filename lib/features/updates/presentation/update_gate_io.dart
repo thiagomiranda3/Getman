@@ -381,7 +381,7 @@ class _UpdateGateState extends State<UpdateGate> {
       } on Object {
         if (!mounted) return;
         _browserDownloadInFlight = false;
-        showAppSnackBar(context, context.l10n.updateSaveFailed);
+        showAppSnackBar(context, ExitFlushGuard.updateFailureMessage(context));
         return;
       }
       if (mounted) (widget.debugQuit ?? _exitApp)();
@@ -491,7 +491,7 @@ class _UpdateGateState extends State<UpdateGate> {
     showAppSnackBar(
       context,
       result == UpdateFinishResult.saveFailed
-          ? context.l10n.updateSaveFailed
+          ? ExitFlushGuard.updateFailureMessage(context)
           : context.l10n.installerFailed(installer.path),
     );
   }

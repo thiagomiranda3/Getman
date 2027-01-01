@@ -535,6 +535,7 @@ void main() {
   for (final change in [
     'edit',
     'rewrite',
+    'reload',
     'move',
     'relink',
     'removed',
@@ -549,6 +550,8 @@ void main() {
       switch (change) {
         case 'edit':
           tabs.add(const EditTabText('target', TabTextField.body, 'later'));
+        case 'reload':
+          tabs.add(const LoadTabs());
         case 'rewrite':
           tabs
             ..add(const EditTabText('target', TabTextField.body, 'later'))
@@ -636,7 +639,7 @@ void main() {
     });
   }
 
-  for (final change in ['none', 'stop', 'relink']) {
+  for (final change in ['none', 'stop', 'relink', 'reload']) {
     testWidgets('an explicit discard belongs to the reviewed tab, $change', (
       tester,
     ) async {
@@ -649,6 +652,12 @@ void main() {
       });
       expect(store.removed, isEmpty);
       if (change == 'stop') active = false;
+      if (change == 'reload') {
+        final original = tabs.state.openings['target']!;
+        tabs.add(const LoadTabs());
+        await tester.pumpAndSettle();
+        expect(tabs.state.openings['target'], isNot(same(original)));
+      }
       if (change == 'relink') {
         tabs.add(UpdateTab(_target.copyWith(collectionNodeId: 'other')));
         await tester.pump();

@@ -157,7 +157,9 @@ void main() {
     WidgetTester tester,
     TabsBloc bloc, {
     bool allowFiles = true,
+    ValueNotifier<bool>? visible,
   }) async {
+    final editor = FormDataEditor(tabId: 't', allowFiles: allowFiles);
     final settingsBloc = _settingsBloc();
     addTearDown(settingsBloc.close);
     final environmentsBloc = _environmentsBloc();
@@ -176,7 +178,16 @@ void main() {
               BlocProvider<EnvironmentsBloc>.value(value: environmentsBloc),
               BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
             ],
-            child: FormDataEditor(tabId: 't', allowFiles: allowFiles),
+            child: visible == null
+                ? editor
+                : ValueListenableBuilder(
+                    valueListenable: visible,
+                    child: editor,
+                    builder: (_, shown, child) => Offstage(
+                      offstage: !shown,
+                      child: TickerMode(enabled: shown, child: child!),
+                    ),
+                  ),
           ),
         ),
       ),
@@ -218,6 +229,191 @@ void main() {
           config: HttpRequestConfigEntity(id: 't', formFields: fields),
         ),
       );
+
+  testWidgets('queued URL and a new collection link survive a field edit', (
+    tester,
+  ) async {
+    final bloc = await loadedWithFields(const [
+      MultipartFieldEntity(name: 'field', value: 'old'),
+    ]);
+    addTearDown(bloc.close);
+    await pumpEditor(tester, bloc);
+    final input = tester.widget<TextField>(fieldByHint('VALUE').first);
+    final original = bloc.state.activeTab!;
+    bloc
+      ..add(
+        UpdateTab(
+          original.copyWith(
+            collectionNodeId: 'saved',
+            collectionName: 'Example',
+          ),
+        ),
+      )
+      ..add(
+        const EditTabText('t', TabTextField.url, 'https://updated.invalid/'),
+      );
+    input.controller!.text = 'edited';
+    input.onChanged!('edited');
+    await tester.pumpAndSettle();
+    final current = bloc.state.activeTab!;
+    expect(current.config.formFields.single.value, 'edited');
+    expect(current.config.url, 'https://updated.invalid/');
+    expect(current.collectionNodeId, 'saved');
+    expect(current.collectionName, 'Example');
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  for (final hint in ['KEY', 'VALUE']) {
+    testWidgets('form $hint keeps IME and focus through consecutive edits', (
+      tester,
+    ) async {
+      const file = MultipartFieldEntity(
+        name: 'attachment',
+        filePath: 'demo.txt',
+        isFile: true,
+      );
+      const row = MultipartFieldEntity(name: 'tag', value: 'first');
+      const second = MultipartFieldEntity(name: 'tag', value: 'second');
+      final bloc = await loadedWithFields(const [file, row, second]);
+      addTearDown(bloc.close);
+      await pumpEditor(tester, bloc, allowFiles: false);
+      final target = fieldByHint(hint).first;
+      await tester.showKeyboard(target);
+      final field = tester.widget<TextField>(target);
+      final controller = field.controller!;
+      final focus = field.focusNode!;
+      expect(focus.hasPrimaryFocus, isTrue);
+
+      // Both input callbacks run before the next frame. Replaying the first
+      // would replace every row, including the focused one.
+      const editing = TextEditingValue(
+        text: 'lápis',
+        selection: TextSelection(baseOffset: 4, extentOffset: 1),
+        composing: TextRange(start: 1, end: 4),
+      );
+      controller.text = 'láp';
+      field.onChanged!(controller.text);
+      controller.value = editing;
+      field.onChanged!(editing.text);
+      await tester.pump();
+
+      expect(bloc.state.tabs.single.config.formFields, [
+        file,
+        if (hint == 'KEY')
+          row.copyWith(name: editing.text)
+        else
+          row.copyWith(value: editing.text),
+        second,
+      ]);
+      final current = tester.widget<TextField>(target.hitTestable());
+      expect(current.controller, same(controller));
+      expect(current.controller!.value, editing);
+      expect(current.focusNode, same(focus));
+      expect(focus.hasPrimaryFocus, isTrue);
+      await tester.pump(const Duration(seconds: 11));
+    });
+  }
+
+  testWidgets('a new multipart name and value share the same live row', (
+    tester,
+  ) async {
+    final bloc = await loadedWithFields(const []);
+    addTearDown(bloc.close);
+    await pumpEditor(tester, bloc);
+    final name = tester.widget<TextField>(fieldByHint('KEY').first);
+    final value = tester.widget<TextField>(fieldByHint('VALUE').first);
+    name.controller!.text = 'item';
+    name.onChanged!('item');
+    value.controller!.text = 'note';
+    value.onChanged!('note');
+    await tester.pump();
+
+    expect(bloc.state.tabs.single.config.formFields, const [
+      MultipartFieldEntity(name: 'item', value: 'note'),
+    ]);
+    expect(fieldByHint('KEY'), findsNWidgets(2));
+    expect(
+      tester.widget<TextField>(fieldByHint('KEY').first).controller,
+      same(name.controller),
+    );
+    expect(
+      tester.widget<TextField>(fieldByHint('VALUE').first).controller,
+      same(value.controller),
+    );
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('a form restore wins after consecutive edits and offstage', (
+    tester,
+  ) async {
+    const row = MultipartFieldEntity(name: 'tag', value: 'base');
+    final bloc = await loadedWithFields(const [row]);
+    addTearDown(bloc.close);
+    final original = bloc.state.tabs.single;
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await pumpEditor(tester, bloc, visible: visible);
+    final target = fieldByHint('VALUE').first;
+    await tester.showKeyboard(target);
+    final field = tester.widget<TextField>(target);
+    for (final value in ['draft', 'latest']) {
+      field.controller!.text = value;
+      field.onChanged!(value);
+    }
+    bloc.add(UpdateTab(original));
+    await tester.pump();
+    expect(bloc.state.tabs.single.config.formFields, const [row]);
+    expect(tester.widget<TextField>(target).controller!.text, 'base');
+
+    visible.value = false;
+    await tester.pump();
+    bloc.add(
+      UpdateTab(
+        original.copyWith(
+          config: original.config.copyWith(
+            formFields: [row.copyWith(value: 'draft')],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    visible.value = true;
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(target.hitTestable()).controller!.text,
+      'draft',
+    );
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('consecutive key edits keep the value of an unnamed draft', (
+    tester,
+  ) async {
+    final bloc = await loadedWithFields(const []);
+    addTearDown(bloc.close);
+    await pumpEditor(tester, bloc);
+    await tester.enterText(fieldByHint('VALUE').first, 'draft');
+    await tester.pump();
+    final target = fieldByHint('KEY').first;
+    await tester.showKeyboard(target);
+    final key = tester.widget<TextField>(target);
+    key.controller!.text = 'n';
+    key.onChanged!('n');
+    key.controller!.clear();
+    key.onChanged!('');
+    await tester.pump();
+
+    expect(bloc.state.tabs.single.config.formFields, isEmpty);
+    final value = tester.widget<TextField>(fieldByHint('VALUE').first);
+    expect(value.controller!.text, 'draft');
+    expect(tester.widget<TextField>(target).focusNode!.hasPrimaryFocus, isTrue);
+    await tester.enterText(target, 'new');
+    await tester.pump();
+    expect(bloc.state.tabs.single.config.formFields, const [
+      MultipartFieldEntity(name: 'new', value: 'draft'),
+    ]);
+    await tester.pump(const Duration(seconds: 11));
+  });
 
   testWidgets(
     'value field shows variable suggestion when typing {{ho and accepts it',

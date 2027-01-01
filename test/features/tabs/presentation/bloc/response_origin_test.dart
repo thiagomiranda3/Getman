@@ -3,6 +3,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
@@ -12,6 +14,7 @@ import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _Repository extends Mock implements TabsRepository;
@@ -66,6 +69,70 @@ void main() {
     await pumpEventQueue();
   });
   tearDown(() => bloc.close());
+
+  test(
+    'input events retain the addressed tab, send and later replacement',
+    () async {
+      bloc.add(const SendRequest(tabId: 't'));
+      await pumpEventQueue();
+      const fields = [MultipartFieldEntity(name: 'tag', value: 'a')];
+      const auth = {'type': 'bearer', 'token': '{{token}}'};
+      bloc
+        ..add(
+          const EditTabText(
+            't',
+            TabTextField.url,
+            'https://sample.invalid/path',
+          ),
+        )
+        ..add(const EditTabBodyType('t', BodyType.urlencoded))
+        ..add(const EditTabForm('t', fields))
+        ..add(const AddTab())
+        ..add(const EditTabAuth('t', auth))
+        ..add(const EditTabText('t', TabTextField.method, 'POST'))
+        ..add(const EditTabForm('absent', fields));
+      await pumpEventQueue();
+      final untouched = live();
+      expect(untouched.tabId, isNot('t'));
+      expect(untouched.config.formFields, isEmpty);
+      pending.complete(_response);
+      await pumpEventQueue();
+      final edited = bloc.state.findTab('t')!;
+      expect(edited.config.url, 'https://sample.invalid/path');
+      expect(edited.config.bodyType, BodyType.urlencoded);
+      expect(edited.config.formFields, fields);
+      expect(edited.config.auth, auth);
+      expect(edited.config.method, 'POST');
+      expect(edited.response, _response);
+      expect(edited.responseHistory, hasLength(1));
+      expect(edited.requestRevision, 5);
+      expect(live(), untouched);
+      const next = HttpRequestConfigEntity(
+        id: 'other',
+        url: 'https://replace.invalid/',
+      );
+      bloc
+        ..add(const EditTabForm('t', [MultipartFieldEntity(name: 'more')]))
+        ..add(UpdateTab(edited.copyWith(config: next)));
+      await pumpEventQueue();
+      expect(bloc.state.findTab('t')!.config, next);
+      expect(live(), untouched);
+    },
+  );
+
+  test(
+    'same mode leaves explicit headers and the current visit alone',
+    () async {
+      final config = live().config.copyWith(headers: const {});
+      bloc.add(UpdateTab(live().copyWith(config: config)));
+      await pumpEventQueue();
+      final owner = bloc.state.activeDraft;
+      bloc.add(EditTabBodyType('t', config.bodyType));
+      await pumpEventQueue();
+      expect(live().config.headers, isEmpty);
+      expect(bloc.state.activeDraft, owner);
+    },
+  );
 
   test(
     'a delayed edit must not erase a response or leave a completed send busy',
