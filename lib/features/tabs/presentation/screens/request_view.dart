@@ -1,8 +1,8 @@
 // The per-tab request/response screen: owns the body/GraphQL-variables/
 // response CodeLineEditingControllers, the draggable request/response split
 // (desktop) vs UnifiedRequestPanel (compact), and the SAVE-TO-COLLECTION
-// flow. Wires SaveRequestIntent/BeautifyJsonIntent; reads TabsBloc,
-// SettingsBloc, CollectionsBloc.
+// action via save_request_coordinator.dart. Wires SaveRequestIntent and
+// BeautifyJsonIntent and reads TabsBloc and SettingsBloc.
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,13 +10,9 @@ import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
-import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -30,12 +26,12 @@ import 'package:getman/features/tabs/presentation/widgets/playground_bar.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
+import 'package:getman/features/tabs/presentation/widgets/save_request_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:provider/provider.dart' show ChangeNotifierProvider;
 import 'package:re_editor/re_editor.dart';
-import 'package:uuid/uuid.dart';
 
 const double _splitMin = 0.1;
 const double _splitMax = 0.9;
@@ -370,71 +366,6 @@ class _RequestViewState extends State<RequestView> {
   }
 
   void _handleSave(BuildContext context) {
-    final tabsBloc = context.read<TabsBloc>();
-    final tab = tabsBloc.state.tabs.byId(widget.tabId);
-    if (tab == null) return;
-
-    final collectionsBloc = context.read<CollectionsBloc>();
-
-    final savedNode = tab.collectionNodeId == null
-        ? null
-        : CollectionsTreeHelper.findNode(
-            collectionsBloc.state.collections,
-            tab.collectionNodeId!,
-          );
-
-    if (savedNode != null) {
-      collectionsBloc.add(
-        UpdateNodeRequest(tab.collectionNodeId!, tab.config.copyWith()),
-      );
-      // The dirty indicator follows the collection state. Dispatching
-      // the event alone does not guarantee the disk write succeeded.
-      return;
-    }
-
-    if (tab.collectionNodeId != null) {
-      // Node was deleted while the tab was open — drop the stale link
-      // (copyWith's sentinel pattern lets `null` actually clear the fields).
-      tabsBloc.add(
-        UpdateTab(tab.copyWith(collectionNodeId: null, collectionName: null)),
-      );
-    }
-    _showSaveDialog(context, tab);
-  }
-
-  void _showSaveDialog(BuildContext context, HttpRequestTabEntity tab) {
-    final collectionsBloc = context.read<CollectionsBloc>();
-    final tabsBloc = context.read<TabsBloc>();
-    unawaited(
-      NamePromptDialog.show(
-        context,
-        title: context.l10n.saveCollection,
-        initialText: context.l10n.newRequest,
-        hintText: context.l10n.requestName,
-        onConfirm: (name) {
-          // Generate the node id at the call site so the open tab can link to
-          // the new node immediately (otherwise it stays unlinked: shows dirty,
-          // the Save button never flips to "Update", and re-saving duplicates).
-          final nodeId = const Uuid().v4();
-          // Re-read the live tab: an in-flight response can land while the
-          // dialog is open — dispatching the pre-dialog snapshot would revert
-          // it and flip isSending back on with no cancellable request left.
-          final current = tabsBloc.state.tabs.byId(tab.tabId);
-          if (current == null) return; // tab closed while the dialog was open
-          collectionsBloc.add(
-            SaveRequestToCollection(
-              name,
-              current.config.copyWith(),
-              id: nodeId,
-            ),
-          );
-          tabsBloc.add(
-            UpdateTab(
-              current.copyWith(collectionName: name, collectionNodeId: nodeId),
-            ),
-          );
-        },
-      ),
-    );
+    unawaited(saveTabToCollection(context, widget.tabId));
   }
 }

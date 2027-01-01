@@ -14,6 +14,7 @@ import 'package:getman/features/collections/presentation/widgets/node_drag_data.
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -650,6 +651,10 @@ void main() {
     await tester.tap(find.text('CLOSE'));
     await tester.pumpAndSettle();
 
-    verify(() => bloc.add(const RemovePanel(_workPanelId))).called(1);
+    final reviewed = _twoPanelState().panels.byId(_workPanelId)!;
+    verify(
+      () =>
+          bloc.add(RemovePanel(_workPanelId, approval: TabClosePlan(reviewed))),
+    ).called(1);
   });
 }

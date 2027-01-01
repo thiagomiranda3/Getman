@@ -16,8 +16,6 @@ import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
@@ -44,6 +42,8 @@ import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:re_editor/re_editor.dart';
+
+import '../../../../support/saved_collections_bloc.dart';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -73,14 +73,6 @@ class _MockDeleteEnvironmentUseCase extends Mock
 class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
 class _FakePanel extends Fake implements PanelEntity;
-
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new() : super(CollectionsState());
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
@@ -191,7 +183,7 @@ void main() {
               BlocProvider.value(value: bloc),
               BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
               BlocProvider<CollectionsBloc>(
-                create: (_) => _FakeCollectionsBloc(),
+                create: (_) => SavedCollectionsBloc(),
               ),
               BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
             ],
@@ -241,7 +233,7 @@ void main() {
                   create: (_) => _environmentsBloc(),
                 ),
                 BlocProvider<CollectionsBloc>(
-                  create: (_) => _FakeCollectionsBloc(),
+                  create: (_) => SavedCollectionsBloc(),
                 ),
                 BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
               ],
@@ -295,7 +287,7 @@ void main() {
                   create: (_) => _environmentsBloc(),
                 ),
                 BlocProvider<CollectionsBloc>(
-                  create: (_) => _FakeCollectionsBloc(),
+                  create: (_) => SavedCollectionsBloc(),
                 ),
                 BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
               ],

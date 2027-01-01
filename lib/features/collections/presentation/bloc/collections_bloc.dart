@@ -4,17 +4,15 @@
 // (2s, coalescing a burst of edits); import/replace (_commitNow) flush right
 // away since waiting out the debounce risks losing a large change.
 //
-// Gotchas: _onMoveNode rejects moving a node into its own subtree (would
-// orphan it via removeFromTree) and falls back to appending at root if the
-// destination parent vanished since the event was built (e.g. a concurrent
-// git reload) — addToParent itself no-ops on a missing parent rather than
-// erroring. ReplaceCollections harvests app-only data (saved examples,
+// Moves to a stale destination leave the item in place. A new request
+// or folder has no original parent and can still fall back to the root.
+// ReplaceCollections harvests app-only data (saved examples,
 // secret variable values) from the outgoing forest into _localOnlyStore and
 // re-applies it onto the incoming one — the braces behind the callers' own
 // overlayLocalOnly belt (M6 branch round-trip data loss); see
 // _localOnlyStore. Saves are serialized on _saveInFlight (chained-future
-// pattern, same as WorkspaceSyncService._startMirror): _flush has four
-// concurrent triggers (debounce timer, _commitNow, close, flushPendingSaves)
+// pattern, same as WorkspaceSyncService._startMirror): _flush has concurrent
+// triggers (debounce, _commitNow, close, and explicit persistence boundaries)
 // and the repository's diff-save must never overlap itself — two saves
 // diffing the same stale _persisted snapshot let a delete land after a
 // re-add, silently dropping the root from disk.
@@ -216,6 +214,30 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   /// no pending save left to restore it.
   Future<void>? _saveInFlight;
 
+  // An optimistic tree match alone cannot retire the last tab draft or
+  // confirm Save all. Track just the ids, including across a failed write.
+  final _unconfirmedRequests = <String>{};
+
+  // Read-only snapshot for close actions, like TabsBloc.canReopenClosedTab.
+  // ignore: avoid_public_bloc_methods
+  Set<String> get unconfirmedRequestIds => _unconfirmedRequests.isEmpty
+      ? const {}
+      : Set.unmodifiable(_unconfirmedRequests);
+
+  /// Wait only for the local snapshot covering these accepted requests.
+  /// A failed pass has no timer. Leave it to the existing Retry action
+  /// instead of silently starting another attempt from a close dialog.
+  // Like flushPendingSaves, this is a local persistence boundary.
+  // ignore: avoid_public_bloc_methods
+  Future<bool> confirmRequestSaves(Set<String> ids) async {
+    if (isClosed) return false;
+    if (!ids.any(_unconfirmedRequests.contains)) return true;
+    if (_loadInFlight != null) await _loadInFlight;
+    if (isClosed || _readFailure != null) return false;
+    await (_saveTimer != null ? _flush() : _saveInFlight);
+    return !isClosed && !ids.any(_unconfirmedRequests.contains);
+  }
+
   void _scheduleSave() {
     _pendingSave = true;
     _saveTimer?.cancel();
@@ -272,6 +294,15 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         await _library.save(next);
         _persisted = next;
       }
+      // Another edit can land while the write is in flight. Confirm only
+      // configs still covered by this exact local snapshot.
+      if (identical(snapshot.collections, state.collections)) {
+        _unconfirmedRequests.clear();
+      } else {
+        _unconfirmedRequests.removeWhere(
+          (id) => snapshot.configById[id] == state.configById[id],
+        );
+      }
       // A successful older snapshot cannot clear an outstanding warning.
       if (!_pendingSave) _reportSaveFailure(false);
     } on PersistenceFailure {
@@ -315,13 +346,16 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   }
 
   /// Append [newNode] to [parentId]'s children, or to the root when [parentId]
-  /// is null or refers to a node that no longer exists.
+  /// is null or no longer identifies a folder.
   List<CollectionNodeEntity> _addToTree(
     CollectionNodeEntity newNode,
     String? parentId,
   ) {
     if (parentId == null ||
-        CollectionsTreeHelper.findNode(state.collections, parentId) == null) {
+        !CollectionsTreeHelper.isFolderDestination(
+          state.collections,
+          parentId,
+        )) {
       return [...state.collections, newNode];
     }
     return CollectionsTreeHelper.addToParent(
@@ -451,24 +485,39 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   Future<void> _onSaveRequestToCollection(
     SaveRequestToCollection event,
     Emitter<CollectionsState> emit,
-  ) {
+  ) async {
     final newNode = CollectionNodeEntity(
       id: event.id ?? _uuid.v4(),
       name: event.name,
       isFolder: false,
       config: event.config,
     );
-    return _commit(emit, _addToTree(newNode, event.parentId));
+    _unconfirmedRequests.add(newNode.id);
+    await _commit(emit, _addToTree(newNode, event.parentId));
+    event.accepted?.complete(state.configById[newNode.id] == event.config);
   }
 
   Future<void> _onUpdateNodeRequest(
     UpdateNodeRequest event,
     Emitter<CollectionsState> emit,
-  ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.id) == null) {
-      return Future.value();
+  ) async {
+    final node = CollectionsTreeHelper.findNode(state.collections, event.id);
+    if (node == null || node.isFolder || node.config == null) {
+      event.accepted?.complete(false);
+      return;
     }
-    return _commit(
+    // Recheck in event order. Another writer may have already applied this
+    // exact request, in which case its pending disk write still counts.
+    if (event.expectedConfig != null && node.config != event.expectedConfig) {
+      event.accepted?.complete(node.config == event.config);
+      return;
+    }
+    // Re-saving a version already on disk cannot put that copy at risk.
+    // While another tree is pending, keep the conservative guard.
+    if (node.config != event.config || _pendingSave || _saveInFlight != null) {
+      _unconfirmedRequests.add(event.id);
+    }
+    await _commit(
       emit,
       CollectionsTreeHelper.updateConfigInTree(
         state.collections,
@@ -476,6 +525,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         event.config,
       ),
     );
+    event.accepted?.complete(state.configById[event.id] == event.config);
   }
 
   Future<void> _onDeleteNode(DeleteNode event, Emitter<CollectionsState> emit) {
@@ -620,8 +670,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     }
     String? parentId;
     for (final id in event.ancestorIds.reversed) {
-      if (CollectionsTreeHelper.findNode(state.collections, id)?.isFolder ??
-          false) {
+      if (CollectionsTreeHelper.isFolderDestination(state.collections, id)) {
         parentId = id;
         break;
       }
@@ -664,44 +713,15 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   }
 
   Future<void> _onMoveNode(MoveNode event, Emitter<CollectionsState> emit) {
-    if (event.nodeId == event.newParentId) return Future.value();
-
-    final nodeToMove = CollectionsTreeHelper.findNode(
+    final next = CollectionsTreeHelper.move(
       state.collections,
       event.nodeId,
+      event.newParentId,
     );
-    if (nodeToMove == null) return Future.value();
-
-    // Reject moves into the node's own subtree — otherwise removeFromTree
-    // strips the destination alongside the source and addToParent silently
-    // falls through, orphaning the whole subtree.
-    final newParentId = event.newParentId;
-    if (newParentId != null &&
-        CollectionsTreeHelper.isDescendantOrSelf(
-          state.collections,
-          event.nodeId,
-          newParentId,
-        )) {
+    event.accepted?.complete(next != null);
+    if (next == null || identical(next, state.collections)) {
       return Future.value();
     }
-
-    final afterRemoval = CollectionsTreeHelper.removeFromTree(
-      state.collections,
-      event.nodeId,
-    );
-    // A destination deleted since the event was built (e.g. a git reload
-    // finishing while the Move-to sheet was open) must not silently drop the
-    // node: addToParent no-ops on a missing parent, so fall back to root.
-    final destinationExists =
-        newParentId != null &&
-        CollectionsTreeHelper.findNode(afterRemoval, newParentId) != null;
-    final next = destinationExists
-        ? CollectionsTreeHelper.addToParent(
-            afterRemoval,
-            newParentId,
-            nodeToMove,
-          )
-        : [...afterRemoval, nodeToMove];
     return _commit(emit, next);
   }
 

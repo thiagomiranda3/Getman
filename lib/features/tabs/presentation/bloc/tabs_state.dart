@@ -98,7 +98,10 @@ extension TabTransitions on TabsState {
     return withPanels(updated, activate ? panel.id : activePanelId);
   }
 
-  TabsState withTab(HttpRequestTabEntity replacement) {
+  TabsState withTab(
+    HttpRequestTabEntity replacement, {
+    bool relinking = false,
+  }) {
     for (final (panelIndex, panel) in panels.indexed) {
       final i = panel.tabs.indexWhere((t) => t.tabId == replacement.tabId);
       if (i < 0) continue;
@@ -106,7 +109,8 @@ extension TabTransitions on TabsState {
       // Resolve against the live revision. Several queued edits can share
       // the same initial tab snapshot.
       final before = tabs[i];
-      tabs[i] = before.config == replacement.config
+      // A copy has its own journal and trust ID, but unchanged request data.
+      tabs[i] = relinking || before.config == replacement.config
           ? replacement
           : replacement.copyWith(requestRevision: before.requestRevision + 1);
       final updated = [...panels];

@@ -1,4 +1,4 @@
-// Pure functional helpers over the collections tree: sort/addToParent/
+// Pure functional helpers over the collections tree: sort/move/addToParent/
 // removeFromTree/renameInTree/toggleFavoriteInTree/updateConfigInTree/
 // describeInTree/setVariablesInTree, saved-example CRUD, ancestor/parent
 // lookups, overlayLocalOnly (restores app-only data after a disk reload) +
@@ -9,11 +9,10 @@
 // back to a remembered position.
 //
 // Edits only copy changed paths. A no-op can return its input unchanged.
-// addToParent does NOT treat a missing parentId as an error — it's a no-op
-// walk; CollectionsBloc verifies the parent exists via findNode first and
-// appends to root on a miss. sort() orders favorites, then folders, then
-// leaves, each group alphabetical (case-insensitive, tie-broken by id since
-// List.sort isn't stable).
+// addToParent skips missing parents. Only creation falls back to root.
+// A move validates its destination before detaching the original subtree.
+// sort() orders favorites, then folders, then leaves, each group alphabetical
+// (case-insensitive, tie-broken by id since List.sort isn't stable).
 import 'dart:collection';
 
 import 'package:getman/core/domain/entities/folder_chain.dart';
@@ -63,6 +62,41 @@ class CollectionsTreeHelper {
     if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
     final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
     return byName != 0 ? byName : a.id.compareTo(b.id);
+  }
+
+  /// Every ancestor must be a folder too. Legacy trees can have hidden
+  /// children under requests. A move also excludes the source subtree.
+  static bool isFolderDestination(
+    List<CollectionNodeEntity> nodes,
+    String parentId, {
+    String? movingId,
+  }) {
+    final path = _pathTo(nodes, parentId);
+    return path != null &&
+        path.every((node) => node.isFolder && node.id != movingId);
+  }
+
+  /// Resolve both ids against the same snapshot, including after a reload.
+  /// Null rejects a stale or circular move. The original list means the node
+  /// already belongs to the chosen parent. Only an explicit null moves to root.
+  static List<CollectionNodeEntity>? move(
+    List<CollectionNodeEntity> nodes,
+    String nodeId,
+    String? parentId,
+  ) {
+    final path = _pathTo(nodes, nodeId);
+    if (path == null) return null;
+    final source = path.last;
+    if (parentId != null &&
+        !isFolderDestination(nodes, parentId, movingId: nodeId)) {
+      return null;
+    }
+    final current = path.length < 2 ? null : path[path.length - 2].id;
+    if (current == parentId) return nodes;
+    final remaining = removeFromTree(nodes, nodeId);
+    return parentId == null
+        ? [...remaining, source]
+        : addToParent(remaining, parentId, source);
   }
 
   static List<CollectionNodeEntity> addToParent(
@@ -499,8 +533,7 @@ class CollectionsTreeHelper {
 
   /// True if [candidateId] is [ancestorId] or appears anywhere inside its
   /// subtree.
-  /// Used by MoveNode to reject drops that would orphan a subtree (a folder
-  /// cannot become its own descendant).
+  /// Drag targets exclude the whole source subtree from drop highlights.
   static bool isDescendantOrSelf(
     List<CollectionNodeEntity> nodes,
     String ancestorId,

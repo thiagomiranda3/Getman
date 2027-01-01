@@ -10,7 +10,6 @@ import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
@@ -30,6 +29,8 @@ import 'package:getman/features/tabs/presentation/widgets/response/response_body
 import 'package:getman/main.dart' show buildAppShortcuts;
 import 'package:re_editor/re_editor.dart';
 
+import '../../../../../support/saved_collections_bloc.dart';
+
 // Lightweight fake blocs that only expose `state`. The pushable ones let a
 // test simulate a re-send / setting flip after the initial pump.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
@@ -39,14 +40,6 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
   @override
   bool get canReopenClosedTab => false;
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
-
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -106,7 +99,7 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
       providers: [
         BlocProvider<TabsBloc>.value(value: tabsBloc),
         BlocProvider<CollectionsBloc>(
-          create: (_) => _FakeCollectionsBloc(CollectionsState()),
+          create: (_) => SavedCollectionsBloc(CollectionsState()),
         ),
         BlocProvider<HistoryBloc>(
           create: (_) => _FakeHistoryBloc(const HistoryState()),

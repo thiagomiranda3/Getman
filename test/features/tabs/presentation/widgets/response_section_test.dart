@@ -17,8 +17,6 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
@@ -45,6 +43,8 @@ import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../../../../support/saved_collections_bloc.dart';
+
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
@@ -69,14 +69,6 @@ class _FakePanel extends Fake implements PanelEntity;
 // CollectionsBloc/HistoryBloc state in its builder) finds them in scope. Seeded
 // empty -> no compare targets -> the button renders disabled, which is the
 // correct state for these large-response/metadata tests.
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new() : super(CollectionsState());
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
-
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
   new() : super(const HistoryState());
@@ -148,7 +140,7 @@ Future<void> _pump(
             BlocProvider.value(value: bloc),
             BlocProvider<SettingsBloc>(create: (_) => _settingsBloc(settings)),
             BlocProvider<CollectionsBloc>(
-              create: (_) => _FakeCollectionsBloc(),
+              create: (_) => SavedCollectionsBloc(),
             ),
             BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
           ],
@@ -232,7 +224,7 @@ Future<void> pumpResponseSection(
               create: (_) => _settingsBloc(const SettingsEntity()),
             ),
             BlocProvider<CollectionsBloc>(
-              create: (_) => _FakeCollectionsBloc(),
+              create: (_) => SavedCollectionsBloc(),
             ),
             BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
           ],
@@ -651,7 +643,7 @@ void main() {
                 create: (_) => _settingsBloc(const SettingsEntity()),
               ),
               BlocProvider<CollectionsBloc>(
-                create: (_) => _FakeCollectionsBloc(),
+                create: (_) => SavedCollectionsBloc(),
               ),
               BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
             ],
@@ -721,7 +713,7 @@ void main() {
                   create: (_) => _settingsBloc(const SettingsEntity()),
                 ),
                 BlocProvider<CollectionsBloc>(
-                  create: (_) => _FakeCollectionsBloc(),
+                  create: (_) => SavedCollectionsBloc(),
                 ),
                 BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
               ],

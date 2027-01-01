@@ -4,12 +4,15 @@
 // (position is the operation) — see tabs_bloc.dart for the invariants.
 // ReopenClosedTab (no payload) pops TabsBloc's in-memory closed-tab stack.
 // CloseSavedTabs bulk-closes every non-dirty tab of a panel onto that stack.
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/utils/response_diff_builder.dart'
     show responseFromConfig;
+import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
@@ -94,10 +97,36 @@ class ActivateTab extends TabsEvent {
 }
 
 class RemoveTab extends TabsEvent {
-  const new(this.tabId);
+  const new(
+    this.tabId, {
+    this.approvedConfig,
+    this.approvedOwner,
+    this.accepted,
+  });
   final String tabId;
+
+  /// Only close the version the user reviewed, even with edits in the queue.
+  final HttpRequestConfigEntity? approvedConfig;
+
+  /// A desktop command belongs to the original panel, link and revision.
+  /// A response arriving without an edit keeps that approval valid.
+  final ({String panelId, String? nodeId, int revision})? approvedOwner;
+
+  /// Restore a rejected chip or inform the desktop caller of the outcome.
+  final Completer<bool>? accepted;
+
+  bool matches(String panelId, HttpRequestTabEntity tab) {
+    final owner = approvedOwner;
+    return tab.tabId == tabId &&
+        (approvedConfig == null || approvedConfig == tab.config) &&
+        (owner == null ||
+            owner.panelId == panelId &&
+                owner.nodeId == tab.collectionNodeId &&
+                owner.revision == tab.requestRevision);
+  }
+
   @override
-  List<Object?> get props => [tabId];
+  List<Object?> get props => [tabId, approvedConfig, approvedOwner, accepted];
 }
 
 class SetActiveIndex extends TabsEvent {
@@ -170,6 +199,36 @@ class EditTabText extends TabsEvent {
   List<Object?> get props => [tabId, field, text];
 }
 
+/// Snapshot all panels after editor events already queued by the shortcut.
+class PrepareSaveAll extends TabsEvent {
+  const new(this.ready);
+  final Completer<List<PanelEntity>> ready;
+
+  @override
+  List<Object?> get props => [ready];
+}
+
+/// Read the request in event order, after pending editor changes. Only
+/// committing a new name gives the editor a new collection link.
+class PrepareTabSave extends TabsEvent {
+  const new({
+    required this.tabId,
+    required this.previousNodeId,
+    required this.ready,
+    this.newLink,
+    this.approval,
+  });
+
+  final String tabId;
+  final String? previousNodeId;
+  final ({String nodeId, String name})? newLink;
+  final TabClosePlan? approval;
+  final Completer<HttpRequestConfigEntity?> ready;
+
+  @override
+  List<Object?> get props => [tabId, previousNodeId, newLink, ready, approval];
+}
+
 class UpdateTab extends TabsEvent {
   const new(this.tab);
   final HttpRequestTabEntity tab;
@@ -178,29 +237,37 @@ class UpdateTab extends TabsEvent {
 }
 
 sealed class CloseRelatedTabs extends TabsEvent {
-  const new(this.tabId);
+  const new(this.tabId, {this.approval});
   final String tabId;
+  final TabClosePlan? approval;
   TabCloseScope get scope;
   Set<String> targets(List<HttpRequestTabEntity> tabs) =>
       relatedTabIds(tabs, tabId, scope);
+
+  CloseRelatedTabs approved(TabClosePlan plan) => switch (this) {
+    CloseOtherTabs() => CloseOtherTabs(tabId, approval: plan),
+    CloseTabsToTheLeft() => CloseTabsToTheLeft(tabId, approval: plan),
+    CloseTabsToTheRight() => CloseTabsToTheRight(tabId, approval: plan),
+  };
+
   @override
-  List<Object?> get props => [tabId];
+  List<Object?> get props => [tabId, approval];
 }
 
 class CloseOtherTabs extends CloseRelatedTabs {
-  const new(super.tabId);
+  const new(super.tabId, {super.approval});
   @override
   TabCloseScope get scope => TabCloseScope.others;
 }
 
 class CloseTabsToTheRight extends CloseRelatedTabs {
-  const new(super.tabId);
+  const new(super.tabId, {super.approval});
   @override
   TabCloseScope get scope => TabCloseScope.right;
 }
 
 class CloseTabsToTheLeft extends CloseRelatedTabs {
-  const new(super.tabId);
+  const new(super.tabId, {super.approval});
   @override
   TabCloseScope get scope => TabCloseScope.left;
 }
@@ -278,10 +345,11 @@ class AddPanel extends TabsEvent {
 }
 
 class RemovePanel extends TabsEvent {
-  const new(this.panelId);
+  const new(this.panelId, {this.approval});
   final String panelId;
+  final TabClosePlan? approval;
   @override
-  List<Object?> get props => [panelId];
+  List<Object?> get props => [panelId, approval];
 }
 
 class RenamePanel extends TabsEvent {
@@ -335,11 +403,18 @@ class ReopenClosedTab extends TabsEvent {
 /// is the dispatcher-resolved id→config index from CollectionsState — the
 /// bloc holds no collections reference, same pattern as [SendRequest.envVars].
 class CloseSavedTabs extends TabsEvent {
-  const new({required this.panelId, required this.savedConfigs});
+  const new({
+    required this.panelId,
+    required this.savedConfigs,
+    this.approvedConfigs,
+  });
   final String panelId;
   final Map<String, HttpRequestConfigEntity> savedConfigs;
+
+  /// Tab ids and versions captured before waiting on a local write.
+  final Map<String, HttpRequestConfigEntity>? approvedConfigs;
   @override
-  List<Object?> get props => [panelId, savedConfigs];
+  List<Object?> get props => [panelId, savedConfigs, approvedConfigs];
 }
 
 /// Reverts a dirty LINKED tab's config to [savedConfig] — the saved node's

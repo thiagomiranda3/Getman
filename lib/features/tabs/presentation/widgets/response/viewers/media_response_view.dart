@@ -4,12 +4,9 @@
 // player init failure (headless test VM, missing native libs). Because the
 // media panel keys viewers by kind rather than by response, a re-send reuses
 // this element — didUpdateWidget compares widget.bytes by identity and
-// restarts the player on change; every async step re-checks that identity
-// before touching state so a stale load can't clobber a newer one. Temp files
-// are best-effort deleted (deleteMediaTempFile) on restart, dispose, failure,
-// and stale-load abandonment, so repeated re-sends don't accumulate multi-MB
-// files for the whole session; files orphaned anyway (e.g. a crash) are swept
-// by the helpers' once-per-session purge of the getman_media directory.
+// restarts the player on change. A separate load number distinguishes two
+// visits to the same bytes. Each load owns its file and releases its player
+// before attempting deletion, even on an abandoned or failed open.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -21,6 +18,22 @@ import 'package:getman/features/tabs/presentation/widgets/response/viewers/media
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+/// Operations that allocate the native resources for a single preview.
+/// The web implementation of the file writer triggers the binary fallback.
+class MediaPreviewSource {
+  const new();
+
+  Future<String> write(Uint8List bytes, String extension) =>
+      writeMediaTempFile(bytes, extension);
+
+  Player createPlayer() {
+    MediaKit.ensureInitialized();
+    return Player();
+  }
+
+  Future<void> remove(String path) => deleteMediaTempFile(path);
+}
+
 /// Plays a video/audio response via media_kit. Bytes are written to a temp
 /// file via [writeMediaTempFile] and opened. On web (stub throws) or on any
 /// init failure (test VM, missing native libs), degrades to the binary save
@@ -31,6 +44,7 @@ class MediaResponseView extends StatefulWidget {
     required this.isVideo,
     required this.contentType,
     required this.url,
+    this.source = const MediaPreviewSource(),
     super.key,
   });
 
@@ -38,6 +52,7 @@ class MediaResponseView extends StatefulWidget {
   final bool isVideo;
   final String? contentType;
   final String? url;
+  final MediaPreviewSource source;
 
   @override
   State<MediaResponseView> createState() => _MediaResponseViewState();
@@ -47,10 +62,11 @@ class _MediaResponseViewState extends State<MediaResponseView> {
   Player? _player;
   VideoController? _videoController;
   bool _failed = false;
+  int _generation = 0;
 
   /// Path of the temp file the current player is playing from — tracked so it
   /// can be deleted when the player restarts (didUpdateWidget) or unmounts.
-  /// Only set once a load wins the identity race; abandoned loads delete
+  /// Only set when the latest load finishes; abandoned loads delete
   /// their own file locally in [_start].
   String? _tempFilePath;
 
@@ -65,65 +81,67 @@ class _MediaResponseViewState extends State<MediaResponseView> {
     super.didUpdateWidget(oldWidget);
     // A re-send reuses this element (the panel keys viewers by kind, not by
     // response) — without a restart the old temp file keeps playing.
-    if (!identical(oldWidget.bytes, widget.bytes)) {
-      final old = _player;
-      if (old != null) unawaited(old.dispose());
-      final oldPath = _tempFilePath;
-      if (oldPath != null) unawaited(deleteMediaTempFile(oldPath));
-      setState(() {
-        _player = null;
-        _videoController = null;
-        _tempFilePath = null;
-        _failed = false;
-      });
+    if (!identical(oldWidget.bytes, widget.bytes) ||
+        oldWidget.isVideo != widget.isVideo ||
+        oldWidget.source != widget.source) {
+      unawaited(_release(oldWidget.source, _player, _tempFilePath));
+      _player = null;
+      _videoController = null;
+      _tempFilePath = null;
+      _failed = false;
       unawaited(_start());
     }
   }
 
+  // Some platforms keep the file locked during playback. A failed native
+  // shutdown should neither block a new preview nor skip file cleanup.
+  static Future<void> _release(
+    MediaPreviewSource source,
+    Player? player,
+    String? path,
+  ) async {
+    try {
+      if (player != null) await player.dispose();
+    } on Object {
+      // Best effort. The file helper also tolerates a lingering lock.
+    }
+    if (path != null) await source.remove(path);
+  }
+
   Future<void> _start() async {
-    // Guards a stale _start finishing after a newer response replaced it.
-    final bytes = widget.bytes;
-    // Hoisted above the try so the catch can dispose a Player whose
-    // VideoController/open step threw (otherwise the native mpv handle leaks)
-    // and delete a temp file that was written before the failure.
+    final generation = ++_generation;
+    bool current() => mounted && generation == _generation;
+    final source = widget.source;
     String? path;
     Player? player;
+    var accepted = false;
     try {
       final ext = mediaExtension(
         contentType: widget.contentType,
         url: widget.url,
       );
-      path = await writeMediaTempFile(bytes, ext);
-      MediaKit.ensureInitialized();
-      player = Player();
+      path = await source.write(widget.bytes, ext);
+      if (!current()) return;
+      player = source.createPlayer();
       final vc = widget.isVideo ? VideoController(player) : null;
-      await player.open(Media('file://$path'), play: false);
-      if (!mounted || !identical(bytes, widget.bytes)) {
-        unawaited(player.dispose());
-        unawaited(deleteMediaTempFile(path));
-        return;
-      }
+      await player.open(Media(Uri.file(path).toString()), play: false);
+      if (!current()) return;
       setState(() {
         _player = player;
         _videoController = vc;
         _tempFilePath = path;
       });
+      accepted = true;
     } on Object {
-      unawaited(player?.dispose());
-      final orphan = path;
-      if (orphan != null) unawaited(deleteMediaTempFile(orphan));
-      if (mounted && identical(bytes, widget.bytes)) {
-        setState(() => _failed = true);
-      }
+      if (current()) setState(() => _failed = true);
+    } finally {
+      if (!accepted) await _release(source, player, path);
     }
   }
 
   @override
   void dispose() {
-    final player = _player;
-    if (player != null) unawaited(player.dispose());
-    final path = _tempFilePath;
-    if (path != null) unawaited(deleteMediaTempFile(path));
+    unawaited(_release(widget.source, _player, _tempFilePath));
     super.dispose();
   }
 

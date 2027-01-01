@@ -145,6 +145,119 @@ void main() {
   });
 
   group('ReopenClosedTab', () {
+    Future<void> checkBulkOrder(
+      List<HttpRequestTabEntity> original,
+      TabsEvent close, {
+      required List<String> kept,
+      required List<String> reopened,
+    }) async {
+      final bloc = await buildSeededBloc([panel('p', original)]);
+      addTearDown(bloc.close);
+      bloc.add(close);
+      expect((await bloc.stream.first).tabs.map((t) => t.tabId), kept);
+      final visible = kept.toSet();
+      for (final id in reopened) {
+        bloc.add(const ReopenClosedTab());
+        final state = await bloc.stream.first;
+        visible.add(id);
+        expect(state.activePanel?.activeTabId, id);
+        expect(
+          state.tabs,
+          original.where((t) => visible.contains(t.tabId)),
+          reason: 'visible order just after restoring $id',
+        );
+      }
+      expect(bloc.canReopenClosedTab, isFalse);
+    }
+
+    test('restore every tab left of D before the surviving D and E', () async {
+      await checkBulkOrder(
+        [for (final id in 'ABCDE'.split('')) tab(id)],
+        const CloseTabsToTheLeft('D'),
+        kept: ['D', 'E'],
+        reopened: ['C', 'B', 'A'],
+      );
+    });
+
+    test('close others restores each side without moving the anchor', () async {
+      await checkBulkOrder(
+        [for (final id in 'ABCDE'.split('')) tab(id)],
+        const CloseOtherTabs('C'),
+        kept: ['C'],
+        reopened: ['E', 'D', 'B', 'A'],
+      );
+    });
+
+    test('close right restores the tail in place after a pin', () async {
+      await checkBulkOrder(
+        [
+          tab('P').copyWith(isPinned: true),
+          for (final id in 'ABCD'.split('')) tab(id),
+        ],
+        const CloseTabsToTheRight('A'),
+        kept: ['P', 'A'],
+        reopened: ['D', 'C', 'B'],
+      );
+    });
+
+    test(
+      'restore interleaved saved tabs between dirty edits after a pin',
+      () async {
+        final original = [
+          tab('P').copyWith(isPinned: true),
+          for (final id in 'ABCDE'.split(''))
+            tab(id).copyWith(collectionNodeId: id),
+        ];
+        await checkBulkOrder(
+          original,
+          CloseSavedTabs(
+            panelId: 'p',
+            savedConfigs: {
+              for (final id in ['A', 'C', 'E']) id: original.byId(id)!.config,
+            },
+          ),
+          kept: ['P', 'B', 'D'],
+          reopened: ['E', 'C', 'A'],
+        );
+      },
+    );
+
+    test('restore the most recent ten before a surviving anchor', () async {
+      await checkBulkOrder(
+        [for (var i = 0; i < 13; i++) tab('t$i')],
+        const CloseTabsToTheLeft('t12'),
+        kept: ['t12'],
+        reopened: [for (var i = 11; i >= 2; i--) 't$i'],
+      );
+    });
+
+    test(
+      'restoring a removed panel keeps its pins and tab order together',
+      () async {
+        final original = [
+          tab('P').copyWith(isPinned: true),
+          tab('Q').copyWith(isPinned: true),
+          for (final id in 'ABC'.split('')) tab(id),
+        ];
+        final bloc = await buildSeededBloc([
+          panel('survivor', [tab('Z')]),
+          panel('gone', original),
+        ]);
+        addTearDown(bloc.close);
+        bloc.add(const RemovePanel('gone'));
+        expect((await bloc.stream.first).tabs, [tab('Z')]);
+        final restored = <HttpRequestTabEntity>[];
+        for (final row in original.reversed) {
+          bloc.add(const ReopenClosedTab());
+          final state = await bloc.stream.first;
+          restored.insert(0, row);
+          expect(state.activePanelId, 'survivor');
+          expect(state.activePanel?.activeTabId, row.tabId);
+          expect(state.tabs, [...restored, tab('Z')]);
+        }
+      },
+    );
+
     test(
       'canReopenClosedTab is false before any close; reopen is a no-op',
       () async {
@@ -296,6 +409,69 @@ void main() {
       );
       expect(bloc.canReopenClosedTab, isFalse);
     });
+
+    for (final match in ['same panel', 'other panel', 'edited only']) {
+      test(
+        'opening a collection request picks the closest copy: $match',
+        () async {
+          const saved = HttpRequestConfigEntity(id: 'shared', body: 'saved');
+          const exact = HttpRequestTabEntity(
+            tabId: 'exact',
+            config: saved,
+            collectionNodeId: 'node',
+          );
+          final edited = exact.copyWith(
+            tabId: 'edited',
+            config: saved.copyWith(body: 'work in progress'),
+          );
+          final bloc = await buildSeededBloc([
+            panel('p1', [
+              tab('other'),
+              edited,
+              if (match == 'same panel') exact,
+            ]),
+            if (match == 'other panel') panel('p2', [exact]),
+          ]);
+          addTearDown(bloc.close);
+          final before = [for (final panel in bloc.state.panels) ...panel.tabs];
+          bloc.add(const AddTab(config: saved, collectionNodeId: 'node'));
+          final selected = await bloc.stream.first;
+          expect(selected.activeTab, match == 'edited only' ? edited : exact);
+          expect([for (final panel in selected.panels) ...panel.tabs], before);
+          verifyNever(() => repository.putTab(any()));
+        },
+      );
+    }
+
+    test(
+      'reopening looks past a different draft of the same request',
+      () async {
+        HttpRequestTabEntity draft(String id, String body) =>
+            HttpRequestTabEntity(
+              tabId: id,
+              config: HttpRequestConfigEntity(id: 'shared', body: body),
+              collectionNodeId: 'node',
+              collectionName: 'Search',
+            );
+        final different = draft('different', 'work in progress');
+        final matching = draft('matching', 'same content');
+        final closed = draft('closed', 'same content');
+        final bloc = await buildSeededBloc([
+          panel('p1', [different, matching, closed]),
+        ]);
+        addTearDown(bloc.close);
+        bloc.add(const RemoveTab('closed'));
+        await bloc.stream.firstWhere((s) => s.tabs.length == 2);
+        bloc.add(const ActivateTab('different'));
+        await Future<void>.delayed(Duration.zero);
+        expect(bloc.state.activeTab, different);
+        bloc.add(const ReopenClosedTab());
+        await Future<void>.delayed(Duration.zero);
+        expect(bloc.state.tabs, [different, matching]);
+        expect(bloc.state.activeTab, matching);
+        expect(bloc.canReopenClosedTab, isFalse);
+      },
+    );
 
     test(
       'CLEAN reopen: reopening a linked tab whose node is already open '

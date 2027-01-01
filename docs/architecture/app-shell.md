@@ -66,6 +66,10 @@ update row highlights while reusing the tile contents. Enter uses the visible
 results unless the input has changed during the debounce interval, in which
 case it searches the current input and runs the first match.
 
+Filtering resets palette scroll position even if the selected index was
+already zero. A pointer selection must still match both the rendered query
+and the command pressed. Ignore releases over a replacement result.
+
 ### Developer Toolbox
 
 The sidebar and palette share `DeveloperToolboxDialog`. Each palette tool

@@ -132,7 +132,10 @@ class TabSwitcherSheet extends StatelessWidget {
                                     );
                                     if (!confirmed || !context.mounted) return;
                                     context.read<TabsBloc>().add(
-                                      RemoveTab(tab.tabId),
+                                      RemoveTab(
+                                        tab.tabId,
+                                        approvedConfig: tab.config,
+                                      ),
                                     );
                                   },
                                 );

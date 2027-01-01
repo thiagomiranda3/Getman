@@ -87,17 +87,15 @@ class _CollectionsListState extends State<CollectionsList> {
   // Owns the TreeView's vertical scroll so we can scroll the selected row into
   // view when the focused tab changes.
   final ScrollController _verticalController = ScrollController();
+  Future<void>? _revealMotion;
+  bool _revealScheduled = false;
+  bool _treeLayoutPending = false;
+  bool _waitingForTree = true;
 
   @override
   void initState() {
     super.initState();
     _rebuildTree();
-    final initial = _activeLinkedNodeId(context.read<TabsBloc>().state);
-    if (initial != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _revealAndScrollTo(initial);
-      });
-    }
   }
 
   @override
@@ -114,8 +112,22 @@ class _CollectionsListState extends State<CollectionsList> {
   /// React to the focused tab changing: update the highlight, then (if the tab
   /// links to a known node) expand its ancestor folders and scroll it in.
   void _onSelectedNodeChanged(String? id) {
-    // Visible rows select their own highlight independently.
-    if (id != null) _revealAndScrollTo(id);
+    // Stop only a reveal we started. A new tab may be unlinked or already
+    // visible, in which case the old destination must not pull us past it.
+    if (_revealMotion != null && _verticalController.hasClients) {
+      _revealMotion = null;
+      _verticalController.jumpTo(_verticalController.offset);
+    }
+    if (id == null || _revealScheduled) return;
+    // Several focus changes can arrive before the next paint. Reveal only
+    // the final row, even when reduced motion makes movement instantaneous.
+    _revealScheduled = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _revealScheduled = false;
+      if (!mounted) return;
+      final linked = _activeLinkedNodeId(context.read<TabsBloc>().state);
+      if (linked != null) _revealAndScrollTo(linked);
+    });
   }
 
   /// Expand the ancestor folders of [id] and scroll its row into view. No-op if
@@ -126,34 +138,55 @@ class _CollectionsListState extends State<CollectionsList> {
     final ancestors = CollectionsTreeHelper.ancestorFolderIds(collections, id);
     final before = _expandedIds.length;
     _expandedIds.addAll(ancestors);
-    if (_expandedIds.length != before) {
-      _rebuildTree();
+    if (_expandedIds.length != before) _rebuildTree();
+    if (!_treeLayoutPending) {
+      unawaited(_scrollToNode(id));
+      return;
     }
+    // A reload or expanded ancestors can change the available scroll extent.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
-          context.read<TabsBloc>().state.activeTab?.collectionNodeId == id) {
-        _scrollToNode(id);
+          _activeLinkedNodeId(context.read<TabsBloc>().state) == id) {
+        unawaited(_scrollToNode(id));
       }
     });
   }
 
-  /// Scroll the vertical viewport so the row for [id] is visible. Uses the
-  /// fixed row height; honours the current expansion state.
-  void _scrollToNode(String id) {
+  /// Preserve the exact scroll offset if the whole row is visible. Otherwise
+  /// reveal its clipped edge without moving it all the way to the top.
+  Future<void> _scrollToNode(String id) async {
     if (!_verticalController.hasClients) return;
+    final position = _verticalController.position;
+    if (!position.hasContentDimensions || !position.hasViewportDimension) {
+      return;
+    }
     final index = _visibleRowIndexOf(id);
     if (index == null) return;
-    final rowHeight = _rowHeight();
-    final target = (index * rowHeight).clamp(
-      0.0,
-      _verticalController.position.maxScrollExtent,
-    );
+    final height = _rowHeight();
+    final top = index * height;
+    final bottom = top + height;
+    final viewport = position.viewportDimension;
+    final current = position.pixels;
+    if (top >= current && bottom <= current + viewport) return;
 
-    _verticalController.animateTo(
+    final edge = top < current || height >= viewport ? top : bottom - viewport;
+    final target = edge.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == current) return;
+    if (MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled) {
+      position.jumpTo(target);
+      return;
+    }
+    final motion = _revealMotion = position.animateTo(
       target,
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,
     );
+    await motion;
+    if (identical(_revealMotion, motion)) _revealMotion = null;
   }
 
   /// The display-order (flattened, expansion-aware) row index of node [id], or
@@ -189,6 +222,14 @@ class _CollectionsListState extends State<CollectionsList> {
   void _rebuildTree({bool reuse = false}) {
     _sourceOrder = context.read<CollectionsBloc>().state.library.sourceOrder;
     final collections = context.read<CollectionsBloc>().state.collections;
+    // Startup reads run in parallel. If the tab arrived first, reveal it
+    // once the tree exists. Later mutations must respect manual scrolling.
+    if (_waitingForTree && collections.isNotEmpty) {
+      _waitingForTree = false;
+      _onSelectedNodeChanged(
+        _activeLinkedNodeId(context.read<TabsBloc>().state),
+      );
+    }
     final query = _query;
     final filtered = query.isEmpty
         ? collections
@@ -206,6 +247,12 @@ class _CollectionsListState extends State<CollectionsList> {
       _preSearchExpandedIds = null;
     }
     final next = _buildItems(filtered, previous: reuse ? _tree : const []);
+    if (!_treeLayoutPending) {
+      _treeLayoutPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _treeLayoutPending = false;
+      });
+    }
     if (mounted) {
       setState(() => _tree = next);
     } else {

@@ -8,6 +8,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -17,6 +18,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_state.
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -127,11 +129,293 @@ void main() {
     tabsBloc = MockTabsBloc();
     collectionsBloc = MockCollectionsBloc();
 
-    when(() => tabsBloc.add(any())).thenReturn(null);
+    when(() => tabsBloc.add(any())).thenAnswer((call) {
+      final event = call.positionalArguments.single;
+      if (event is PrepareTabSave && event.newLink == null) {
+        event.ready.complete(tabsBloc.state.findTab(event.tabId)?.config);
+      }
+    });
     when(() => collectionsBloc.add(any())).thenReturn(null);
+    when(() => collectionsBloc.confirmRequestSaves(any()))
+        .thenAnswer((_) async => true);
 
     // CollectionsState with no nodes → configById is empty.
     when(() => collectionsBloc.state).thenReturn(CollectionsState());
+  });
+
+  // Simulate the two acknowledgements with the real order of emissions.
+  Future<HttpRequestTabEntity> acceptNew(
+    WidgetTester tester,
+    HttpRequestTabEntity current,
+  ) async {
+    final save =
+        verify(() => tabsBloc.add(captureAny(that: isA<PrepareTabSave>())))
+                .captured
+                .single
+            as PrepareTabSave;
+    expect(save.previousNodeId, current.collectionNodeId);
+    expect(save.tabId, current.tabId);
+    final link = save.newLink!;
+    final config = save.previousNodeId == null
+        ? current.config
+        : current.config.withId('copy');
+    final saved = current.copyWith(
+      config: config,
+      collectionNodeId: link.nodeId,
+      collectionName: link.name,
+    );
+    final next = tabsBloc.state.withTab(saved, relinking: true);
+    when(() => tabsBloc.state).thenReturn(next);
+    save.ready.complete(config);
+    await tester.pump();
+    final create =
+        verify(
+              () => collectionsBloc.add(
+                captureAny(that: isA<SaveRequestToCollection>()),
+              ),
+            ).captured.single
+            as SaveRequestToCollection;
+    expect(create.id, link.nodeId);
+    expect(create.config, config);
+    when(() => collectionsBloc.state).thenReturn(
+      CollectionsState(
+        collections: [
+          CollectionNodeEntity(
+            id: link.nodeId,
+            name: link.name,
+            isFolder: false,
+            config: config,
+          ),
+        ],
+      ),
+    );
+    create.accepted!.complete(true);
+    await tester.pumpAndSettle();
+    return saved;
+  }
+
+  group('close review stays tied to the approved requests', () {
+    final first = _tab('first', nodeId: 'n1', name: 'First');
+    final second = _tab('second', nodeId: 'n2', name: 'Second');
+    final clean = _tab('clean');
+    HttpRequestTabEntity edit(HttpRequestTabEntity tab) => tab.copyWith(
+      config: tab.config.copyWith(body: 'Changed during review'),
+    );
+
+    void setPanel(List<HttpRequestTabEntity> rows) {
+      when(() => tabsBloc.state).thenReturn(
+        _state(
+          panels: [
+            _panel(_panelId, rows),
+            _panel(_panel2Id, [_tab('other')]),
+          ],
+          activePanelId: _panel2Id,
+        ),
+      );
+    }
+
+    Future<void> open(
+      WidgetTester tester,
+      List<HttpRequestTabEntity> rows,
+    ) async {
+      setPanel(rows);
+      await tester.pumpWidget(
+        _host(
+          tester,
+          tabsBloc: tabsBloc,
+          collectionsBloc: collectionsBloc,
+          dirtyChecker: const TabDirtyChecker(),
+          panelId: _panelId,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(WidgetTester tester, String action) async {
+      await tester.tap(find.text(action).hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    void expectStopped() {
+      verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
+      expect(find.text('Tabs changed. Review before closing.'), findsOneWidget);
+    }
+
+    testWidgets('a pristine panel acquires an edit before confirmation', (
+      tester,
+    ) async {
+      await open(tester, [clean]);
+      setPanel([edit(clean)]);
+      await choose(tester, 'CLOSE');
+      expectStopped();
+    });
+
+    testWidgets('a deleted baseline makes a previously clean tab dirty', (
+      tester,
+    ) async {
+      when(() => collectionsBloc.state).thenReturn(
+        CollectionsState(
+          collections: [
+            CollectionNodeEntity(
+              id: 'n1',
+              name: 'First',
+              isFolder: false,
+              config: first.config,
+            ),
+          ],
+        ),
+      );
+      await open(tester, [first]);
+      when(() => collectionsBloc.state).thenReturn(CollectionsState());
+      await choose(tester, 'CLOSE');
+      expectStopped();
+    });
+
+    testWidgets('discard all must not include a new tab', (tester) async {
+      await open(tester, [first]);
+      setPanel([first, second]);
+      await choose(tester, 'DISCARD ALL & CLOSE');
+      expectStopped();
+    });
+
+    testWidgets('the review summary cannot authorize a different target', (
+      tester,
+    ) async {
+      await open(tester, [first]);
+      setPanel([second]);
+      await choose(tester, 'REVIEW & SAVE…');
+      expect(find.text('DISCARD'), findsNothing);
+      expectStopped();
+    });
+
+    testWidgets('discard cannot drop an edit made in an earlier step', (
+      tester,
+    ) async {
+      await open(tester, [first, second]);
+      await choose(tester, 'REVIEW & SAVE…');
+      await choose(tester, 'DISCARD');
+      setPanel([edit(first), second]);
+      await choose(tester, 'DISCARD');
+      expectStopped();
+    });
+
+    testWidgets('a new edit during a name prompt prevents the stale save', (
+      tester,
+    ) async {
+      await open(tester, [first]);
+      await choose(tester, 'REVIEW & SAVE…');
+      await choose(tester, 'SAVE');
+      expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
+      setPanel([edit(first)]);
+      await choose(tester, 'SAVE');
+      expectStopped();
+      verifyNever(() => collectionsBloc.add(any()));
+      verifyNever(() => tabsBloc.add(any(that: isA<PrepareTabSave>())));
+    });
+
+    testWidgets('cancel review stays quiet after a concurrent edit', (
+      tester,
+    ) async {
+      await open(tester, [first]);
+      await choose(tester, 'REVIEW & SAVE…');
+      setPanel([edit(first)]);
+      await choose(tester, 'CANCEL REVIEW');
+      verifyNever(() => tabsBloc.add(any()));
+      verifyNever(() => collectionsBloc.add(any()));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('a reviewed save becoming dirty again stops the close', (
+      tester,
+    ) async {
+      final baseline = CollectionNodeEntity(
+        id: 'n1',
+        name: 'First',
+        isFolder: false,
+        config: first.config.copyWith(url: 'https://before.dev'),
+      );
+      var state = CollectionsState(collections: [baseline]);
+      when(() => collectionsBloc.state).thenAnswer((_) => state);
+      when(() => collectionsBloc.add(any(that: isA<UpdateNodeRequest>())))
+          .thenAnswer((call) {
+            final event = call.positionalArguments.single as UpdateNodeRequest;
+            expect(event.id, 'n1');
+            expect(event.config, first.config);
+            state = CollectionsState(
+              collections: [baseline.copyWith(config: first.config)],
+            );
+            event.accepted!.complete(true);
+          });
+      await open(tester, [first, second]);
+      await choose(tester, 'REVIEW & SAVE…');
+      await choose(tester, 'SAVE');
+      expect(state.configById['n1'], first.config);
+      // Another saved copy or a reload drops the earlier save.
+      state = CollectionsState(collections: [baseline]);
+      await choose(tester, 'DISCARD');
+      expectStopped();
+    });
+
+    testWidgets('skip an already saved tab in the remaining review', (
+      tester,
+    ) async {
+      await open(tester, [first, second]);
+      await choose(tester, 'REVIEW & SAVE…');
+      when(() => collectionsBloc.state).thenReturn(
+        CollectionsState(
+          collections: [
+            CollectionNodeEntity(
+              id: 'n2',
+              name: 'Second',
+              isFolder: false,
+              config: second.config,
+            ),
+          ],
+        ),
+      );
+      await choose(tester, 'DISCARD');
+      expect(find.text('DISCARD'), findsNothing);
+      verify(
+        () => tabsBloc.add(
+          RemovePanel(
+            _panelId,
+            approval: TabClosePlan(_panel(_panelId, [first, second])),
+          ),
+        ),
+      ).called(1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('network progress, save and reorder keep review valid', (
+      tester,
+    ) async {
+      await open(tester, [first, second]);
+      await choose(tester, 'REVIEW & SAVE…');
+      await choose(tester, 'SAVE');
+      await choose(tester, 'SAVE');
+      final saved = await acceptNew(tester, first);
+      setPanel([
+        second.copyWith(
+          response: const HttpResponseEntity(
+            statusCode: 200,
+            body: 'Complete',
+            headers: {},
+            durationMs: 5,
+          ),
+        ),
+        saved,
+      ]);
+      await choose(tester, 'DISCARD');
+      verify(
+        () => tabsBloc.add(
+          any(
+            that: isA<RemovePanel>().having((e) => e.panelId, 'id', _panelId),
+          ),
+        ),
+      ).called(1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 
   // (a) no dirty tabs --------------------------------------------------------
@@ -166,7 +450,9 @@ void main() {
     await tester.tap(find.text('CLOSE'));
     await tester.pumpAndSettle();
 
-    verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+    verify(
+      () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
+    ).called(1);
     verifyNever(() => collectionsBloc.add(any()));
   });
 
@@ -196,7 +482,7 @@ void main() {
     await tester.tap(find.text('CANCEL'));
     await tester.pumpAndSettle();
 
-    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+    verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
   });
 
   // (b) dirty + DISCARD ALL & CLOSE ------------------------------------------
@@ -231,7 +517,9 @@ void main() {
       await tester.tap(find.text('DISCARD ALL & CLOSE'));
       await tester.pumpAndSettle();
 
-      verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+      verify(
+        () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
+      ).called(1);
       verifyNever(() => collectionsBloc.add(any()));
     },
   );
@@ -260,7 +548,7 @@ void main() {
     await tester.tap(find.text('CANCEL'));
     await tester.pumpAndSettle();
 
-    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+    verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
     verifyNever(() => collectionsBloc.add(any()));
   });
 
@@ -275,16 +563,25 @@ void main() {
       const savedNode = CollectionNodeEntity(
         id: nodeId,
         name: 'My Request',
+        isFolder: false,
         config: HttpRequestConfigEntity(id: 'cfg-orig'),
       );
-      final colState = CollectionsState(collections: const [savedNode]);
-      when(() => collectionsBloc.state).thenReturn(colState);
+      var colState = CollectionsState(collections: const [savedNode]);
+      when(() => collectionsBloc.state).thenAnswer((_) => colState);
+      when(() => collectionsBloc.add(any(that: isA<UpdateNodeRequest>())))
+          .thenAnswer((call) {
+            final event = call.positionalArguments.single as UpdateNodeRequest;
+            colState = CollectionsState(
+              collections: [savedNode.copyWith(config: event.config)],
+            );
+            event.accepted!.complete(true);
+          });
 
       final p1 = _panel(_panelId, [tab1]);
       final p2 = _panel(_panel2Id, [_tab('t2')]);
       when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
-      final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
+      const dirtyChecker = TabDirtyChecker();
 
       await tester.pumpWidget(
         _host(
@@ -315,7 +612,9 @@ void main() {
           .called(1);
 
       // Panel closed
-      verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+      verify(
+        () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
+      ).called(1);
     },
   );
 
@@ -350,7 +649,9 @@ void main() {
     await tester.pumpAndSettle();
 
     verifyNever(() => collectionsBloc.add(any()));
-    verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+    verify(
+      () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
+    ).called(1);
   });
 
   // (d) dirty + REVIEW & SAVE → CANCEL REVIEW → no RemovePanel -------------
@@ -383,7 +684,7 @@ void main() {
     await tester.tap(find.text('CANCEL REVIEW'));
     await tester.pumpAndSettle();
 
-    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+    verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
     verifyNever(() => collectionsBloc.add(any()));
   });
 
@@ -411,7 +712,7 @@ void main() {
 
     // No dialog
     expect(find.text('CLOSE PANEL?'), findsNothing);
-    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+    verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
   });
 
   // bail: unknown panelId → no dialog shown ---------------------------------
@@ -440,14 +741,15 @@ void main() {
 
   // (new) unlinked tab: SAVE → CONFIRM name prompt → RemovePanel -----------
   testWidgets('dirty + REVIEW & SAVE: unlinked tab, confirm name prompt → '
-      'SaveRequestToCollection + UpdateTab + RemovePanel', (tester) async {
-    // Tab with no collectionNodeId (unlinked)
-    final tab1 = _tab('t1');
+      'PrepareTabSave + SaveRequestToCollection + RemovePanel', (tester) async {
+    final tab1 = _tab('t1').copyWith(
+      config: const HttpRequestConfigEntity(id: 't1', body: 'edit'),
+    );
     final p1 = _panel(_panelId, [tab1]);
     final p2 = _panel(_panel2Id, [_tab('t2')]);
     when(() => tabsBloc.state).thenReturn(_state(panels: [p1, p2]));
 
-    final dirtyChecker = _FakeDirtyChecker(isDirty: (_) => true);
+    const dirtyChecker = TabDirtyChecker();
 
     await tester.pumpWidget(
       _host(
@@ -479,13 +781,14 @@ void main() {
     await tester.tap(find.text('SAVE'));
     await tester.pumpAndSettle();
 
-    // SaveRequestToCollection and UpdateTab must have been dispatched
-    verify(() => collectionsBloc.add(any(that: isA<SaveRequestToCollection>())))
-        .called(1);
-    verify(() => tabsBloc.add(any(that: isA<UpdateTab>()))).called(1);
+    final saved = await acceptNew(tester, tab1);
+    expect(saved.collectionName, 'My New Request');
+    expect(saved.config, tab1.config);
 
     // Panel must be closed
-    verify(() => tabsBloc.add(const RemovePanel(_panelId))).called(1);
+    verify(
+      () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
+    ).called(1);
   });
 
   // (new) unlinked tab: SAVE → CANCEL name prompt → panel stays ------------
@@ -530,6 +833,48 @@ void main() {
       () => collectionsBloc.add(any(that: isA<SaveRequestToCollection>())),
     );
     // Panel must NOT be closed
-    verifyNever(() => tabsBloc.add(const RemovePanel(_panelId)));
+    verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
+  });
+
+  testWidgets('a lost save target cannot close a replacement tab', (
+    tester,
+  ) async {
+    final first = _tab('first', nodeId: 'deleted', name: 'Original');
+    final other = _panel(_panel2Id, [_tab('other')]);
+    void show(HttpRequestTabEntity tab) {
+      when(() => tabsBloc.state).thenReturn(
+        _state(
+          panels: [
+            _panel(_panelId, [tab]),
+            other,
+          ],
+          activePanelId: _panel2Id,
+        ),
+      );
+    }
+
+    show(first);
+    await tester.pumpWidget(
+      _host(
+        tester,
+        tabsBloc: tabsBloc,
+        collectionsBloc: collectionsBloc,
+        dirtyChecker: const TabDirtyChecker(),
+        panelId: _panelId,
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('close_panel_trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('REVIEW & SAVE…').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SAVE').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('name_prompt_field')), findsOneWidget);
+    show(_tab('replacement'));
+    await tester.tap(find.text('SAVE').hitTestable());
+    await tester.pumpAndSettle();
+    verifyNever(() => tabsBloc.add(any(that: isA<RemovePanel>())));
+    verifyNever(() => tabsBloc.add(any(that: isA<PrepareTabSave>())));
+    verifyNever(() => collectionsBloc.add(any()));
   });
 }

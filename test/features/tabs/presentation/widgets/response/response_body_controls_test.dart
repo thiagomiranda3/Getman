@@ -31,6 +31,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_failure_view.dart';
 
+import '../../../../../support/saved_collections_bloc.dart';
 import '../../../../../support/test_file_picker.dart';
 
 // Lightweight fake blocs; the collections bloc records dispatched events so
@@ -45,16 +46,12 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
   Future<void> flushPendingSaves() async {}
 }
 
-class _RecordingCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new(super._state) {
+class _RecordingCollectionsBloc extends SavedCollectionsBloc {
+  new(super.state) {
     on<CollectionsEvent>((event, emit) => events.add(event));
   }
 
   final List<CollectionsEvent> events = [];
-
-  @override
-  Future<void> flushPendingSaves() async {}
 }
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>

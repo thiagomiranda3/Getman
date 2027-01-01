@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
@@ -299,13 +300,15 @@ class _Action extends StatelessWidget {
         child: Row(
           children: [
             Icon(icon, color: color, size: layout.iconSize),
-            const SizedBox(width: 16),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: layout.fontSizeNormal,
-                fontWeight: context.appTypography.displayWeight,
+            SizedBox(width: layout.inputPadding),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: layout.fontSizeNormal,
+                  fontWeight: context.appTypography.displayWeight,
+                ),
               ),
             ),
           ],
@@ -335,6 +338,18 @@ class _MoveToSheet {
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
         final layout = sheetContext.appLayout;
+        // Keep destinations still under the finger. A reload can invalidate a
+        // row before the tap reaches the bloc, so ask for the live decision.
+        Future<void> choose(String? parentId) async {
+          final messenger = ScaffoldMessenger.of(sheetContext);
+          final message = sheetContext.l10n.collectionMoveCancelled;
+          Navigator.of(sheetContext).pop();
+          if (bloc.isClosed) return;
+          final accepted = Completer<bool>();
+          bloc.add(MoveNode(source.id, parentId, accepted: accepted));
+          if (!await accepted.future) showAppSnackBarVia(messenger, message);
+        }
+
         return FractionallySizedBox(
           heightFactor: 0.6,
           child: sheetContext.appDecoration.frost(
@@ -354,12 +369,13 @@ class _MoveToSheet {
                         children: [
                           Expanded(
                             child: Text(
-                              context.l10n.moveNamed(source.name),
+                              sheetContext.l10n.moveNamed(source.name),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: layout.fontSizeSubtitle,
-                                fontWeight: context.appTypography.displayWeight,
+                                fontWeight:
+                                    sheetContext.appTypography.displayWeight,
                               ),
                             ),
                           ),
@@ -381,20 +397,14 @@ class _MoveToSheet {
                             return _Action(
                               icon: Icons.home_outlined,
                               label: context.l10n.root,
-                              onTap: () {
-                                bloc.add(MoveNode(source.id, null));
-                                Navigator.of(sheetContext).pop();
-                              },
+                              onTap: () => unawaited(choose(null)),
                             );
                           }
                           final f = folders[index - 1];
                           return _Action(
                             icon: Icons.folder,
                             label: '${'  ' * f.depth}${f.node.name}',
-                            onTap: () {
-                              bloc.add(MoveNode(source.id, f.node.id));
-                              Navigator.of(sheetContext).pop();
-                            },
+                            onTap: () => unawaited(choose(f.node.id)),
                           );
                         },
                       ),

@@ -179,6 +179,11 @@ class _CommandPaletteState extends State<CommandPalette> {
       final index = _small ??= FuzzyIndex(_commands, (c) => c.searchText);
       results = index.search(query);
     }
+    // A wheel/trackpad scroll can hide row zero without ever changing
+    // _selected. Reset before publishing results, even if it is still zero.
+    if (_renderedQuery != query && _resultsScrollController.hasClients) {
+      _resultsScrollController.jumpTo(0);
+    }
     _renderedQuery = query;
     _selected.value = 0;
     _resultsList.value = results;
@@ -352,14 +357,11 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget _result(BuildContext context, int i, _Command c) {
     final layout = context.appLayout;
     return ValueListenableBuilder<int>(
+      key: i == 0 ? _measuredRowKey : null,
       valueListenable: _selected,
       child: ListTile(
-        // Only row 0 carries the measuring key — used
-        // once to read the real rendered row height
-        // (see `_measureRowExtentIfNeeded`) so arrow-key
-        // scrolling has an accurate extent without a
-        // hardcoded pixel literal.
-        key: i == 0 ? _measuredRowKey : null,
+        // A press cannot finish on a different result that replaced this row.
+        key: ObjectKey(c),
         dense: true,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(context.appShape.inputRadius),
@@ -383,7 +385,13 @@ class _CommandPaletteState extends State<CommandPalette> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        onTap: () => _invoke(c),
+        onTap: () {
+          // Ranking can be pending, or the new list may be awaiting a frame.
+          if (_query.text == _renderedQuery &&
+              identical(_resultsList.value.elementAtOrNull(i), c)) {
+            _invoke(c);
+          }
+        },
       ),
 
       builder: (context, selected, child) => Material(

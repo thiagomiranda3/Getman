@@ -11,13 +11,13 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_time_machine.dart';
 import 'package:getman/features/tabs/presentation/widgets/revert_tab_button.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_close_review.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -139,12 +139,7 @@ List<PopupMenuEntry<void>> _closeActions(
       context,
       Icons.done_all,
       s.closeSaved,
-      () => tabs.add(
-        CloseSavedTabs(
-          panelId: tabs.state.activePanelId,
-          savedConfigs: context.read<CollectionsBloc>().state.configById,
-        ),
-      ),
+      () => unawaited(_closeSavedTabs(context)),
       key: const ValueKey('tab_context_close_saved'),
     ),
     _item(
@@ -158,18 +153,62 @@ List<PopupMenuEntry<void>> _closeActions(
   ];
 }
 
+Future<void> _closeSavedTabs(BuildContext context) async {
+  final tabs = context.read<TabsBloc>();
+  final panel = tabs.state.activePanel;
+  if (panel == null) return;
+  final collections = context.read<CollectionsBloc>();
+  final saved = collections.state.configById;
+  final pending = collections.unconfirmedRequestIds;
+  final ids = {
+    for (final tab in panel.tabs)
+      if (!tab.isPinned &&
+          pending.contains(tab.collectionNodeId) &&
+          saved[tab.collectionNodeId] == tab.config)
+        tab.collectionNodeId!,
+  };
+  if (ids.isEmpty) {
+    tabs.add(CloseSavedTabs(panelId: panel.id, savedConfigs: saved));
+    return;
+  }
+  // Keep failures open alongside dirty tabs. A later selection or newly
+  // opened editor was never a target of this command.
+  await collections.confirmRequestSaves(ids);
+  if (tabs.isClosed || collections.isClosed) return;
+  final remaining = collections.unconfirmedRequestIds;
+  final current = collections.state.configById;
+  final selected = tabs.state.activeTab?.tabId;
+  final keep = selected == panel.activeTabId ? null : selected;
+  tabs.add(
+    CloseSavedTabs(
+      panelId: panel.id,
+      savedConfigs: saved,
+      approvedConfigs: {
+        for (final tab in panel.tabs)
+          if (!tab.isPinned &&
+              tab.tabId != keep &&
+              !remaining.contains(tab.collectionNodeId) &&
+              current[tab.collectionNodeId] == saved[tab.collectionNodeId])
+            tab.tabId: tab.config,
+      },
+    ),
+  );
+}
+
 void _bulkClose(BuildContext context, CloseRelatedTabs event) {
   final tabsBloc = context.read<TabsBloc>();
-  final savedConfigs = context.read<CollectionsBloc>().state.configById;
-  final dirtyChecker = context.read<TabDirtyChecker>();
-  final tabs = tabsBloc.state.tabs;
-  final ids = event.targets(tabs);
-  final targets = tabs.where((t) => ids.contains(t.tabId));
-  final dirtyCount = targets
-      .where((t) => dirtyChecker(tab: t, savedConfigs: savedConfigs))
-      .length;
+  final panel = tabsBloc.state.activePanel;
+  if (panel == null || panel.tabs.byId(event.tabId) == null) return;
+  final review = TabCloseReview(context, panel, group: event);
+  Future<void> close() async {
+    if (await review.canClose() && !tabsBloc.isClosed) {
+      tabsBloc.add(event.approved(review.plan));
+    }
+  }
+
+  final dirtyCount = review.dirtyCount;
   if (dirtyCount == 0) {
-    tabsBloc.add(event);
+    unawaited(close());
     return;
   }
   // showMenu closes this menu's route before onTap returns; defer to the
@@ -185,7 +224,7 @@ void _bulkClose(BuildContext context, CloseRelatedTabs event) {
             ? context.l10n.dirtyTab
             : context.l10n.dirtyTabs(dirtyCount),
         confirmLabel: context.l10n.closeAnyway,
-        onConfirm: () => tabsBloc.add(event),
+        onConfirm: () => unawaited(close()),
       ),
     );
   });

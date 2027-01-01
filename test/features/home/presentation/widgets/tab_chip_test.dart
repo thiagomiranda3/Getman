@@ -195,7 +195,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    verify(() => bloc.add(const RemoveTab('t1'))).called(1);
+    verify(
+      () => bloc.add(RemoveTab('t1', approvedConfig: panel.tabs.single.config)),
+    ).called(1);
   });
 
   testWidgets('chip title tracks tab-title emissions while the user types', (

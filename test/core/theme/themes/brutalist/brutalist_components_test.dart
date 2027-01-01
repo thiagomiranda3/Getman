@@ -10,8 +10,6 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_components.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
@@ -33,6 +31,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../../../../support/saved_collections_bloc.dart';
+
 // ---------------------------------------------------------------------------
 // Mocks / fakes for the render tests.
 // ---------------------------------------------------------------------------
@@ -50,14 +50,6 @@ class _MockRealtimeBloc extends Mock implements RealtimeBloc;
 class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
 class _FakePanel extends Fake implements PanelEntity;
-
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new() : super(CollectionsState());
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
@@ -338,7 +330,7 @@ void main() {
               BlocProvider.value(value: bloc),
               BlocProvider<SettingsBloc>(create: (_) => _settingsBloc()),
               BlocProvider<CollectionsBloc>(
-                create: (_) => _FakeCollectionsBloc(),
+                create: (_) => SavedCollectionsBloc(),
               ),
               BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
             ],

@@ -87,7 +87,12 @@ extension _CollectionsCommands on _Editor {
                 CollectionsTreeHelper.findNode(n.children, parent) != null)) {
           throw const FormatException('Circular move');
         }
-        collections.add(MoveNode(id, parent));
+        // A reload may already be queued ahead of this command.
+        final accepted = Completer<bool>();
+        collections.add(MoveNode(id, parent, accepted: accepted));
+        if (!await accepted.future) {
+          throw const FormatException('Collection changed. Nothing was moved.');
+        }
       case 'delete':
         deleteNodeWithUndo(ctx, n);
         if (n.isFolder) return _Editor.prompt;

@@ -8,7 +8,12 @@ The collections tree is an immutable forest of `CollectionNodeEntity`.
 
 All mutations go through **pure** `CollectionsTreeHelper` functions (`addToParent`, `removeFromTree`, `renameInTree`, `toggleFavoriteInTree`, `updateConfigInTree`, `describeInTree`, `sort`, `findNode`). These never mutate input.
 
-**Parent-lookup pattern:** `CollectionsTreeHelper.addToParent` does **not** signal a missing parent — it is a no-op on a missing `parentId`. So the BLoC verifies the parent exists via `findNode` *before* calling it; if the parent is not found, the node is appended to root instead (the deliberate root-fallback behavior).
+**Parent lookup.** `CollectionsTreeHelper.isFolderDestination` verifies every
+ancestor up to the root. A request cannot contain a visible folder. Creation
+can fall back to the root when the intended folder disappears. Moves recheck
+the target before detaching anything. A missing target, a leaf, an unreachable
+folder or a cycle leaves the source intact. The menu and local command handler
+wait for the BLoC decision. Restore uses the closest surviving visible ancestor.
 
 **Sort order:** favorites first, then folders, then leaves, each group alphabetical.
 The storage owner sorts the initial snapshot. The private read-only list
@@ -57,6 +62,14 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 - **Tree reuse** applies to unfiltered collection changes. An unchanged node instance can reuse its subtree under the same parent. Expansion changes rebuild from the ID set. Each request row selects its own active state from `TabsBloc`.
 - **Collapse-all** (D2): clears the manual `_expandedIds` set (and the pre-search snapshot, so clearing the query afterward lands on a fully collapsed tree instead of restoring old expansion) — **disabled while a search is active** (tooltip explains why), since searching force-expands matching folders by design and a collapse would fight it.
 
+### Revealing the active request
+
+`CollectionsList` expands the path to the request, then uses the final row
+geometry for the current frame. A fully visible row keeps its screen position.
+Reveal only the clipped portion of a row outside the viewport. A newer focus
+cancels the earlier scroll. Reduced motion uses an immediate jump. If tabs load
+before collections, initial reveal waits for the first available tree.
+
 ## Git-friendly workspace mirror
 
 `collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive holds the live tree during a session. An unpaused workspace imports disk → Hive once (`read`). Later edits debounce a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
@@ -74,6 +87,12 @@ destination again on each write, including retries. This preflight cannot
 lock files against other processes. Use a separate folder per workspace.
 
 ## Save failures and workspace recovery
+
+`CollectionsBloc.unconfirmedRequestIds` tracks request changes accepted
+into the tree but still awaiting local persistence. Clear an ID only
+when a successful snapshot covers its current configuration. A failed
+save leaves the ID pending. `confirmRequestSaves` joins a write or
+flushes a scheduled one. It leaves retries after failure to the user.
 
 `CollectionsState.saveFailed` drives the shell's `SaveFailureNotice`. An
 unread local box blocks writes and boot import. Retry reads it again, merges

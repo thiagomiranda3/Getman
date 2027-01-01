@@ -5,6 +5,42 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.0] - 2027-01-01
+
+### Changed
+
+- Save all includes your latest keystrokes and counts requests after
+  the local write succeeds. If open copies disagree, the other requests
+  still save. Use Save in the tab you want to keep.
+- Selecting an already visible request keeps the collection tree still.
+  Partially hidden rows move just enough to come into view.
+
+### Fixed
+
+- Opening a saved request looks for an exact match across panels. If
+  only an edited version is open, you return to that draft.
+- Closing a panel or a group waits for local storage even when another
+  tab has the same edits waiting to be written.
+- Each audio or video preview uses a separate temporary file. A slow
+  preview can no longer replace a newer one. Closing a player releases
+  it before cleanup and leaves other active players' files alone.
+- An MCP request to close a tab checks that the request is still saved
+  and the tab still belongs to the same panel. Changes made while waiting
+  keep the draft open.
+- If the saved request changes during review or while a save waits,
+  the editor stays open and the newer version is preserved. Other
+  requests in Save all can still finish.
+- Cancelling a new name keeps the old link available for Undo. Confirming
+  a separate copy gives it independent revisions and script approvals.
+- Closing tabs or a panel checks that the choices you reviewed still apply.
+  If saving fails, your draft stays open. Close saved tabs also keeps
+  newly opened tabs and edits made while waiting for a save.
+  Reopening restores the positions of the closed tabs around the ones left
+  open and activates a matching draft if one already exists.
+- Moving to a folder that disappeared leaves the original request in place.
+  The command palette ignores clicks and keystrokes aimed at stale results
+  while the search changes.
+
 ## [1.21.0] - 2027-01-01
 
 ### Changed
