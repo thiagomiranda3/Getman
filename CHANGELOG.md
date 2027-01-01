@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Duplicate, move and delete target the selected row even after an
+  imported header or a disabled parameter with an empty name. **UNDO**
+  can restore that original nameless entry.
+- If you edit a row while holding a button, releasing it leaves
+  the new text and its visibility alone. Choosing **Recent values**
+  from an earlier edit also keeps the newer value.
+
 - Keep the highlighted URL or variable in view when navigating, changing
   the filter, increasing text size or scrolling near a window edge.
 - If you scroll the highlight completely out of view, the first acceptance

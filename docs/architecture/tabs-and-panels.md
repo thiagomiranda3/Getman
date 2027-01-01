@@ -403,6 +403,18 @@ across layout and index changes with a per-field global key. The numbered
 keys such as `param_key_0` identify cells. Tests can enter text through a
 cell and look up its descendant `TextField` to inspect the controller.
 
+Record the row edit revision on pointer down. Recheck it at release
+for delete, duplicate, enabled, lock, reveal and recent values. A late
+input method commit can precede that callback without a rebuild. Menu
+items carry their own revision through selection. Do not copy field
+contents to check a press. Keyboard and assistive activations still
+use the current row.
+
+A stored nameless header or parked parameter consumes a host position.
+Track it by controller while it belongs to the request. A local keyless
+draft has no such slot. Include stored entries when locating a neighbor
+and accept a delete only if the actual header map contains that key.
+
 Resolve clicks against the current row controller so a delete before a
 frame cannot redirect a later callback to its neighbor. For a canonical
 row, `RequestRows` sends `DeleteTabParam` or `DeleteTabHeader` with the tab

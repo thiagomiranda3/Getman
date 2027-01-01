@@ -1,6 +1,8 @@
 // One row of the key/value editor. The list owns controller identity and
 // ordering. Focus and reveal state stay local, while hover repaints the
 // frame without rebuilding the text fields or their autocomplete overlays.
+import 'dart:async';
+
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
@@ -69,6 +71,21 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
   final FocusNode _keyFocusNode = FocusNode();
   final FocusNode _valueFocusNode = FocusNode();
 
+  // An IME commit may land between pointer down and the button callback.
+  // Keep only a revision, never a copy of a (possibly secret) field value.
+  late final _presses = <int, int>{};
+  int _revision = 0;
+  int? _released;
+
+  // Listener sees the release before the button handles the same event.
+  // Keyboard and accessibility actions have no associated pointer.
+  void _release(PointerUpEvent event) {
+    _released = _presses.remove(event.pointer);
+    scheduleMicrotask(() => _released = null);
+  }
+
+  bool get _currentPress => _released == null || _released == _revision;
+
   // A row may move to another index or wrap onto two lines on resize.
   // Only the location key changes. Keep the underlying editable and its
   // active text input connection mounted through either move.
@@ -85,6 +102,10 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
   @override
   void didUpdateWidget(KeyValueEditorRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isSecret != widget.isSecret ||
+        oldWidget.isRowEnabled != widget.isRowEnabled) {
+      _revision++;
+    }
     // Reset reveal whenever secret status flips so a row re-marked secret
     // always starts obscured instead of inheriting a stale "revealed".
     if (oldWidget.isSecret != widget.isSecret) _revealed = false;
@@ -127,6 +148,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       ),
       controller: widget.keyController,
       onChanged: (value) {
+        _revision++;
         if (_revealed) setState(() => _revealed = false);
         widget.onKeyChanged(value);
       },
@@ -158,20 +180,25 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
     // ReorderableListView moves the keyed row when a sibling goes away.
     // Keep its fields under their own semantics parent, even while a
     // dialog obscures the sliver and suppresses its semantics updates.
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      child: _HoverFrame(
-        child: isPhone
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  row,
-                  SizedBox(height: layout.tabSpacing),
-                  _cell('val', valueField),
-                ],
-              )
-            : row,
+    return Listener(
+      onPointerDown: (event) => _presses[event.pointer] = _revision,
+      onPointerUp: _release,
+      onPointerCancel: (event) => _presses.remove(event.pointer),
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: _HoverFrame(
+          child: isPhone
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    row,
+                    SizedBox(height: layout.tabSpacing),
+                    _cell('val', valueField),
+                  ],
+                )
+              : row,
+        ),
       ),
     );
   }
@@ -199,6 +226,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
     final hadValue = valController.text.isNotEmpty;
 
     void onChanged(String value) {
+      _revision++;
       // Only text edits can change whether the draft is deletable. The
       // controller also notifies during build for variable highlighting.
       if (_isDraft && hadValue != value.isNotEmpty) setState(() {});
@@ -238,7 +266,9 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
           size: context.appLayout.kvHandleSize,
         ),
         tooltip: _revealed ? context.l10n.hideValue : context.l10n.revealValue,
-        onPressed: () => setState(() => _revealed = !_revealed),
+        onPressed: () {
+          if (_currentPress) setState(() => _revealed = !_revealed);
+        },
       );
     }
     if (widget.recentValues == null || !widget.isRowEnabled) return null;
@@ -249,10 +279,11 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
         if (key.isEmpty || widget.supportsRecentValues?.call(key) == false) {
           return const SizedBox.shrink();
         }
-        return PopupMenuButton<String>(
+        return PopupMenuButton<({int revision, String value})>(
           tooltip: context.l10n.recentValues,
           icon: Icon(Icons.history, size: context.appLayout.smallIconSize),
           itemBuilder: (context) {
+            if (!_currentPress) return const [];
             final suggestions = widget.recentValues!(key);
             return [
               if (suggestions.isEmpty)
@@ -261,11 +292,16 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
                   child: Text(context.l10n.noRecentValues),
                 ),
               for (final suggestion in suggestions)
-                PopupMenuItem(value: suggestion, child: Text(suggestion)),
+                PopupMenuItem(
+                  value: (revision: _revision, value: suggestion),
+                  child: Text(suggestion),
+                ),
             ];
           },
 
-          onSelected: (v) => _useRecent(key, v),
+          onSelected: (choice) {
+            if (choice.revision == _revision) _useRecent(key, choice.value);
+          },
         );
       },
     );
@@ -277,6 +313,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
         !widget.isRowEnabled) {
       return;
     }
+    _revision++;
     widget.valController.value = TextEditingValue(
       text: v,
       selection: TextSelection.collapsed(offset: v.length),
@@ -293,7 +330,9 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       onChanged: widget.onToggleEnabled == null
           ? null
-          : (_) => widget.onToggleEnabled!(),
+          : (_) {
+              if (_currentPress) widget.onToggleEnabled!();
+            },
     ),
   );
 
@@ -334,7 +373,11 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
         icon: Icon(icon, size: context.appLayout.kvActionSize),
         color: color,
         disabledColor: Theme.of(context).disabledColor,
-        onPressed: onPressed,
+        onPressed: onPressed == null
+            ? null
+            : () {
+                if (_currentPress) onPressed();
+              },
         tooltip: tooltip,
       );
       return SizedBox.square(
