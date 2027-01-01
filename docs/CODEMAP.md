@@ -455,7 +455,12 @@ features; follow them to trace an end-to-end behavior.
 
 [Signed Windows and Linux builds](architecture/settings-history-updates.md#signed-windows-and-linux-updates) use `SignedUpdateGate` and `DesktopUpdate` instead of the compatibility source. `desktop_config.dart` sets the public build inputs and `sign_desktop.dart` publishes the manifest pair for the installed channel. `verify_assets.py` reads back all public release assets. `install_candidate.py` exercises the native installer handoff on disposable runners. [Portable builds](architecture/settings-history-updates.md#offline-portable-getman) enter through `GetmanLauncher` with a private profile and use offline staging.
 
-On macOS, `tool/update_pilot/distribution.py` prepares an opt-in Sparkle build with a pinned public key and a signed HTTPS appcast. The native gate handles both manual and startup checks. Default builds retain the browser flow.
+On macOS, stable releases use `tool/update_pilot/macos_release.py` to configure
+Sparkle, package a universal ZIP and sign its HTTPS appcast with a dedicated
+publisher key. `verify_assets.py` reads both back after publication. The native
+gate handles manual and startup checks. Beta, preview and ordinary development
+builds retain browser delivery. `distribution.py` also supports a separately
+configured distribution feed.
 
 The [isolated macOS update pilot](architecture/settings-history-updates.md#isolated-flutter-update-kit-pilot-macos) lives in `tool/update_pilot/`. Run `python3 tool/update_pilot/run.py` for the signed widget flow, or add `--native` to install an AOT delta, restore the edited tab after relaunch and test whole-app rollback with the external launcher. Use `--native-quit` for install on normal exit, `--native-fallback` to test recovery from a missing delta, `--release` to check offline rollback between AOT processes or `--delta` for an archive comparison. Run `--aot` separately for code-only trials and offline recovery in the original macOS executable (`aot.py`, `aot.dart.in`).
 

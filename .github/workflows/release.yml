@@ -66,6 +66,7 @@ jobs:
     needs: policy
     name: Build macOS
     runs-on: macos-latest
+    environment: ${{ github.event_name == 'push' && needs.policy.outputs.channel == 'stable' && 'desktop-signing' || 'desktop-rehearsal' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
@@ -80,12 +81,24 @@ jobs:
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get --enforce-lockfile
+      - name: Configure authenticated macOS updates
+        run: python3 -B tool/update_pilot/macos_release.py configure "${{ needs.policy.outputs.channel }}"
       # Stamp the app version from the git tag (strip leading `v`) so the in-app
       # updater compares against the tag, not whatever is in pubspec.yaml.
-      - run: flutter build macos --release --no-pub --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
+      - run: flutter build macos --release --no-pub --dart-define-from-file=build/macos-update/defines.json --build-name="${VERSION#v}" --build-number="${{ github.run_number }}"
 
       - name: Package Apple Silicon and Intel disk images
         run: bash tool/package_macos.sh "$VERSION"
+
+      - name: Package the universal Sparkle update
+        if: needs.policy.outputs.channel == 'stable'
+        run: python3 -B tool/update_pilot/macos_release.py package "$VERSION"
+
+      - name: Sign the macOS archive and appcast
+        if: needs.policy.outputs.channel == 'stable' && github.event_name == 'push'
+        env:
+          GETMAN_SPARKLE_PRIVATE_KEY: ${{ secrets.GETMAN_SPARKLE_PRIVATE_KEY }}
+        run: python3 -B tool/update_pilot/macos_release.py sign "$VERSION"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -93,6 +106,8 @@ jobs:
           path: |
             build/macos/installers/getman-*-macos-arm64.dmg
             build/macos/installers/getman-*-macos-x86_64.dmg
+            build/macos/installers/getman-*-macos-universal.zip
+            build/macos/installers/appcast.xml
           if-no-files-found: error
 
   build-windows:
@@ -360,6 +375,9 @@ jobs:
           files=("windows/getman-${VERSION#v}-windows-x64-setup.exe" "linux/getman-$VERSION-linux-x86_64.AppImage"
                  "macos/getman-$VERSION-macos-arm64.dmg" "macos/getman-$VERSION-macos-x86_64.dmg"
                  "web/getman-$VERSION-web.zip")
+          if [[ "$GETMAN_RELEASE_CHANNEL" == stable ]]; then
+            files+=("macos/getman-$VERSION-macos-universal.zip" "macos/appcast.xml")
+          fi
           if [[ "$GETMAN_RELEASE_CHANNEL" == stable || "$GETMAN_RELEASE_CHANNEL" == beta ]]; then
             sha256sum --check --strict signed/SHA256SUMS
             files+=("signed/$GETMAN_RELEASE_CHANNEL-windows-x64.json" "signed/$GETMAN_RELEASE_CHANNEL-linux-x64.json")

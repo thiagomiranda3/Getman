@@ -5,6 +5,18 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.1] - 2027-01-01
+
+### Changed
+
+- Stable macOS releases use Sparkle to download and install updates inside
+  Getman. The update feed and application archive are authenticated with a
+  dedicated publisher key before installation. Getman keeps its sandbox,
+  saves pending work before closing and reopens through the native installer.
+- Install this version once using the DMG if your current version opens a
+  browser for updates. Subsequent stable updates use the native flow. Beta
+  and preview builds retain their existing browser flow.
+
 ## [1.38.0] - 2027-01-01
 
 ### Changed

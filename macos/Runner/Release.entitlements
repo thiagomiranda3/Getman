@@ -6,12 +6,9 @@
 	     powerbox file grants depend on it. Disabling it relocates the app's
 	     storage (looks like data loss) and breaks file import/export + the
 	     workspace-sync security-scoped bookmarks for this unsigned, sideloaded
-	     app. The updater only *checks* for new versions in-process; the
-	     download itself is handed to the user's browser (see
-	     update_gate_io.dart) because a file written by this sandboxed app gets a
-	     strict com.apple.quarantine flag that Gatekeeper turns into a "damaged"
-	     block on the un-notarized app, and the sandbox forbids us from clearing
-	     it. -->
+	     app. Stable release preparation adds Sparkle's installer service
+	     entitlements and authenticates its feed and archive. Compatibility
+	     builds hand downloads to the browser. Keep the sandbox in both flows. -->
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<!-- Temporary loopback listener for OAuth 2.0 PKCE. -->

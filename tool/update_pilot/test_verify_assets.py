@@ -8,7 +8,7 @@ from verify_assets import check_metadata, compare, expected_files
 
 class AssetTest(unittest.TestCase):
     def test_exact_public_files_and_flags(self):
-        for version, channel, count in [("v1.15.0", "stable", 7),
+        for version, channel, count in [("v1.15.0", "stable", 9),
                                        ("v1.15.0-beta.2", "beta", 7),
                                        ("v1.15.0-rc.1", "preview", 5)]:
             files = expected_files(version, channel)
