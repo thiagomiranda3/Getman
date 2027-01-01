@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files are still reported. Git synchronization is tracked separately.
 - Changing the source discards an outdated preview. A cancelled picker
   stays quiet and a repeated click cannot submit the same preview twice.
+- Import, attachment and OpenAPI sync cannot write to a workspace or
+  branch loaded after the review started. A rejected OpenAPI import
+  keeps your preview available so you can recover pasted text.
 - OpenAPI import, attachment and sync now explain invalid YAML in your
   language, with a line and column when available. The notice leaves out
   source lines and private details from the file picker.

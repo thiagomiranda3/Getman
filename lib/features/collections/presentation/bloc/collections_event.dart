@@ -264,20 +264,18 @@ class MoveNode extends CollectionsEvent {
   List<Object?> get props => [nodeId, newParentId, accepted, canApply];
 }
 
-class ImportCollections extends CollectionsEvent {
+class ImportCollections extends CollectionDialogEdit {
   const new(
     this.rootNodes, {
     this.operations = const {},
     this.sourceOrder = const {},
-    this.accepted,
+    super.canApply,
+    super.accepted,
     this.saved,
   });
   final Map<String, String> operations;
   final Map<String, int> sourceOrder;
   final List<CollectionNodeEntity> rootNodes;
-
-  /// Start associated environment writes only if the tree accepted this batch.
-  final Completer<bool>? accepted;
 
   /// Outcome of the first write covering these roots and their metadata.
   final Completer<bool>? saved;
@@ -287,19 +285,32 @@ class ImportCollections extends CollectionsEvent {
     rootNodes,
     operations,
     sourceOrder,
-    accepted,
     saved,
+    ...super.props,
   ];
 }
 
-class ApplyOpenApiSync extends CollectionsEvent {
-  const new(this.original, this.next, this.updated, this.detached);
+class ApplyOpenApiSync extends CollectionDialogEdit {
+  const new(
+    this.original,
+    this.next,
+    this.updated,
+    this.detached, {
+    super.canApply,
+    super.accepted,
+  });
   final CollectionNodeEntity original;
   final CollectionNodeEntity next;
   final Map<String, String> updated;
   final Set<String> detached;
   @override
-  List<Object?> get props => [original, next, updated, detached];
+  List<Object?> get props => [
+    original,
+    next,
+    updated,
+    detached,
+    ...super.props,
+  ];
 }
 
 /// Replaces the entire collection tree (used when opening a workspace folder).

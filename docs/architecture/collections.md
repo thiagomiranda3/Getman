@@ -240,6 +240,15 @@ the queued local write which includes that batch. Multiple imports can
 share a write. Failure reaches the recovery UI before a failed receipt
 tells the user to retry. Do not infer success from the optimistic tree.
 
+Capture a `CollectionActionOrigin` before showing a picker or preview.
+Recheck the opening and settings path before applying and in the queued
+collection and environment events. A matching root ID cannot validate an
+old preview after a reload. An unrelated edit within one opening is fine.
+OpenAPI attachment and sync also verify the original root and operation
+links. Keep the editable OpenAPI import visible until the tree accepts
+its source revision and selection. Retire only the accepted route, even
+if another dialog opened in the meantime.
+
 Environment and collection writes are independent. Wait for both original
 attempts and retain warnings about skipped inputs. A newer tree can remove
 an import while a write is pending. Suppress its stale confirmation. A

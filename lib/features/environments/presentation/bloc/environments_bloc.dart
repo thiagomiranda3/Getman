@@ -250,7 +250,7 @@ class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
     ImportEnvironments event,
     Emitter<EnvironmentsState> emit,
   ) async {
-    if (event.environments.isEmpty) {
+    if (event.environments.isEmpty || event.canApply?.call() == false) {
       event.saved?.complete(false);
       return;
     }

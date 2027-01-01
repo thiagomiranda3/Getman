@@ -18,10 +18,17 @@ import 'package:getman/core/utils/openapi/public_spec.dart';
 import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/core/utils/openapi/spec_normalizer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_import.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_source.dart';
 import 'package:getman/l10n/l10n.dart';
+
+typedef _SubmitImport = void Function(
+  ImportResult result,
+  bool Function() current,
+  ValueChanged<bool> reply,
+);
 
 /// Multi-step importer for OpenAPI 3.x / Swagger 2.0 specs (JSON or YAML).
 ///
@@ -39,7 +46,14 @@ class SpecImportDialog extends StatefulWidget {
     this.initialText,
     this.initialUrl,
     super.key,
-  });
+  }) : _submit = null;
+
+  const new _workspace({
+    required this.networkService,
+    required this.initialText,
+    required this.initialUrl,
+    required this._submit,
+  }) : onImport = null;
 
   /// Used only by the URL source; `null` disables remote fetch.
   final String? initialText;
@@ -47,7 +61,11 @@ class SpecImportDialog extends StatefulWidget {
   final NetworkService? networkService;
 
   /// Receives the final, selection-pruned [ImportResult] on Import.
-  final void Function(ImportResult) onImport;
+  final void Function(ImportResult)? onImport;
+
+  // A workspace may reject the proposed change in event order. Wait for
+  // that decision before dismissing the editable preview, never for disk.
+  final _SubmitImport? _submit;
 
   /// Opens the importer as a responsive dialog (centered modal or full-screen).
   static Future<void> show(
@@ -75,24 +93,30 @@ class SpecImportDialog extends StatefulWidget {
     String? initialUrl,
   }) {
     final attempt = FileImportAttempt(context);
+    final origin = CollectionActionOrigin.of(context);
+    final network = context.read<NetworkService>();
     unawaited(
-      SpecImportDialog.show(
+      showResponsiveDialog<void>(
         context,
-        initialUrl: initialUrl,
-        initialText: initialText,
-        networkService: context.read<NetworkService>(),
-        onImport: (result) {
-          if (!context.mounted || !attempt.current) return;
-          unawaited(
-            importCollectionsWithFeedback(
-              context,
-              [result.root],
-              operations: result.baselines,
-              environments: result.environments,
-              warning: result.warnings.firstOrNull,
-            ),
-          );
-        },
+        builder: (_) => SpecImportDialog._workspace(
+          initialUrl: initialUrl,
+          initialText: initialText,
+          networkService: network,
+          submit: (result, current, reply) {
+            unawaited(
+              importCollectionsWithFeedback(
+                context,
+                [result.root],
+                origin: origin,
+                canApply: () => current() && attempt.active,
+                onAccepted: reply,
+                operations: result.baselines,
+                environments: result.environments,
+                warning: result.warnings.firstOrNull,
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -256,10 +280,42 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
   }
 
   void _import(ImportResult result) {
-    if (!mounted || !identical(result, _result) || _selected.isEmpty) return;
-    if (dismissCurrentDialog(context)) {
-      widget.onImport(applySelection(result, _selected));
+    if (!mounted || _busy || !identical(result, _result) || _selected.isEmpty) {
+      return;
     }
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
+    final selected = applySelection(result, _selected);
+    final submit = widget._submit;
+    if (submit == null) {
+      if (dismissCurrentDialog(context)) widget.onImport!(selected);
+      return;
+    }
+    // _reset retires an old source and unlocks its controls. Each selection
+    // change also replaces the set, even if it later has the same contents.
+    final generation = _generation;
+    final ids = _selected;
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        identical(ids, _selected) &&
+        route.isCurrent;
+    _busy = true;
+    submit(selected, current, (accepted) {
+      if (!mounted || generation != _generation) return;
+      if (accepted) {
+        // A newer dialog can open during the synchronous tree mutation.
+        // Retire only this accepted preview, leaving its successor in place.
+        if (route.isCurrent) {
+          dismissCurrentDialog(context);
+        } else if (route.isActive) {
+          route.navigator?.removeRoute(route);
+        }
+      } else {
+        _busy = false;
+        if (current()) setState(() => _error = context.l10n.importRejected);
+      }
+    });
   }
 
   void _reset() {
@@ -318,6 +374,7 @@ class _SpecImportDialogState extends State<SpecImportDialog> {
                 ),
               )
             else ...[
+              if (_error != null) SpecImportErrorText(message: _error!),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(

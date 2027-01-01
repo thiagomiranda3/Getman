@@ -9,6 +9,7 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
@@ -17,43 +18,62 @@ import 'package:getman/l10n/l10n.dart';
 Future<void> importCollectionsWithFeedback(
   BuildContext context,
   List<CollectionNodeEntity> roots, {
+  required CollectionActionOrigin origin,
+  ValueChanged<bool>? onAccepted,
+  bool Function()? canApply,
   List<EnvironmentEntity> environments = const [],
   Map<String, String> operations = const {},
   Map<String, int> sourceOrder = const {},
   String? success,
   String? warning,
 }) async {
-  if (!context.mounted) return;
-  final tree = context.read<CollectionsBloc>();
+  if (!context.mounted ||
+      !identical(context.read<CollectionsBloc>(), origin.bloc)) {
+    onAccepted?.call(false);
+    return;
+  }
+  final tree = origin.bloc;
   final envs = environments.isEmpty ? null : context.read<EnvironmentsBloc>();
-  if (tree.isClosed || envs?.isClosed == true) return;
+  if (tree.isClosed || envs?.isClosed == true) {
+    onAccepted?.call(false);
+    return;
+  }
   final strings = context.l10n;
   final messenger = ScaffoldMessenger.of(context);
-  final accepted = Completer<bool>();
   final saved = Completer<bool>();
-  tree.add(
-    ImportCollections(
+  final conflict = await origin.confirm(
+    strings.importRejected,
+    (current, accepted) => ImportCollections(
       roots,
       operations: operations,
       sourceOrder: sourceOrder,
+      canApply: () =>
+          current() && envs?.isClosed != true && canApply?.call() != false,
       accepted: accepted,
       saved: saved,
     ),
   );
-  if (!await accepted.future) {
-    if (!tree.isClosed) showAppSnackBarVia(messenger, strings.importRejected);
+  // An editable preview dismisses on acceptance, independently of storage.
+  // A rejection stays in that preview so its source text remains accessible.
+  onAccepted?.call(conflict == null);
+  if (conflict != null) {
+    if (onAccepted == null && !tree.isClosed) {
+      showAppSnackBarVia(messenger, conflict);
+    }
     return;
   }
 
   Completer<bool>? batch;
   if (envs != null) {
-    if (envs.isClosed) return;
+    if (!origin.current() || envs.isClosed) return;
     batch = Completer<bool>();
-    envs.add(ImportEnvironments(environments, saved: batch));
+    envs.add(
+      ImportEnvironments(environments, canApply: origin.current, saved: batch),
+    );
   }
   final treeSaved = await saved.future;
   final envsSaved = batch == null || await batch.future;
-  if (tree.isClosed || envs?.isClosed == true) return;
+  if (!origin.current() || envs?.isClosed == true) return;
 
   // A replacement or deletion while the write was pending supersedes this
   // notice. The persistent recovery banner still covers any failed writes.

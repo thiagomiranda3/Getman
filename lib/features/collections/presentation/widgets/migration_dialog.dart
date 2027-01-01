@@ -14,6 +14,7 @@ import 'package:getman/core/utils/postman/bruno_directory.dart'
 import 'package:getman/core/utils/postman/migration_preview.dart';
 import 'package:getman/core/utils/workspace/workspace_picker.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_import.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -26,12 +27,14 @@ MigrationPreview _readPostmanV3(String path) =>
 Future<void> showMigration(BuildContext context, String client) async {
   final strings = context.l10n;
   final attempt = FileImportAttempt(context);
+  final origin = CollectionActionOrigin.of(context);
+  bool current() => attempt.current && origin.current();
   try {
     final MigrationPreview result;
     final directory = client == 'bruno' || client == 'postman3';
     if (directory) {
       final folder = await pickWorkspaceDirectory();
-      if (folder == null || !context.mounted || !attempt.current) return;
+      if (folder == null || !context.mounted || !current()) return;
       result = await compute(
         client == 'bruno' ? _readDirectory : _readPostmanV3,
         folder.path,
@@ -41,19 +44,19 @@ Future<void> showMigration(BuildContext context, String client) async {
         type: FileType.custom,
         allowedExtensions: client == 'insomnia' ? ['yaml', 'yml'] : ['json'],
       );
-      if (file == null || !context.mounted || !attempt.current) return;
+      if (file == null || !context.mounted || !current()) return;
       final content = await readPickedFile(file);
-      if (!context.mounted || !attempt.current) return;
+      if (!context.mounted || !current()) return;
       if (content == null) throw const FormatException();
       result = await compute(
         client == 'insomnia' ? previewInsomnia : previewPostman,
         content,
       );
     }
-    if (!context.mounted || !attempt.current) return;
+    if (!context.mounted || !current()) return;
     await showMigrationPreview(context, result, directory: directory);
   } on Object {
-    if (context.mounted && attempt.current) {
+    if (context.mounted && current()) {
       showAppSnackBar(context, strings.migrationBad);
     }
   }
@@ -65,6 +68,7 @@ Future<void> showMigrationPreview(
   required bool directory,
 }) async {
   final strings = context.l10n;
+  final origin = CollectionActionOrigin.of(context);
   final count = collectLeafIds(result.root).length;
   final message = [
     '${result.root.name} · $count ${strings.migrationRequests}',
@@ -96,6 +100,7 @@ Future<void> showMigrationPreview(
       importCollectionsWithFeedback(
         context,
         [result.root],
+        origin: origin,
         sourceOrder: directory ? sourceOrderFor(result.root) : const {},
         environments: result.environments,
         warning: result.skipped.isEmpty

@@ -27,12 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### Q246 — Import into the workspace that was reviewed
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q246 | While a file, migration or OpenAPI preview is open, switch workspaces or finish a branch reload. Reject the old confirmation, even after returning to the same path or when replacement is queued ahead of the import. Do not apply its environments or imply success. Preserve normal imports and unrelated edits within one opening. | Import dialogs, collection and environment receipts | M |
-
 ### M16 — Keep nearby edits independent
 
 | ID | Work and acceptance check | Main seam | Effort |

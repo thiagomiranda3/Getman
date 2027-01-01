@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/network/http_response.dart';
@@ -319,7 +320,10 @@ void main() {
       find.byType(TextField),
       input.replaceFirst('Demo', 'Latest'),
     );
-    await tester.tap(find.text('PARSE'));
+    // Browser text metrics can push the action below the fold on re-entry.
+    await tester.ensureVisible(find.text('PARSE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PARSE').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('LOAD ANOTHER'), findsOneWidget);
     stale();
@@ -363,15 +367,16 @@ void main() {
         find.byType(TextField).first,
         '${' ' * 65537}$_spec',
       );
-      await tester.tap(find.widgetWithText(TextButton, 'PARSE'));
+      final parse = find.widgetWithText(TextButton, 'PARSE');
+      await tester.tap(parse);
       await tester.pump();
-      // The input remains on screen while parsing; duplicate work is disabled.
-      expect(
-        tester
-            .widget<TextButton>(find.widgetWithText(TextButton, 'PARSE'))
-            .onPressed,
-        isNull,
-      );
+      // Native parsing waits for an isolate. On web compute can already
+      // finish in this turn. Neither frame may offer a second parse.
+      if (kIsWeb && parse.evaluate().isEmpty) {
+        expect(find.byType(SpecImportPreview), findsOneWidget);
+      } else {
+        expect(tester.widget<TextButton>(parse).onPressed, isNull);
+      }
       for (
         var i = 0;
         i < 1000 && find.byType(SpecImportPreview).evaluate().isEmpty;

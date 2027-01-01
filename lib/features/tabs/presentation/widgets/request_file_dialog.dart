@@ -11,6 +11,7 @@ import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_import.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/request_files.dart';
@@ -20,6 +21,8 @@ import 'package:uuid/uuid.dart';
 Future<void> importRequests(BuildContext context, {required bool har}) async {
   final s = context.l10n;
   final attempt = FileImportAttempt(context);
+  final origin = CollectionActionOrigin.of(context);
+  bool current() => attempt.current && origin.current();
   final CollectionNodeEntity root;
   final int skipped;
   try {
@@ -27,9 +30,9 @@ Future<void> importRequests(BuildContext context, {required bool har}) async {
       type: FileType.custom,
       allowedExtensions: har ? ['har', 'json'] : ['http', 'rest'],
     );
-    if (file == null || !context.mounted || !attempt.current) return;
+    if (file == null || !context.mounted || !current()) return;
     final text = await readPickedFile(file);
-    if (!context.mounted || !attempt.current) return;
+    if (!context.mounted || !current()) return;
     if (text == null) throw const FormatException();
     final result = await compute(readRequests, (
       har: har,
@@ -37,9 +40,13 @@ Future<void> importRequests(BuildContext context, {required bool har}) async {
       sensitive: false,
     ));
     if (result.items.isEmpty) throw const FormatException();
-    if (!context.mounted || !attempt.current) return;
+    if (!context.mounted || !current()) return;
     final selection = await showImportSelection(context, result, har: har);
     if (selection == null || !context.mounted || !attempt.current) return;
+    if (!origin.current()) {
+      showAppSnackBar(context, s.importRejected);
+      return;
+    }
     final (:selected, :allow) = selection;
     final items = allow
         ? (await compute(readRequests, (
@@ -66,14 +73,17 @@ Future<void> importRequests(BuildContext context, {required bool har}) async {
       ],
     );
   } on Object {
-    if (context.mounted && attempt.current) {
+    if (context.mounted && current()) {
       showAppSnackBar(context, s.workUnsupported);
     }
     return;
   }
-  await importCollectionsWithFeedback(context, [
-    root,
-  ], warning: skipped == 0 ? null : '${s.workSkipped} · $skipped');
+  await importCollectionsWithFeedback(
+    context,
+    [root],
+    origin: origin,
+    warning: skipped == 0 ? null : '${s.workSkipped} · $skipped',
+  );
 }
 
 Future<void> exportHttp(BuildContext context, HttpRequestTabEntity tab) async {

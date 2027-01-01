@@ -141,14 +141,20 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     on<RestoreExample>(_onRestoreExample);
     on<MoveNode>(_onMoveNode);
     on<ApplyOpenApiSync>((event, emit) async {
-      if (!state.collections.any((n) => identical(n, event.original))) return;
+      final attachment = identical(event.original, event.next);
+      if (!_canEdit(
+        event,
+        state.collections.any((n) => identical(n, event.original)) &&
+            (!attachment ||
+                !event.updated.keys.any(state.library.operations.containsKey)),
+      )) {
+        return;
+      }
+      event.accepted?.complete(true);
       final links = {...state.library.operations, ...event.updated}
         ..removeWhere((id, _) => event.detached.contains(id));
-      if (identical(event.original, event.next)) {
+      if (attachment) {
         // Attachment changes only local metadata. Keep the tree intact.
-        if (event.updated.keys.any(state.library.operations.containsKey)) {
-          return;
-        }
         _updateLibrary(
           emit,
           state.library.copyWith(operations: Map.unmodifiable(links)),
@@ -943,14 +949,15 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     Emitter<CollectionsState> emit,
   ) {
     final ids = state.collections.map((node) => node.id).toSet();
-    final accepted =
-        event.rootNodes.isNotEmpty &&
-        event.rootNodes.every((node) => ids.add(node.id));
-    event.accepted?.complete(accepted);
-    if (!accepted) {
+    if (!_canEdit(
+      event,
+      event.rootNodes.isNotEmpty &&
+          event.rootNodes.every((node) => ids.add(node.id)),
+    )) {
       event.saved?.complete(false);
       return Future.value();
     }
+    event.accepted?.complete(true);
     if (event.saved case final saved?) _pendingImports.add(saved);
     return _commitNow(
       emit,

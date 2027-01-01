@@ -61,14 +61,17 @@ class DeleteEnvironment extends EnvironmentsEvent {
 }
 
 class ImportEnvironments extends EnvironmentsEvent {
-  const new(this.environments, {this.saved});
+  const new(this.environments, {this.canApply, this.saved});
   final List<EnvironmentEntity> environments;
+
+  /// An associated collection import must still own the workspace.
+  final bool Function()? canApply;
 
   /// Outcome of this batch's original repository write, before any retry.
   final Completer<bool>? saved;
 
   @override
-  List<Object?> get props => [environments, saved];
+  List<Object?> get props => [environments, canApply, saved];
 }
 
 /// Committed repository snapshot, including writes from script execution.

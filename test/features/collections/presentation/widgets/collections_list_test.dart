@@ -1565,6 +1565,53 @@ void _workspaceGestureTests(
       },
     );
 
+    for (final menu in [false, true]) {
+      testWidgets(
+        'a stale Postman import stays out of this workspace ($menu)',
+        (tester) async {
+          await mount(tester, nodes: [request(0)]);
+          final picker = Completer<Object?>();
+          var picks = 0;
+          const channel = MethodChannel(
+            'miguelruivo.flutter.plugins.filepicker',
+          );
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (_) {
+              picks++;
+              return picker.future;
+            },
+          );
+          await tester.tap(find.byIcon(Icons.file_upload));
+          await tester.pumpAndSettle();
+          if (menu) await change(tester, const CollectionWorkspaceChanged());
+          await tester.tap(find.text('FROM POSTMAN'));
+          await tester.pumpAndSettle();
+          if (!menu) {
+            final settings = tester.element(row(0)).read<SettingsBloc>();
+            when(() => settings.state).thenReturn(
+              const SettingsState(
+                settings: SettingsEntity(workspacePath: 'synthetic/new'),
+              ),
+            );
+          }
+          picker.complete([
+            {
+              'name': 'demo.json',
+              'bytes': utf8.encode(
+                '{"info":{"name":"Old","schema":"https://schema.getpostman.com/'
+                'json/collection/v2.1.0/collection.json"},"item":[]}',
+              ),
+            },
+          ]);
+          await tester.pumpAndSettle();
+          expect(picks, menu ? 0 : 1);
+          expect(bloc.state.collections, [request(0)]);
+          expect(find.textContaining('Imported'), findsNothing);
+        },
+      );
+    }
+
     testWidgets('a settings path change alone invalidates a pending press', (
       tester,
     ) async {

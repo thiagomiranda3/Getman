@@ -68,15 +68,31 @@ class _CollectionToolbar extends StatelessWidget {
   }
 }
 
-class _WorkspaceActions extends StatelessWidget {
+class _WorkspaceActions extends StatefulWidget {
   const new();
-  Future<void> _importCollections(BuildContext context) async {
-    final batch = await pickJsonFiles(context, parse: _parsePostmanCollection);
+
+  @override
+  State<_WorkspaceActions> createState() => _WorkspaceActionsState();
+}
+
+class _WorkspaceActionsState extends State<_WorkspaceActions> {
+  CollectionActionOrigin? _menuOrigin;
+
+  Future<void> _importCollections(
+    BuildContext context,
+    CollectionActionOrigin origin,
+  ) async {
+    final batch = await pickJsonFiles(
+      context,
+      parse: _parsePostmanCollection,
+      canApply: origin.current,
+    );
     if (batch == null || !context.mounted) return;
     final strings = context.l10n;
     await importCollectionsWithFeedback(
       context,
       batch.imported,
+      origin: origin,
       success: strings.imported(batch.imported.length, strings.collectionNoun),
       warning: batch.failures.isEmpty
           ? null
@@ -110,7 +126,12 @@ class _WorkspaceActions extends StatelessWidget {
                 width: layout.borderThick,
               ),
             ),
+            onOpened: () => _menuOrigin = CollectionActionOrigin.of(context),
+            onCanceled: () => _menuOrigin = null,
             onSelected: (val) {
+              final origin = _menuOrigin;
+              _menuOrigin = null;
+              if (origin == null || !origin.current()) return;
               switch (val) {
                 case 'review':
                 case 'insomnia':
@@ -122,7 +143,7 @@ class _WorkspaceActions extends StatelessWidget {
                 case 'sync':
                   unawaited(showOpenApiSync(context));
                 case 'postman':
-                  unawaited(_importCollections(context));
+                  unawaited(_importCollections(context, origin));
                 case 'openapi':
                   SpecImportDialog.openImporter(context);
               }

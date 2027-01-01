@@ -224,10 +224,14 @@ class FileImportAttempt {
   final NavigatorState _navigator;
   final ModalRoute<Object?>? _origin;
 
-  bool get current =>
+  // A preview may be covering its own launching route. In that case check
+  // the preview's current route separately before accepting its result.
+  bool get active =>
       _navigator.mounted &&
-      _origin?.isCurrent != false &&
+      _origin?.isActive != false &&
       identical(_latest[_navigator], _token);
+
+  bool get current => active && _origin?.isCurrent != false;
 }
 
 /// Lets the user pick one or more `.json` files, runs each through [parse]
@@ -283,10 +287,12 @@ Future<void> importJsonFilesWithFeedback<T>(
 Future<({List<T> imported, List<String> failures})?> pickJsonFiles<T>(
   BuildContext context, {
   required List<T> Function(String content) parse,
+  bool Function()? canApply,
 }) async {
   final strings = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final attempt = FileImportAttempt(context);
+  bool current() => attempt.current && canApply?.call() != false;
   final List<PlatformFile> result;
   try {
     result = await FilePicker.pickFiles(
@@ -294,19 +300,19 @@ Future<({List<T> imported, List<String> failures})?> pickJsonFiles<T>(
       allowedExtensions: ['json'],
     );
   } on Object {
-    if (context.mounted && attempt.current && messenger != null) {
+    if (context.mounted && current() && messenger != null) {
       showAppSnackBarVia(messenger, strings.importFailed(strings.readFailed));
     }
     return null;
   }
-  if (result.isEmpty || !context.mounted || !attempt.current) return null;
+  if (result.isEmpty || !context.mounted || !current()) return null;
 
   final imported = <T>[];
   final failures = <String>[];
   for (final file in result) {
     try {
       final content = await readPickedFile(file);
-      if (!context.mounted || !attempt.current) return null;
+      if (!context.mounted || !current()) return null;
       if (content == null) {
         failures.add(strings.unreadable(file.name));
         continue;
@@ -328,7 +334,7 @@ Future<({List<T> imported, List<String> failures})?> pickJsonFiles<T>(
     } on Object {
       failures.add(strings.unreadable(file.name));
     }
-    if (!context.mounted || !attempt.current) return null;
+    if (!context.mounted || !current()) return null;
   }
   if (imported.isNotEmpty) return (imported: imported, failures: failures);
   if (failures.isNotEmpty && messenger != null) {

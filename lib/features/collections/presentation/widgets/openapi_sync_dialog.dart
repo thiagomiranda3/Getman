@@ -1,5 +1,7 @@
 // File-only review of upstream changes to a linked OpenAPI collection.
 // Recheck the source tree when the user confirms, after every asynchronous gap.
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,6 +18,7 @@ import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/spec_import_preview.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -24,6 +27,7 @@ Future<void> showOpenApiSync(
   bool attach = false,
 }) async {
   final bloc = context.read<CollectionsBloc>();
+  final origin = CollectionActionOrigin.capture(context, bloc);
   final state = bloc.state;
   final links = state.library.operations;
   final roots = state.collections
@@ -68,24 +72,25 @@ Future<void> showOpenApiSync(
       ],
     ),
   );
-  if (!context.mounted || !attempt.current || root == null) return;
+  bool current() => attempt.current && origin.current();
+  if (!context.mounted || !current() || root == null) return;
   try {
     final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['yaml', 'yml', 'json'],
     );
-    if (file == null || !context.mounted || !attempt.current) return;
+    if (file == null || !context.mounted || !current()) return;
     final content = await readPickedFile(file);
     if (content == null) throw const FormatException();
-    if (!context.mounted || !attempt.current || bloc.isClosed) return;
+    if (!context.mounted || !current()) return;
     final input = (root: root, baselines: links, spec: content);
     if (attach) {
-      await _attach(context, input, bloc, attempt);
+      await _attach(context, input, origin, attempt);
       return;
     }
     final review = await compute(reviewOperationSync, input);
     final changes = review.changes;
-    if (!context.mounted || !attempt.current || bloc.isClosed) return;
+    if (!context.mounted || !current()) return;
     if (changes.isEmpty && review.diagnostics.isEmpty) {
       showAppSnackBar(context, s.migrationNoDrift);
       return;
@@ -153,10 +158,9 @@ Future<void> showOpenApiSync(
       ),
     );
     if (!context.mounted ||
-        !attempt.current ||
-        bloc.isClosed ||
         accepted == null ||
-        accepted.isEmpty) {
+        accepted.isEmpty ||
+        !_checkReview(context, origin, attempt)) {
       return;
     }
     await ConfirmDialog.show(
@@ -165,28 +169,25 @@ Future<void> showOpenApiSync(
       message: s.migrationApply,
       confirmLabel: s.migrationSync,
       destructive: false,
-      onConfirm: () {
-        if (!context.mounted || !attempt.current || bloc.isClosed) return;
-        if (!identical(bloc.state.library.operations, links) ||
-            !bloc.state.collections.any((r) => identical(r, root))) {
-          showAppSnackBar(context, s.migrationStale);
-          return;
-        }
-        final patch = applyOperationSync(
-          root,
-          changes.where((e) => accepted.contains(e.id)),
-        );
-        bloc.add(
-          ApplyOpenApiSync(root, patch.root, patch.updated, patch.detached),
-        );
-      },
+      onConfirm: () => unawaited(
+        _applyReviewed(
+          context,
+          origin,
+          attempt,
+          input,
+          () => applyOperationSync(
+            root,
+            changes.where((e) => accepted.contains(e.id)),
+          ),
+        ),
+      ),
     );
   } on SpecYamlException catch (error) {
-    if (context.mounted && attempt.current) {
+    if (context.mounted && current()) {
       showAppSnackBar(context, specYamlMessage(s, error));
     }
   } on Object {
-    if (context.mounted && attempt.current) {
+    if (context.mounted && current()) {
       showAppSnackBar(context, s.importFailed(s.workUnsupported));
     }
   }
@@ -195,7 +196,7 @@ Future<void> showOpenApiSync(
 Future<void> _attach(
   BuildContext context,
   SyncInput input,
-  CollectionsBloc bloc,
+  CollectionActionOrigin origin,
   FileImportAttempt attempt,
 ) async {
   final s = context.l10n;
@@ -206,14 +207,19 @@ Future<void> _attach(
     initialText: '{{baseUrl}}',
     confirmLabel: s.preview,
     hintText: 'https://api.example.org/v1',
+    beforeConfirm: (_) async =>
+        origin.current() && attempt.active ? null : s.migrationStale,
     onConfirm: (value) => base = value,
   );
-  if (!context.mounted || !attempt.current || bloc.isClosed || base == null) {
+  if (!context.mounted ||
+      !attempt.current ||
+      !origin.current() ||
+      base == null) {
     return;
   }
   final plan = await compute(planAttachments, (input: input, baseUrl: base!));
-  if (!context.mounted || !attempt.current || bloc.isClosed) return;
-  await showAttachmentPreview(context, input, plan, bloc);
+  if (!context.mounted || !attempt.current || !origin.current()) return;
+  await showAttachmentPreview(context, input, plan, origin.bloc);
 }
 
 Future<void> showAttachmentPreview(
@@ -222,6 +228,7 @@ Future<void> showAttachmentPreview(
   AttachmentPlan plan,
   CollectionsBloc bloc,
 ) async {
+  final origin = CollectionActionOrigin.capture(context, bloc);
   final s = context.l10n;
   final selected = <String, OperationLink>{
     for (final m in plan.candidates)
@@ -297,10 +304,9 @@ Future<void> showAttachmentPreview(
     ),
   );
   if (!context.mounted ||
-      !attempt.current ||
-      bloc.isClosed ||
       accepted == null ||
-      accepted.isEmpty) {
+      accepted.isEmpty ||
+      !_checkReview(context, origin, attempt)) {
     return;
   }
   await ConfirmDialog.show(
@@ -309,14 +315,59 @@ Future<void> showAttachmentPreview(
     message: s.specReviewLinkConfirm,
     confirmLabel: s.specReviewAttach,
     destructive: false,
-    onConfirm: () {
-      if (!context.mounted || !attempt.current || bloc.isClosed) return;
-      if (!identical(bloc.state.library.operations, input.baselines) ||
-          !bloc.state.collections.any((r) => identical(r, input.root))) {
-        showAppSnackBar(context, s.migrationStale);
-        return;
-      }
-      bloc.add(ApplyOpenApiSync(input.root, input.root, accepted, const {}));
-    },
+    onConfirm: () => unawaited(
+      _applyReviewed(
+        context,
+        origin,
+        attempt,
+        input,
+        () => (root: input.root, updated: accepted, detached: <String>{}),
+      ),
+    ),
   );
+}
+
+bool _checkReview(
+  BuildContext context,
+  CollectionActionOrigin origin,
+  FileImportAttempt attempt,
+) {
+  if (!attempt.current || origin.bloc.isClosed) return false;
+  if (origin.current()) return true;
+  showAppSnackBar(context, context.l10n.migrationStale);
+  return false;
+}
+
+Future<void> _applyReviewed(
+  BuildContext context,
+  CollectionActionOrigin origin,
+  FileImportAttempt attempt,
+  SyncInput input,
+  SyncPatch Function() buildPatch,
+) async {
+  final bloc = origin.bloc;
+  if (!context.mounted || !_checkReview(context, origin, attempt)) return;
+  final stale = context.l10n.migrationStale;
+  final links = input.baselines;
+  bool sameLinks() => identical(bloc.state.library.operations, links);
+  if (!sameLinks() ||
+      !bloc.state.collections.any((r) => identical(r, input.root))) {
+    showAppSnackBar(context, stale);
+    return;
+  }
+  final patch = buildPatch();
+  final error = await origin.confirm(
+    stale,
+    (current, accepted) => ApplyOpenApiSync(
+      input.root,
+      patch.root,
+      patch.updated,
+      patch.detached,
+      canApply: () => current() && sameLinks(),
+      accepted: accepted,
+    ),
+  );
+  if (error != null && context.mounted && attempt.current && !bloc.isClosed) {
+    showAppSnackBar(context, error);
+  }
 }
