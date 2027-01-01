@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **REVERT CHANGES** leaves a newer draft or a changed saved request
+  alone if either changed during confirmation. Closing and reopening
+  a tab invalidates the old choice.
+- Duplicating a Request Playground keeps the new tab temporary and
+  preserves the original folder variables. Earlier versions made a
+  regular tab. Review existing copies, sends and backups separately.
 - Saving a description, folder defaults or variables checks what changed
   since you opened the dialog. If the same settings changed elsewhere
   or the item disappeared, your draft stays open. A rename or unrelated

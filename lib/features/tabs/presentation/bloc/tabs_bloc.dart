@@ -127,6 +127,10 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
 
   static const int _closedTabsMax = 10;
 
+  // Reopen restores the original tab id AND revision. Give those tabs an
+  // in-memory identity until the next close, without disturbing responses.
+  final _reopened = <String, Object>{};
+
   /// Whether ⌘⇧T / the REOPEN CLOSED TAB menu entry has anything to restore.
   // Read-only menu-enablement query, not a bloc mutation entry point — the
   // rule's "notify via add" guidance doesn't apply to a plain state read.
@@ -409,11 +413,19 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   /// A4 revert: swap the config back to the saved baseline, keep everything
   /// else (response, timeline, link). Persists via the normal debounce.
   void _onRevertTab(RevertTab event, Emitter<TabsState> emit) {
-    final tab = state.findTab(event.tabId);
-    if (tab == null || tab.collectionNodeId == null) return;
+    final tab = state.findTab(event.target.tabId);
+    final nodeId = tab?.collectionNodeId;
+    if (tab == null ||
+        nodeId == null ||
+        openRevision(tab) != event.target ||
+        event.readSaved(nodeId) != event.savedConfig) {
+      event.accepted.complete(false);
+      return;
+    }
     _capture(tab);
     emit(state.withTab(tab.copyWith(config: event.savedConfig)));
-    _writes.schedule(event.tabId);
+    _writes.schedule(tab.tabId);
+    event.accepted.complete(true);
   }
 
   Future<void> _onSendRequest(
@@ -517,6 +529,18 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       ),
     );
   }
+}
+
+/// Unlike an active visit, an open revision follows the tab across focus and
+/// panel changes. Closing and reopening the exact same draft invalidates it.
+extension OpenTabRevisions on TabsBloc {
+  OpenTabRevision openRevision(HttpRequestTabEntity tab) => (
+    tabId: tab.tabId,
+    nodeId: tab.collectionNodeId,
+    requestId: tab.config.id,
+    revision: tab.requestRevision,
+    opening: _reopened[tab.tabId],
+  );
 }
 
 // Ordered snapshot for the keyboard switcher.

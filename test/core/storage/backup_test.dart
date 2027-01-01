@@ -19,9 +19,52 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('a portable restore excludes Playground duplicates', () async {
+    final dir = await Directory.systemTemp.createTemp(
+      'getman_playground_backup',
+    );
+    addTearDown(() async {
+      await di.reset();
+      await dir.delete(recursive: true);
+    });
+    final settings = await di.init(storageDirectoryOverride: dir.path);
+    final bloc = di.sl<TabsBloc>()..add(const LoadTabs());
+    final ready = await bloc.stream.firstWhere((s) => s.tabs.length == 1);
+    final original = ready.tabs.single;
+    bloc.add(StartPlayground(original.tabId, createdTabId: 'scratch'));
+    await bloc.stream.firstWhere((s) => s.tabs.length == 2);
+    bloc.add(const EditTabText('scratch', TabTextField.body, 'only in memory'));
+    await bloc.stream.firstWhere(
+      (s) => s.tabs.last.config.body == 'only in memory',
+    );
+    bloc.add(const DuplicateTab('scratch'));
+    final copy = (await bloc.stream.firstWhere((s) => s.tabs.length == 3))
+        .tabs
+        .last;
+    bloc.add(EditTabText(copy.tabId, TabTextField.body, 'edited copy'));
+    await bloc.stream.firstWhere(
+      (s) => s.tabs.last.config.body == 'edited copy',
+    );
+    await bloc.flushPendingSaves();
+    await bloc.close();
+
+    final backups = di.sl<BackupRepository>();
+    const password = 'test password';
+    final data = await backups.export(settings, password);
+    await backups.scheduleRestore(data, password);
+    await di.reset();
+    await di.init(storageDirectoryOverride: dir.path);
+    final repo = di.sl<TabsRepository>();
+    expect((await repo.getPanels()).single.tabs, [original]);
+    expect((await repo.getTabs()).map((t) => t.tabId), [original.tabId]);
+    expect(await di.sl<RequestJournal>().revisions(copy.config.id), isEmpty);
+  });
+
   test(
     'encrypted restore retains pins and timings after a cold launch',
     () async {

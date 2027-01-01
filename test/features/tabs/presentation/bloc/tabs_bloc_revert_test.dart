@@ -2,6 +2,8 @@
 // dispatcher-supplied saved config (the TabDirtyChecker baseline) while
 // preserving the displayed response and the time-travel history; unlinked or
 // missing tabs are no-ops.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
@@ -99,14 +101,30 @@ void main() {
     return bloc;
   }
 
+  Future<bool> revert(
+    TabsBloc bloc,
+    OpenTabRevision target, {
+    HttpRequestConfigEntity? Function(String)? readSaved,
+  }) {
+    final accepted = Completer<bool>();
+    bloc.add(
+      RevertTab(
+        target: target,
+        savedConfig: savedConfig,
+        readSaved: readSaved ?? (_) => savedConfig,
+        accepted: accepted,
+      ),
+    );
+    return accepted.future;
+  }
+
   test(
     'revert restores the saved config and PRESERVES response + timeline',
     () async {
       final bloc = await loaded();
       addTearDown(bloc.close);
 
-      bloc.add(const RevertTab(tabId: 't1', savedConfig: savedConfig));
-      await bloc.stream.first;
+      expect(await revert(bloc, bloc.openRevision(linkedDirty)), isTrue);
 
       final tab = bloc.state.tabs.byId('t1')!;
       expect(tab.config, savedConfig);
@@ -124,19 +142,51 @@ void main() {
     final bloc = await loaded();
     addTearDown(bloc.close);
 
-    bloc.add(const RevertTab(tabId: 't2', savedConfig: savedConfig));
-    await Future<void>.delayed(Duration.zero);
+    expect(await revert(bloc, bloc.openRevision(unlinkedDirty)), isFalse);
 
     expect(bloc.state.tabs.byId('t2')!.config.url, 'https://scratch.dev');
   });
+
+  test(
+    'the saved node is checked when the event runs, after dispatch',
+    () async {
+      final bloc = await loaded();
+      addTearDown(bloc.close);
+      var current = savedConfig;
+      final reply = revert(
+        bloc,
+        bloc.openRevision(linkedDirty),
+        readSaved: (id) => id == 'n1' ? current : null,
+      );
+      current = current.copyWith(body: 'newer');
+      expect(await reply, isFalse);
+      expect(bloc.state.tabs.byId('t1'), linkedDirty);
+      await bloc.flushPendingSaves();
+      verifyNever(() => repository.putTab(any()));
+    },
+  );
 
   test('revert on a missing tabId is a no-op (no crash)', () async {
     final bloc = await loaded();
     addTearDown(bloc.close);
 
-    bloc.add(const RevertTab(tabId: 'ghost', savedConfig: savedConfig));
-    await Future<void>.delayed(Duration.zero);
+    final missing = linkedDirty.copyWith(tabId: 'ghost');
+    expect(await revert(bloc, bloc.openRevision(missing)), isFalse);
 
     expect(bloc.state.tabs, hasLength(2));
+  });
+
+  test('only a new approval can revert the same tab after reopen', () async {
+    final bloc = await loaded();
+    addTearDown(bloc.close);
+    final before = bloc.openRevision(linkedDirty);
+    bloc
+      ..add(const RemoveTab('t1'))
+      ..add(const ReopenClosedTab());
+    expect(await revert(bloc, before), isFalse);
+    final reopened = bloc.state.tabs.byId('t1')!;
+    expect(reopened, linkedDirty);
+    expect(await revert(bloc, bloc.openRevision(reopened)), isTrue);
+    expect(bloc.state.tabs.byId('t1')!.config, savedConfig);
   });
 }

@@ -116,9 +116,13 @@ extension _TabLifecycle on TabsBloc {
     // A fresh config id too: local script approvals are keyed by config id, so
     // a duplicate sharing the original's id would silently alias its rules
     // (editing/deleting one would affect both).
+    final original = active.tabs[index];
     final dup = HttpRequestTabEntity(
       tabId: TabsBloc._uuid.v4(),
-      config: active.tabs[index].config.withId(TabsBloc._uuid.v4()),
+      config: original.config.withId(TabsBloc._uuid.v4()),
+      // A duplicate of a temporary editor retains its real source, even
+      // after the intermediate Playground closes. Only Save promotes it.
+      playground: original.playground,
     );
     final tabs = [...active.tabs]
       ..insert(
@@ -127,6 +131,7 @@ extension _TabLifecycle on TabsBloc {
       );
     final updated = active.copyWith(tabs: tabs, activeTabId: dup.tabId);
     emit(state.withPanel(updated));
+    if (dup.playground != null) return;
     await _writes.putTab(dup);
     await _writes.putLivePanel(updated);
   }

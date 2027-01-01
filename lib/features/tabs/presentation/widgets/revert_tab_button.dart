@@ -14,6 +14,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
@@ -65,12 +66,12 @@ class RevertTabButton extends StatelessWidget {
             // Same predicate as TabDirtyChecker for a linked tab with a
             // surviving node; a vanished node hides the icon (nothing to
             // revert TO).
-            final isDirty = savedConfig != null && tab.config != savedConfig;
+            final revert = tabRevertAction(context, tab, savedConfig);
             // Keep the button's actual themed footprint, including its tap
             // target. A fixed width would drift across platforms and themes.
             final theme = Theme.of(context);
             return Visibility(
-              visible: isDirty,
+              visible: revert != null,
               maintainSize: true,
               maintainState: true,
               maintainAnimation: true,
@@ -86,9 +87,7 @@ class RevertTabButton extends StatelessWidget {
                         size: iconSize,
                       ),
                       tooltip: context.l10n.revertLabel,
-                      onPressed: isDirty
-                          ? () => confirmTabRevert(context, tabId, savedConfig)
-                          : null,
+                      onPressed: revert,
                     ),
                   ),
                   SizedBox(width: gap),
@@ -102,20 +101,61 @@ class RevertTabButton extends StatelessWidget {
   }
 }
 
-void confirmTabRevert(
+/// Capture the displayed draft when the affordance is built, not when a
+/// possibly stale menu entry is selected.
+VoidCallback? tabRevertAction(
   BuildContext context,
-  String tabId,
+  HttpRequestTabEntity tab,
+  HttpRequestConfigEntity? savedConfig,
+) {
+  if (savedConfig == null || tab.config == savedConfig) return null;
+  final target = context.read<TabsBloc>().openRevision(tab);
+  return () => _confirmTabRevert(context, target, savedConfig);
+}
+
+void _confirmTabRevert(
+  BuildContext context,
+  OpenTabRevision target,
   HttpRequestConfigEntity savedConfig,
 ) {
   final tabs = context.read<TabsBloc>();
+  final collections = context.read<CollectionsBloc>();
+  final messenger = ScaffoldMessenger.of(context);
+  final s = context.l10n;
+  void changed() => showAppSnackBarVia(messenger, s.revertChanged);
+  HttpRequestConfigEntity? readSaved(String id) =>
+      collections.isClosed ? null : collections.state.configById[id];
+
+  // A context menu may already be stale before the dialog even opens.
+  final tab = tabs.state.findTab(target.tabId);
+  if (tab == null ||
+      tabs.openRevision(tab) != target ||
+      collections.state.configById[target.nodeId] != savedConfig) {
+    changed();
+    return;
+  }
+
   unawaited(
     ConfirmDialog.show(
       context,
-      title: context.l10n.revertQuestion,
-      message: context.l10n.discardQuestion,
-      confirmLabel: context.l10n.revert,
-      onConfirm: () =>
-          tabs.add(RevertTab(tabId: tabId, savedConfig: savedConfig)),
+      title: s.revertQuestion,
+      message: s.discardQuestion,
+      confirmLabel: s.revert,
+      onConfirm: () async {
+        await collections.waitForPendingEdits();
+        if (!messenger.mounted) return;
+        if (tabs.isClosed) return changed();
+        final accepted = Completer<bool>();
+        tabs.add(
+          RevertTab(
+            target: target,
+            savedConfig: savedConfig,
+            readSaved: readSaved,
+            accepted: accepted,
+          ),
+        );
+        if (!await accepted.future) changed();
+      },
     ),
   );
 }

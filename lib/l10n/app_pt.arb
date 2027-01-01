@@ -396,6 +396,7 @@
   "urlCopied": "URL copiada",
   "copyUrl": "COPIAR URL",
   "revertQuestion": "REVERTER ALTERAÇÕES?",
+  "revertChanged": "A aba ou a requisição salva mudou. Nada foi revertido.",
   "discardQuestion": "Descartar alterações não salvas nesta requisição?",
   "revert": "REVERTER",
   "revertChanges": "REVERTER ALTERAÇÕES",

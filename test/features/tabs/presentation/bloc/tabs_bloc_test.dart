@@ -186,8 +186,16 @@ void main() {
     bloc.add(UpdateTab(edited));
     await bloc.stream.first;
     expect(bloc.state.tabs.single.config.scripts.preRequest, 'edited();');
-    bloc.add(const RevertTab(tabId: 'script-tab', savedConfig: saved));
-    await bloc.stream.first;
+    final accepted = Completer<bool>();
+    bloc.add(
+      RevertTab(
+        target: bloc.openRevision(bloc.state.tabs.single),
+        savedConfig: saved,
+        readSaved: (_) => saved,
+        accepted: accepted,
+      ),
+    );
+    expect(await accepted.future, isTrue);
     expect(bloc.state.tabs.single.config.scripts, savedScripts);
     bloc.add(const DuplicateTab('script-tab'));
     await bloc.stream.first;
@@ -277,6 +285,20 @@ void main() {
       verifyNever(() => repository.saveTabs(any()));
       verifyNever(() => repository.saveTabOrder(any()));
     });
+
+    test(
+      'a Playground copy keeps its folder, source and history policy',
+      () async {
+        final original = tab('original').copyWith(collectionNodeId: 'saved');
+        await loadWith([original]);
+        await _checkPlaygroundCopy(
+          bloc,
+          original,
+          repository,
+          sendRequestUseCase,
+        );
+      },
+    );
 
     test('DuplicateTab persists the copy and the panel', () async {
       await loadWith([tab('a'), tab('b')]);
@@ -1159,7 +1181,59 @@ void main() {
 
     // The saveLargeResponsesInHistory bodyBytes downgrade (S5) and the
     // viewedHistoryEntryId identity tracking (G2) are covered in
-    // tabs_bloc_time_travel_test.dart (main() here is at the
-    // function_lines_of_code metric gate).
+    // tabs_bloc_time_travel_test.dart.
   });
+}
+
+Future<void> _checkPlaygroundCopy(
+  TabsBloc bloc,
+  HttpRequestTabEntity original,
+  MockTabsRepository repository,
+  MockSendRequestUseCase sendRequestUseCase,
+) async {
+  bloc.add(const StartPlayground('original', createdTabId: 'scratch'));
+  await pumpEventQueue();
+  bloc.add(const DuplicateTab('scratch'));
+  await pumpEventQueue();
+  final copy = bloc.state.activeTab!;
+  expect(copy.variableNodeId, 'saved');
+  expect(copy.collectionNodeId, isNull);
+  bloc.add(const RemoveTab('scratch'));
+  await pumpEventQueue();
+  expect(bloc.canReopenClosedTab, isFalse);
+  expect(bloc.state.findTab(copy.tabId)?.playground?.tabId, 'original');
+
+  const response = HttpResponseEntity(
+    statusCode: 200,
+    body: 'local',
+    headers: {},
+    durationMs: 3,
+  );
+  bool? canRecord;
+  when(
+    () => sendRequestUseCase.call(
+      config: copy.config,
+      canRecordHistory: any(named: 'canRecordHistory'),
+      cancelHandle: any(named: 'cancelHandle'),
+    ),
+  ).thenAnswer((call) async {
+    final check = call.namedArguments[#canRecordHistory] as bool Function()?;
+    canRecord = check?.call() ?? true;
+    return response;
+  });
+  bloc.add(SendRequest(tabId: copy.tabId));
+  await pumpEventQueue();
+  expect(bloc.state.activeTab?.response, response);
+  expect(canRecord, isFalse);
+  await bloc.flushPendingSaves();
+  verifyNever(() => repository.putTab(any()));
+
+  bloc.add(EditTabText(copy.tabId, TabTextField.body, 'apply only this'));
+  await pumpEventQueue();
+  bloc.add(ApplyPlayground(copy.tabId));
+  await pumpEventQueue();
+  expect(bloc.state.tabs.single.config.body, 'apply only this');
+  expect(bloc.state.tabs.single.config.id, original.config.id);
+  expect(bloc.state.tabs.single.response, isNull);
+  expect(bloc.canReopenClosedTab, isFalse);
 }

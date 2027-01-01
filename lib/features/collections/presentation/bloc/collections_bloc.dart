@@ -183,6 +183,12 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     if (!isClosed) add(const _SaveCheckpoint());
   }
 
+  /// Let queued edits reach the live tree before validating a user decision.
+  /// This neither starts a save nor waits on storage.
+  // Read-only barrier for decisions involving a second bloc.
+  // ignore: avoid_public_bloc_methods
+  Future<void> waitForPendingEdits() => _checkpoint();
+
   Future<void> _checkpoint() async {
     if (isClosed) return;
     final ready = Completer<void>();

@@ -83,7 +83,13 @@ for normal completion and interruption. See [script ownership](scripting.md#owne
   queued input events. Wait for acceptance, then for local persistence of
   those IDs. Count only matching requests. Repeats can save newer drafts
   without replaying an identical pending batch.
-- **Revert changes** (`revert_tab_button.dart`, beside the URL bar's save button): visible only when the tab is dirty AND linked to a node whose saved config still exists — that saved config is the revert baseline, the same predicate `TabDirtyChecker` uses. Confirms via `ConfirmDialog`, then `RevertTab(tabId, savedConfig)` swaps `tab.config` back to the saved baseline while leaving the response and time-travel timeline untouched.
+- **Revert changes** (`revert_tab_button.dart`, beside the URL bar's save button): visible only when the tab is dirty AND linked to a node whose saved config still exists — that saved config is the revert baseline, the same predicate `TabDirtyChecker` uses. Capture the open tab revision and saved configuration when building the action. After `ConfirmDialog`, wait for edits already queued on CollectionsBloc. `RevertTab` checks the revision and reads the saved configuration again at the point of application. An accepted edit keeps the response and timeline. A refusal keeps the draft and explains the change.
+
+`OpenTabRevision` tracks the tab ID, request ID, linked node, edit counter
+and current opening. A reopened tab has a new identity. The marker is
+released on close. Focus, reordering, moving and receiving a response do
+not end the opening. The marker alone does not approve a specific panel,
+a send or the contents of a collection.
 - **Open-tabs dropdown** (desktop/tablet only; `open_tabs_dropdown.dart` + the pure `open_tab_groups.dart`): a list-icon button at the right end of the tab strip opens an anchored, searchable overlay listing every open tab grouped by panel (method badge + title + dirty star). `filterOpenTabGroups` is widget-free — matches tab title, HTTP method, or URL, case-insensitively — so grouping/filtering is unit-testable. Clicking a row or submitting the first search match dispatches one `ActivateTab(tabId)`. It resolves the current owning panel in the bloc. An empty result leaves the field focused. Follows `panel_selector.dart`'s manually-managed `OverlayEntry` pattern (an anchored dropdown hosting a focused `TextField` can't ride `PopupMenuButton`); compact-phone uses `TabSwitcherSheet` instead. `TabMenuAnchor` bounds both dropdowns to the available viewport, preserving their trailing inset on resize. Each overlay owns a focus scope and handles Escape.
 
 ### A review belongs to the requests shown
@@ -744,7 +750,13 @@ Request Playground starts a tab with fresh tab and request IDs. Its
 `playground` source supplies variable scope without linking collection writes.
 Ignore it when persisting panels, flushing tabs, recording history, saving
 versions and remembering closed tabs. Save as new promotes it to a linked
-tab. Apply restores the config into the source by ID, keeping the source's
+tab. Duplicate retains the original Playground source and variable node.
+Give each copy independent IDs. Skip immediate writes as well as debounced
+ones. The full desktop command opens a copy from another panel via
+`StartPlayground.expectedPlayground`, validating the source before opening.
+A saved tab and older duplicates have no reliable temporary marker.
+
+Apply restores the config into the source by ID, keeping the source's
 identity and response. Real sends still run scripts and use the cookie jar.
 
 Request Time Machine snapshots the previous config before a burst of edits

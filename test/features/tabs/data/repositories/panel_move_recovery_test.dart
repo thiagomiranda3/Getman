@@ -336,6 +336,52 @@ void main() {
     },
   );
 
+  test(
+    'a duplicated Playground never reaches the tab or panel store',
+    () async {
+      bloc.add(const StartPlayground('moving', createdTabId: 'scratch'));
+      final ready = await bloc.stream.firstWhere(
+        (s) => s.findTab('scratch') != null,
+      );
+      final scratch = ready.findTab('scratch')!;
+      final edits = scratch.config.copyWith(body: 'temporary edits');
+      bloc.add(UpdateTab(scratch.copyWith(config: edits)));
+      await bloc.stream.firstWhere(
+        (s) => s.findTab('scratch')?.config == edits,
+      );
+      bloc.add(const DuplicateTab('scratch'));
+      final duplicated = await bloc.stream.firstWhere(
+        (s) => s.tabs.length == 3,
+      );
+      final copy = duplicated.tabs.last;
+      final id = copy.tabId;
+      await bloc.flushPendingSaves();
+      final stored = Hive.box<HttpRequestTabModel>(HiveBoxes.tabs);
+      expect(stored.containsKey(id), isFalse);
+      expect(copy.playground, scratch.playground);
+      expect(copy.playground?.tabId, 'moving');
+      expect(copy.config.body, 'temporary edits');
+      expect(id, isNot(scratch.tabId));
+      expect(copy.config.id, isNot(scratch.config.id));
+      expect(copy.config.id, isNot(_moving.config.id));
+      expect(copy.collectionNodeId, isNull);
+      bloc.add(ToggleTabPin(id));
+      await bloc.stream.firstWhere((s) => s.findTab(id)?.isPinned ?? false);
+      bloc.add(MoveTabToPanel(id, 'b'));
+      await bloc.stream.firstWhere((s) => s.panels.last.tabs.byId(id) != null);
+      await bloc.flushPendingSaves();
+      expect(stored.keys, unorderedEquals(['moving', 'other']));
+      final panels = Hive.box<PanelModel>(HiveBoxes.panels);
+      expect(panels.get('a')!.orderedTabIds, ['moving']);
+      expect(panels.get('b')!.orderedTabIds, ['other']);
+      await restart();
+      expect(bloc.state.findTab('scratch'), isNull);
+      expect(bloc.state.findTab(id), isNull);
+      expect(bloc.state.findTab('moving'), _moving);
+      expect(bloc.state.findTab('other'), _other);
+    },
+  );
+
   Future<void> seedInterruptedMove() async {
     await bloc.close();
     await repository.putPanel(

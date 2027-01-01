@@ -27,13 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M10 — Trustworthy command and collection navigation
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q175 | A Revert confirmation may outlive a collection refresh, newer draft, changed link or removed node. Apply only to the exact reviewed pair of draft and saved request, from the tab menu and the editor. Preserve later edits, the response and timeline. Explain why the action stopped. Cover queued changes and same-ID replacements. | RevertTabButton, tab context menu, TabsBloc and CollectionsBloc | M |
-| Q176 | Duplicating a temporary Playground can accidentally persist its contents and lose the original folder scope. Keep all copies temporary, preserve the source and variable scope with fresh IDs, and check normal duplicates, Apply, explicit Save as new, checkpoint, backup, pinning, panel moves, sending and reopening. | Tab lifecycle and Playground | M |
-
 ### M11 — Keep live sessions attached to their tabs
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -48,6 +41,9 @@ and pointer, in translated layouts and with reduced motion.
 | Q117 | A long list of MCP tools in a short panel must keep arguments, CALL and results reachable. Test a narrow split, large text, keyboard and selection of a later tool after resize, preserving drafts and focus. | McpPanel, ToolDetail | M |
 | Q119 | Check for keyboard traps in editable code surfaces. Provide a consistent way to leave in either direction while preserving indentation, completion acceptance, active Find, input method composition, and the editor selection. Keep plain Tab working in read-only text. | JsonCodeEditor, scripts, conflict editor, BodyCodeEditor | M |
 | Q121 | Holding Enter, numpad Enter or Space, or releasing the pointer after a connection changes state, must never turn one connect or disconnect into a second action. Exercise WebSocket, SSE and MCP across connecting, ready and closed with one deliberate tap and accessibility activation preserved. | Realtime and MCP connection controls | M |
+| Q178 | If a draft changes during a Playground Apply, merge, discard or version restore, keep the newer edits and the temporary copy. Bind the decision to both open tabs through the final edit, including queued changes, close and reopen, and the desktop dispatcher. Allow a response-only change and leave subsequent focus alone. | PlaygroundBar, RequestTimeMachine, TabsBloc | M |
+| Q179 | Clearing Request Time Machine can erase a newer checkpoint, or clear a replacement request after the dialog opens. Tie confirmation to the exact list and request on screen. Detect changes at storage time and reload without deleting anything if the decision is stale. Test same-timestamp entries, capped history, background storage and a closed dialog. | RequestTimeMachine, RequestJournal and the storage worker | M |
+| Q180 | Dismissing Find and switching a read-only response to Tree immediately can trigger a delayed cursor blink on a disposed Android or iOS editor. Keep focus, navigation and selection, avoid the unnecessary insertion cursor on mobile, and exercise a rapid disposal with no artificial wait before switching modes. | JsonCodeEditor, response viewer and Find | M |
 
 ### M12 — Preserve the edit inside each field
 

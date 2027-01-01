@@ -396,6 +396,7 @@
   "urlCopied": "URL copied",
   "copyUrl": "COPY URL",
   "revertQuestion": "REVERT CHANGES?",
+  "revertChanged": "The tab or saved request changed. Nothing was reverted.",
   "discardQuestion": "Discard unsaved changes to this request?",
   "revert": "REVERT",
   "revertChanges": "REVERT CHANGES",

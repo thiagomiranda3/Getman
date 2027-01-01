@@ -447,19 +447,31 @@ void main() {
   });
 
   group('RevertTab', () {
-    test('tabId and savedConfig participate in props', () {
-      expect(
-        const RevertTab(tabId: 't1', savedConfig: configA),
-        const RevertTab(tabId: 't1', savedConfig: configA),
+    test('draft, saved copy, reader and receipt participate in props', () {
+      final accepted = Completer<bool>();
+      HttpRequestConfigEntity read(String id) => configA;
+      RevertTab event({
+        String id = 't1',
+        HttpRequestConfigEntity config = configA,
+        HttpRequestConfigEntity? Function(String)? reader,
+        Completer<bool>? receipt,
+      }) => RevertTab(
+        target: (
+          tabId: id,
+          nodeId: 'n1',
+          requestId: configA.id,
+          revision: 1,
+          opening: null,
+        ),
+        savedConfig: config,
+        readSaved: reader ?? read,
+        accepted: receipt ?? accepted,
       );
-      expect(
-        const RevertTab(tabId: 't1', savedConfig: configA),
-        isNot(const RevertTab(tabId: 't2', savedConfig: configA)),
-      );
-      expect(
-        const RevertTab(tabId: 't1', savedConfig: configA),
-        isNot(const RevertTab(tabId: 't1', savedConfig: configB)),
-      );
+      expect(event(), event());
+      expect(event(), isNot(event(id: 't2')));
+      expect(event(), isNot(event(config: configB)));
+      expect(event(), isNot(event(reader: (_) => configA)));
+      expect(event(), isNot(event(receipt: Completer<bool>())));
     });
   });
 

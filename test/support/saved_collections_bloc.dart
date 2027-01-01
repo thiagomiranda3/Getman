@@ -17,5 +17,8 @@ class SavedCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
   Future<bool> confirmRequestSaves(Set<String> ids) async => true;
 
   @override
+  Future<void> waitForPendingEdits() async {}
+
+  @override
   Future<void> flushPendingSaves() async {}
 }

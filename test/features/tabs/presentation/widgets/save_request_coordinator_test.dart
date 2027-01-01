@@ -594,26 +594,38 @@ void main() {
     await tabs.flushPendingSaves();
   });
 
-  testWidgets('saving the playground promotes its existing draft identity', (
-    tester,
-  ) async {
-    await mount(tester);
-    tabs.add(const StartPlayground('tab', createdTabId: 'scratch'));
-    await tester.pump();
-    final scratch = tabs.state.activeTab!;
-    expect(scratch.playground, isNotNull);
-    final saving = saveTabToCollection(shell, scratch.tabId);
-    await tester.pumpAndSettle();
-    await choose(tester, 'SAVE');
-    expect(await saving, isTrue);
-    final linked = tabs.state.activeTab!;
-    expect(linked.playground, isNull);
-    expect(linked.config, scratch.config);
-    expect(tree.state.configById[linked.collectionNodeId], scratch.config);
-    expect(tabs.state.tabs.first, _tab);
-    await tree.flushPendingSaves();
-    await tabs.flushPendingSaves();
-  });
+  for (final duplicate in [false, true]) {
+    testWidgets(
+      'saving promotes just the chosen Playground, duplicate=$duplicate',
+      (tester) async {
+        await mount(tester);
+        tabs.add(const StartPlayground('tab', createdTabId: 'scratch'));
+        await tester.pump();
+        final first = tabs.state.activeTab!;
+        if (duplicate) {
+          tabs.add(const DuplicateTab('scratch'));
+          await tester.pump();
+          expect(tabs.state.activeTab!.config.id, isNot(first.config.id));
+        }
+        final scratch = tabs.state.activeTab!;
+        expect(scratch.playground, isNotNull);
+        final saving = saveTabToCollection(shell, scratch.tabId);
+        await tester.pumpAndSettle();
+        await choose(tester, 'SAVE');
+        expect(await saving, isTrue);
+        final linked = tabs.state.activeTab!;
+        expect(linked.playground, isNull);
+        expect(linked.config, scratch.config);
+        expect(tree.state.configById[linked.collectionNodeId], scratch.config);
+        expect(tabs.state.tabs.first, _tab);
+        if (duplicate) {
+          expect(tabs.state.findTab(first.tabId), first);
+        }
+        await tree.flushPendingSaves();
+        await tabs.flushPendingSaves();
+      },
+    );
+  }
 
   for (final deleted in [false, true]) {
     testWidgets('wait for pending SAVE, destination deleted=$deleted', (

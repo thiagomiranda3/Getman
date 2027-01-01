@@ -36,6 +36,7 @@ void showRequestTabMenu(
       .state
       .configById[tab.collectionNodeId];
   final split = tabs.state.isSplit;
+  final revert = tabRevertAction(context, tab, saved);
 
   void afterDismiss(VoidCallback action) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -89,12 +90,12 @@ void showRequestTabMenu(
         copyAppText(context, tab.config.url, confirmation: s.urlCopied),
       );
     }),
-    if (saved != null && saved != tab.config)
+    if (revert != null)
       _item(
         context,
         Icons.settings_backup_restore,
         s.revertChanges,
-        () => afterDismiss(() => confirmTabRevert(context, tabId, saved)),
+        () => afterDismiss(revert),
         key: const ValueKey('tab_context_revert'),
       ),
     if (tabs.state.panels.length > 1)

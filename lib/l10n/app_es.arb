@@ -396,6 +396,7 @@
   "urlCopied": "URL copiada",
   "copyUrl": "COPIAR URL",
   "revertQuestion": "¿REVERTIR CAMBIOS?",
+  "revertChanged": "La pestaña o la solicitud guardada cambió. No se revirtió nada.",
   "discardQuestion": "¿Descartar los cambios sin guardar de esta solicitud?",
   "revert": "REVERTIR",
   "revertChanges": "REVERTIR CAMBIOS",
