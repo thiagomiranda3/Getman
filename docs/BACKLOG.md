@@ -178,6 +178,12 @@ and pointer, in translated layouts and with reduced motion.
 | Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
 | Q169 | If a folder or its defaults, variables or notes changed while its editor was open, verify Save cannot silently replace the newer copy, recreate a deleted folder or dismiss a draft as saved. Preserve unrelated edits and treat explicit Cancel as a discard. | Collection editors, stable node identity, CollectionsBloc | M |
 
+### M25 — Keep reading large responses responsive
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q170 | Measure first-frame cost for a large text response without Content-Length. Avoid encoding a second multi-megabyte buffer on the UI thread when the reader has already counted the bytes. Keep valid declared lengths, empty, omitted, masked and restored bodies correct. Exercise Latin-1, malformed UTF-8, compression, history, duplication and web. | Response reader, byte formatting and response metadata | M |
+
 ## ✨ Delight & Differentiation
 
 > Make Getman the client people *enjoy* using daily, and good at the things
