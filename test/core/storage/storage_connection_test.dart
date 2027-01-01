@@ -28,6 +28,7 @@ import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:hive_ce/hive.dart';
 
 void main() {
@@ -175,6 +176,60 @@ void main() {
       );
       expect(migrated.keys, ['env']);
       expect(migrated.get('env')!.toEntity(), env);
+    },
+  );
+
+  test(
+    'clearing History leaves no preview in tabs or saved requests',
+    () async {
+      var worker = await open();
+      final history = BackgroundHistoryRepository(worker);
+      await history.addToHistory(
+        config.copyWith(
+          responseBody: 'preview',
+          responseHeaders: const {'x-result': 'captured'},
+          statusCode: 201,
+          durationMs: 2,
+        ),
+        10,
+      );
+      final entry = (await history.watchHistory().first).single;
+      final preview = AddTab.fromHistory(entry);
+      final draft = tab.copyWith(
+        config: preview.config,
+        viewedHistoryEntryId: preview.historyEntryId,
+        response: preview.response,
+      );
+      expect(draft.response?.body, 'preview');
+      await BackgroundTabsPersistence(worker).putTab(draft);
+      await BackgroundCollectionsRepository(worker).saveCollections([
+        CollectionNodeEntity(
+          id: 'leaf',
+          name: 'Saved',
+          isFolder: false,
+          config: draft.config,
+        ),
+      ]);
+      await history.clearHistory();
+      await worker.close();
+      worker = await open();
+      expect(
+        await BackgroundHistoryRepository(worker).watchHistory().first,
+        isEmpty,
+      );
+      final reopened = (await BackgroundTabsPersistence(
+        worker,
+      ).getTabs()).single;
+      expect(reopened.viewedHistoryEntryId, isNull);
+      expect(reopened.response, isNull);
+      expect(reopened.responseHistory, isEmpty);
+      final saved = (await BackgroundCollectionsRepository(
+        worker,
+      ).getCollections()).single;
+      expect(reopened.config.id, isNot(entry.id));
+      final expected = config.withId(draft.config.id);
+      expect(reopened.config, expected);
+      expect(saved.config, expected);
     },
   );
 

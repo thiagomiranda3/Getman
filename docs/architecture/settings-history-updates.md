@@ -52,6 +52,14 @@ restoring. A verified restore can be cancelled until the next launch.
 
 ## History
 
+Opening History creates a new request ID and strips capture fields with
+`requestOnly`. Universal search and MCP also display the captured result via
+`AddTab.fromHistory`. A `viewedHistoryEntryId` with an empty response timeline
+marks a preview. `responseForStorage` omits it from the persisted tab. A
+completed send replaces the preview, while cancelling before a response
+leaves it readable. Older saved copies and intentional examples do not
+carry this session flag and remain unchanged.
+
 The **Recent values** menu looks up up to eight distinct literal values on
 demand for allowlisted query parameters and headers on the same endpoint.
 It uses the existing history without a separate cache. Clearing history

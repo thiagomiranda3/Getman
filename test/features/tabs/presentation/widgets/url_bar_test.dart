@@ -9,6 +9,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -47,6 +49,7 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/url_bar.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 // Real bloc mocks.
@@ -266,10 +269,322 @@ void main() {
         .thenAnswer((_) async {});
   });
 
+  group('HTTP press ownership', _pressOwnershipTests);
   _methodAndSendTests();
   _urlEditingTests();
   _layoutAndAutocompleteTests();
   _actionsAndPasteTests();
+}
+
+void _pressOwnershipTests() {
+  const tab = HttpRequestTabEntity(
+    tabId: 'post',
+    config: HttpRequestConfigEntity(
+      id: 'post',
+      method: 'POST',
+      url: 'https://example.test/orders',
+    ),
+  );
+  const created = HttpResponseEntity(
+    statusCode: 201,
+    body: 'created',
+    headers: {},
+    durationMs: 5,
+  );
+  final button = find.byType(ElevatedButton).hitTestable();
+  final send = find.byKey(const ValueKey('send')).hitTestable();
+  final cancel = find.byKey(const ValueKey('cancel')).hitTestable();
+  final calls =
+      <({NetworkCancelHandle handle, Completer<HttpResponseEntity> result})>[];
+
+  late TabsBloc bloc;
+
+  void check(String name, WidgetTesterCallback exercise, {double? width}) {
+    testWidgets(name, (tester) async {
+      bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      calls.clear();
+      when(
+        () => _sendRequestUseCase.call(
+          config: tab.config,
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).thenAnswer((invocation) {
+        final handle =
+            invocation.namedArguments[#cancelHandle] as NetworkCancelHandle;
+        final result = Completer<HttpResponseEntity>();
+        calls.add((handle: handle, result: result));
+        return result.future;
+      });
+      try {
+        await _pump(tester, bloc, tab.tabId, width: width);
+        await exercise(tester);
+      } finally {
+        for (final call in calls) {
+          if (!call.result.isCompleted) call.result.complete(created);
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 11));
+      }
+    });
+  }
+
+  // Flush only the bloc/validation microtasks, then inspect the first frame.
+  Future<void> frame(WidgetTester tester) async {
+    await tester.idle();
+    await tester.pump();
+  }
+
+  for (final width in [null, 450.0]) {
+    check(
+      'CANCEL released after 201 cannot repeat POST at ${width ?? 'desktop'}',
+      (tester) async {
+        final bounds = tester.getRect(button);
+        await tester.tap(send);
+        await frame(tester);
+        expect(calls, hasLength(1));
+        expect(tester.getRect(button), bounds);
+        final press = await tester.startGesture(
+          tester.getCenter(cancel),
+          kind: width == null
+              ? PointerDeviceKind.mouse
+              : PointerDeviceKind.touch,
+        );
+
+        calls.single.result.complete(created);
+        await frame(tester);
+        expect(send, findsOneWidget);
+        expect(tester.getRect(button), bounds);
+        await press.up();
+        if (width == null) await press.removePointer();
+        await frame(tester);
+        expect(calls, hasLength(1));
+        expect(bloc.state.activeTab!.response, created);
+
+        // A second, deliberate press works immediately.
+        await tester.tap(send);
+        await frame(tester);
+        expect(calls, hasLength(2));
+        await tester.tap(cancel);
+        await frame(tester);
+        expect(calls.last.handle.isCancelled, isTrue);
+      },
+      width: width,
+    );
+  }
+
+  check('releasing SEND cannot stop a request started by keyboard', (
+    tester,
+  ) async {
+    Focus.of(tester.element(send)).requestFocus();
+    await tester.pump();
+    final press = await tester.startGesture(tester.getCenter(send));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await frame(tester);
+    expect(cancel, findsOneWidget);
+    await press.up();
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isFalse);
+    expect(bloc.state.activeTab!.isSending, isTrue);
+  });
+
+  check('a POST can finish before the button ever paints CANCEL', (
+    tester,
+  ) async {
+    final press = await tester.startGesture(tester.getCenter(send));
+    bloc.add(const SendRequest(tabId: 'post'));
+    await tester.idle();
+    calls.single.result.complete(created);
+    await tester.idle();
+    expect(bloc.state.activeTab!.response, created);
+    await press.up();
+    await frame(tester);
+    expect(calls, hasLength(1));
+  });
+
+  for (final paint in [false, true]) {
+    check('CANCEL belongs to its own execution, repaint=$paint', (
+      tester,
+    ) async {
+      await tester.tap(send);
+      await frame(tester);
+      final press = await tester.startGesture(tester.getCenter(cancel));
+      bloc
+        ..add(const CancelRequest('post'))
+        ..add(const SendRequest(tabId: 'post'));
+      await tester.idle();
+      if (paint) await tester.pump();
+      expect(calls, hasLength(2));
+      expect(calls.first.handle.isCancelled, isTrue);
+      expect(cancel, findsOneWidget);
+      await press.up();
+      await frame(tester);
+      expect(calls.last.handle.isCancelled, isFalse);
+    });
+  }
+
+  check('a tab switch retires a held CANCEL without stopping its POST', (
+    tester,
+  ) async {
+    await tester.tap(send);
+    await frame(tester);
+    final press = await tester.startGesture(tester.getCenter(cancel));
+    bloc.add(const AddTab());
+    await frame(tester);
+    expect(bloc.state.activeTab!.tabId, isNot(tab.tabId));
+    bloc.add(const ActivateTab('post'));
+    await frame(tester);
+    await press.up();
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isFalse);
+  });
+
+  check('the first press in a split pane still sends as it gains focus', (
+    tester,
+  ) async {
+    bloc
+      ..add(const AddTab())
+      ..add(const SetSplitView('post'));
+    await frame(tester);
+    expect(bloc.state.splitRightId, tab.tabId);
+    final press = await tester.startGesture(tester.getCenter(send));
+    // TabContentStack activates the clicked pane at pointer down.
+    bloc.add(const ActivateTab('post'));
+    await frame(tester);
+    await press.up();
+    await frame(tester);
+    expect(calls, hasLength(1));
+  });
+
+  for (final key in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+  ]) {
+    check('a repeat of ${key.keyLabel} stays out of URL submission', (
+      tester,
+    ) async {
+      final field = find.byKey(const ValueKey('url_field'));
+      await tester.tap(field);
+      await tester.pump();
+      // The test binding and the platform text input are separate. Forward
+      // only unconsumed Enter keys to the single-line software action.
+      Future<void> submitIfNeeded(bool handled) async {
+        if (!handled) {
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+        }
+        await frame(tester);
+      }
+
+      try {
+        await submitIfNeeded(await tester.sendKeyDownEvent(key));
+        expect(calls, hasLength(1));
+        calls.single.result.complete(created);
+        await frame(tester);
+        expect(bloc.state.activeTab!.response, created);
+        await submitIfNeeded(await tester.sendKeyRepeatEvent(key));
+        expect(calls, hasLength(1));
+      } finally {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await frame(tester);
+      expect(calls, hasLength(2));
+    });
+  }
+
+  for (final key in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  ]) {
+    final label = key == LogicalKeyboardKey.space ? 'Space' : key.keyLabel;
+    check('holding $label across a 201 cannot repeat POST', (tester) async {
+      final node = Focus.of(tester.element(send))..requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(key);
+      try {
+        await frame(tester);
+        calls.single.result.complete(created);
+        await frame(tester);
+        expect(send, findsOneWidget);
+        expect(node.hasPrimaryFocus, isTrue);
+        await tester.sendKeyRepeatEvent(key);
+        await frame(tester);
+        expect(calls, hasLength(1));
+        expect(bloc.state.activeTab!.response, created);
+      } finally {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.sendKeyEvent(key);
+      await frame(tester);
+      expect(calls, hasLength(2));
+    });
+
+    check('holding $label cannot alternate SEND and CANCEL', (tester) async {
+      final node = Focus.of(tester.element(send))..requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(key);
+      try {
+        await frame(tester);
+        expect(cancel, findsOneWidget);
+        await tester.sendKeyRepeatEvent(key);
+        await frame(tester);
+        expect(calls.single.handle.isCancelled, isFalse);
+      } finally {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.sendKeyDownEvent(key);
+      try {
+        await frame(tester);
+        expect(calls.single.handle.isCancelled, isTrue);
+        expect(node.hasPrimaryFocus, isTrue);
+        await tester.sendKeyRepeatEvent(key);
+        await frame(tester);
+        expect(calls, hasLength(1));
+        expect(send, findsOneWidget);
+      } finally {
+        await tester.sendKeyUpEvent(key);
+      }
+    });
+  }
+
+  check('accessibility actions still invoke SEND and CANCEL once', (
+    tester,
+  ) async {
+    final strings = tester.element(send).l10n;
+    tester.semantics.tap(find.semantics.byLabel(strings.send));
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isFalse);
+    tester.semantics.tap(find.semantics.byLabel(strings.cancel));
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isTrue);
+    expect(send, findsOneWidget);
+  });
+
+  check('keyboard focus survives SEND, CANCEL and a response', (tester) async {
+    final node = Focus.of(tester.element(send))..requestFocus();
+    await tester.pump();
+    expect(node.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await frame(tester);
+    expect(cancel, findsOneWidget);
+    expect(node.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isTrue);
+    expect(node.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await frame(tester);
+    expect(calls, hasLength(2));
+    calls.last.result.complete(created);
+    await frame(tester);
+    expect(send, findsOneWidget);
+    expect(node.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await frame(tester);
+    expect(node.hasPrimaryFocus, isFalse);
+  });
 }
 
 void _methodAndSendTests() {
@@ -967,6 +1282,43 @@ void _layoutAndAutocompleteTests() {
   });
 
   group('URL autocomplete from history + collections (B4)', () {
+    testWidgets('holding Enter after accepting a URL keeps the draft', (
+      tester,
+    ) async {
+      const tab = HttpRequestTabEntity(
+        tabId: 'draft',
+        config: HttpRequestConfigEntity(id: 'draft', method: 'POST'),
+      );
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      final history = _defaultHistoryBloc(const [
+        HttpRequestConfigEntity(id: 'history', url: 'https://api.test/orders'),
+      ]);
+      await _pump(tester, bloc, tab.tabId, historyBloc: history);
+      final url = find.byKey(const ValueKey('url_field'));
+      await tester.enterText(url, 'api');
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      const key = LogicalKeyboardKey.enter;
+      try {
+        await tester.sendKeyDownEvent(key);
+        await tester.pumpAndSettle();
+        expect(bloc.state.activeTab!.config.url, 'https://api.test/orders');
+        expect(await tester.sendKeyRepeatEvent(key), isTrue);
+        await tester.pump();
+        expect(bloc.state.activeTab!.isSending, isFalse);
+        expect(
+          tester.widget<TextField>(url).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+      } finally {
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 11));
+      }
+    });
+
     testWidgets('typing 3+ chars suggests matching history URLs; tapping one '
         'replaces the whole field and updates the tab', (tester) async {
       const tab = HttpRequestTabEntity(

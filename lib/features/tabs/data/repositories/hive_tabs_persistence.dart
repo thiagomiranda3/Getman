@@ -90,9 +90,10 @@ class HiveTabsPersistence implements TabsPersistence {
   /// [kResponseBodyTooLargePlaceholder]. The in-memory session keeps the full
   /// bodies; only the on-disk copy is capped (see persistence_limits.dart).
   HttpRequestTabModel _toPersistableModel(HttpRequestTabEntity entity) {
-    var capped = entity.viewingOlderResponse
-        ? entity.copyWith(response: entity.responseForStorage)
-        : entity;
+    final latest = entity.responseForStorage;
+    var capped = identical(entity.response, latest)
+        ? entity
+        : entity.copyWith(response: latest);
 
     final response = capped.response;
     if (response != null &&

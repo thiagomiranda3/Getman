@@ -281,6 +281,10 @@ void main() {
         const HistoryState(
           history: [
             HttpRequestConfigEntity(
+              statusCode: 201,
+              durationMs: 10,
+              responseBody: 'captured',
+              responseHeaders: {'x-response': 'captured'},
               id: 'h1',
               method: 'POST',
               url: 'https://api.example.com/orders',
@@ -307,6 +311,10 @@ void main() {
               as AddTab;
       expect(captured.config?.url, 'https://api.example.com/orders');
       expect(captured.config?.method, 'POST');
+      expect(captured.config!.responseBody, isNull);
+      expect(captured.config!.responseHeaders, isNull);
+      expect(captured.config!.statusCode, isNull);
+      expect(captured.config!.durationMs, isNull);
       // Unlinked tab — Locked Decision 4.
       expect(captured.collectionNodeId, isNull);
       expect(captured.collectionName, isNull);

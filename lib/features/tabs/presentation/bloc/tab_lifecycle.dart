@@ -39,6 +39,7 @@ extension _TabLifecycle on TabsBloc {
       collectionNodeId: event.collectionNodeId,
       collectionName: event.collectionName,
       response: event.response,
+      viewedHistoryEntryId: event.historyEntryId,
     );
     final active = _activePanel;
     final updated = active.copyWith(

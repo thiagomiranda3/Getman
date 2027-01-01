@@ -22,7 +22,7 @@ extension _LibraryCommands on _Editor {
     }
     final c = history.firstWhereOrNull((c) => c.id == args['entry']);
     if (c == null) throw const FormatException('History entry not found');
-    return await _open(c.withId(_Editor.uuid.v4()));
+    return await _addTab(AddTab.fromHistory(c));
   }
 
   Future<AgentJson> _importRequest() async {

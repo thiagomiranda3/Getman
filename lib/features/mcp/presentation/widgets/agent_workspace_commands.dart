@@ -38,26 +38,30 @@ extension _WorkspaceCommands on _Editor {
   Future<AgentJson> _open(
     HttpRequestConfigEntity c, {
     CollectionNodeEntity? linked,
-  }) async {
-    final id = linked?.id;
-    tabs.add(
-      AddTab(
-        config: c,
-        collectionNodeId: id,
-        collectionName: linked?.name,
-        response: c.statusCode == null
-            ? null
-            : HttpResponseEntity(
-                statusCode: c.statusCode!,
-                body: c.responseBody ?? '',
-                headers: c.responseHeaders ?? const {},
-                durationMs: c.durationMs ?? 0,
-              ),
-      ),
-    );
+  }) => _addTab(
+    AddTab(
+      config: c,
+      collectionNodeId: linked?.id,
+      collectionName: linked?.name,
+      response: c.statusCode == null
+          ? null
+          : HttpResponseEntity(
+              statusCode: c.statusCode!,
+              body: c.responseBody ?? '',
+              headers: c.responseHeaders ?? const {},
+              durationMs: c.durationMs ?? 0,
+            ),
+    ),
+  );
+
+  Future<AgentJson> _addTab(AddTab event) async {
+    final id = event.collectionNodeId;
+    tabs.add(event);
     await Future<void>.delayed(Duration.zero);
     final created = all.firstWhereOrNull(
-      (t) => id == null ? t.config.id == c.id : t.collectionNodeId == id,
+      (t) => id == null
+          ? t.config.id == event.config?.id
+          : t.collectionNodeId == id,
     );
     if (created == null) throw const FormatException('Could not open tab');
     return {'tab': created.tabId, 'node': id};

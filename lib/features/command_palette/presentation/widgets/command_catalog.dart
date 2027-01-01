@@ -59,7 +59,7 @@ class _CommandCatalog {
           icon: Icons.history,
           matchExtra: '${config.method} ${config.statusCode ?? ''}',
           run: () => widget.tabsBloc.add(
-            AddTab(config: config.withId(const Uuid().v4())),
+            AddTab(config: requestOnly(config).withId(const Uuid().v4())),
           ),
         ),
       );

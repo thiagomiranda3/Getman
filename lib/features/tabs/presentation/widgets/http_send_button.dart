@@ -2,6 +2,7 @@
 // the URL field, method selector, save or export controls.
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -14,16 +15,45 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
 
-class HttpSendButton extends StatelessWidget {
+class HttpSendButton extends StatefulWidget {
   const new({required this.tabId, required this.isNarrow, super.key});
   final String tabId;
   final bool isNarrow;
 
   @override
+  State<HttpSendButton> createState() => _HttpSendButtonState();
+}
+
+typedef _Action = ({bool sending, String? execution, bool visible});
+
+class _HttpSendButtonState extends State<HttpSendButton> {
+  // Replacing a button retires its pending tap. Keep its keyboard position.
+  final _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final sending = context.select<TabsBloc, bool>(
-      (b) => b.state.tabs.byId(tabId)?.isSending ?? false,
-    );
+    final tabId = widget.tabId;
+    final isNarrow = widget.isNarrow;
+    final action = context.select<TabsBloc, _Action>((bloc) {
+      final state = bloc.state;
+      final tab = state.tabs.byId(tabId);
+      return (
+        sending: tab?.isSending ?? false,
+        execution: tab?.executionId,
+        // Pressing the other split pane activates it at pointer down.
+        visible:
+            state.activeTab?.tabId == tabId ||
+            state.splitLeftId == tabId ||
+            state.splitRightId == tabId,
+      );
+    });
+    final sending = action.sending;
     final layout = context.appLayout;
     final theme = Theme.of(context);
     final sendHint = shortcutHint(
@@ -52,15 +82,30 @@ class HttpSendButton extends StatelessWidget {
       textScaler: MediaQuery.textScalerOf(context),
     ).ceilToDouble();
     final labelWidth = math.max(widthOf(strings.send), widthOf(cancel));
-    return Tooltip(
-      message: sending
-          ? context.l10n.cancelRequest
-          : context.l10n.sendTooltip(sendHint),
+    final button = Tooltip(
+      message: sending ? strings.cancelRequest : strings.sendTooltip(sendHint),
       child: context.appDecoration.wrapInteractive(
         child: ElevatedButton(
-          onPressed: sending
-              ? () => context.read<TabsBloc>().add(CancelRequest(tabId))
-              : () => dispatchPreflight(context, tabId),
+          // InkWell handles a release with the latest onPressed. A press
+          // begun on CANCEL must never land on SEND or another execution.
+          key: ValueKey((tabId, sending, action.execution, action.visible)),
+          focusNode: _focusNode,
+          onPressed: () {
+            // The bloc can advance before the next frame replaces this key.
+            final bloc = context.read<TabsBloc>();
+            final live = bloc.state.activeTab;
+            if (live == null ||
+                live.tabId != tabId ||
+                live.executionId != action.execution ||
+                live.isSending != sending) {
+              return;
+            }
+            if (sending) {
+              bloc.add(CancelRequest(tabId));
+            } else {
+              dispatchPreflight(context, tabId);
+            }
+          },
           style: ElevatedButton.styleFrom(
             backgroundColor: sending ? theme.colorScheme.error : null,
             foregroundColor: sending ? theme.colorScheme.onError : null,
@@ -102,6 +147,23 @@ class HttpSendButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+    // Flutter's built-in ActivateIntent repeats while a key stays down.
+    // The same focus now points at CANCEL, or SEND again after a fast POST.
+    // Consume only repeats here, before the default shortcuts see them.
+    return Focus(
+      canRequestFocus: false,
+      includeSemantics: false,
+      onKeyEvent: (_, event) {
+        if (event is! KeyRepeatEvent) return KeyEventResult.ignored;
+        return switch (event.logicalKey) {
+          LogicalKeyboardKey.enter ||
+          LogicalKeyboardKey.numpadEnter ||
+          LogicalKeyboardKey.space => KeyEventResult.handled,
+          _ => KeyEventResult.ignored,
+        };
+      },
+      child: button,
     );
   }
 }

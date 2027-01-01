@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/network/request_kind.dart';
@@ -102,7 +103,21 @@ class _UrlFieldState extends State<UrlField> {
       }
     }
     _syncVariables();
-    _urlFocusNode = FocusNode(debugLabel: 'url_${widget.tabId}');
+    _urlFocusNode = FocusNode(
+      debugLabel: 'url_${widget.tabId}',
+      // Intercept repeats before autocomplete or the platform receives
+      // another Enter. Leave the initial press and IME actions alone.
+      onKeyEvent: (_, event) {
+        if (event is KeyRepeatEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
+            _tabs.state.tabs.byId(widget.tabId)?.config.kind ==
+                RequestKind.http) {
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
     _focusRegistry = context.read<UrlFocusRegistry>()
       ..register(
         widget.tabId,
