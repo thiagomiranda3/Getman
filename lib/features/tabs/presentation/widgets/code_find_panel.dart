@@ -162,6 +162,12 @@ class _CodeFindPanelState extends State<CodeFindPanel> {
     final finderText = widget.controller.findInputController.text;
     if (finderText == _lastSynced) return; // echo of our own [_flush] write
     _lastSynced = finderText;
+    // Reattaching a shared draft during response replacement can publish the
+    // pending query before this panel unmounts. Keep the user's selection.
+    if (widget.controller is IndexedCodeFindController &&
+        _query.text == finderText) {
+      return;
+    }
     _query.value = TextEditingValue(
       text: finderText,
       selection: TextSelection(baseOffset: 0, extentOffset: finderText.length),

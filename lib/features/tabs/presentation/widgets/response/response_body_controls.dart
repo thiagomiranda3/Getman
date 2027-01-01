@@ -9,8 +9,6 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:getman/core/domain/entities/request_config_entity.dart';
-import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -35,6 +33,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_projection_dialog.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
@@ -131,19 +130,22 @@ class ResponseBodyControls extends StatelessWidget {
   // Copy
   // ---------------------------------------------------------------------------
 
-  Widget _copyButton(BuildContext context, Object? response) {
+  static String _actionLabel(String action, String? notice) =>
+      notice == null ? action : '$action\n$notice';
+
+  Widget _copyButton(BuildContext context, Object? response, String? notice) {
     return CopyFeedback(
       source: response,
       builder: (copy, status) => IconButton(
-        tooltip: copyEnabled
-            ? context.l10n.copyResponse
-            : (copyDisabledTooltip ?? context.l10n.unavailableCopy),
+        tooltip: copyEnabled || notice != null
+            ? _actionLabel(context.l10n.copyResponse, notice)
+            : copyDisabledTooltip ?? context.l10n.unavailableCopy,
         visualDensity: VisualDensity.compact,
         icon: Icon(
           status ?? Icons.copy_all_outlined,
           size: context.appLayout.iconSize,
         ),
-        onPressed: copyEnabled
+        onPressed: copyEnabled && notice == null
             ? () {
                 final text = getCopyableText();
                 if (text.isNotEmpty) copy(text, context.l10n.responseCopied);
@@ -186,7 +188,7 @@ class ResponseBodyControls extends StatelessWidget {
     );
     final origin = tab.responseOrigin;
     final differentContext =
-        tab.viewingOlderResponse ||
+        tab.viewedHistoryEntryId != null ||
         tab.editedSinceResponse ||
         (origin != null && origin.environmentId != env?.id);
     await copyAppText(
@@ -222,12 +224,14 @@ class ResponseBodyControls extends StatelessWidget {
     );
   }
 
-  Widget _saveButton(BuildContext context) {
+  Widget _saveButton(BuildContext context, String? notice) {
     return IconButton(
-      tooltip: context.l10n.saveResponseFile,
+      tooltip: _actionLabel(context.l10n.saveResponseFile, notice),
       visualDensity: VisualDensity.compact,
       icon: Icon(Icons.save_outlined, size: context.appLayout.iconSize),
-      onPressed: saveEnabled ? () => _saveBody(context) : null,
+      onPressed: saveEnabled && notice == null
+          ? () => _saveBody(context)
+          : null,
     );
   }
 
@@ -285,6 +289,9 @@ class ResponseBodyControls extends StatelessWidget {
   // Compare
   // ---------------------------------------------------------------------------
 
+  static bool _comparable(HttpResponseEntity response) =>
+      response.statusCode != 0 && response.hasCompleteBody;
+
   /// Saved-example targets for the tab's linked node (response captured only).
   List<CompareTarget> _exampleTargets(BuildContext context, String? nodeId) {
     if (nodeId == null) return const [];
@@ -294,7 +301,7 @@ class ResponseBodyControls extends StatelessWidget {
     final out = <CompareTarget>[];
     for (final ex in node.examples) {
       final response = responseFromConfig(ex.config);
-      if (response == null || response.statusCode == 0) continue;
+      if (response == null || !_comparable(response)) continue;
       out.add(
         CompareTarget(
           id: ex.id,
@@ -311,14 +318,18 @@ class ResponseBodyControls extends StatelessWidget {
   /// History targets matching the tab's method + url (newest first, capped).
   List<CompareTarget> _historyTargets(
     BuildContext context,
-    HttpRequestConfigEntity config,
+    HttpRequestTabEntity tab,
   ) {
+    final config = tab.config;
     final history = context.read<HistoryBloc>().state.history;
     final out = <CompareTarget>[];
     for (final entry in history) {
+      if (tab.viewingHistorySnapshot && entry.id == tab.viewedHistoryEntryId) {
+        continue;
+      }
       if (entry.method != config.method || entry.url != config.url) continue;
       final response = responseFromConfig(entry);
-      if (response == null || response.statusCode == 0) continue;
+      if (response == null || !_comparable(response)) continue;
       out.add(
         CompareTarget(
           id: entry.id,
@@ -350,7 +361,7 @@ class ResponseBodyControls extends StatelessWidget {
     for (final (index, entry) in tab.responseHistory.indexed) {
       if (entry.id == currentId) continue;
       final r = entry.response;
-      if (r.statusCode == 0 || isResponseBodyPlaceholder(r.body)) continue;
+      if (!_comparable(r)) continue;
       out.add(
         CompareTarget(
           id: entry.id,
@@ -371,10 +382,10 @@ class ResponseBodyControls extends StatelessWidget {
   Future<void> _compareResponse(BuildContext context) async {
     final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
     final current = tab?.response;
-    if (tab == null || current == null) return;
+    if (tab == null || current == null || !_comparable(current)) return;
 
     final examples = _exampleTargets(context, tab.collectionNodeId);
-    final history = _historyTargets(context, tab.config);
+    final history = _historyTargets(context, tab);
     final timeline = _timelineTargets(context, tab);
     if (examples.isEmpty && history.isEmpty && timeline.isEmpty) return;
 
@@ -404,11 +415,14 @@ class ResponseBodyControls extends StatelessWidget {
 
   List<PopupMenuEntry<_ResponseAction>> _items(BuildContext context) {
     final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
-    if (tab == null || tab.response == null) return const [];
+    final response = tab?.response;
+    if (tab == null || response == null || !_comparable(response)) {
+      return const [];
+    }
     final strings = context.l10n;
     final canCompare =
         _exampleTargets(context, tab.collectionNodeId).isNotEmpty ||
-        _historyTargets(context, tab.config).isNotEmpty ||
+        _historyTargets(context, tab).isNotEmpty ||
         _timelineTargets(context, tab).isNotEmpty;
     return [
       actionMenuItem(
@@ -420,7 +434,7 @@ class ResponseBodyControls extends StatelessWidget {
         enabled: canCompare,
         tooltip: canCompare ? null : strings.noComparison,
       ),
-      if (copyEnabled && !isResponseBodyPlaceholder(tab.response!.body))
+      if (copyEnabled && response.bodyIssue == null)
         actionMenuItem(
           context,
           _ResponseAction.projection,
@@ -454,30 +468,54 @@ class ResponseBodyControls extends StatelessWidget {
           (bloc) => ObjectKey(bloc.state.tabs.byId(tabId)?.response),
         )
         .value;
-    // Local diagnostics allow Copy and Save but have no HTTP payload.
+    // Keep the controls in place when selecting an omitted timeline body.
+    // Local diagnostics still allow copying and saving their explanation.
+    final notice = response is HttpResponseEntity
+        ? omittedBodyNotice(context.l10n, response)
+        : null;
+    // A genuinely empty result still has comparable headers and status.
+    final menuNotice =
+        response is HttpResponseEntity && response.hasCompleteBody
+        ? null
+        : notice;
     final layout = context.appLayout;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (onFind != null) _findButton(context),
         if (onToggleWordWrap != null) _wrapToggleButton(context),
-        _copyButton(context, response),
-        _saveButton(context),
+        _copyButton(context, response, notice),
+        _saveButton(context, notice),
         if (response is HttpResponseEntity && response.statusCode != 0)
           PopupMenuButton<_ResponseAction>(
             key: const ValueKey('response_more_actions'),
-            tooltip: context.l10n.moreActions,
+            enabled: menuNotice == null,
+            tooltip: _actionLabel(context.l10n.moreActions, menuNotice),
             icon: Icon(Icons.more_horiz, size: layout.iconSize),
             position: PopupMenuPosition.under,
             offset: Offset(0, layout.tabSpacing),
             menuPadding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
             itemBuilder: _items,
-            onSelected: (action) => unawaited(switch (action) {
-              _ResponseAction.projection => showJsonProjection(context, tabId),
-              _ResponseAction.compare => _compareResponse(context),
-              _ResponseAction.saveExample => _saveAsExample(context),
-              _ResponseAction.report => _copyBugReport(context),
-            }),
+            onSelected: menuNotice != null
+                ? null
+                : (action) {
+                    final current = context
+                        .read<TabsBloc>()
+                        .state
+                        .tabs
+                        .byId(tabId)
+                        ?.response;
+                    if (!identical(current, response)) return;
+                    unawaited(switch (action) {
+                      _ResponseAction.projection => showJsonProjection(
+                        context,
+                        tabId,
+                      ),
+                      _ResponseAction.compare => _compareResponse(context),
+                      _ResponseAction.saveExample => _saveAsExample(context),
+                      _ResponseAction.report => _copyBugReport(context),
+                    });
+                  },
           ),
       ],
     );

@@ -23,10 +23,8 @@ class SettingsNumberField extends StatefulWidget {
 
   /// Native exit and update requests can arrive without a focus change.
   /// Only the active numeric field of this workspace can submit a draft.
-  static bool flushFocused(SettingsBloc? settings) {
-    final focus = FocusManager.instance.primaryFocus;
-    return focus is _NumberFocus && focus.submit(settings);
-  }
+  static bool flushFocused(SettingsBloc? settings) =>
+      _NumberFocus.current?.submit(settings) ?? false;
 
   @override
   State<SettingsNumberField> createState() => _SettingsNumberFieldState();
@@ -35,6 +33,21 @@ class SettingsNumberField extends StatefulWidget {
 class _NumberFocus extends FocusNode {
   new(this.submit);
   final bool Function(SettingsBloc?) submit;
+
+  // Desktop and web suspend focus at the root when the window goes
+  // inactive. The scopes remember the field for resume or an explicit
+  // quit while hidden. A normal blur must still commit immediately.
+  static _NumberFocus? get current {
+    final manager = FocusManager.instance;
+    var node = manager.primaryFocus;
+    if (node == manager.rootScope &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      while (node is FocusScopeNode) {
+        node = node.focusedChild;
+      }
+    }
+    return node is _NumberFocus ? node : null;
+  }
 }
 
 class _SettingsNumberFieldState extends State<SettingsNumberField> {
@@ -59,7 +72,7 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
   }
 
   void _focusChanged() {
-    if (!_focus.hasFocus) _commit();
+    if (_focus != _NumberFocus.current) _commit();
   }
 
   bool _submit() {
@@ -88,7 +101,7 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
   @override
   void dispose() {
     _focus.removeListener(_focusChanged);
-    if (_focus.hasFocus) _commit();
+    if (_edited) _submit();
     _focus.dispose();
     _controller.dispose();
     super.dispose();
@@ -100,7 +113,7 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
     return BlocListener<SettingsBloc, SettingsState>(
       listenWhen: (p, n) => widget.read(p.settings) != widget.read(n.settings),
       listener: (_, state) {
-        if (!_focus.hasFocus) _echo(widget.read(state.settings));
+        if (_focus != _NumberFocus.current) _echo(widget.read(state.settings));
       },
       child: SizedBox(
         width: layout.settingsNumberWidth,

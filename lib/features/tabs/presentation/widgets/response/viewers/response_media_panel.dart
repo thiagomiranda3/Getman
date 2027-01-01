@@ -1,10 +1,10 @@
 // Root dispatcher for non-textual responses: a PREVIEW/RAW toggle (keys
-// media_toggle_*) over the kind-specific viewer picked by
-// classifyResponseMedia (image/csv/html/pdf/video/audio/binary). RAW is
+// media_toggle_*) over the viewer picked for the received response
+// (image/csv/html/pdf/video/audio/binary). RAW is
 // always BinaryResponseView; PREVIEW shows a "not stored this session"
 // placeholder when the live bytes are gone (restored tab / older time-travel
 // entry, since bodyBytes is never persisted to Hive). Gates its BlocBuilder
-// on bodyBytes identity + body + content-type, not length, because a
+// on bodyBytes identity + body + format + content-type, because a
 // re-sent response can have different bytes of the same length.
 // The toolbar carries the shared ResponseBodyControls cluster (C4):
 // panel-level SAVE TO FILE (bytes), SAVE AS EXAMPLE, COMPARE, and COPY gated
@@ -21,6 +21,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/binary_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/csv_response_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/html_response_view.dart';
@@ -52,11 +53,14 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
       buildWhen: (p, n) {
         final pr = p.tabs.byId(widget.tabId)?.response;
         final nr = n.tabs.byId(widget.tabId)?.response;
+        if (identical(pr, nr)) return false;
         // Identity, not length: for media, `body` is a placeholder derived
         // from content-type + size, so a re-sent response with different
         // bytes of the same length would otherwise never rebuild. Every send
         // produces a fresh Uint8List.
         return !identical(pr?.bodyBytes, nr?.bodyBytes) ||
+            pr?.media != nr?.media ||
+            pr?.bodyIssue != nr?.bodyIssue ||
             pr?.body != nr?.body ||
             contentTypeOf(pr?.headers ?? const {}) !=
                 contentTypeOf(nr?.headers ?? const {});
@@ -66,12 +70,15 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
         final resp = tab?.response;
         if (resp == null) return const SizedBox.shrink();
         final contentType = contentTypeOf(resp.headers);
-        final kind = classifyResponseMedia(
-          contentType: contentType,
-          url: tab?.config.url,
-          sniffBytes: resp.bodyBytes,
-        );
+        final media = resp.mediaForDisplay(fallbackUrl: tab?.config.url);
+        final kind = media.kind;
+        // The native player and RAW card use only a filename suffix. Give
+        // them the same safe suggestion as the toolbar, never a live URL.
+        final fileName = 'response.${media.extension}';
         final bytes = resp.bodyBytes;
+        final missing = bytes == null
+            ? omittedBodyNotice(context.l10n, resp) ?? context.l10n.notStored
+            : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -87,28 +94,28 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
                   tabId: widget.tabId,
                   getCopyableText: () => _textishText(kind, bytes),
                   copyEnabled: _isTextish(kind) && bytes != null,
-                  copyDisabledTooltip: context.l10n.copyMedia,
+                  copyDisabledTooltip: missing ?? context.l10n.copyMedia,
                   saveEnabled: bytes != null,
                   onSaveToFile: () => _saveBytesToFile(
                     context,
                     bytes,
-                    contentType,
-                    tab?.config.url,
+                    fileName,
+                    media.extension,
                   ),
                 ),
               ],
             ),
             Expanded(
               child: _tab == _MediaTab.raw || bytes == null
-                  ? (bytes == null && _tab == _MediaTab.preview
-                        ? _notStored(context, resp.body)
+                  ? (missing != null && _tab == _MediaTab.preview
+                        ? _notStored(context, missing)
                         : BinaryResponseView(
                             bytes: bytes,
                             contentType: contentType,
-                            url: tab?.config.url,
-                            placeholderBody: resp.body,
+                            url: fileName,
+                            placeholderBody: missing ?? resp.body,
                           ))
-                  : _viewer(context, kind, bytes, contentType, tab?.config.url),
+                  : _viewer(context, kind, bytes, contentType, fileName),
             ),
           ],
         );
@@ -121,7 +128,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
     ResponseMediaKind kind,
     Uint8List bytes,
     String? contentType,
-    String? url,
+    String fileName,
   ) {
     switch (kind) {
       case ResponseMediaKind.image:
@@ -153,7 +160,7 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
           bytes: bytes,
           isVideo: true,
           contentType: contentType,
-          url: url,
+          url: fileName,
         );
       case ResponseMediaKind.audio:
         return MediaResponseView(
@@ -161,26 +168,26 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
           bytes: bytes,
           isVideo: false,
           contentType: contentType,
-          url: url,
+          url: fileName,
         );
       case ResponseMediaKind.binary:
         return BinaryResponseView(
           bytes: bytes,
           contentType: contentType,
-          url: url,
+          url: fileName,
           placeholderBody: '',
         );
     }
   }
 
-  Widget _notStored(BuildContext context, String placeholder) {
+  Widget _notStored(BuildContext context, String message) {
     final layout = context.appLayout;
     return Center(
       key: const ValueKey('media_preview_placeholder'),
       child: Padding(
         padding: EdgeInsets.all(layout.pagePadding),
         child: Text(
-          context.l10n.missingMedia(placeholder),
+          message,
           textAlign: TextAlign.center,
           style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
         ),
@@ -204,17 +211,16 @@ class _ResponseMediaPanelState extends State<ResponseMediaPanel> {
   Future<void> _saveBytesToFile(
     BuildContext context,
     Uint8List? bytes,
-    String? contentType,
-    String? url,
+    String fileName,
+    String extension,
   ) async {
     if (bytes == null) return;
-    final ext = mediaExtension(contentType: contentType, url: url);
     await saveBytesFileWithFeedback(
       context,
       bytes: bytes,
-      fileName: 'response.$ext',
+      fileName: fileName,
       dialogTitle: context.l10n.saveResponse,
-      allowedExtensions: [ext],
+      allowedExtensions: [extension],
     );
   }
 

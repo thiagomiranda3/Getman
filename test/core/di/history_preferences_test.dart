@@ -13,6 +13,8 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_service.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
+import 'package:getman/features/history/domain/usecases/history_usecases.dart';
+import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/scripting/domain/entities/script_input.dart';
 import 'package:getman/features/scripting/domain/entities/script_limits.dart';
 import 'package:getman/features/scripting/domain/entities/script_output.dart';
@@ -30,6 +32,19 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:hive_ce/hive.dart';
+
+class _SlowHistory extends Fake implements AddToHistoryUseCase {
+  final started = Completer<void>();
+  final write = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<void> call(HttpRequestConfigEntity config, int limit) {
+    calls++;
+    started.complete();
+    return write.future;
+  }
+}
 
 class _FailingSave extends Fake implements SaveSettingsUseCase {
   @override
@@ -137,6 +152,50 @@ void main() {
     await di.reset();
     await temp.delete(recursive: true);
   });
+
+  test(
+    'a slow history append cannot hold a completed POST behind Cancel',
+    () async {
+      await boot();
+      final slow = _SlowHistory();
+      di.sl.registerSingleton<AddToHistoryUseCase>(slow);
+      final tabs = di.sl<TabsBloc>()..add(const LoadTabs());
+      addTearDown(tabs.close);
+      final loaded = await tabs.stream.firstWhere((s) => s.activeTab != null);
+      final id = loaded.activeTab!.tabId;
+      tabs.add(
+        UpdateTab(
+          loaded.activeTab!.copyWith(
+            config: request.copyWith(
+              method: 'POST',
+              url: 'https://local.invalid/item',
+            ),
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      tabs.add(SendRequest(tabId: id));
+      await network.started.future;
+      network.reply.complete(response);
+      await slow.started.future;
+      await pumpEventQueue();
+      final beforeWrite = tabs.state.activeTab!;
+      tabs.add(CancelRequest(id));
+      await pumpEventQueue();
+      slow.write.completeError(StateError('sensitive disk path /internal'));
+      await pumpEventQueue();
+      expect(beforeWrite.response, response);
+      expect(beforeWrite.isSending, isFalse);
+      expect(tabs.state.activeTab!.response, response);
+      expect(tabs.state.activeTab!.responseHistory, hasLength(1));
+      final historyBloc = di.sl<HistoryBloc>();
+      addTearDown(historyBloc.close);
+      expect(historyBloc.state.writeUnconfirmed, isTrue);
+      expect(historyBloc.state.watchFailed, isFalse);
+      expect(slow.calls, 1);
+      expect(network.calls, 1);
+    },
+  );
 
   test('failed opt-out during HTTP drops old and new response data and '
       'applies the live history limit', () async {

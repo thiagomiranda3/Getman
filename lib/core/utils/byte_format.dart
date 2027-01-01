@@ -17,16 +17,34 @@ final Expando<int> _sizeCache = Expando<int>('responseSizeBytes');
 /// Best-effort response size in bytes: prefers [HttpResponseEntity.bodyBytes]
 /// if present, else a numeric `Content-Length` header, else the (memoized)
 /// UTF-8 byte length of the body.
-int responseSizeBytes(HttpResponseEntity response) {
+int responseSizeBytes(HttpResponseEntity response) =>
+    _receivedBytes(response) ??
+    (_sizeCache[response] ??= utf8.encode(response.body).length);
+
+int? _receivedBytes(HttpResponseEntity response) {
   final bytes = response.bodyBytes;
   if (bytes != null) return bytes.length;
+  // A HEAD or 304 may echo the resource length without sending a body.
+  if (response.body.isEmpty) return 0;
   for (final e in response.headers.entries) {
     if (e.key.toLowerCase() == 'content-length') {
       final n = int.tryParse(e.value.trim());
-      if (n != null) return n;
+      if (n != null && n >= 0) return n;
     }
   }
-  return _sizeCache[response] ??= utf8.encode(response.body).length;
+  return null;
+}
+
+/// Metadata-only entries can still carry a measured byte count. Without
+/// one, measuring the storage marker would turn a missing sample into data.
+int? knownResponseSizeBytes(HttpResponseEntity response) {
+  if (response.hasCompleteBody) return responseSizeBytes(response);
+  return _receivedBytes(response);
+}
+
+String formatResponseSize(HttpResponseEntity response) {
+  final size = knownResponseSizeBytes(response);
+  return size == null ? '—' : formatBytes(size);
 }
 
 /// Humanizes a byte count as `B` / `KB` / `MB`.

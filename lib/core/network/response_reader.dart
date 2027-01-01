@@ -23,18 +23,29 @@ class _ResponseReader {
   );
   int get status => response.statusCode ?? 0;
 
-  HttpResponseEntity _result(String body, {Uint8List? bytes}) =>
-      HttpResponseEntity(
-        statusCode: status,
-        body: body,
-        headers: headersMap,
-        durationMs: stopwatch.elapsedMilliseconds,
-        timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
-        bodyBytes: bytes,
-      );
+  HttpResponseEntity _result(
+    String body, {
+    Uint8List? bytes,
+    ResponseMedia? media,
+    ResponseBodyIssue? issue,
+  }) => HttpResponseEntity(
+    statusCode: status,
+    body: body,
+    headers: headersMap,
+    durationMs: stopwatch.elapsedMilliseconds,
+    timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
+    bodyBytes: bytes,
+    bodyIssue: issue,
+    // Overflow and unsupported encodings can finish before _render. The
+    // final hop is still authoritative even without a buffer to inspect.
+    media:
+        media ??
+        responseMedia(contentType: contentTypeOf(headersMap), url: url),
+  );
 
   HttpResponseEntity _overflow(int size, {bool lowerBound = false}) => _result(
     _tooLargePlaceholder(headersMap, size, sizeIsLowerBound: lowerBound),
+    issue: ResponseBodyIssue.bufferLimit,
   );
 
   Future<HttpResponseEntity> read(String method) async {
@@ -78,7 +89,7 @@ class _ResponseReader {
     }
     stopwatch.stop();
 
-    if (overflow) return _overflow(builder.length);
+    if (overflow) return _overflow(_maxResponseBytes, lowerBound: true);
     return await _decode(builder.takeBytes());
   }
 
@@ -128,8 +139,8 @@ class _ResponseReader {
         // encoding it negotiated (incl. br/zstd), so the bytes here are
         // already plain despite the residual header.
         return _result(
-          '[content-encoding: $encoding — unsupported; remove the '
-          'Accept-Encoding header to let the server fall back]',
+          '[content-encoding: $encoding$encodingSuffix',
+          issue: ResponseBodyIssue.unsupportedEncoding,
         );
       }
     }
@@ -139,15 +150,13 @@ class _ResponseReader {
 
   Future<HttpResponseEntity> _render(Uint8List bytes) async {
     final contentType = contentTypeOf(headersMap);
-    final kind = bytes.isEmpty
-        ? ResponseMediaKind.textual
-        : classifyResponseMedia(
-            contentType: contentType,
-            url: url,
-            sniffBytes: bytes,
-          );
+    final media = responseMedia(
+      contentType: contentType,
+      url: url,
+      sniffBytes: bytes,
+    );
 
-    if (kind == ResponseMediaKind.textual) {
+    if (bytes.isEmpty || media.kind == ResponseMediaKind.textual) {
       // Decoding up to 50 MiB is CPU work even though the preceding I/O was
       // async. Pass only bytes/headers, never this service or its Dio sockets.
       if (kIsWeb && bytes.length > 64 * 1024) {
@@ -159,7 +168,7 @@ class _ResponseReader {
           bytes,
         );
         if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-        if (result != null) return _result(result);
+        if (result != null) return _result(result, media: media);
       }
       final body = bytes.length <= 64 * 1024
           ? _decodeTextual((bytes, headersMap))
@@ -168,11 +177,12 @@ class _ResponseReader {
               headersMap,
             ), debugLabel: 'response.decodeText');
       if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-      return _result(body);
+      return _result(body, media: media);
     }
     return _result(
-      _mediaPlaceholder(contentType, kind, bytes.length),
+      _mediaPlaceholder(contentType, media.kind, bytes.length),
       bytes: bytes,
+      media: media,
     );
   }
 
@@ -246,7 +256,7 @@ class _ResponseReader {
 
   String _mediaPlaceholder(String? contentType, ResponseMediaKind kind, int n) {
     final label = contentType ?? kind.name;
-    return '[$label · ${formatBytes(n)} — open the PREVIEW tab to view]';
+    return '[$label · ${formatBytes(n)}$mediaPreviewSuffix';
   }
 
   String _tooLargePlaceholder(
@@ -256,6 +266,6 @@ class _ResponseReader {
   }) {
     final ct = contentTypeOf(headers) ?? 'binary';
     final sz = '${sizeIsLowerBound ? '>' : ''}${formatBytes(size)}';
-    return '[$ct · $sz — too large to buffer; open externally]';
+    return '[$ct · $sz$bufferLimitSuffix';
   }
 }

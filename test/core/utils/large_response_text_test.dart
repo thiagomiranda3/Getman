@@ -1,7 +1,22 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/utils/large_response_text.dart';
 
 void main() {
+  test('the preview drops only a pair straddling its exact cutoff', () {
+    expect(responseTextPreview(''), isEmpty);
+    expect(responseTextPreview('short'), 'short');
+    final prefix = 'a' * (kLargeResponsePreviewChars - 2);
+    for (final pair in ['😀', '\r\n']) {
+      final complete = '$prefix$pair';
+      expect(responseTextPreview(complete) == complete, isTrue);
+      expect(responseTextPreview('${complete}x') == complete, isTrue);
+      expect(responseTextPreview('${prefix}x$pair') == '${prefix}x', isTrue);
+      expect(responseTextPreview('${prefix}xy$pair') == '${prefix}xy', isTrue);
+    }
+    expect(responseTextPreview('$prefix\r\r\n').endsWith('\r'), isTrue);
+  });
+
   test('minified 11.3 MB body is losslessly split into bounded chunks', () {
     final body = '{"data":"${'x' * 11300000}"}';
     final ends = responseTextChunkEnds(body);

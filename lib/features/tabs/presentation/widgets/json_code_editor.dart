@@ -114,6 +114,57 @@ final Highlight _jsonHighlight = Highlight()
 /// complete editable text while bounding optional syntax/variable decoration.
 const maxHighlightedLineChars = 8192;
 
+bool _splitsPair(String text) =>
+    text.length > maxRenderedLineChars &&
+    TextPainter.isHighSurrogate(text.codeUnitAt(maxRenderedLineChars - 1)) &&
+    TextPainter.isLowSurrogate(text.codeUnitAt(maxRenderedLineChars));
+
+/// re_editor 0.10 truncates spans with substring(0, limit). When that
+/// would split a pair, use two invisible word joiners for the preview.
+/// One keeps the offsets intact, the other triggers the editor's ellipsis.
+TextSpan codeLinePaintSpan(CodeLine line, TextSpan original) {
+  final text = line.text;
+  if (!_splitsPair(text)) return original;
+  final prefix = text.substring(0, maxRenderedLineChars - 1);
+  return TextSpan(style: original.style, text: '$prefix\u2060\u2060');
+}
+
+/// Tapping the ellipsis can put the caret inside the hidden pair. A vertical
+/// cursor move sets the selection internally, bypassing controller delegates.
+/// Register before editor listeners and only inspect lines at that exact cut.
+CodeLineEditingController createBoundedCodeController({
+  required CodeLineSpanBuilder spanBuilder,
+}) {
+  final controller = CodeLineEditingController(spanBuilder: spanBuilder);
+  const limit = maxRenderedLineChars;
+  int safe(int index, int offset) {
+    if (offset != limit) return offset;
+    final lines = controller.codeLines;
+    if (index < 0 || index >= lines.length) return offset;
+    return _splitsPair(lines[index].text) ? offset - 1 : offset;
+  }
+
+  controller.addListener(() {
+    final selection = controller.selection;
+    if (selection.baseOffset != limit && selection.extentOffset != limit) {
+      return;
+    }
+    if (controller.isComposing) return;
+    final base = safe(selection.baseIndex, selection.baseOffset);
+    final extent = selection.isCollapsed
+        ? base
+        : safe(selection.extentIndex, selection.extentOffset);
+    if (base == selection.baseOffset && extent == selection.extentOffset) {
+      return;
+    }
+    controller.selection = selection.copyWith(
+      baseOffset: base,
+      extentOffset: extent,
+    );
+  });
+  return controller;
+}
+
 /// Synchronous, per-line JSON syntax highlighter used as a controller's
 /// [CodeLineSpanBuilder].
 ///
@@ -134,7 +185,10 @@ TextSpan jsonHighlightSpanBuilder({
   required TextStyle style,
 }) {
   final text = codeLine.text;
-  if (text.isEmpty || text.length > maxHighlightedLineChars) return textSpan;
+  if (text.length > maxHighlightedLineChars) {
+    return codeLinePaintSpan(codeLine, textSpan);
+  }
+  if (text.isEmpty) return textSpan;
 
   final tokenTheme = Theme.of(context).brightness == Brightness.dark
       ? atomOneDarkTheme
@@ -184,9 +238,9 @@ CodeLineEditingController createJsonCodeController({
   if (variablesProvider == null ||
       resolvedColor == null ||
       unresolvedColor == null) {
-    return CodeLineEditingController(spanBuilder: jsonHighlightSpanBuilder);
+    return createBoundedCodeController(spanBuilder: jsonHighlightSpanBuilder);
   }
-  return CodeLineEditingController(
+  return createBoundedCodeController(
     spanBuilder:
         ({
           required context,

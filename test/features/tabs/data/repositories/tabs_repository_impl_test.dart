@@ -65,6 +65,25 @@ void main() {
 
   group('response-body persistence cap', () {
     test(
+      'a history preview never duplicates its result into tab storage',
+      () async {
+        when(() => dataSource.putTab(any())).thenAnswer((_) async {});
+        final tab = tabWithBody('preview')
+            .copyWith(viewedHistoryEntryId: 'external');
+        await repository.putTab(tab);
+        final stored =
+            verify(() => dataSource.putTab(captureAny())).captured.single
+                as HttpRequestTabModel;
+        expect(tab.response?.body, 'preview');
+        expect(stored.responseBody, isNull);
+        expect(stored.statusCode, isNull);
+        expect(stored.responseHeaders, isNull);
+        expect(stored.toEntity().response, isNull);
+        expect(stored.toEntity().responseHistory, isEmpty);
+      },
+    );
+
+    test(
       'a historical selection never replaces the latest response on disk',
       () async {
         when(() => dataSource.putTab(any())).thenAnswer((_) async {});

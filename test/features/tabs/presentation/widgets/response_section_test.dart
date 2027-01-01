@@ -125,11 +125,12 @@ Future<void> _pump(
   required CodeLineEditingController controller,
   SettingsEntity settings = const SettingsEntity(),
   double? width,
+  bool showMetadata = false,
 }) async {
   final section = ResponseSection(
     tabId: tabId,
     responseController: controller,
-    showMetadata: false,
+    showMetadata: showMetadata,
   );
   await tester.pumpWidget(
     MaterialApp(
@@ -318,6 +319,56 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
+  for (final captured in [false, true]) {
+    testWidgets(
+      'history makes capture explicit without another send ($captured)',
+      (tester) async {
+        const result = HttpResponseEntity(
+          statusCode: 201,
+          headers: {},
+          durationMs: 3,
+          body: 'order created',
+        );
+        final tab = HttpRequestTabEntity(
+          tabId: 'saved',
+          config: const HttpRequestConfigEntity(id: 'fresh'),
+          response: captured ? result : null,
+          viewedHistoryEntryId: 'history',
+        );
+        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+        addTearDown(bloc.close);
+        final controller = CodeLineEditingController();
+        addTearDown(controller.dispose);
+        await _pump(
+          tester,
+          bloc: bloc,
+          tabId: tab.tabId,
+          controller: controller,
+          showMetadata: true,
+        );
+        if (captured) {
+          expect(
+            find.byKey(const ValueKey('response_context')),
+            findsOneWidget,
+          );
+          expect(
+            find.byTooltip(
+              'Saved in History. Opening this tab did not send a request.',
+            ),
+            findsOneWidget,
+          );
+          expect(controller.text, 'order created');
+        } else {
+          expect(
+            find.text('No response was saved with this history entry.'),
+            findsOneWidget,
+          );
+        }
+        verifyZeroInteractions(sendRequestUseCase);
+      },
+    );
+  }
+
   // Test 1: Large body → banner + virtualized text, no CodeEditor
   // -------------------------------------------------------------------------
   testWidgets(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +11,7 @@ import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/utils/byte_format.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
@@ -25,11 +28,15 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_large_body_view.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:getman/main.dart' show buildAppShortcuts;
 import 'package:re_editor/re_editor.dart';
 
 import '../../../../../support/saved_collections_bloc.dart';
+import '../../../../../support/test_file_picker.dart';
 
 // Lightweight fake blocs that only expose `state`. The pushable ones let a
 // test simulate a re-send / setting flip after the initial pump.
@@ -64,6 +71,7 @@ const _tabId = 'tab-modes';
 
 HttpRequestTabEntity _tabWith(
   String body, {
+  int statusCode = 200,
   Map<String, String> headers = const {},
 }) => HttpRequestTabEntity(
   tabId: _tabId,
@@ -72,7 +80,7 @@ HttpRequestTabEntity _tabWith(
     url: 'https://api.example.com/data',
   ),
   response: HttpResponseEntity(
-    statusCode: 200,
+    statusCode: statusCode,
     body: body,
     headers: headers,
     durationMs: 10,
@@ -87,13 +95,16 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
   required CodeLineEditingController controller,
   SettingsEntity settings = const SettingsEntity(),
   bool settle = true,
+  Locale? locale,
   VoidCallback? onSend,
   FocusNode? neighbor,
+  ValueNotifier<bool>? offstage,
 }) async {
   final tabsBloc = _FakeTabsBloc(TabsState(tabs: [_tabWith(body)]));
   final settingsBloc = _FakeSettingsBloc(SettingsState(settings: settings));
   addTearDown(tabsBloc.close);
   addTearDown(settingsBloc.close);
+  final view = ResponseBodyView(tabId: _tabId, responseController: controller);
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
@@ -114,6 +125,11 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
           },
         },
         child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: locale == null
+              ? null
+              : AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: resolveTheme(kClassicThemeId)(
             Brightness.light,
             isCompact: false,
@@ -132,10 +148,16 @@ Future<({_FakeTabsBloc tabs, _FakeSettingsBloc settings})> _pump(
               bottomNavigationBar: neighbor == null
                   ? null
                   : TextField(focusNode: neighbor),
-              body: ResponseBodyView(
-                tabId: _tabId,
-                responseController: controller,
-              ),
+              body: offstage == null
+                  ? view
+                  : ValueListenableBuilder<bool>(
+                      valueListenable: offstage,
+                      child: view,
+                      builder: (context, hidden, child) => Offstage(
+                        offstage: hidden,
+                        child: TickerMode(enabled: !hidden, child: child!),
+                      ),
+                    ),
             ),
           ),
         ),
@@ -179,20 +201,864 @@ List<String> _mockClipboard(WidgetTester tester) {
 // cannot complete formatting followed by the viewer's background chunk index.
 Future<void> _settleResponseWork(WidgetTester tester) async {
   await tester.pump();
+  final formatting = find.byWidgetPredicate(
+    (widget) => widget is ResponseLargeBodyView && widget.formatting,
+  );
   for (var i = 0; i < 200; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );
     await tester.pump();
     if (find.byType(CircularProgressIndicator).evaluate().isEmpty &&
-        find.text('FORMATTING…').evaluate().isEmpty) {
+        formatting.evaluate().isEmpty) {
       break;
     }
   }
   await tester.pumpAndSettle();
 }
 
+void _testDocumentReuse() {
+  group('Reading the same document', () {
+    const automatic = SettingsState(
+      settings: SettingsEntity(alwaysPrettifyLargeResponses: true),
+    );
+
+    testWidgets('making a manual opt-in the default keeps its selection', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'first line\n${'line\n' * 110000}',
+      );
+      await tester.tap(find.text('PRETTIFY ANYWAY'));
+      await _settle(tester);
+      final original = controller.codeLines;
+      controller.selection = const CodeLineSelection(
+        baseIndex: 0,
+        baseOffset: 0,
+        extentIndex: 0,
+        extentOffset: 5,
+      );
+      harness.settings.push(automatic);
+      await tester.pump(Duration.zero);
+      expect(find.byType(JsonCodeEditor).hitTestable(), findsOneWidget);
+      await _settle(tester);
+      expect(identical(controller.codeLines, original), isTrue);
+      expect(controller.selectedText, 'first');
+    });
+
+    testWidgets('simultaneous responses and a preference use the latest pair', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(tester, controller: controller, body: 'old');
+      final payload = 'x' * kLargeResponseViewerChars;
+      for (final id in [1, 2, 3]) {
+        harness.tabs.push(
+          TabsState(tabs: [_tabWith('{"id":$id,"payload":"$payload"}')]),
+        );
+      }
+      harness.settings.push(automatic);
+      await tester.pump(Duration.zero);
+      expect(find.text('FORMATTING…'), findsOneWidget);
+      await _settle(tester);
+      expect(controller.text.startsWith('{\n    "id": 3,'), isTrue);
+      expect(controller.canUndo, isFalse);
+    });
+
+    testWidgets('returning to PRETTY reuses this response only', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final rows = List.filled(14000, '"detail"').join(',');
+      final body =
+          '{"id":1,"escape":"\\u0061","number":9223372036854775809,"items":[$rows]}';
+      final harness = await _pump(tester, controller: controller, body: body);
+      final original = controller.codeLines;
+      final pretty = controller.text;
+      expect(pretty.startsWith('{\n    "id": 1,'), isTrue);
+      expect(pretty.contains(r'"escape": "\u0061"'), isTrue);
+      expect(pretty.contains('"number": 9223372036854775809'), isTrue);
+      for (final mode in [
+        'TREE',
+        'PRETTY',
+        'RAW',
+        'PRETTY',
+        'TREE',
+        'PRETTY',
+      ]) {
+        await tester.tap(find.byKey(ValueKey('body_toggle_$mode')));
+        await _settle(tester);
+        if (mode == 'TREE') {
+          expect(find.text('items').hitTestable(), findsOneWidget);
+        } else {
+          expect(controller.text == (mode == 'RAW' ? body : pretty), isTrue);
+        }
+      }
+      expect(identical(controller.codeLines, original), isTrue);
+      expect(controller.canUndo, isFalse);
+      final replacement = body.replaceFirst('"id":1', '"id":2');
+      harness.tabs.push(TabsState(tabs: [_tabWith(replacement)]));
+      await _settle(tester);
+      expect(controller.text.startsWith('{\n    "id": 2,'), isTrue);
+      expect(identical(controller.codeLines, original), isFalse);
+      await tester.tap(find.byKey(const ValueKey('body_toggle_TREE')));
+      await _settle(tester);
+      expect(find.text('2').hitTestable(), findsOneWidget);
+      expect(find.text('1'), findsNothing);
+    });
+
+    testWidgets('mode changes during preparation use only the newest body', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final payload = 'z' * kTreeInlineDecodeLimit;
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: '{"id":"previous","payload":"$payload"}',
+        settle: false,
+      );
+      for (final mode in ['RAW', 'TREE', 'PRETTY', 'TREE']) {
+        await tester.tap(find.byKey(ValueKey('body_toggle_$mode')));
+        await tester.pump();
+      }
+      final body = '{"id":"current","payload":"$payload"}';
+      harness.tabs.push(TabsState(tabs: [_tabWith(body)]));
+      await tester.pump(Duration.zero);
+      await _settle(tester);
+      expect(find.text('"current"').hitTestable(), findsOneWidget);
+      expect(find.text('"previous"'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('body_toggle_PRETTY')));
+      await _settle(tester);
+      expect(controller.text.startsWith('{\n    "id": "current"'), isTrue);
+      expect(controller.canUndo, isFalse);
+    });
+
+    testWidgets('SHOW FULL restores the reading position after search', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final body = 'alpha\n${'data line\n' * 120000}beta';
+      final clips = _mockClipboard(tester);
+      final harness = await _pump(tester, controller: controller, body: body);
+      final preview = find.byType(LargeResponseTextView);
+      final field = find.byKey(const ValueKey('large_find_field'));
+      final reading = find.descendant(
+        of: preview,
+        matching: find.byType(Scrollable),
+      );
+      ScrollPosition position() =>
+          tester.state<ScrollableState>(reading).position;
+
+      await tester.tap(find.text('SHOW FULL'));
+      await _settle(tester);
+      position().jumpTo(3200);
+      await tester.pump();
+      final offset = position().pixels;
+      expect(offset, greaterThan(0));
+      await tester.tap(find.byKey(const ValueKey('response_find_button')));
+      await tester.pump();
+      expect(position().pixels, offset);
+      for (final query in ['alpha', 'beta']) {
+        await tester.enterText(field, query);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await _settle(tester);
+        expect(find.text('1/1'), findsOneWidget);
+        expect(preview, findsNothing);
+      }
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      if (kIsWeb) {
+        // Browsers own Ctrl+C. Exercise the focused editor's selection and
+        // copy commands without using the real system clipboard.
+        tester.state<EditableTextState>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          ..selectAll(SelectionChangedCause.keyboard)
+          ..copySelection(SelectionChangedCause.keyboard);
+      } else {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await tester.pump();
+      expect(clips.single, 'beta');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(field, findsNothing);
+      expect(position().pixels, offset);
+      expect(
+        tester.widget<LargeResponseTextView>(preview).text == body,
+        isTrue,
+      );
+      harness.tabs.push(TabsState(tabs: [_tabWith('replacement $body')]));
+      await _settle(tester);
+      expect(position().pixels, 0);
+      expect(find.text('SHOW FULL').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('identical preview prefixes still reset a changed document', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final clips = _mockClipboard(tester);
+      final prefix = 'shared\n' * 80000;
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: '${prefix}first',
+      );
+      final first = find.byKey(const ValueKey('large_response_chunk_0'));
+      await tester.tapAt(tester.getTopLeft(first) + const Offset(5, 5));
+      await tester.pump();
+      Actions.invoke(
+        tester.element(first),
+        const SelectAllTextIntent(SelectionChangedCause.keyboard),
+      );
+      final scroll = find.descendant(
+        of: find.byType(LargeResponseTextView),
+        matching: find.byType(Scrollable),
+      );
+      tester.state<ScrollableState>(scroll).position.jumpTo(3200);
+      await tester.pump();
+      final latest = '${prefix}last';
+      harness.tabs.push(TabsState(tabs: [_tabWith(latest)]));
+      await _settle(tester);
+      expect(tester.state<ScrollableState>(scroll).position.pixels, 0);
+      Actions.invoke(tester.element(first), CopySelectionTextIntent.copy);
+      await tester.pump();
+      expect(clips, isEmpty);
+      await tester.tap(find.byTooltip('Copy response'));
+      await tester.pump();
+      expect(clips.single == latest, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+}
+
+void _testReadOnlyHistory() {
+  group('Read-only response history', () {
+    testWidgets('resends and mode changes cannot undo to an older response', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: '{"old":1}',
+      );
+      controller.selectAll();
+      expect(controller.selectedText, contains('"old"'));
+
+      final next = '{"current":"${'x' * kTreeInlineDecodeLimit}"}';
+      harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
+      await _settle(tester);
+      for (final mode in ['PRETTY', 'RAW', 'PRETTY']) {
+        await tester.tap(find.byKey(ValueKey('body_toggle_$mode')));
+        await _settle(tester);
+        final displayed = controller.text;
+        expect(displayed, contains('"current"'));
+        expect(displayed == next, mode == 'RAW');
+        expect(controller.selection.isCollapsed, isTrue);
+        expect(controller.canUndo, isFalse);
+        expect(controller.canRedo, isFalse);
+        controller.undo();
+        expect(controller.text, displayed);
+      }
+    });
+
+    testWidgets('large editor opt-in drops earlier documents from undo', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'previous',
+      );
+      final next = 'current\n' * 70000;
+      harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
+      await tester.pump(Duration.zero);
+      await tester.tap(find.text('PRETTIFY ANYWAY'));
+      await _settle(tester);
+      expect(controller.text == next, isTrue);
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      controller.undo();
+      expect(controller.text == next, isTrue);
+    });
+  });
+}
+
+void _testResponseReplacement() {
+  group('Replacing a preview', () {
+    final banner = find.byType(ResponseLargeBodyView);
+    final preview = find.byType(LargeResponseTextView);
+    final copy = find.byTooltip('Copy response');
+    final large = 'previous\n' * 60000;
+    final next = '{"current":1,"payload":"${'x' * kTreeInlineDecodeLimit}"}';
+
+    testWidgets('a late prettify action cannot supersede the latest result', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final clips = _mockClipboard(tester);
+      final harness = await _pump(tester, controller: controller, body: large);
+      final old = tester.widget<ResponseLargeBodyView>(banner);
+      harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
+      await tester.pump(Duration.zero);
+      // The gesture began on the previous response before the new one arrived.
+      old.onPrettifyAndOptIn();
+      await tester.tap(copy);
+      await tester.pump();
+      expect(clips.single == next, isTrue);
+      await _settle(tester);
+      expect(banner, findsNothing);
+      expect(controller.text.startsWith('{\n    "current": 1,'), isTrue);
+      await tester.tap(copy);
+      await tester.pump();
+      expect(clips.last == controller.text, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the old selection disappears while new text prepares', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(tester, controller: controller, body: large);
+      final chunk = find.byKey(const ValueKey('large_response_chunk_0'));
+      Actions.invoke(
+        tester.element(chunk),
+        const SelectAllTextIntent(SelectionChangedCause.keyboard),
+      );
+      await tester.pump();
+      harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
+      await tester.pump(Duration.zero);
+      expect(banner, findsNothing);
+      expect(preview, findsNothing);
+      expect(chunk, findsNothing);
+      expect(copy.hitTestable(), findsOneWidget);
+      final controls = tester.widget<ResponseBodyControls>(
+        find.byType(ResponseBodyControls),
+      );
+      expect(controls.getCopyableText() == next, isTrue);
+      await _settle(tester);
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controls.getCopyableText() == controller.text, isTrue);
+    });
+
+    testWidgets('a delayed large-mode action cannot opt a newer preview in', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(tester, controller: controller, body: large);
+      final old = tester.widget<ResponseLargeBodyView>(banner);
+      final replacement = 'latest $large';
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('PRETTIFY ANYWAY')),
+      );
+      harness.tabs.push(TabsState(tabs: [_tabWith(replacement)]));
+      await tester.pump(Duration.zero);
+      await gesture.up();
+      old
+        ..onShowFull()
+        ..onPrettifyAndOptIn();
+      await _settle(tester);
+      expect(find.text('SHOW FULL').hitTestable(), findsOneWidget);
+      expect(find.text('PRETTIFY ANYWAY').hitTestable(), findsOneWidget);
+      final text = tester.widget<LargeResponseTextView>(preview).text;
+      expect(text.length, kLargeResponsePreviewChars);
+      expect(text.startsWith('latest '), isTrue);
+      expect(controller.text, isEmpty);
+    });
+
+    testWidgets('an offstage timeout exposes only the current diagnostic', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      final hidden = ValueNotifier(false);
+      addTearDown(controller.dispose);
+      addTearDown(hidden.dispose);
+      final clips = _mockClipboard(tester);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: large,
+        offstage: hidden,
+      );
+      final oldControls = tester.widget<ResponseBodyControls>(
+        find.byType(ResponseBodyControls),
+      );
+      await tester.tap(find.text('PRETTIFY ANYWAY'));
+      hidden.value = true;
+      await tester.pump();
+      harness.tabs.push(
+        TabsState(tabs: [_tabWith('RECEIVE_TIMEOUT', statusCode: 0)]),
+      );
+      await tester.pump(Duration.zero);
+      hidden.value = false;
+      await tester.pump();
+      expect(banner, findsNothing);
+      expect(preview, findsNothing);
+      expect(find.byType(JsonCodeEditor), findsNothing);
+      await tester.tap(copy);
+      await tester.pump();
+      expect(clips.single, startsWith('Response timed out\n'));
+      expect(clips.single, endsWith('\nRECEIVE_TIMEOUT'));
+      expect(clips.single, isNot(contains('previous')));
+      expect(oldControls.getCopyableText().isEmpty, isTrue);
+      await _settle(tester);
+      expect(controller.text, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a pending result never exposes the old editor selection', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final clips = _mockClipboard(tester);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: 'previous',
+      );
+      await tester.tap(find.byType(CodeEditor));
+      await tester.pump();
+      controller.selectAll();
+      await tester.pump();
+      expect(controller.selectedText, 'previous');
+      harness.tabs.push(TabsState(tabs: [_tabWith(next)]));
+      await tester.pump(Duration.zero);
+      expect(find.byType(CodeEditor).hitTestable(), findsNothing);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(clips, isEmpty);
+      await tester.tap(copy);
+      await tester.pump();
+      expect(clips.single == next, isTrue);
+      await _settle(tester);
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.text.startsWith('{\n    "current": 1,'), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a search survives consecutive replacements offstage', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      final hidden = ValueNotifier(false);
+      addTearDown(controller.dispose);
+      addTearDown(hidden.dispose);
+      final clips = _mockClipboard(tester);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: large,
+        offstage: hidden,
+      );
+      final field = find.byKey(const ValueKey('large_find_field'));
+      await tester.tap(find.byKey(const ValueKey('response_find_button')));
+      await tester.pump();
+      await tester.enterText(field, 'current');
+      hidden.value = true;
+      await tester.pump();
+      for (final body in [next, '{"current":2}']) {
+        harness.tabs.push(TabsState(tabs: [_tabWith(body)]));
+        await tester.pump(Duration.zero);
+      }
+      hidden.value = false;
+      await tester.pump();
+      // A short response may finish formatting in the same browser frame.
+      // The query and copy target must survive both phases of replacement.
+      final editorReady = find.byType(CodeFindPanel).evaluate().isNotEmpty;
+      final currentField = editorReady
+          ? find.descendant(
+              of: find.byType(CodeFindPanel),
+              matching: find.byType(TextField),
+            )
+          : field;
+      expect(currentField.hitTestable(), findsOneWidget);
+      expect(
+        tester.widget<TextField>(currentField).controller!.text,
+        'current',
+      );
+      expect(
+        find.byKey(const ValueKey('large_find_window_text')),
+        findsNothing,
+      );
+      await tester.tap(copy);
+      await tester.pump();
+      expect(
+        clips.single,
+        editorReady ? '{\n    "current": 2\n}' : '{"current":2}',
+      );
+      await _settle(tester);
+      expect(find.text('1/1'), findsOneWidget);
+      expect(controller.text, '{\n    "current": 2\n}');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'a pending editor keeps the active query visible and editable',
+      (tester) async {
+        final controller = createJsonCodeController();
+        addTearDown(controller.dispose);
+        final harness = await _pump(
+          tester,
+          controller: controller,
+          body: 'previous',
+        );
+        final field = find.byType(TextField).hitTestable();
+        await tester.tap(find.byKey(const ValueKey('response_find_button')));
+        await tester.pump();
+        await tester.enterText(field, 'cur');
+        const selection = TextSelection(baseOffset: 1, extentOffset: 3);
+        tester.widget<TextField>(field).controller!.selection = selection;
+        final rows = List.filled(8000, '"detail"').join(',');
+        harness.tabs.push(
+          TabsState(tabs: [_tabWith('{"current":1,"payload":[$rows]}')]),
+        );
+        await tester.pump(Duration.zero);
+        expect(field, findsOneWidget);
+        expect(
+          tester.widget<TextField>(field).controller!.selection,
+          selection,
+        );
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        await tester.enterText(field, 'current');
+        await _settle(tester);
+        expect(find.byType(CodeFindPanel), findsOneWidget);
+        expect(find.text('1/1'), findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.text, 'current');
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      },
+    );
+  });
+}
+
+void _testResponseCopy() {
+  group('Response text fidelity', () {
+    installTestFilePicker();
+
+    List<String> mockFiles(WidgetTester tester) {
+      final files = <String>[];
+      const picker = MethodChannel('miguelruivo.flutter.plugins.filepicker');
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(picker, (call) async {
+          final args = call.arguments as Map<Object?, Object?>;
+          files.add(utf8.decode(args['bytes']! as List<int>));
+          return null; // Capture the proposed bytes without writing a file.
+        });
+      addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
+      return files;
+    }
+
+    Future<void> copyAndSave(WidgetTester tester, List<String> files) async {
+      final before = files.length;
+      await tester.tap(find.byTooltip('Copy response'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Save response to file'));
+      await tester.pump();
+      for (var i = 0; i < 100 && files.length == before; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(files.length, before + 1);
+    }
+
+    for (final editor in [false, true]) {
+      testWidgets(
+        'unchanged large response keeps raw actions, editor=$editor',
+        (tester) async {
+          final controller = createJsonCodeController();
+          addTearDown(controller.dispose);
+          final clips = _mockClipboard(tester);
+          final files = mockFiles(tester);
+          final length = editor
+              ? kLargeResponseViewerChars
+              : kMaxHighlightChars;
+          final body = '${'x' * length}\r\nend marker\r🧪\n';
+          await _pump(tester, controller: controller, body: body);
+          await tester.tap(find.text('PRETTIFY ANYWAY'));
+          await _settleResponseWork(tester);
+          expect(find.text('PRETTIFY ANYWAY'), findsNothing);
+          expect(find.text('SHOW FULL'), findsNothing);
+          expect(find.byType(SnackBar), findsNothing);
+          expect(find.textContaining('— FORMATTED'), findsNothing);
+          expect(
+            find.textContaining(
+              editor ? 'HIGHLIGHTING ENABLED' : '— ORIGINAL TEXT',
+            ),
+            findsOneWidget,
+          );
+          if (!editor) {
+            final viewer = tester.widget<LargeResponseTextView>(
+              find.byType(LargeResponseTextView),
+            );
+            expect(viewer.text == body, isTrue);
+            expect(controller.text, isEmpty);
+          }
+          await copyAndSave(tester, files);
+          expect(clips.single == body, isTrue, reason: 'full copy with CRLF');
+          expect(files.single == body, isTrue, reason: 'full file with CRLF');
+          if (!editor) {
+            await tester.tap(
+              find.byKey(const ValueKey('response_find_button')),
+            );
+            await tester.pump();
+            final field = find.byKey(const ValueKey('large_find_field'));
+            await tester.enterText(field, 'end marker');
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            await _settleResponseWork(tester);
+            expect(find.text('1/1'), findsOneWidget);
+            expect(find.textContaining('— ORIGINAL TEXT'), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
+    for (final indexed in [false, true]) {
+      testWidgets('RAW copy and file preserve line endings, indexed=$indexed', (
+        tester,
+      ) async {
+        final controller = createJsonCodeController();
+        addTearDown(controller.dispose);
+        final clips = _mockClipboard(tester);
+        final files = mockFiles(tester);
+        final rows = List.filled(indexed ? 9000 : 1, '"sample"').join(',');
+        final body = '{\r\n  "label":"🧪",\r  "items":[$rows]\n}\r\n';
+        await _pump(tester, controller: controller, body: body);
+        final pretty = controller.text;
+        expect(pretty == body, isFalse);
+        for (final mode in ['RAW', 'PRETTY']) {
+          await tester.tap(find.byKey(ValueKey('body_toggle_$mode')));
+          await _settle(tester);
+          await copyAndSave(tester, files);
+          final expected = mode == 'RAW' ? body : pretty;
+          expect(files.length, clips.length);
+          expect(files.last == expected, isTrue, reason: '$mode export bytes');
+          expect(clips.last == expected, isTrue, reason: '$mode copy');
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final pair in ['😀', '\r\n']) {
+      final boundary = pair == '😀' ? 'UTF-16' : 'CRLF';
+      testWidgets('preview selection keeps $boundary pairs intact', (
+        tester,
+      ) async {
+        final clips = _mockClipboard(tester);
+        final controller = createJsonCodeController();
+        addTearDown(controller.dispose);
+        final prefix = 'a' * (kLargeResponsePreviewChars - 1);
+        final body = '$prefix$pair${'z' * kLargeResponseViewerChars}';
+        await _pump(tester, controller: controller, body: body);
+        final chunk = find.byKey(const ValueKey('large_response_chunk_0'));
+        await tester.tapAt(tester.getTopLeft(chunk) + const Offset(5, 5));
+        await tester.pump();
+        final element = tester.element(chunk);
+        Actions.invoke(
+          element,
+          const SelectAllTextIntent(SelectionChangedCause.keyboard),
+        );
+        await tester.pump();
+        Actions.invoke(element, CopySelectionTextIntent.copy);
+        await tester.pump();
+        expect(clips.single.length, prefix.length);
+        expect(clips.single == prefix, isTrue);
+        await tester.tap(find.byTooltip('Copy response'));
+        await tester.pump();
+        expect(clips.last == body, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('changing the large-body default keeps small selections', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final harness = await _pump(
+        tester,
+        controller: controller,
+        body: '{"current":1}',
+      );
+      controller.selectAll();
+      final selected = controller.selectedText;
+      expect(selected, isNotEmpty);
+      harness.settings.push(
+        const SettingsState(
+          settings: SettingsEntity(alwaysPrettifyLargeResponses: true),
+        ),
+      );
+      await _settle(tester);
+      expect(controller.selectedText, selected);
+    });
+  });
+}
+
+void _testLargeBodyLabels() {
+  group('Large response labels', () {
+    testWidgets('banner measures accents and emoji as UTF-8 on replacement', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final prefix = 'x' * kLargeResponsePreviewChars;
+      final accented = '$prefix${'á' * kLargeResponsePreviewChars}!';
+      final emoji = '$prefix${'😀' * kLargeResponsePreviewChars}!';
+      final harness = await _pump(
+        tester,
+        body: accented,
+        controller: controller,
+      );
+      expect(find.text(english.largePlain('768.0 KB')), findsOneWidget);
+      harness.tabs.push(TabsState(tabs: [_tabWith(emoji)]));
+      await tester.pump(Duration.zero);
+      expect(find.text(english.largePlain('1.3 MB')), findsOneWidget);
+      await _settleResponseWork(tester);
+    });
+
+    testWidgets('same text with new Content-Length keeps the full view', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      final body = '{"message":"${'x' * kLargeResponseViewerChars}"}';
+      final harness = await _pump(tester, body: body, controller: controller);
+      await tester.tap(find.text('SHOW FULL'));
+      await _settleResponseWork(tester);
+      final viewer = find.byType(LargeResponseTextView);
+      final mounted = tester.state(viewer);
+      harness.tabs.push(
+        TabsState(
+          tabs: [
+            _tabWith(body, headers: const {'cOnTenT-LeNgTh': '3088'}),
+          ],
+        ),
+      );
+      await tester.pump(Duration.zero);
+      expect(find.text(english.largePlain('3.0 KB')), findsOneWidget);
+      expect(tester.state(viewer), same(mounted));
+      expect(tester.widget<LargeResponseTextView>(viewer).text == body, isTrue);
+      await tester.tap(find.text('PRETTIFY ANYWAY'));
+      await _settleResponseWork(tester);
+      expect(find.text(english.largeHighlight('3.0 KB')), findsOneWidget);
+    });
+
+    testWidgets('unchanged large response at the JSON depth limit', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      // Already indented, so refusing this document at depth 257 is safe
+      // even with a fallback formatter that would otherwise expand it.
+      const depth = 257;
+      final body = [
+        for (var i = 0; i < depth; i++) '${'    ' * i}[',
+        '${'    ' * depth}"${'x' * kMaxHighlightChars}"',
+        for (var i = depth - 1; i >= 0; i--) '${'    ' * i}]',
+      ].join('\n');
+      await _pump(
+        tester,
+        body: body,
+        controller: controller,
+        settings: const SettingsEntity(alwaysPrettifyLargeResponses: true),
+      );
+      expect(find.textContaining('— ORIGINAL TEXT'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      final view = tester.widget<LargeResponseTextView>(
+        find.byType(LargeResponseTextView),
+      );
+      expect(view.text == body, isTrue);
+      expect(controller.text, isEmpty);
+    });
+
+    for (final valid in [false, true]) {
+      testWidgets('unchanged large response auto format, valid=$valid', (
+        tester,
+      ) async {
+        final controller = createJsonCodeController();
+        addTearDown(controller.dispose);
+        final payload = 'x' * kMaxHighlightChars;
+        final body = '{\n    "value": "$payload"\n${valid ? '}' : '!'}';
+        final offstage = ValueNotifier(false);
+        addTearDown(offstage.dispose);
+        final harness = await _pump(
+          tester,
+          body: body,
+          controller: controller,
+          locale: Locale(valid ? 'es' : 'pt'),
+          settings: const SettingsEntity(alwaysPrettifyLargeResponses: true),
+          offstage: offstage,
+        );
+        final original = find.textContaining('— TEXTO ORIGINAL');
+        expect(original, findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        final view = find.byType(LargeResponseTextView);
+        expect(tester.widget<LargeResponseTextView>(view).text == body, isTrue);
+        expect(controller.text, isEmpty);
+        if (!valid) {
+          harness.settings.push(
+            const SettingsState(settings: SettingsEntity()),
+          );
+          await tester.pump(Duration.zero);
+          expect(original, findsNothing);
+          expect(find.text('FORMATAR MESMO ASSIM'), findsOneWidget);
+          expect(find.text('EXIBIR TUDO'), findsOneWidget);
+          await _settleResponseWork(tester);
+          return;
+        }
+
+        offstage.value = true;
+        await tester.pump();
+        // The new JSON has the same length but different whitespace.
+        final replacement = '{"value":      "$payload" }';
+        expect(replacement.length, body.length);
+        harness.tabs.push(TabsState(tabs: [_tabWith(replacement)]));
+        offstage.value = false;
+        await tester.pump();
+        expect(original, findsNothing);
+        await _settleResponseWork(tester);
+        expect(find.textContaining('— FORMATEADA'), findsOneWidget);
+        expect(tester.widget<LargeResponseTextView>(view).text == body, isTrue);
+      });
+    }
+  });
+}
+
 void main() {
+  _testLargeBodyLabels();
+  _testResponseCopy();
+  _testDocumentReuse();
+  _testReadOnlyHistory();
+  _testResponseReplacement();
+
   group('Reading the next response in the same tab', () {
     final treeFilter = find.byKey(const ValueKey('tree_filter_field'));
     final findButton = find.byKey(const ValueKey('response_find_button'));
@@ -642,6 +1508,7 @@ void main() {
         final raw = '{"current":1}${' ' * 8192}';
         await _pump(tester, body: raw, controller: controller, settle: false);
         expect(controller.text, isEmpty, reason: 'Formatting is still pending');
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         await tester.tap(find.byTooltip('Copy response'));
         await tester.pump();
         expect(clips, [raw]);
@@ -711,28 +1578,71 @@ void main() {
       expect(controller.text, contains('"a"'));
     });
 
-    testWidgets(
-      'the over-1-MB placeholder stays verbatim and TREE is disabled',
-      (tester) async {
-        final controller = CodeLineEditingController();
-        addTearDown(controller.dispose);
-        await _pump(
-          tester,
-          body: kResponseBodyTooLargePlaceholder,
-          controller: controller,
-        );
-
-        expect(controller.text, kResponseBodyTooLargePlaceholder);
-        // Disabled TREE is wrapped in an explanatory Tooltip.
-        expect(
-          find.ancestor(
-            of: find.byKey(const ValueKey('body_toggle_TREE')),
-            matching: find.byType(Tooltip),
-          ),
-          findsOneWidget,
-        );
-      },
-    );
+    for (final marker in [
+      kResponseBodyTooLargePlaceholder,
+      kHistoryBodyNotKeptPlaceholder,
+    ]) {
+      testWidgets(
+        'a size notice avoids replay and releases copy when a body arrives '
+        '($marker)',
+        (tester) async {
+          final controller = CodeLineEditingController();
+          addTearDown(controller.dispose);
+          final hidden = ValueNotifier(false);
+          addTearDown(hidden.dispose);
+          final harness = await _pump(
+            tester,
+            body: 'earlier body',
+            controller: controller,
+            offstage: hidden,
+          );
+          final previous = tester.widget<ResponseBodyControls>(
+            find.byType(ResponseBodyControls),
+          );
+          hidden.value = true;
+          await tester.pump();
+          harness.tabs.push(TabsState(tabs: [_tabWith(marker)]));
+          await tester.pump();
+          hidden.value = false;
+          await tester.pump();
+          expect(previous.getCopyableText(), isEmpty);
+          expect(
+            controller.text,
+            contains(
+              marker == kResponseBodyTooLargePlaceholder ? '1 MB' : 'history',
+            ),
+          );
+          expect(controller.text, isNot(contains('re-send')));
+          expect(
+            find.ancestor(
+              of: find.byKey(const ValueKey('body_toggle_TREE')),
+              matching: find.byType(Tooltip),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(find.byKey(const ValueKey('body_toggle_RAW')));
+          await tester.pump();
+          expect(find.byTooltip('Copy response'), findsNothing);
+          for (final action in [
+            'Copy response',
+            'Save response to file',
+            'More actions',
+          ]) {
+            expect(
+              find.byTooltip('$action\n${controller.text}'),
+              findsOneWidget,
+            );
+          }
+          final clips = _mockClipboard(tester);
+          harness.tabs.push(TabsState(tabs: [_tabWith('actual body')]));
+          await tester.pump();
+          await tester.tap(find.byTooltip('Copy response'));
+          await tester.pump();
+          expect(clips, ['actual body']);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
   });
 
   group('TREE decode fallbacks', () {
@@ -1010,6 +1920,7 @@ void main() {
         find.byType(LargeResponseTextView),
       );
       expect(view.text.substring(0, 20), startsWith('{\n    "value":'));
+      expect(find.textContaining('— FORMATTED'), findsOneWidget);
       expect(controller.text, isEmpty);
       expect(find.byType(JsonCodeEditor), findsNothing);
       expect(find.text('PRETTIFY ANYWAY'), findsNothing);
@@ -1025,6 +1936,10 @@ void main() {
       await _pump(tester, body: body, controller: controller);
       await tester.tap(find.text('PRETTIFY ANYWAY'));
       await _settleResponseWork(tester);
+      expect(
+        find.text(english.largeFormatted(formatBytes(body.length))),
+        findsOneWidget,
+      );
       expect(find.byType(JsonCodeEditor), findsNothing);
       expect(controller.text, isEmpty);
       expect(
@@ -1073,6 +1988,7 @@ void main() {
       final controllerB = CodeLineEditingController();
       addTearDown(controllerB.dispose);
       await _pump(tester, body: '{"a":1}', controller: controllerB);
+      expect(controllerB.text, '{\n    "a": 1\n}');
 
       await tester.tap(find.byKey(const ValueKey('response_find_button')));
       await _settleResponseWork(tester);

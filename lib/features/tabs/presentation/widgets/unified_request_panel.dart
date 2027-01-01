@@ -18,6 +18,7 @@ import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart'
     show RequestConfigSection;
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
@@ -198,10 +199,14 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
                       key: ValueKey('scripts_${widget.tabId}'),
                       tabId: widget.tabId,
                     ),
-                    ResponseArea(
-                      tabId: widget.tabId,
-                      responseController: widget.responseController,
-                      showMetadata: false,
+                    MediaPreviewTab(
+                      controller: _tabController,
+                      index: _responseTabIndex,
+                      child: ResponseArea(
+                        tabId: widget.tabId,
+                        responseController: widget.responseController,
+                        showMetadata: false,
+                      ),
                     ),
                   ],
                 ),

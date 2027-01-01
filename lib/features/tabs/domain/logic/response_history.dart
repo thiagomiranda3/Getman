@@ -49,6 +49,7 @@ ResponseHistoryEntry _withoutLargeBody(ResponseHistoryEntry entry) {
     response: response.copyWithBody(
       kHistoryBodyNotKeptPlaceholder,
       keepBytes: false,
+      bodyIssue: ResponseBodyIssue.historyLimit,
     ),
   );
 }

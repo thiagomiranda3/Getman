@@ -120,6 +120,20 @@ AgentJson requestData(HttpRequestConfigEntity c) => {
 };
 
 AgentJson readResponse(HttpResponseEntity response, AgentJson args) {
+  // Do not pass a local storage or transfer notice off as server data.
+  if (!response.hasCompleteBody) {
+    if ((args['offset'] as int? ?? 0) != 0) {
+      throw const FormatException('Offset exceeds body length');
+    }
+    return {
+      ...responseMetrics(response),
+      'headers': response.headers,
+      'encoding': 'text',
+      'body': '',
+      'length': 0,
+      'bodyUnavailable': response.bodyIssue!.name,
+    };
+  }
   final bytes = response.bodyBytes;
   final length = bytes == null
       ? response.body.length

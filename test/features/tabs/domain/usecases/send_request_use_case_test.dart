@@ -405,6 +405,57 @@ void main() {
     verifyNever(() => addToHistory.call(any(), any()));
   });
 
+  test('submit the write before returning without waiting for disk', () async {
+    stubSendSuccess();
+    final slow = Completer<void>();
+    final submitted = Completer<void>();
+    when(() => addToHistory.call(any(), any())).thenAnswer((_) {
+      submitted.complete();
+      return slow.future;
+    });
+    HttpResponseEntity? received;
+    final result = useCase(config: config, envVars: envVars).then((value) {
+      received = value;
+    });
+    await submitted.future;
+    await pumpEventQueue();
+    final visible = received;
+    slow.complete();
+    await result;
+    expect(visible, response);
+    verify(() => addToHistory.call(any(), any())).called(1);
+  });
+
+  test(
+    'an unavailable notice never corrupts an HTTP result or replays a send',
+    () async {
+      stubSendSuccess();
+      var notices = 0;
+      final action = SendRequestUseCase(
+        tabsRepository: repository,
+        addToHistoryUseCase: addToHistory,
+        getSettingsUseCase: getSettings.call,
+        onHistoryFailure: () {
+          notices++;
+          throw StateError('closed');
+        },
+      );
+      when(() => addToHistory.call(any(), any()))
+          .thenThrow(StateError('private path'));
+      expect(await action(config: config, envVars: envVars), response);
+      await pumpEventQueue();
+      expect(notices, 1);
+      verify(
+        () => repository.sendRequest(
+          any(),
+          envVars: any(named: 'envVars'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).called(1);
+      verify(() => addToHistory.call(any(), any())).called(1);
+    },
+  );
+
   test('a history write failure never fails the request', () async {
     stubSendSuccess();
     when(() => addToHistory.call(any(), any()))

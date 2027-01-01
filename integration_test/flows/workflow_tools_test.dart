@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
@@ -93,7 +94,21 @@ void main() {
       final first = di.sl<TabsBloc>().state.tabs.single;
       expect(first.response?.timingUs, hasLength(2));
       final saved = await di.sl<RequestJournal>().baseline(first.config.id);
-      expect(saved, first.response);
+      // The network-only filename hint is deliberately absent from Hive.
+      // Compare every persisted column and the effective viewer type.
+      final received = first.response!;
+      expect(received.media, isNotNull);
+      expect(
+        saved,
+        HttpResponseEntity(
+          statusCode: received.statusCode,
+          body: received.body,
+          headers: received.headers,
+          durationMs: received.durationMs,
+          timingUs: received.timingUs,
+        ),
+      );
+      expect(saved!.mediaForDisplay(), received.mediaForDisplay());
       await tapSend($);
       await waitForStatus($, 201);
       await $(find.byTooltip('Changes detected')).waitUntilVisible();

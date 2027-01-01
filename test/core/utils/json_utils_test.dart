@@ -3,7 +3,140 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/utils/json_utils.dart';
 
+String _nested(int depth, String value) => '${'[' * depth}$value${']' * depth}';
+
 void main() {
+  group('JSON formatting budgets', () {
+    test('keeps the source when the worker depth is exceeded', () async {
+      for (final padding in ['', ' ' * 8192]) {
+        final raw = '\r\n${_nested(257, '0')}$padding\t';
+        final result = await JsonUtils.prettify(raw);
+        expect(result.length, raw.length);
+        expect(result, raw);
+      }
+    });
+
+    test('accepts a scalar or an empty container at value depth 256', () async {
+      for (final leaf in ['0', '{}', '[]']) {
+        final raw = _nested(256, leaf);
+        final pretty = await JsonUtils.prettify(raw);
+        expect(pretty.length, 4 * 256 * 257 + leaf.length);
+        expect(JsonUtils.formatChecked(pretty, minify: true), raw);
+      }
+    });
+
+    test('the checked converter declines a deeper value in both modes', () {
+      final raw = _nested(256, '{"name":"placeholder"}');
+      for (final minify in [false, true]) {
+        expect(
+          () => JsonUtils.formatChecked(raw, minify: minify).length,
+          throwsA(
+            isA<FormatException>().having((e) => e.source, 'source', isNull),
+          ),
+        );
+      }
+    });
+
+    test('counts the final delimiter and UTF-16 units before allocating', () {
+      // At depth 256 each extra ",0" would add 1027 output units. Size
+      // only the 128 KiB source, even if the format budget ever regresses.
+      const limit = 64 * 1024 * 1024;
+      const room = limit - 4 * 256 * 257 - '"🍐"'.length;
+      final siblings = ',0' * (room ~/ 1027);
+      final fill = 'x' * (room % 1027);
+      String raw(String extra) => _nested(256, '"🍐$fill$extra"$siblings');
+      expect(measurePrettyJson(raw('')), limit);
+      expect(() => measurePrettyJson(raw('a')), throwsFormatException);
+    });
+  });
+
+  group('Strict JSON grammar', () {
+    test('agrees with the SDK for ordinary documents and scalar inputs', () {
+      for (final text in [
+        ' { "a" : [ { "ok":true }, false, null, -4.5, 1, [], {} ] } ',
+        r' "a\"b\\c" ',
+        '0',
+        ' true ',
+        'false',
+        'null',
+        ' \r\n\t[] ',
+        ' { "á 🍎" : "🥑" } ',
+        '[${'0,' * 10000}1]',
+      ]) {
+        final value = jsonDecode(text);
+        expect(
+          JsonUtils.formatChecked(text),
+          const JsonEncoder.withIndent('    ').convert(value),
+        );
+        expect(JsonUtils.formatChecked(text, minify: true), jsonEncode(value));
+      }
+    });
+
+    test('keeps duplicates, numbers, Unicode and all escapes', () async {
+      const raw =
+          r'{"n":-0,"n":1e999,"n":-0.23E+002,"a":"\"\\\/\b\f\n\r\t\u0123\uabCF🍐"}';
+      expect(jsonDecode(raw), isA<Map<String, dynamic>>());
+      final pretty = await JsonUtils.prettify('${' ' * 8192}$raw');
+      expect(pretty, contains('\n'));
+      expect(JsonUtils.formatChecked(pretty, minify: true), raw);
+    });
+
+    test(
+      'rejects malformed literals, numbers, delimiters and escapes',
+      () async {
+        for (final text in [
+          '',
+          ' ',
+          '-',
+          '+1',
+          '.1',
+          '01',
+          '-01',
+          '0.',
+          '1.E9',
+          '0e',
+          '1e-',
+          '1e+.',
+          'NaN',
+          'Infinity',
+          'TRUE',
+          'nul',
+          'truefalse',
+          '[1 2]',
+          '[] []',
+          '[1,]',
+          '[,2]',
+          '[1}',
+          '[[',
+          '{"x":1,}',
+          '{"x"}',
+          '{true:1}',
+          '{"x":}',
+          '[null]\u00a0',
+          '[\u000c0]',
+          '["a\tb"]',
+          '["\u0000"]',
+          '["unterminated]',
+          r'["\x"]',
+          r'["\u0g00"]',
+          r'["\u01"]',
+          r'["\u',
+          r'["\',
+        ]) {
+          expect(() => jsonDecode(text), throwsFormatException, reason: text);
+          for (final minify in [false, true]) {
+            expect(
+              () => JsonUtils.formatChecked(text, minify: minify),
+              throwsFormatException,
+              reason: text,
+            );
+          }
+          expect(await JsonUtils.prettify(text), text);
+        }
+      },
+    );
+  });
+
   group('JsonUtils.prettify', () {
     test('returns empty string for null', () async {
       expect(await JsonUtils.prettify(null), '');

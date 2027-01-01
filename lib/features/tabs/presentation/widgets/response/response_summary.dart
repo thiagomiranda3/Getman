@@ -149,11 +149,7 @@ class _Measurements extends StatelessWidget {
               ),
             ),
           ),
-          metric(
-            strings.size,
-            formatBytes(responseSizeBytes(response)),
-            widths.size,
-          ),
+          metric(strings.size, formatResponseSize(response), widths.size),
         ],
       ),
     );

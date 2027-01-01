@@ -1,8 +1,10 @@
 // Public behavior of the request tools, using local fixtures only.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/domain/persistence_limits.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:getman/features/tabs/domain/logic/graphql_schema.dart';
@@ -263,6 +265,31 @@ void main() {
       contains('page=3'),
     );
   });
+  test(
+    'omitted response samples keep measured bytes and unknown values distinct',
+    () {
+      ResponseHistoryEntry sample(int at, String length, {Uint8List? bytes}) =>
+          ResponseHistoryEntry(
+            id: '$at',
+            capturedAt: at,
+            response: HttpResponseEntity(
+              statusCode: 201,
+              durationMs: at,
+              body: kHistoryBodyNotKeptPlaceholder,
+              headers: {'content-length': length},
+              bodyBytes: bytes,
+            ),
+          );
+      final rows = responseSamples([
+        sample(4, '103', bytes: Uint8List(42)),
+        sample(3, '0'),
+        sample(2, '-1'),
+        sample(1, 'unknown'),
+      ]);
+      expect(rows.map((s) => s.time), [1, 2, 3, 4]);
+      expect(rows.map((s) => s.bytes), [null, null, 0, 42]);
+    },
+  );
   test('response samples use UTF-8 size and ascending times', () {
     final list = responseSamples([
       // A failed send must not lower the HTTP mean with a synthetic 0 ms.

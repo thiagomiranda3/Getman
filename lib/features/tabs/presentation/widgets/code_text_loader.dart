@@ -9,21 +9,27 @@ import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:re_editor/re_editor.dart';
 
-/// Applies a user-requested replacement (e.g. Beautify) with normal undo and
-/// edit notifications, only if its originating editor/text is still current.
+/// Applies a replacement only while its originating editor is current.
+/// User edits such as Beautify keep undo. Read-only response loads discard
+/// it so the editor cannot retain a second, unbounded response history.
 Future<bool> replaceCodeText(
   CodeLineEditingController controller,
   String text, {
   required bool Function() isCurrent,
+  bool recordUndo = true,
+  Future<CodeLines> Function(String) prepare = indexCodeLines,
 }) async {
   if (!isCurrent()) return false;
-  final lines = text.length < 64 * 1024
-      ? text.codeLines
-      : await indexCodeLines(text);
+  final lines = text.length < 64 * 1024 ? text.codeLines : await prepare(text);
   if (!isCurrent()) return false;
-  controller.runRevocableOp(() {
-    controller.value = CodeLineEditingValue(codeLines: lines);
-  });
+  final value = CodeLineEditingValue(codeLines: lines);
+  if (recordUndo) {
+    controller.runRevocableOp(() => controller.value = value);
+  } else {
+    controller
+      ..value = value
+      ..clearHistory();
+  }
   return true;
 }
 

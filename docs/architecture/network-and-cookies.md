@@ -81,9 +81,11 @@ internal buffers; it never materializes the full oversized expansion. The
 wire input is still bounded and buffered before decoding.
 
 Overflow is distinct from invalid compressed data: it returns no partial
-payload and never triggers the raw-deflate fallback. The UI uses the existing
-`too large to buffer; open externally` placeholder with a `>` size lower bound,
-because the full expanded size is intentionally never computed. Deflate tries
+payload and never triggers the raw-deflate fallback. The reader keeps the
+existing storage marker and an in-memory `ResponseBodyIssue.bufferLimit`.
+Both stream and expansion limits produce a `>` size lower bound. Only a
+declared length known before reading gives a total. The viewer localizes
+the explanation without exposing the marker as response data. Deflate tries
 zlib-wrapped data before raw deflate on format errors. Malformed and already
 decoded input retains its original bytes. Gzip-typed payloads still skip
 attempt-decoding so downloaded `.gz` archives stay intact.

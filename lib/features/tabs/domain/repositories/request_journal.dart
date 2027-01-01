@@ -25,9 +25,7 @@ HttpRequestConfigEntity requestOnly(HttpRequestConfigEntity config) =>
 bool canSetBaseline(HttpResponseEntity r) =>
     r.statusCode > 0 &&
     r.bodyBytes == null &&
-    !isResponseBodyPlaceholder(r.body) &&
-    !r.body.endsWith(' — too large to buffer; open externally]') &&
-    !r.body.endsWith(' — open the PREVIEW tab to view]') &&
+    r.hasCompleteBody &&
     r.body.length <= kMaxPersistedResponseBodyChars &&
     (r.body.length <= kMaxPersistedResponseBodyChars ~/ 3 ||
         utf8.encode(r.body).length <= kMaxPersistedResponseBodyChars);

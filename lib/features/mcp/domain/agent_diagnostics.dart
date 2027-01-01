@@ -12,7 +12,7 @@ String agentMethod(HttpRequestTabEntity tab) =>
 AgentJson responseMetrics(HttpResponseEntity response) => {
   'status': response.statusCode,
   'durationMs': response.durationMs,
-  'bytes': responseSizeBytes(response),
+  'bytes': knownResponseSizeBytes(response),
 };
 
 AgentJson diagnoseTab(HttpRequestTabEntity tab) {

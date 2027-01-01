@@ -217,7 +217,7 @@ class _MenuRow extends StatelessWidget {
     final environment = sentEnvironmentLabel(context.l10n, entry.origin);
     final details = r.statusCode == 0
         ? clock
-        : '${r.durationMs} ms · ${formatBytes(responseSizeBytes(r))} · $clock';
+        : '${r.durationMs} ms · ${formatResponseSize(r)} · $clock';
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: layout.badgePaddingVertical),

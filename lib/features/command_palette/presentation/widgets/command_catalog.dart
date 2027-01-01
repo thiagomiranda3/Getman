@@ -40,27 +40,20 @@ class _CommandCatalog {
       );
     }
 
-    // History source: newest-first (the repository already reverses insertion
-    // order). Opens an UNLINKED tab from the stored, templated config —
-    // matching history_list.dart verbatim (no collectionNodeId/Name) so a
-    // re-send never compares against / overwrites a collection node, and the
-    // {{var}} placeholders stay unresolved for re-sending under another env.
-    // Fresh config id per open (copyWith would PIN the stored id): local script
-    // approvals are keyed by config id, so tabs opened from the same history
-    // entry must not inherit another request's approval — same reason
-    // TabsBloc._onDuplicateTab mints withId(uuid). matchExtra folds in the
-    // status code so the palette finds history by '404' etc., matching the
-    // HISTORY tab's own search (URL/method/status code).
+    // Capture the row ID, never the response. Resolve the current snapshot
+    // only on selection. A repeated send can replace an old search result.
     for (final config in widget.historyBloc.state.history) {
+      final id = config.id;
       cmds.add(
         _Command(
           label: config.url.isEmpty ? context.l10n.noUrl : config.url,
           subtitle: context.l10n.historyLabel,
           icon: Icons.history,
           matchExtra: '${config.method} ${config.statusCode ?? ''}',
-          run: () => widget.tabsBloc.add(
-            AddTab(config: requestOnly(config).withId(const Uuid().v4())),
-          ),
+          run: () {
+            final entry = widget.historyBloc.state.entryById(id);
+            if (entry != null) widget.tabsBloc.add(AddTab.fromHistory(entry));
+          },
         ),
       );
     }
