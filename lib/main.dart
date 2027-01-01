@@ -192,12 +192,16 @@ Map<ShortcutActivator, Intent> buildAppShortcuts({required bool useMeta}) {
     LogicalKeyboardKey key, {
     bool shift = false,
     bool alt = false,
+    bool repeat = false,
   }) => SingleActivator(
     key,
     control: !useMeta,
     meta: useMeta,
     shift: shift,
     alt: alt,
+    // A fast POST can finish before the next OS repeat. Require a new
+    // physical press for commands, even when their action has completed.
+    includeRepeats: repeat,
   );
 
   return {
@@ -225,9 +229,9 @@ Map<ShortcutActivator, Intent> buildAppShortcuts({required bool useMeta}) {
     for (var i = 0; i < _tabDigitKeys.length; i++)
       primary(_tabDigitKeys[i]): JumpToTabIntent(i),
     primary(LogicalKeyboardKey.keyN, shift: true): const NewPanelIntent(),
-    primary(LogicalKeyboardKey.bracketRight, shift: true):
+    primary(LogicalKeyboardKey.bracketRight, shift: true, repeat: true):
         const NextPanelIntent(),
-    primary(LogicalKeyboardKey.bracketLeft, shift: true):
+    primary(LogicalKeyboardKey.bracketLeft, shift: true, repeat: true):
         const PrevPanelIntent(),
     for (var i = 0; i < _tabDigitKeys.length; i++)
       primary(_tabDigitKeys[i], shift: true): JumpToPanelIntent(i),

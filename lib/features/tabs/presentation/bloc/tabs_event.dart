@@ -6,11 +6,17 @@
 // CloseSavedTabs bulk-closes every non-dirty tab of a panel onto that stack.
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/utils/response_diff_builder.dart'
+    show responseFromConfig;
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
 import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart'
+    show requestOnly;
+import 'package:uuid/uuid.dart';
 
 abstract class TabsEvent extends Equatable {
   const new();
@@ -28,13 +34,32 @@ class AddTab extends TabsEvent {
     this.collectionNodeId,
     this.collectionName,
     this.response,
-  });
+  }) : historyEntryId = null;
+
+  /// History opens a fresh, unlinked request. Script approvals are keyed by
+  /// config ID. Neither the response nor its timestamp belongs in a later
+  /// request save, duplicate, or backup of this tab.
+  new fromHistory(HttpRequestConfigEntity entry)
+    : config = requestOnly(entry).withId(const Uuid().v4()),
+      collectionNodeId = null,
+      collectionName = null,
+      historyEntryId = entry.id,
+      response = entry.statusCode == 0
+          ? HttpResponseEntity(
+              statusCode: 0,
+              body: NetworkFailureType.fromStored(entry.responseBody).code,
+              headers: const {},
+              durationMs: 0,
+            )
+          : responseFromConfig(entry);
+
+  final String? historyEntryId;
   final HttpRequestConfigEntity? config;
   final String? collectionNodeId;
   final String? collectionName;
 
   /// Pre-populates the new tab's response pane — used when opening a saved
-  /// example so its captured response shows immediately. Null for a fresh tab.
+  /// example or history entry. Null when there is no captured response.
   final HttpResponseEntity? response;
   @override
   List<Object?> get props => [
@@ -42,6 +67,7 @@ class AddTab extends TabsEvent {
     collectionNodeId,
     collectionName,
     response,
+    historyEntryId,
   ];
 }
 

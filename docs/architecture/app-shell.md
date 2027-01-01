@@ -45,6 +45,10 @@ Hand-written adapter registration lives in `core/storage/hive_adapters.dart`, ca
 
 The global activator→intent map is `appShortcuts` in `main.dart` — a **computed** map (not a `const` literal; the digit→`JumpToTabIntent`/`JumpToPanelIntent` bindings are generated in a loop) built by `buildAppShortcuts({required bool useMeta})` and `@visibleForTesting`. The map is platform-exclusive: Meta on macOS, Control elsewhere (`Ctrl+Tab` / `Ctrl+Shift+Tab` stay cross-platform).
 
+A primary command accepts a fresh key press by default. Keep repeats for
+cyclic tab and panel navigation. Both physical Enter keys obey the same
+one-shot send policy.
+
 Bindings: **Ctrl/Cmd+N** new tab, **+W** close tab, **+Shift+T** reopen closed tab, **+S** save, **+Alt+S** save all, **+Enter** send (numpad Enter too — a distinct `LogicalKeyboardKey`, bound separately), **+B** beautify JSON, **+K** command palette, **+L** focus URL, **+E** switch environment, **+/** keyboard-shortcuts cheat sheet, **Ctrl+Tab / Ctrl+Shift+Tab** preview recent tabs forward/backward, **Cmd/Ctrl+1–9** jump to tab, **+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev panel, **+Shift+1–9** jump to panel. The full, always-in-sync list (platform-correct glyphs) is `shortcutCatalog()` — see docs/architecture/settings-history-updates.md.
 
 **Cmd/Ctrl+/** is a two-halves toggle, not a single open action: `MainScreenActions` maps `ShowShortcutsIntent` to `ShortcutsHelpDialog.show`, and `ShortcutsHelpDialog` itself carries a local `Actions` mapping the *same* intent to `Navigator.pop`. This works with zero shared open/closed state because of the root-`Actions` trap below (the D8 fix) — the root `Shortcuts` map above `MaterialApp` is an ancestor of the dialog's focused subtree, so ⌘/ still resolves to `ShowShortcutsIntent` while the dialog is up and the dialog's own `Actions` pops it; meanwhile `MainScreen`'s `Actions` is an unreachable sibling route for that same moment, so the OPEN half can't double-fire. Esc closes for free via stock dialog dismissal.

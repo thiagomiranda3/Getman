@@ -94,23 +94,19 @@ and pointer, in translated layouts and with reduced motion.
 | Q37 | Preserve the latest response during repeated sends. An action or selection in an older preview must never replace the active document, hide a new result or make Copy and Save target different revisions. | ResponseBodyView, ResponseLargeBodyView | M |
 | Q38 | Measure unnecessary formatting, indexing and chunk generation while switching Tree, Pretty and Show full or editing a search. Preserve viewport and intentional Copy and Save semantics, avoid a shared cache of private bodies and retain split-view behavior. | ResponseBodyView, LargeResponseTextView, worker | L |
 | Q40 | Keep verbatim text in RAW copy and save, including CRLF and mixed endings. Do not split UTF-16 pairs or a CRLF at the preview limit. A preference limited to large bodies must leave a small-response selection intact. | ResponseBodyView and large response text | M |
-| Q107 | Library search and MCP history opens must share the same preview lifecycle as History. Avoid persisting received data in request drafts or collections. Check removal and restart. | CollectionLibraryDialog, agent history, TabLifecycle | M |
 | Q108 | A history entry may retain only a size notice. Do not offer to copy, save or compare this label as a received body. Keep status and headers usable and avoid inviting another POST. | ResponseBodyView, ResponseBodyControls, history | M |
 
 ### M9 — Act only on the request the user chose
 
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
-| Q41 | Releasing Cancel just as a POST finishes must never send it again. A press begun on Send must not cancel a newer request started by shortcut. Keep the next deliberate click, keyboard focus, translated hit target and per-tab ownership. | HttpSendButton, request dispatch | M |
 | Q42 | A delayed one-time prompt must never take text or focus from another tab, a new edit or an existing dialog. Abort safely before HTTP when interaction is no longer owned, and report why on the original request. Preserve normal prompts and concurrent sends without prompts. | Request preflight, execution, prompt callback and focus | L |
-| Q43 | Holding a one-shot shortcut must not repeat requests, close other tabs or reopen dialogs. Handle numpad Enter too. Keep repeated navigation and the next real key press. | Shortcut registration, MainScreenActions | M |
 | Q44 | Delayed smart paste must not replace a newer draft, cover another tab or open the wrong section in split view. Keep text paste, immediate cURL, header review and Undo working. | SmartPasteAction, UrlField, RequestSectionIndex | M |
 | Q45 | If the HTTP response has arrived, stopping post-response scripts must keep its actual status and body visible. Distinguish interrupted scripts from a cancelled request, skip late side effects and never replay the send. | ExecuteRequestUseCase, TabsBloc, response section | L |
 | Q46 | During the Ctrl+Tab preview do not dispatch destructive commands, type into the old tab or send an ambiguous request. Escape cancels, navigation continues and releasing Ctrl commits the preview. | TabGroups, keyboard focus and page actions | M |
 | Q47 | Pressing Enter or Send immediately after a paste must never dispatch the previous URL or an intermediate body. Limit any wait to the active paste on that tab, allow superseding input, avoid automatic sends and handle a late or failed clipboard. | SmartPasteAction, UrlField, request preflight | M |
 | Q48 | A delayed validation or send review must not open above a newer dialog or take focus away from an editor. Edits followed by Undo cannot revive the old approval. Continue to allow manual checks from the drawer and explicit Send anyway. | RequestPreflight, request revision and current route | M |
 | Q68 | JSON syntax hints on web must identify the bad source position as on desktop, including Unicode, templates and escaping. Chrome currently points to the end of the body when no decoder offset is supplied. Keep valid requests on the original path. | JsonBodyValidation, preflight and body hints | M |
-| Q109 | Holding Return, keypad Enter or Space on the focused SEND or CANCEL button must act only once. Verify both immediate responses and in-flight requests until key release. | HttpSendButton, UrlBar | M |
 | Q110 | Keep the original input owner while preparing a request with a prompt. Do not open a modal over a field where the user has already started a new task. Preserve ordinary sends. | RequestPreflight, RequestInput | M |
 | Q111 | A late Smart Paste or preflight warning must not interrupt a Ctrl+Tab preview or survive over the next tab. Preserve focus, drafts and deliberate foreground actions. | QuickSwitcher, SmartPaste, request dispatch | M |
 

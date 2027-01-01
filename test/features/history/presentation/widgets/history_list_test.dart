@@ -155,7 +155,13 @@ void main() {
     // withId(uuid) for the same reason). copyWith PINS the id, so two tabs
     // opened from the same history row would silently alias each other's
     // rules — the opened tab must carry a fresh id, never the row's.
-    final c1 = _config('row-id');
+    final c1 = _config('row-id').copyWith(
+      responseBody: 'captured',
+      responseHeaders: const {'x-response': 'captured'},
+      statusCode: 201,
+      durationMs: 10,
+      sentAt: DateTime.utc(2026),
+    );
     when(() => historyBloc.state).thenReturn(HistoryState(history: [c1]));
 
     await tester.pumpWidget(
@@ -178,7 +184,13 @@ void main() {
     expect(firstId, isNot('row-id'));
     expect(secondId, isNot('row-id'));
     expect(firstId, isNot(secondId));
-    // Only the id is re-minted — the payload is carried over verbatim.
+    for (final event in captured) {
+      expect(event.config!.responseBody, isNull);
+      expect(event.config!.responseHeaders, isNull);
+      expect(event.config!.statusCode, isNull);
+      expect(event.config!.durationMs, isNull);
+      expect(event.config!.sentAt, isNull);
+    }
     expect(captured[0].config?.url, 'https://example.com/row-id');
     expect(captured[0].config?.method, 'GET');
   });

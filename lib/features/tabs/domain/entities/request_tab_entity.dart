@@ -75,9 +75,17 @@ class HttpRequestTabEntity extends Equatable {
       responseHistory.isNotEmpty &&
       viewedHistoryEntryId != responseHistory.first.id;
 
-  /// A timeline selection is a view change. Reopening always shows Latest.
-  HttpResponseEntity? get responseForStorage =>
-      viewingOlderResponse ? responseHistory.first.response : response;
+  /// A row opened from History is independent of this tab's timeline.
+  /// The first completed send clears the selection even with a zero limit.
+  bool get viewingHistorySnapshot =>
+      viewedHistoryEntryId != null && responseHistory.isEmpty;
+
+  /// A timeline selection is a view change. A History preview has no
+  /// independent tab result to persist. Reopening shows the last actual send.
+  HttpResponseEntity? get responseForStorage {
+    if (viewingHistorySnapshot) return null;
+    return viewingOlderResponse ? responseHistory.first.response : response;
+  }
 
   final RequestInspection? inspection;
   final NetworkFailureType? networkFailure;
@@ -97,8 +105,9 @@ class HttpRequestTabEntity extends Equatable {
   /// `responseHistoryLimit`. The head mirrors [response] after a fresh send.
   final List<ResponseHistoryEntry> responseHistory;
 
-  /// Id of the [responseHistory] entry currently displayed via time-travel;
-  /// null = viewing the latest response. Identity (not response value) is
+  /// Selected [responseHistory] entry, or the source row ID for a tab
+  /// opened from History before its first completed send. Null selects
+  /// the latest response. Identity (not response value) is
   /// what the timeline highlights and what keeps a time-travel emission from
   /// being suppressed when two history entries hold value-equal responses.
   /// Pure view state — deliberately NOT persisted (the Hive model maps its

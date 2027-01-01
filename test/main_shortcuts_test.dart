@@ -95,6 +95,65 @@ void main() {
     single<ShowShortcutsIntent>(LogicalKeyboardKey.slash);
   }
 
+  for (final meta in [false, true]) {
+    test('only tab and panel cycling responds to OS repeat (meta: $meta)', () {
+      for (final entry in buildAppShortcuts(useMeta: meta).entries) {
+        final shortcut = entry.key as SingleActivator;
+        final cycle = switch (entry.value) {
+          NextTabIntent() ||
+          PrevTabIntent() ||
+          NextPanelIntent() ||
+          PrevPanelIntent() => true,
+          _ => false,
+        };
+        expect(shortcut.includeRepeats, cycle, reason: '${entry.value}');
+      }
+    });
+
+    testWidgets(
+      'held keys cannot close two tabs or repeat Send (meta: $meta)',
+      (tester) async {
+        var closes = 0;
+        var sends = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            shortcuts: buildAppShortcuts(useMeta: meta),
+            home: Actions(
+              actions: {
+                CloseTabIntent: CallbackAction<CloseTabIntent>(
+                  onInvoke: (_) => closes++,
+                ),
+                SendRequestIntent: CallbackAction<SendRequestIntent>(
+                  onInvoke: (_) => sends++,
+                ),
+              },
+              child: const Focus(autofocus: true, child: SizedBox.shrink()),
+            ),
+          ),
+        );
+        await tester.pump();
+        final modifier = meta
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        await tester.sendKeyDownEvent(modifier);
+        for (final key in [
+          LogicalKeyboardKey.keyW,
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.numpadEnter,
+        ]) {
+          await tester.sendKeyDownEvent(key);
+          await tester.pump();
+          await tester.sendKeyRepeatEvent(key);
+          await tester.sendKeyUpEvent(key);
+          await tester.sendKeyEvent(key);
+        }
+        await tester.sendKeyUpEvent(modifier);
+        expect(sends, 4);
+        expect(closes, 2);
+      },
+    );
+  }
+
   group('appShortcuts (macOS / useMeta: true)', () {
     final map = buildAppShortcuts(useMeta: true);
 

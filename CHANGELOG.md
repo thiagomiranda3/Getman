@@ -5,6 +5,22 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.4] - 2027-01-01
+
+### Fixed
+
+- A press that starts on CANCEL cannot turn into a second POST if the
+  response arrives before you release the button. The keyboard focus stays
+  on the button. Holding Enter, keypad Enter or Space activates it once.
+- Holding the send or close shortcut performs the action once. Release and
+  press again to repeat it. Tab and panel cycling still accept held keys.
+  A held Enter after choosing an address leaves the URL ready to edit.
+- Reopening History through the sidebar, command palette, Universal search
+  or MCP keeps the old response out of the new request, its duplicates and
+  collection saves. A response preview stays in memory for this session.
+  Clearing History leaves open tabs readable. Existing copies created by
+  older versions remain in their tabs, collections or backups.
+
 ## [1.19.3] - 2027-01-01
 
 ### Fixed

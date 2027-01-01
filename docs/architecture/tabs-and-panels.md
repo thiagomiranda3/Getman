@@ -127,6 +127,14 @@ unresolved variable warnings appear inside `UrlField`. SEND changes to CANCEL
 immediately. The first response pane waits 250 ms before showing its themed
 loader, resetting that delay on cancellation or a new execution.
 
+Bind each button gesture to the tab, visible action and execution. Changing
+from Send to Cancel replaces the tap target while retaining the focus node.
+Check the active action again on release, including between frames. A
+focused button consumes repeated Enter, keypad Enter and Space before the
+framework's default activation binding. The HTTP address field consumes
+repeated Enter keys before they can submit a suggestion or a second request.
+The platform's ordinary submit action still works without a physical key.
+
 The desktop pane and phone ribbon share `ResponseSummary`. When sending again,
 the previous body remains readable. An in-place label identifies it while the
 toolbar stays mounted and disabled. The history control reserves space after

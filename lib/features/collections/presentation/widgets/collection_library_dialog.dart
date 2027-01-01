@@ -155,16 +155,18 @@ class _BrowserState extends State<_Browser> {
     final tabs = context.read<TabsBloc>();
     if (hit.source == SearchSource.tab) {
       tabs.add(ActivateTab(hit.id));
+    } else if (hit.source == SearchSource.history) {
+      final entry = context.read<HistoryBloc>().state.history.firstWhereOrNull(
+        (h) => h.id == hit.id,
+      );
+      if (entry == null) return;
+      tabs.add(AddTab.fromHistory(entry));
     } else {
       final node = hit.node == null
           ? null
           : CollectionsTreeHelper.findNode(bloc.state.collections, hit.node!);
       final linked = hit.source == SearchSource.collection;
       final c = switch (hit.source) {
-        SearchSource.history =>
-          context.read<HistoryBloc>().state.history.firstWhereOrNull(
-            (h) => h.id == hit.id,
-          ),
         SearchSource.example =>
           node?.examples.firstWhereOrNull((e) => e.id == hit.id)?.config,
         _ => node?.config,
