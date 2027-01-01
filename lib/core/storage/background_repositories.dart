@@ -56,13 +56,19 @@ class BackgroundTabsPersistence implements TabsPersistence {
       connection.invoke(StorageOperation.panelActive);
 
   @override
-  Future<void> putPanel(PanelEntity panel) =>
-      connection.invoke(StorageOperation.panelPut, (
-        panel.id,
-        panel.name,
-        panel.tabs.map((t) => t.tabId).toList(),
-        panel.activeTabId,
-      ));
+  Future<void> putPanel(PanelEntity panel) => putPanels([panel]);
+
+  @override
+  Future<void> putPanels(List<PanelEntity> panels) =>
+      connection.invoke(StorageOperation.panelPut, [
+        for (final panel in panels)
+          (
+            panel.id,
+            panel.name,
+            panel.tabs.map((t) => t.tabId).toList(),
+            panel.activeTabId,
+          ),
+      ]);
 
   @override
   Future<void> deletePanels(List<String> ids) =>
@@ -99,8 +105,8 @@ class BackgroundHistoryRepository implements HistoryRepository {
       connection.invoke(StorageOperation.historyDelete, id);
 
   @override
-  Future<void> clearHistory() =>
-      connection.invoke(StorageOperation.historyClear);
+  Future<void> clearHistory({Set<String>? ids}) =>
+      connection.invoke(StorageOperation.historyClear, ids);
 
   @override
   Future<void> restoreHistoryEntries(List<HttpRequestConfigEntity> entries) =>
@@ -128,7 +134,7 @@ class BackgroundEnvironmentsRepository implements EnvironmentsRepository {
       connection.invoke(StorageOperation.environmentPut, env);
 
   @override
-  Future<void> deleteEnvironment(String id) =>
+  Future<EnvironmentEntity?> deleteEnvironment(String id) =>
       connection.invoke(StorageOperation.environmentDelete, id);
 
   @override
@@ -143,9 +149,13 @@ class BackgroundEnvironmentsRepository implements EnvironmentsRepository {
   Future<void> updateEnvironment(
     EnvironmentEntity environment, {
     required EnvironmentEntity previous,
+    EnvironmentEntity? retrying,
+    bool recoverAddition = false,
   }) => connection.invoke(StorageOperation.environmentUpdate, (
     environment,
     previous,
+    retrying,
+    recoverAddition,
   ));
 
   @override

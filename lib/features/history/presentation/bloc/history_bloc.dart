@@ -1,15 +1,7 @@
-// History bloc: subscribes to WatchHistoryUseCase on construction and mirrors
-// emissions into state (no explicit load event — the watch yields the current
-// list on subscribe). Since D3 the UI also dispatches DeleteHistoryEntry /
-// ClearHistory (both optimistic: the row/list vanishes immediately, then the
-// debounced watch emission confirms the Equatable-equal list) and
-// RestoreHistoryEntries (the UNDO path — deliberately NOT optimistic: the
-// repository owns sentAt-based ordering, so the watch emission delivers the
-// correctly merged list). All writes go through use cases over the abstract
-// repository only.
-
+// Watch delivers newest-first snapshots. Hide pending deletions on top of
+// the latest snapshot, so a failed write can reveal its rows without losing
+// concurrent sends or resurrecting rows another operation already deleted.
 import 'dart:async';
-import 'dart:developer';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -17,8 +9,10 @@ import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 
-/// Mirrors the history box through `watchHistory()` and handles the D3
-/// management events: per-entry delete, clear-all, and undo-restore.
+class _WatchFailed extends HistoryEvent {
+  const new();
+}
+
 class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
   new({
     required this._watchHistoryUseCase,
@@ -26,82 +20,130 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
     required this._clearHistoryUseCase,
     required this._restoreHistoryEntriesUseCase,
   }) : super(const HistoryState(isLoading: true)) {
-    on<HistoryUpdated>(_onHistoryUpdated);
-    on<DeleteHistoryEntry>(_onDeleteHistoryEntry);
-    on<ClearHistory>(_onClearHistory);
-    on<RestoreHistoryEntries>(_onRestoreHistoryEntries);
-
-    // Guard against the stream emitting during/after close() — otherwise
-    // `add(HistoryUpdated)` on a closed bloc throws StateError.
-    _subscription = _watchHistoryUseCase().listen(
-      (history) {
-        if (!isClosed) add(HistoryUpdated(history));
-      },
-      onError: (Object e) {
-        log('History watch error: $e', name: 'HistoryBloc');
-        // Clear isLoading too: with only the log, a failed initial read left
-        // the drawer on a permanent spinner with no way to notice or retry.
-        if (!isClosed) add(const HistoryUpdated([]));
-      },
-    );
+    on<HistoryUpdated>((event, emit) {
+      _snapshot = event.history;
+      emit(HistoryState(history: _visible()));
+    });
+    on<_WatchFailed>((event, emit) {
+      emit(state.copyWith(isLoading: false, watchFailed: true));
+    });
+    on<RetryHistory>(_onRetry);
+    on<HistoryChange>(_onChange);
+    _watch();
   }
+
   final WatchHistoryUseCase _watchHistoryUseCase;
   final DeleteHistoryEntryUseCase _deleteHistoryEntryUseCase;
   final ClearHistoryUseCase _clearHistoryUseCase;
   final RestoreHistoryEntriesUseCase _restoreHistoryEntriesUseCase;
 
   StreamSubscription<List<HttpRequestConfigEntity>>? _subscription;
+  List<HttpRequestConfigEntity>? _snapshot;
+  final _pending = <String>{};
+  bool _closing = false;
+
+  void _watch() {
+    void failed() {
+      if (!_closing) add(const _WatchFailed());
+    }
+
+    try {
+      _subscription = _watchHistoryUseCase().listen(
+        (history) {
+          if (!_closing) add(HistoryUpdated(history));
+        },
+        onError: (Object _) => failed(),
+        onDone: failed,
+      );
+    } on Object {
+      failed();
+    }
+  }
+
+  void _onRetry(RetryHistory event, Emitter<HistoryState> emit) {
+    if (!state.watchFailed || state.isLoading || _closing) return;
+    emit(state.copyWith(isLoading: true));
+    // cancel() stops delivery synchronously. A broken subscription may take
+    // longer to release resources, which should not block a fresh snapshot.
+    unawaited(_detach());
+    _watch();
+  }
+
+  Future<void> _detach() async {
+    try {
+      final cleanup = _subscription?.cancel();
+      _subscription = null;
+      await cleanup;
+    } on Object {
+      // A disconnected storage owner can also fail during cleanup.
+    }
+  }
 
   @override
   Future<void> close() async {
-    await _subscription?.cancel();
+    _closing = true;
+    await _detach();
     return await super.close();
   }
 
-  void _onHistoryUpdated(HistoryUpdated event, Emitter<HistoryState> emit) {
-    emit(state.copyWith(history: event.history, isLoading: false));
+  List<HttpRequestConfigEntity> _visible() {
+    final current = _snapshot ?? state.history;
+    if (_pending.isEmpty) return current;
+    return current.where((entry) => !_pending.contains(entry.id)).toList();
   }
 
-  Future<void> _onDeleteHistoryEntry(
-    DeleteHistoryEntry event,
+  Future<void> _onChange(
+    HistoryChange event,
     Emitter<HistoryState> emit,
   ) async {
-    // Optimistic: drop the row immediately; the debounced watchHistory()
-    // emission then confirms the same (Equatable-equal) list, so no rebuild.
-    emit(
-      state.copyWith(
-        history: state.history.where((e) => e.id != event.id).toList(),
-      ),
-    );
+    var result = HistoryResult.skipped;
     try {
-      await _deleteHistoryEntryUseCase(event.id);
-    } on Object catch (e) {
-      log('Delete history entry failed: $e', name: 'HistoryBloc');
+      if (_closing) return;
+      switch (event) {
+        case DeleteHistoryEntry(:final id):
+          result = await _remove(emit, {
+            id,
+          }, (_) => _deleteHistoryEntryUseCase(id));
+        case ClearHistory(:final ids):
+          result = await _remove(
+            emit,
+            ids,
+            (scope) => _clearHistoryUseCase(ids: scope),
+          );
+        case RestoreHistoryEntries(:final entries):
+          // The watch owns ordering and signature deduplication.
+          await _restoreHistoryEntriesUseCase(entries);
+          result = HistoryResult.saved;
+      }
+    } on Object {
+      // Never relay paths or request contents in the result or logs.
+      result = HistoryResult.failed;
+    } finally {
+      event.completion?.complete(result);
     }
   }
 
-  Future<void> _onClearHistory(
-    ClearHistory event,
+  Future<HistoryResult> _remove(
     Emitter<HistoryState> emit,
+    Set<String>? scope,
+    Future<void> Function(Set<String>) write,
   ) async {
-    emit(state.copyWith(history: const []));
+    if (state.watchFailed || state.isLoading) return HistoryResult.skipped;
+    final ids = {
+      for (final row in state.history)
+        if (scope == null || scope.contains(row.id)) row.id,
+    };
+    if (ids.isEmpty) return HistoryResult.skipped;
+    _snapshot ??= state.history;
+    _pending.addAll(ids);
+    emit(state.copyWith(history: _visible()));
     try {
-      await _clearHistoryUseCase();
-    } on Object catch (e) {
-      log('Clear history failed: $e', name: 'HistoryBloc');
-    }
-  }
-
-  Future<void> _onRestoreHistoryEntries(
-    RestoreHistoryEntries event,
-    Emitter<HistoryState> emit,
-  ) async {
-    // No optimistic emit: the repository orders by sentAt, so the watch
-    // emission delivers the restored entries at their original positions.
-    try {
-      await _restoreHistoryEntriesUseCase(event.entries);
-    } on Object catch (e) {
-      log('Restore history entries failed: $e', name: 'HistoryBloc');
+      await write(ids);
+      _snapshot = _snapshot!.where((row) => !ids.contains(row.id)).toList();
+      return HistoryResult.saved;
+    } finally {
+      _pending.removeAll(ids);
+      if (!emit.isDone) emit(state.copyWith(history: _visible()));
     }
   }
 }

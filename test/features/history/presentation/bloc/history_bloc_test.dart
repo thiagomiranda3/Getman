@@ -21,6 +21,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(<HttpRequestConfigEntity>[]);
+    registerFallbackValue(<String>{});
   });
 
   setUp(() {
@@ -28,7 +29,8 @@ void main() {
     controller = StreamController<List<HttpRequestConfigEntity>>();
     when(() => repo.watchHistory()).thenAnswer((_) => controller.stream);
     when(() => repo.deleteHistoryEntry(any())).thenAnswer((_) async {});
-    when(() => repo.clearHistory()).thenAnswer((_) async {});
+    when(() => repo.clearHistory(ids: any(named: 'ids')))
+        .thenAnswer((_) async {});
     when(() => repo.restoreHistoryEntries(any())).thenAnswer((_) async {});
   });
 
@@ -103,7 +105,8 @@ void main() {
     seed: () => HistoryState(history: [req('https://a.com')]),
     act: (bloc) => bloc.add(const ClearHistory()),
     expect: () => [const HistoryState()],
-    verify: (_) => verify(() => repo.clearHistory()).called(1),
+    verify: (_) =>
+        verify(() => repo.clearHistory(ids: {'https://a.com'})).called(1),
   );
 
   blocTest<HistoryBloc, HistoryState>(
@@ -118,16 +121,198 @@ void main() {
     ).called(1),
   );
 
-  blocTest<HistoryBloc, HistoryState>(
-    'a failed delete is logged, not thrown (optimistic state stands until '
-    'the next watch emission)',
-    build: () {
-      when(() => repo.deleteHistoryEntry(any())).thenThrow(Exception('boom'));
-      return build();
+  test('a failed delete restores its row without losing newer sends', () async {
+    final deleted = req('first');
+    final newer = req('newer');
+    final pending = Completer<void>();
+    when(() => repo.deleteHistoryEntry(deleted.id))
+        .thenAnswer((_) => pending.future);
+    final bloc = build();
+    addTearDown(bloc.close);
+    controller.add([deleted]);
+    await bloc.stream.firstWhere((state) => !state.isLoading);
+    bloc.add(DeleteHistoryEntry(deleted.id));
+    await bloc.stream.firstWhere((state) => state.history.isEmpty);
+    controller.add([newer, deleted]);
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.history, [newer]);
+    pending.completeError(StateError('private contents'));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.history, [newer, deleted]);
+  });
+
+  test('failed clear rolls back without reviving a replaced row', () async {
+    final removed = req('old');
+    final replaced = req('previous');
+    final current = replaced.withId('replacement');
+    final pending = Completer<void>();
+    when(() => repo.clearHistory(ids: any(named: 'ids')))
+        .thenAnswer((_) => pending.future);
+    final bloc = build();
+    addTearDown(bloc.close);
+    controller.add([removed, replaced]);
+    await bloc.stream.firstWhere((state) => !state.isLoading);
+    bloc.add(const ClearHistory());
+    await bloc.stream.firstWhere((state) => state.history.isEmpty);
+    controller.add([current, removed]);
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.history.map((entry) => entry.id), [current.id]);
+    pending.completeError(StateError('private contents'));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.history.map((entry) => entry.id), [
+      current.id,
+      removed.id,
+    ]);
+  });
+
+  test('watch errors preserve the last list until a fresh snapshot', () async {
+    final bloc = build();
+    addTearDown(bloc.close);
+    final previous = req('last-good');
+    controller.add([previous]);
+    await bloc.stream.firstWhere((state) => !state.isLoading);
+    controller.addError(StateError('private contents'));
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.history, [previous]);
+    expect(bloc.state.watchFailed, isTrue);
+    controller.add([]);
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.history, isEmpty);
+  });
+
+  test(
+    'retry resubscribes after an initial read failure or closed stream',
+    () async {
+      final second = StreamController<List<HttpRequestConfigEntity>>();
+      addTearDown(second.close);
+      final bloc = build();
+      addTearDown(bloc.close);
+      controller.addError(StateError('private contents'));
+      await bloc.stream.firstWhere((state) => state.watchFailed);
+      expect(bloc.state.isLoading, isFalse);
+      when(() => repo.watchHistory()).thenAnswer((_) => second.stream);
+      bloc
+        ..add(const RetryHistory())
+        ..add(const RetryHistory());
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.hasListener, isFalse);
+      expect(second.hasListener, isTrue);
+      second.add([req('recovered')]);
+      await bloc.stream.firstWhere((state) => !state.isLoading);
+      expect(bloc.state.watchFailed, isFalse);
+      expect(bloc.state.history.single.id, 'recovered');
+      await second.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.watchFailed, isTrue);
+      expect(bloc.state.history.single.id, 'recovered');
+      verify(() => repo.watchHistory()).called(2);
     },
-    seed: () => HistoryState(history: [req('https://a.com')]),
-    act: (bloc) => bloc.add(const DeleteHistoryEntry('https://a.com')),
-    expect: () => [const HistoryState()],
-    errors: List<Matcher>.empty,
   );
+
+  test('sync watch failure can be retried without a stuck spinner', () async {
+    when(() => repo.watchHistory()).thenThrow(StateError('private path'));
+    final bloc = build();
+    addTearDown(bloc.close);
+    await bloc.stream.firstWhere((state) => state.watchFailed);
+    when(() => repo.watchHistory()).thenAnswer((_) => controller.stream);
+    bloc.add(const RetryHistory());
+    controller.add([req('recovered')]);
+    await bloc.stream.firstWhere((state) => state.history.isNotEmpty);
+    expect(bloc.state, HistoryState(history: [req('recovered')]));
+  });
+
+  test(
+    'independent deletions settle out of order without reviving a success',
+    () async {
+      final bloc = build();
+      addTearDown(bloc.close);
+      final a = req('a');
+      final b = req('b');
+      final c = req('c');
+      final saving = Completer<void>();
+      when(() => repo.deleteHistoryEntry(a.id))
+          .thenAnswer((_) => saving.future);
+      controller.add([a, b]);
+      await bloc.stream.firstWhere((state) => !state.isLoading);
+      final first = Completer<HistoryResult>();
+      final second = Completer<HistoryResult>();
+      bloc
+        ..add(DeleteHistoryEntry(a.id, completion: first))
+        ..add(DeleteHistoryEntry(b.id, completion: second));
+      expect(await second.future, HistoryResult.saved);
+      expect(first.isCompleted, isFalse);
+      controller.add([c, a]);
+      await bloc.stream.firstWhere((state) => state.history.isNotEmpty);
+      expect(bloc.state.history, [c]);
+      saving.completeError(StateError('private path'));
+      expect(await first.future, HistoryResult.failed);
+      expect(bloc.state.history, [c, a]);
+    },
+  );
+
+  test(
+    'a scoped clear keeps later entries in view during and after the write',
+    () async {
+      final bloc = build();
+      addTearDown(bloc.close);
+      final a = req('confirmed');
+      final b = req('later');
+      controller.add([b, a]);
+      await bloc.stream.firstWhere((state) => !state.isLoading);
+      final done = Completer<HistoryResult>();
+      bloc.add(ClearHistory(ids: {a.id}, completion: done));
+      expect(await done.future, HistoryResult.saved);
+      expect(bloc.state.history, [b]);
+      verify(() => repo.clearHistory(ids: {a.id})).called(1);
+    },
+  );
+
+  test(
+    'a failed restore can be retried without replacing concurrent sends',
+    () async {
+      final bloc = build();
+      addTearDown(bloc.close);
+      final a = req('deleted');
+      final b = req('later');
+      final saving = Completer<void>();
+      when(() => repo.restoreHistoryEntries([a]))
+          .thenAnswer((_) => saving.future);
+      final first = Completer<HistoryResult>();
+      bloc.add(RestoreHistoryEntries([a], completion: first));
+      controller.add([b]);
+      await bloc.stream.firstWhere((state) => !state.isLoading);
+      saving.completeError(StateError('private path'));
+      expect(await first.future, HistoryResult.failed);
+      expect(bloc.state.history, [b]);
+      when(() => repo.restoreHistoryEntries([a])).thenAnswer((_) async {});
+      final retry = Completer<HistoryResult>();
+      bloc.add(RestoreHistoryEntries([a], completion: retry));
+      expect(await retry.future, HistoryResult.saved);
+      expect(bloc.state.history, [b]);
+      controller.add([b, a]);
+      await bloc.stream.firstWhere((state) => state.history.length == 2);
+      expect(bloc.state.history, [b, a]);
+    },
+  );
+  test('retry does not wait for a broken subscription to clean up', () async {
+    final cleanup = Completer<void>();
+    final broken = StreamController<List<HttpRequestConfigEntity>>(
+      onCancel: () => cleanup.future,
+    );
+    when(repo.watchHistory).thenAnswer((_) => broken.stream);
+    final bloc = build();
+    addTearDown(bloc.close);
+    broken.addError(StateError('private contents'));
+    await bloc.stream.firstWhere((state) => state.watchFailed);
+    when(repo.watchHistory).thenAnswer((_) => controller.stream);
+    bloc.add(const RetryHistory());
+    await Future<void>.delayed(Duration.zero);
+    final subscribed = controller.hasListener;
+    cleanup.complete();
+    await broken.close();
+    expect(subscribed, isTrue);
+    controller.add([req('recovered')]);
+    await bloc.stream.firstWhere((state) => state.history.isNotEmpty);
+    expect(bloc.state.watchFailed, isFalse);
+  });
 }

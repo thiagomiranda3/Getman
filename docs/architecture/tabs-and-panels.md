@@ -17,7 +17,9 @@ closing removes it.
 - Tab chips start at full width. A zero-width entrance animation defeats horizontal viewport laziness during restoration. Only closing shrinks a chip.
 - On `LoadTabs`, the BLoC sanitizes persisted tabs by resetting `isSending=false` — no real network call is alive after a restart.
 - `_onRemoveTab` cancels the tab's handle before dropping the tab.
-- `SendRequestUseCase` couples the network call with history persistence. History writes are best-effort: failures are caught and logged via `debugPrint` (never fail the request), but they are **not silent** — a regression in persistence shows up in console logs.
+- `SendRequestUseCase` records the templated request in history. A failed
+  history write cannot fail the request. See [capture and retention](settings-history-updates.md#history)
+  for the session policy and how it handles changing preferences.
 
 ### Identity-based events
 
@@ -107,6 +109,11 @@ dispatch and `HttpRequestTabModel.toEntity` prefers the timeline head over a
 stale flat response from an older installation. No request text or resolved
 environment values are copied into provenance.
 
+`TabRequestRun` applies the smaller of the per-tab limits at dispatch
+and completion. Both ends must allow retaining large entries. DI supplies
+the current choices without a BLoC-to-BLoC dependency. These limits apply
+when recording a new result. No existing records are purged by a toggle.
+
 Two independent size treatments apply — do not conflate them:
 
 - **The `saveLargeResponsesInHistory: false` downgrade happens in `recordResponse`.** It downgrades *superseded* entries that are large — body over `kLargeResponseViewerChars` OR carrying `bodyBytes` (media buffers up to 50 MiB) — to `kHistoryBodyNotKeptPlaceholder` with bytes dropped, at the next record. The **newest entry always keeps its full body** — it is what "Latest" restores after time-travelling. In-session entries otherwise keep full bodies.
@@ -129,8 +136,11 @@ loader, resetting that delay on cancellation or a new execution.
 
 Bind each button gesture to the tab, visible action and execution. Changing
 from Send to Cancel replaces the tap target while retaining the focus node.
-Check the active action again on release, including between frames. A
-focused button consumes repeated Enter, keypad Enter and Space before the
+On pointer down, capture the request ID and revision without subscribing
+the button to edits. Compare again on release, even before the next frame.
+An edit followed by Undo still retires that gesture. Keyboard and assistive
+actions use the current draft. Cancel stays bound to the original execution
+even if the draft has changed. A focused button consumes repeated Enter, keypad Enter and Space before the
 framework's default activation binding. The HTTP address field consumes
 repeated Enter keys before they can submit a suggestion or a second request.
 The platform's ordinary submit action still works without a physical key.

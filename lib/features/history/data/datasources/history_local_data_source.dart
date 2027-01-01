@@ -2,14 +2,14 @@
 // also delete one entry, clear all, and restore deleted snapshots (undo,
 // signature-duplicates skipped). Dedup is by request signature
 // (HttpRequestConfig's method+url+body plus
-// bodyType/graphqlVariables/bodyFilePath/formFields); header differences do
-// NOT dedupe. addToHistory maintains an in-memory hashCode->keys index
-// (rebuilt if the box length drifts) so dedup lookup is O(1) instead of a
-// full box scan. Trim uses a `while` loop so lowering the history limit
-// actually shrinks the box. watch() exposes Box.watch(); the repository
-// reverses insertion order so callers get newest-first. All mutations share
+// bodyType/graphqlVariables/bodyFilePath/formFields and scripts). Header
+// differences alone do not create a second signature. addToHistory uses a
+// hash-to-keys index, rebuilt on length drift, to avoid scanning the box.
+// Trim follows send time after Undo, including after restart.
+// watch() exposes Box.watch(). All mutations share
 // one failure-resilient queue: dedup/delete/add/trim and undo cannot interleave.
 
+import 'package:collection/collection.dart';
 import 'package:getman/core/error/exceptions.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/history/data/models/request_config_model.dart';
@@ -29,8 +29,8 @@ abstract class HistoryLocalDataSource {
   /// must reinsert the exact deleted record).
   Future<void> deleteFromHistory(String id);
 
-  /// Removes every record.
-  Future<void> clearHistory();
+  /// A null scope clears every record, including unwatched rows.
+  Future<void> clearHistory({Set<String>? ids});
 
   /// Re-inserts previously deleted records (an UNDO). Any config whose
   /// request signature already exists in the box is skipped — the live
@@ -54,8 +54,7 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
     _writeTail = result.then<void>(
       (_) {},
       onError: (Object error, StackTrace stackTrace) {
-        _signatureIndex = null;
-        _indexedKeyCount = 0;
+        _invalidateIndex();
       },
     );
     return result;
@@ -69,13 +68,45 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
   Map<int, List<dynamic>>? _signatureIndex;
   int _indexedKeyCount = 0;
 
+  // Undo can append older sends. Replacing an earlier result in place
+  // can also move it to the end of the list. Keep a separate order only
+  // when insertion order is insufficient. Reconstruct it on
+  // reopen, using the same stable ordering as the history list.
+  Set<dynamic>? _trimOrder;
+
+  void _invalidateIndex() {
+    _signatureIndex = null;
+    _trimOrder = null;
+    _indexedKeyCount = 0;
+  }
+
+  static int _compare(DateTime? a, DateTime? b) {
+    if (a == null) return b == null ? 0 : -1;
+    if (b == null) return 1;
+    return a.compareTo(b);
+  }
+
   void _buildIndex(Box<HttpRequestConfig> box) {
     _signatureIndex = {};
     _indexedKeyCount = 0;
-    for (final entry in box.toMap().entries) {
+    final entries = box.toMap().entries;
+    DateTime? previous;
+    var sort = false;
+    for (final entry in entries) {
       final hash = entry.value.hashCode;
       (_signatureIndex![hash] ??= []).add(entry.key);
       _indexedKeyCount++;
+      if (_compare(previous, entry.value.sentAt) > 0) sort = true;
+      previous = entry.value.sentAt;
+    }
+    _trimOrder = null;
+    if (sort) {
+      final ordered = entries.toList();
+      mergeSort(
+        ordered,
+        compare: (a, b) => _compare(a.value.sentAt, b.value.sentAt),
+      );
+      _trimOrder = {for (final entry in ordered) entry.key};
     }
   }
 
@@ -95,12 +126,14 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
     final keys = _signatureIndex?[hash];
     if (keys == null) return;
     keys.remove(key);
+    _trimOrder?.remove(key);
     if (keys.isEmpty) _signatureIndex!.remove(hash);
     _indexedKeyCount--;
   }
 
   void _indexAddKey(int hash, dynamic key) {
     (_signatureIndex![hash] ??= []).add(key);
+    _trimOrder?.add(key);
     _indexedKeyCount++;
   }
 
@@ -108,62 +141,58 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
   Future<List<HttpRequestConfig>> getHistory() async {
     try {
       await _writeTail;
-      return _box().values.toList();
+      final box = _box();
+      final order = _trimOrder;
+      if (order == null) return box.values.toList();
+      if (order.length == box.length) {
+        final rows = [for (final key in order) ?box.get(key)];
+        if (rows.length == box.length) return rows;
+      }
+      // A box replaced outside this queue can have the same size and new
+      // keys. Never hide those entries behind an obsolete ordering index.
+      _invalidateIndex();
+      return box.values.toList();
     } catch (e) {
       throw PersistenceException('Failed to read history', cause: e);
     }
   }
 
   @override
-  Future<void> addToHistory(
-    HttpRequestConfig config,
-    int limit,
-  ) => _serializeWrite(() async {
-    try {
-      final box = _box();
-      _ensureIndex(box);
+  Future<void> addToHistory(HttpRequestConfig config, int limit) =>
+      _serializeWrite(() async {
+        try {
+          final box = _box();
+          _ensureIndex(box);
 
-      // Dedup: look up by signature hash, then confirm equality
-      // (hash-collision guard).
-      final candidates = List<dynamic>.from(
-        _signatureIndex![config.hashCode] ?? const [],
-      );
-      for (final key in candidates) {
-        final existing = box.get(key);
-        if (existing != null && existing == config) {
-          await box.delete(key);
-          _indexRemoveKey(config.hashCode, key);
-          break; // at most one duplicate by contract
+          // An in-place replacement is a single Hive write. A failed
+          // serialization must leave the previous result recoverable.
+          final candidates = _signatureIndex![config.hashCode];
+          final duplicate = candidates?.firstWhereOrNull(
+            (key) => box.get(key) == config,
+          );
+          if (duplicate == null) {
+            final newKey = await box.add(config);
+            _indexAddKey(config.hashCode, newKey);
+          } else {
+            await box.put(duplicate, config);
+            (_trimOrder ??= box.keys.toSet())
+              ..remove(duplicate)
+              ..add(duplicate);
+          }
+
+          if (box.length > limit) {
+            final oldest = _trimOrder ?? box.keys;
+            final keys = oldest.take(box.length - limit).toList();
+            for (final key in keys) {
+              final item = box.get(key);
+              if (item != null) _indexRemoveKey(item.hashCode, key);
+            }
+            await box.deleteAll(keys);
+          }
+        } catch (e) {
+          throw PersistenceException('Failed to add to history', cause: e);
         }
-      }
-
-      // Append newest entry.
-      final newKey = await box.add(config);
-      _indexAddKey(config.hashCode, newKey);
-
-      // Trim: drop the oldest (lowest-index) entries in ONE batched delete so
-      // a single watch event fires instead of one per removal.
-      if (box.length > limit) {
-        final removeCount = box.length - limit;
-        final keysToRemove = <dynamic>[];
-        // Advance past any null key instead of consuming a removal slot for
-        // it, so exactly `removeCount` real entries are dropped and the box
-        // can't be left above the limit.
-        var i = 0;
-        while (keysToRemove.length < removeCount && i < box.length) {
-          final oldKey = box.keyAt(i);
-          final oldest = box.getAt(i);
-          i++;
-          if (oldKey == null) continue;
-          keysToRemove.add(oldKey);
-          if (oldest != null) _indexRemoveKey(oldest.hashCode, oldKey);
-        }
-        await box.deleteAll(keysToRemove);
-      }
-    } catch (e) {
-      throw PersistenceException('Failed to add to history', cause: e);
-    }
-  });
+      });
 
   @override
   Future<void> deleteFromHistory(String id) => _serializeWrite(() async {
@@ -187,12 +216,20 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
   });
 
   @override
-  Future<void> clearHistory() => _serializeWrite(() async {
+  Future<void> clearHistory({Set<String>? ids}) => _serializeWrite(() async {
     try {
-      await _box().clear();
-      // Drop the index wholesale; it rebuilds lazily on the next add.
-      _signatureIndex = null;
-      _indexedKeyCount = 0;
+      final box = _box();
+      if (ids == null) {
+        await box.clear();
+      } else {
+        final keys = [
+          for (final entry in box.toMap().entries)
+            if (ids.contains(entry.value.id)) entry.key,
+        ];
+        if (keys.isEmpty) return;
+        await box.deleteAll(keys);
+      }
+      _invalidateIndex();
     } catch (e) {
       throw PersistenceException('Failed to clear history', cause: e);
     }
@@ -204,6 +241,7 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
         try {
           final box = _box();
           _ensureIndex(box);
+          final missing = <HttpRequestConfig>{};
           for (final config in configs) {
             // Signature-duplicate guard (same hash-then-equality pattern as
             // addToHistory's dedup): if the user re-sent the request after
@@ -213,10 +251,11 @@ class HistoryLocalDataSourceImpl implements HistoryLocalDataSource {
               final existing = box.get(key);
               return existing != null && existing == config;
             });
-            if (duplicate) continue;
-            final key = await box.add(config);
-            _indexAddKey(config.hashCode, key);
+            if (!duplicate) missing.add(config);
           }
+          if (missing.isEmpty) return;
+          await box.addAll(missing);
+          _invalidateIndex();
         } catch (e) {
           throw PersistenceException(
             'Failed to restore history entries',

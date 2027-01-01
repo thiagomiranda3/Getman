@@ -1,5 +1,6 @@
 // HTTP-only action. In-flight updates switch this button without rebuilding
 // the URL field, method selector, save or export controls.
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -26,9 +27,33 @@ class HttpSendButton extends StatefulWidget {
 
 typedef _Action = ({bool sending, String? execution, bool visible});
 
+typedef _Draft = ({String tabId, String requestId, int revision});
+
 class _HttpSendButtonState extends State<HttpSendButton> {
   // Replacing a button retires its pending tap. Keep its keyboard position.
   final _focusNode = FocusNode();
+  final _presses = <int, _Draft>{};
+  _Draft? _released;
+
+  _Draft _draft(HttpRequestTabEntity tab) => (
+    tabId: tab.tabId,
+    requestId: tab.config.id,
+    revision: tab.requestRevision,
+  );
+
+  void _press(PointerDownEvent event) {
+    // Read on demand. Selecting the revision would rebuild on every key.
+    // In split view the pressed pane may still be gaining focus.
+    final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
+    if (tab != null && !tab.isSending) _presses[event.pointer] = _draft(tab);
+  }
+
+  void _release(PointerUpEvent event) {
+    // Listener sees the release before InkWell invokes onPressed in the
+    // same event. Keyboard and accessibility actions own their own draft.
+    _released = _presses.remove(event.pointer);
+    if (_released != null) scheduleMicrotask(() => _released = null);
+  }
 
   @override
   void dispose() {
@@ -102,7 +127,7 @@ class _HttpSendButtonState extends State<HttpSendButton> {
             }
             if (sending) {
               bloc.add(CancelRequest(tabId));
-            } else {
+            } else if (_released == null || _released == _draft(live)) {
               dispatchPreflight(context, tabId);
             }
           },
@@ -163,7 +188,12 @@ class _HttpSendButtonState extends State<HttpSendButton> {
           _ => KeyEventResult.ignored,
         };
       },
-      child: button,
+      child: Listener(
+        onPointerDown: _press,
+        onPointerUp: _release,
+        onPointerCancel: (event) => _presses.remove(event.pointer),
+        child: button,
+      ),
     );
   }
 }

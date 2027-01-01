@@ -52,7 +52,8 @@ class GitBranchService implements BranchService {
       behind: ab.behind,
       hasRemote: await _git.hasRemote(root),
       stashes: [
-        for (final s in stashes) StashInfo(index: s.index, message: s.message),
+        for (final s in stashes)
+          StashInfo(index: s.index, oid: s.oid, message: s.message),
       ],
       // Durable rebase-paused signal: a halted pull leaves HEAD detached
       // (currentBranch == null), and the edge-delivered conflictToken bump is
@@ -131,14 +132,17 @@ class GitBranchService implements BranchService {
       _runOnTree(root, () => _git.stashPush(root, message));
 
   @override
-  Future<void> popStash(String root, int index) =>
-      _runOnTree(root, () => _git.stashPop(root, index));
+  Future<void> popStash(String root, StashInfo stash) => _runOnTree(
+    root,
+    () => _git.stashPop(root, stash.index, expectedOid: stash.oid),
+  );
 
   // No flush here, deliberately: `git stash drop` only mutates the stash ref —
   // it never touches the working tree — so a pending mirror write cannot race
   // it. This omission is intentional; do not "fix" it by adding a flush.
   @override
-  Future<void> dropStash(String root, int index) => _git.stashDrop(root, index);
+  Future<void> dropStash(String root, StashInfo stash) =>
+      _git.stashDrop(root, stash.index, expectedOid: stash.oid);
 
   // No flush/suspension here, deliberately: `git fetch` only updates
   // remote-tracking refs — it never touches the working tree — so it cannot

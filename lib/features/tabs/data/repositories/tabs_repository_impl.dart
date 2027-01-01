@@ -54,6 +54,9 @@ class TabsRepositoryImpl implements TabsRepository {
   @override
   Future<void> putPanel(PanelEntity panel) => persistence.putPanel(panel);
   @override
+  Future<void> putPanels(List<PanelEntity> panels) =>
+      persistence.putPanels(panels);
+  @override
   Future<void> deletePanels(List<String> ids) => persistence.deletePanels(ids);
   @override
   Future<void> savePanelMeta(List<String> order, String activeId) =>

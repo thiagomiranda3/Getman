@@ -116,7 +116,7 @@ extension _TabMoves on TabsBloc {
     emit(
       state.withPanels(panels, state.activePanelId),
     ); // stay on current panel
-    await _persistMove(updatedTarget, detached.source);
+    await _writes.moveTab(updatedTarget.id, detached.source.id);
   }
 
   Future<void> _onMoveTabToNewPanel(
@@ -135,14 +135,7 @@ extension _TabMoves on TabsBloc {
     emit(
       state.withPanels(panels, state.activePanelId),
     ); // stay on current panel
-    // New panel first — same crash-ordering rationale as _onMoveTabToPanel.
-    await _persistMove(newPanel, detached.source);
+    await _writes.moveTab(newPanel.id, detached.source.id);
     await _writes.saveMeta();
-  }
-
-  Future<void> _persistMove(PanelEntity target, PanelEntity source) async {
-    // Write the destination first. Interruption must not orphan the tab.
-    await _writes.putPanel(target);
-    await _writes.putLivePanel(source);
   }
 }

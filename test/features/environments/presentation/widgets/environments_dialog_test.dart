@@ -2,8 +2,8 @@
 // - environment list renders;
 // - ADD button opens a name prompt and dispatches AddEnvironment carrying
 //   a full EnvironmentEntity (not just a name);
-// - deleting the active environment confirms via ConfirmDialog then dispatches
-//   UpdateActiveEnvironmentId(null) on SettingsBloc;
+// - deleting the active environment confirms via ConfirmDialog then clears
+//   the selection. Undo respects later choices, including No environment;
 // - deleting a non-active env does NOT touch the active id;
 // - deleting any environment offers a real, TAPPABLE UNDO snackbar (while
 //   the dialog stays open) that restores the full entity (incl. secretKeys)
@@ -25,6 +25,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/restricted_secret.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
@@ -37,6 +39,8 @@ import 'package:getman/features/environments/presentation/widgets/environments_d
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/test_file_picker.dart';
@@ -100,6 +104,10 @@ EnvironmentsBloc _makeEnvsBloc(
   MockEnvironmentsRepository repo,
   List<EnvironmentEntity> initial,
 ) {
+  when(() => repo.deleteEnvironment(any())).thenAnswer(
+    (call) async =>
+        initial.firstWhere((row) => row.id == call.positionalArguments.single),
+  );
   return EnvironmentsBloc(
     getEnvironmentsUseCase: GetEnvironmentsUseCase(repo),
     saveEnvironmentsUseCase: SaveEnvironmentsUseCase(repo),
@@ -168,13 +176,71 @@ void main() {
     when(() => repo.putEnvironment(any())).thenAnswer((_) async {});
     when(() => repo.updateEnvironment(any(), previous: any(named: 'previous')))
         .thenAnswer((_) async {});
-    when(() => repo.deleteEnvironment(any())).thenAnswer((_) async {});
+    when(
+      () => repo.updateEnvironment(
+        any(),
+        previous: any(named: 'previous'),
+        retrying: any(named: 'retrying'),
+        recoverAddition: true,
+      ),
+    ).thenAnswer((_) async {});
     when(() => repo.saveEnvironments(any())).thenAnswer((_) async {});
     when(() => repo.importEnvironments(any())).thenAnswer((_) async {});
 
     settingsUc = MockSaveSettingsUseCase();
     when(() => settingsUc(any())).thenAnswer((_) async {});
   });
+
+  for (final narrow in [false, true]) {
+    testWidgets(
+      'failed environment edit keeps focus and offers retry, narrow=$narrow',
+      (tester) async {
+        if (narrow) _useNarrowSurface(tester);
+        final envs = _makeEnvsBloc(repo, [env1]);
+        final settings = _makeSettingsBloc(settingsUc);
+        addTearDown(envs.close);
+        addTearDown(settings.close);
+        await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+        if (narrow) {
+          await tester.tap(find.text('Production'));
+          await tester.pumpAndSettle();
+        }
+        when(
+          () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
+        ).thenThrow(const PersistenceFailure('/private/variable'));
+        final name = find.byKey(const ValueKey('env_name_field'));
+        final field = find.descendant(
+          of: name,
+          matching: find.byType(EditableText),
+        );
+        await tester.enterText(name, 'Production 2');
+        final controller = tester.widget<EditableText>(field).controller;
+        await tester.pump();
+        await tester.pump();
+        expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+        expect(controller.text, 'Production 2');
+        expect(
+          find.text(english.persistenceEnvironments).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.textContaining('/private/variable'), findsNothing);
+        when(
+          () => repo.updateEnvironment(
+            any(),
+            previous: any(named: 'previous'),
+            retrying: any(named: 'retrying'),
+          ),
+        ).thenAnswer((_) async {});
+        await tester.tap(find.text(english.persistenceRetry));
+        await tester.pumpAndSettle();
+        expect(envs.state.saveFailed, isFalse);
+        expect(find.text(english.persistenceRetry), findsNothing);
+        expect(tester.widget<EditableText>(field).controller, same(controller));
+        expect(controller.text, 'Production 2');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('renders environment names in the list', (tester) async {
     final envsBloc = _makeEnvsBloc(repo, [env1, env2]);
@@ -269,8 +335,7 @@ void main() {
     // DeleteEnvironment fired.
     await untilCalled(() => repo.deleteEnvironment(any()));
 
-    // The active env id must have been cleared
-    // (UpdateActiveEnvironmentId(null)).
+    // The active env id must have been cleared.
     await untilCalled(() => settingsUc(any()));
     expect(settingsBloc.state.settings.activeEnvironmentId, isNull);
     expect(tester.takeException(), isNull);
@@ -309,6 +374,212 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final narrow in [false, true]) {
+    testWidgets('Undo restores the latest variables and masks at confirmation, '
+        'narrow=$narrow', (tester) async {
+      if (narrow) _useNarrowSurface(tester);
+      final before = env1.copyWith(
+        variables: {'remove': 'old', 'token': 'old'},
+        secretKeys: {'remove'},
+      );
+      final updated = before.copyWith(
+        name: 'Updated',
+        variables: {'token': 'fresh', 'host': 'changed'},
+        secretKeys: {'token'},
+        restricted: {
+          'limited': RestrictedSecret(
+            value: 'private',
+            destinations: const ['https://example.org'],
+          ),
+        },
+      );
+      final envs = _makeEnvsBloc(repo, [before, env2]);
+      final settings = _makeSettingsBloc(settingsUc, activeEnvId: before.id);
+      addTearDown(envs.close);
+      addTearDown(settings.close);
+      await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+      await tester.tap(find.byTooltip('Delete environment').first);
+      await tester.pumpAndSettle();
+
+      // A capture and rename reorder the list behind the modal.
+      when(() => repo.deleteEnvironment(before.id))
+          .thenAnswer((_) async => updated);
+      envs.add(EnvironmentsChanged([env2, updated]));
+      await tester.pump();
+      await tester.tap(find.text('DELETE'));
+      await tester.pump();
+      expect(envs.state.environments, [env2]);
+      expect(settings.state.settings.activeEnvironmentId, isNull);
+      await tester.pumpAndSettle();
+      expect(find.text('Deleted "Updated"'), findsOneWidget);
+      await tester.tap(find.text('UNDO').hitTestable());
+      await tester.pump();
+      expect(envs.state.environments, [env2, updated]);
+      expect(settings.state.settings.activeEnvironmentId, before.id);
+      await tester.pumpAndSettle();
+      verify(() => repo.deleteEnvironment(before.id)).called(1);
+      verifyNever(() => repo.deleteEnvironment(env2.id));
+      expect(envs.state.saveFailed, isFalse);
+    });
+  }
+
+  testWidgets('confirming a vanished environment leaves its replacement '
+      'and the active selection alone', (tester) async {
+    final envs = _makeEnvsBloc(repo, [env1]);
+    final settings = _makeSettingsBloc(settingsUc, activeEnvId: env1.id);
+    addTearDown(envs.close);
+    addTearDown(settings.close);
+    await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+    await tester.tap(find.byTooltip('Delete environment'));
+    await tester.pumpAndSettle();
+    final replacement = env2.copyWith(name: env1.name);
+    envs.add(EnvironmentsChanged([replacement]));
+    await tester.pump();
+
+    await tester.tap(find.text('DELETE'));
+    await tester.pump();
+    expect(envs.state.environments, [replacement]);
+    expect(settings.state.settings.activeEnvironmentId, env1.id);
+    await tester.pumpAndSettle();
+    expect(find.text('UNDO'), findsNothing);
+    verifyNever(() => repo.deleteEnvironment(any()));
+    verifyNever(() => settingsUc(any()));
+  });
+
+  testWidgets('Undo never overwrites a replacement or another active choice', (
+    tester,
+  ) async {
+    final envs = _makeEnvsBloc(repo, [env1, env2]);
+    final settings = _makeSettingsBloc(settingsUc, activeEnvId: env1.id);
+    addTearDown(envs.close);
+    addTearDown(settings.close);
+    await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+    await tester.tap(find.byTooltip('Delete environment').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DELETE'));
+    await tester.pumpAndSettle();
+    final replacement = env1.copyWith(name: 'Updated', variables: {'new': 'v'});
+    envs.add(EnvironmentsChanged([env2, replacement]));
+    settings.add(UpdateActiveEnvironmentId(env2.id));
+    await tester.pump();
+
+    await tester.tap(find.text('UNDO').hitTestable());
+    await tester.pump();
+    expect(envs.state.environments, [env2, replacement]);
+    expect(settings.state.settings.activeEnvironmentId, env2.id);
+    await tester.pumpAndSettle();
+    verifyNever(() => repo.putEnvironment(any()));
+  });
+
+  testWidgets('Undo tapped before deletion completes restores the captured '
+      'version without replacing a newer active choice', (tester) async {
+    final envs = _makeEnvsBloc(repo, [env1, env2]);
+    final settings = _makeSettingsBloc(settingsUc, activeEnvId: env1.id);
+    addTearDown(envs.close);
+    addTearDown(settings.close);
+    final reply = Completer<EnvironmentEntity?>();
+    when(() => repo.deleteEnvironment(env1.id)).thenAnswer((_) => reply.future);
+    await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+    await tester.tap(find.byTooltip('Delete environment').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DELETE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UNDO').hitTestable());
+    await tester.pump();
+    expect(envs.state.environments, [env2]);
+
+    settings.add(UpdateActiveEnvironmentId(env2.id));
+    await tester.pump();
+    final captured = env1.copyWith(
+      variables: {'token': 'fresh'},
+      secretKeys: {'token'},
+    );
+    reply.complete(captured);
+    await tester.pump();
+    expect(envs.state.environments, [captured, env2]);
+    expect(settings.state.settings.activeEnvironmentId, env2.id);
+    await tester.pumpAndSettle();
+    expect(envs.state.saveFailed, isFalse);
+  });
+
+  for (final pending in [true, false]) {
+    testWidgets('Undo keeps a later switch to B then No environment, '
+        'deletion pending=$pending', (tester) async {
+      final envs = _makeEnvsBloc(repo, [env1, env2]);
+      final settings = _makeSettingsBloc(settingsUc, activeEnvId: env1.id);
+      addTearDown(envs.close);
+      addTearDown(settings.close);
+      final reply = Completer<EnvironmentEntity?>();
+      when(() => repo.deleteEnvironment(env1.id))
+          .thenAnswer((_) => reply.future);
+      await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+      await tester.tap(find.byTooltip('Delete environment').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('DELETE'));
+      await tester.pumpAndSettle();
+      if (pending) {
+        await tester.tap(find.text('UNDO').hitTestable());
+      } else {
+        reply.complete(env1);
+      }
+      await tester.pump();
+      expect(envs.state.environments, [env2]);
+      expect(settings.state.settings.activeEnvironmentId, isNull);
+
+      settings.add(UpdateActiveEnvironmentId(env2.id));
+      await tester.pump();
+      expect(settings.state.settings.activeEnvironmentId, env2.id);
+      settings.add(const UpdateActiveEnvironmentId(null));
+      await tester.pump();
+      expect(settings.state.settings.activeEnvironmentId, isNull);
+
+      if (pending) {
+        reply.complete(env1);
+      } else {
+        await tester.tap(find.text('UNDO').hitTestable());
+      }
+      await tester.pump();
+      expect(envs.state.environments, [env1, env2]);
+      expect(settings.state.settings.activeEnvironmentId, isNull);
+      await tester.pumpAndSettle();
+      final writes = verify(() => settingsUc(captureAny())).captured
+          .cast<SettingsEntity>();
+      expect(writes.map((s) => s.activeEnvironmentId), [null, env2.id, null]);
+    });
+  }
+
+  for (final chooseNone in [true, false]) {
+    testWidgets(
+      chooseNone
+          ? 'Undo respects No environment even when already selected'
+          : 'Undo reactivates the environment after a history limit change',
+      (tester) async {
+        final envs = _makeEnvsBloc(repo, [env1]);
+        final settings = _makeSettingsBloc(settingsUc, activeEnvId: env1.id);
+        addTearDown(envs.close);
+        addTearDown(settings.close);
+        await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+        await tester.tap(find.byTooltip('Delete environment'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('DELETE'));
+        await tester.pumpAndSettle();
+        expect(settings.state.settings.activeEnvironmentId, isNull);
+        settings.add(const UpdateHistoryLimit(42));
+        await tester.pump();
+        if (chooseNone) settings.add(const UpdateActiveEnvironmentId(null));
+        await tester.tap(find.text('UNDO').hitTestable());
+        await tester.pump();
+        expect(envs.state.environments, [env1]);
+        expect(settings.state.settings.historyLimit, 42);
+        expect(
+          settings.state.settings.activeEnvironmentId,
+          chooseNone ? null : env1.id,
+        );
+        await tester.pumpAndSettle();
+      },
+    );
+  }
 
   testWidgets('deleting an environment offers UNDO which restores the full '
       'entity', (tester) async {

@@ -94,7 +94,7 @@ void main() {
   setUp(() {
     repo = MockEnvironmentsRepository();
     when(() => repo.putEnvironment(any())).thenAnswer((_) async {});
-    when(() => repo.deleteEnvironment(any())).thenAnswer((_) async {});
+    when(() => repo.deleteEnvironment(any())).thenAnswer((_) async => null);
     when(() => repo.saveEnvironments(any())).thenAnswer((_) async {});
 
     settingsUc = MockSaveSettingsUseCase();

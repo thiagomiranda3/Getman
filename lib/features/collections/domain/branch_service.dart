@@ -33,8 +33,8 @@ abstract class BranchService {
   });
   Future<void> push(String root);
   Future<void> stash(String root, String message);
-  Future<void> popStash(String root, int index);
-  Future<void> dropStash(String root, int index);
+  Future<void> popStash(String root, StashInfo stash);
+  Future<void> dropStash(String root, StashInfo stash);
 
   /// `git fetch` — updates remote-tracking refs without touching the working
   /// tree (manual FETCH action + the auto-fetch background loop).

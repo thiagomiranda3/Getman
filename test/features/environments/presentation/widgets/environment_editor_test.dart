@@ -62,7 +62,7 @@ void main() {
     when(() => repo.putEnvironment(any())).thenAnswer((_) async {});
     when(() => repo.updateEnvironment(any(), previous: any(named: 'previous')))
         .thenAnswer((_) async {});
-    when(() => repo.deleteEnvironment(any())).thenAnswer((_) async {});
+    when(() => repo.deleteEnvironment(any())).thenAnswer((_) async => null);
     when(() => repo.saveEnvironments(any())).thenAnswer((_) async {});
   });
 

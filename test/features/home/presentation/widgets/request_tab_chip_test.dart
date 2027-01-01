@@ -84,6 +84,7 @@ void main() {
     when(() => tabsRepo.deleteTabs(any())).thenAnswer((_) async {});
     when(() => tabsRepo.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
+    when(() => tabsRepo.putPanels(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
     when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
     when(() => collectionsRepo.getCollections())
@@ -762,6 +763,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tab_move_to_panel_p2')));
       await tester.pumpAndSettle();
 
+      verify(() => tabsRepo.putPanels(any())).called(1);
       // The bloc should have received MoveTabToPanel for tab1 → p2.
       expect(
         tabsBloc.state.panels

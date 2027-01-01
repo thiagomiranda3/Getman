@@ -9,8 +9,50 @@ import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 import 'package:getman/features/scripting/domain/entities/script_test_result.dart';
 import 'package:getman/features/scripting/presentation/widgets/script_console_view.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
+import 'package:getman/l10n/l10n.dart';
 
 void main() {
+  testWidgets(
+    'only storage diagnostics replace private details with localized copy',
+    (tester) async {
+      const locale = Locale('es');
+      final strings = lookupAppLocalizations(locale);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(Brightness.light),
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ScriptConsoleView(
+              result: ExecuteRequestResult(
+                preRequest: ScriptOutput(
+                  error: const ScriptError(
+                    kind: ScriptErrorKind.runtime,
+                    phase: ScriptPhase.preRequest,
+                    message: 'custom diagnostic',
+                  ),
+                ),
+                error: const ScriptError(
+                  kind: ScriptErrorKind.persistence,
+                  phase: ScriptPhase.postResponse,
+                  message: '/private/token.db',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining(strings.scriptEnvironmentSave),
+        findsOneWidget,
+      );
+      expect(find.textContaining('custom diagnostic'), findsOneWidget);
+      expect(find.textContaining('/private/token.db'), findsNothing);
+    },
+  );
+
   testWidgets('tests count repeated names separately across stages', (
     tester,
   ) async {

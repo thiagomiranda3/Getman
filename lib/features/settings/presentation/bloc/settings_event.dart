@@ -103,6 +103,22 @@ class UpdateActiveEnvironmentId extends SettingsEvent {
   List<Object?> get props => [id];
 }
 
+/// An Undo belongs to one deletion, even if the same id is deleted again.
+class ClearDeletedEnvironmentSelection extends SettingsEvent {
+  new(this.id);
+  final String id;
+  final Object token = Object();
+  @override
+  List<Object?> get props => [id, token];
+}
+
+class RestoreEnvironmentSelection extends SettingsEvent {
+  const new(this.deletion);
+  final ClearDeletedEnvironmentSelection deletion;
+  @override
+  List<Object?> get props => [deletion];
+}
+
 class UpdateConnectTimeout extends SettingsEvent {
   const new(this.ms);
   final int ms;

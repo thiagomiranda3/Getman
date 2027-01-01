@@ -102,7 +102,7 @@ void main() {
         persistence: _Persistence(),
       ),
       addToHistoryUseCase: history,
-      getSettingsUseCase: settings,
+      getSettingsUseCase: settings.call,
     );
   });
   const config = HttpRequestConfigEntity(

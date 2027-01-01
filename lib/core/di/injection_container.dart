@@ -327,6 +327,9 @@ Future<void> _registerTabs(StorageConnection storage) async {
   final dictionary = await storage.invoke<List<BodyFieldEntry>>(
     StorageOperation.dictionaryGet,
   );
+  // A pending or failed preference write must never make a send fall back
+  // to a more permissive setting on disk.
+  SettingsEntity currentSettings() => sl<SettingsBloc>().state.settings;
   sl
     // Features - Tabs
     ..registerLazySingleton<RequestJournal>(
@@ -343,6 +346,13 @@ Future<void> _registerTabs(StorageConnection storage) async {
         repository: sl(),
         sendRequestUseCase: sl(),
         executeRequestUseCase: sl(),
+        timelinePreferences: () {
+          final settings = currentSettings();
+          return (
+            limit: settings.responseHistoryLimit,
+            saveLarge: settings.saveLargeResponsesInHistory,
+          );
+        },
       ),
     )
     ..registerLazySingleton(
@@ -363,7 +373,7 @@ Future<void> _registerTabs(StorageConnection storage) async {
         },
         tabsRepository: sl(),
         addToHistoryUseCase: sl(),
-        getSettingsUseCase: sl(),
+        getSettingsUseCase: () async => currentSettings(),
       ),
     )
     ..registerLazySingleton<ToolboxRepository>(LocalToolboxRepository.new)

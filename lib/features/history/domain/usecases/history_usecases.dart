@@ -27,7 +27,7 @@ class DeleteHistoryEntryUseCase {
 class ClearHistoryUseCase {
   new(this.repository);
   final HistoryRepository repository;
-  Future<void> call() => repository.clearHistory();
+  Future<void> call({Set<String>? ids}) => repository.clearHistory(ids: ids);
 }
 
 class RestoreHistoryEntriesUseCase {

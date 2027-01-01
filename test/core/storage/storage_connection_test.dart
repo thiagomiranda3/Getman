@@ -322,6 +322,61 @@ void main() {
   );
 
   test(
+    'retry through the storage worker respects newer script assignments',
+    () async {
+      final worker = await open();
+      final repository = BackgroundEnvironmentsRepository(worker);
+      final base = EnvironmentEntity(
+        id: 'e',
+        name: 'Base',
+        variables: const {'host': 'original', 'token': 'old'},
+      );
+      final draft = base.copyWith(
+        name: 'Edited',
+        variables: {'host': 'failed', 'token': 'failed'},
+      );
+      await repository.putEnvironment(base);
+      await repository.applyVariablePatch(
+        'e',
+        ScriptPatch(sets: const {'token': 'script', 'host': 'script'}),
+      );
+      await repository.updateEnvironment(
+        draft.copyWith(variables: {...draft.variables, 'host': 'latest'}),
+        previous: base,
+        retrying: draft,
+      );
+      expect(
+        (await repository.getEnvironments()).single,
+        base.copyWith(
+          name: 'Edited',
+          variables: {'host': 'latest', 'token': 'script'},
+        ),
+      );
+    },
+  );
+
+  test('worker can recover an insert once and keep later captures', () async {
+    final repository = BackgroundEnvironmentsRepository(await open());
+    final base = EnvironmentEntity(id: 'new', name: 'Added');
+    Future<void> recover() => repository.updateEnvironment(
+      base,
+      previous: base,
+      retrying: base,
+      recoverAddition: true,
+    );
+    await recover();
+    await repository.applyVariablePatch(
+      'new',
+      ScriptPatch(sets: const {'token': 'captured'}),
+    );
+    await recover();
+    expect(
+      (await repository.getEnvironments()).single,
+      base.copyWith(variables: {'token': 'captured'}),
+    );
+  });
+
+  test(
     'a masked replacement survives an intervening unset and a restart',
     () async {
       final worker = await open();
@@ -384,7 +439,21 @@ void main() {
       final restored = await environments.watchEnvironments().first;
       expect(restored.single.name, 'Renamed');
       expect(restored.single.variables, {'keep': 'yes', 'token': 'captured'});
-      await environments.deleteEnvironment('env');
+      // A capture queued before deletion may not reach the dialog in time.
+      final capture = environments.applyVariablePatch(
+        'env',
+        ScriptPatch(sets: const {'token': 'updated'}),
+      );
+      final deleted = environments.deleteEnvironment('env');
+      await capture;
+      await expectLater(
+        deleted,
+        completion(
+          restored.single.copyWith(
+            variables: {'keep': 'yes', 'token': 'updated'},
+          ),
+        ),
+      );
       await expectLater(
         environments.applyVariablePatch(
           'env',
@@ -395,6 +464,27 @@ void main() {
       expect(await environments.getEnvironments(), isEmpty);
     },
   );
+
+  test('a confirmed clear leaves later sends outside its scope', () async {
+    final history = BackgroundHistoryRepository(await open());
+    await history.addToHistory(config, 10);
+    final confirmed = await history.watchHistory().first;
+    final later = config.copyWith(url: 'https://later.example');
+    // This write reached the worker but has not appeared in the sidebar yet.
+    await history.addToHistory(later, 10);
+    await history.clearHistory(ids: {confirmed.single.id});
+    expect((await history.watchHistory().first).single.url, later.url);
+    await history.restoreHistoryEntries(confirmed);
+    final restored = await history.watchHistory().first;
+    expect(
+      restored.map((row) => row.url),
+      containsAll([config.url, later.url]),
+    );
+    await history.clearHistory(ids: {});
+    expect(await history.watchHistory().first, restored);
+    await history.clearHistory();
+    expect(await history.watchHistory().first, isEmpty);
+  });
 
   test(
     'history dedup, undo, dictionary and script trust survive the RPC boundary',

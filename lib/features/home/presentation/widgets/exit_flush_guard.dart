@@ -1,5 +1,5 @@
-// Drain debounced tab, collection and workspace writes before process exit or
-// installer handoff. A failed save leaves the editor live and retryable.
+// Drain editor, preference, environment and workspace writes before process
+// exit or installer handoff. A failed save keeps the editor open for retry.
 // Hide is best effort. Only an explicit exit can offer to quit anyway.
 import 'dart:async';
 import 'dart:ui';
@@ -13,8 +13,10 @@ import 'package:getman/features/collections/data/services/workspace_sync_service
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/widgets/credential_review_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -93,7 +95,8 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     return confirmed ? AppExitResponse.exit : AppExitResponse.cancel;
   }
 
-  Future<bool> _attempt(Future<void> Function() save) async {
+  static Future<bool> _attempt(Future<void> Function()? save) async {
+    if (save == null) return true;
     try {
       await save().timeout(_timeout);
       return true;
@@ -109,15 +112,27 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
     final collections = context.read<CollectionsBloc>();
     final workspace = context.read<WorkspaceSyncService>();
     final settings = context.read<SettingsBloc?>();
-    final path = settings?.state.settings.workspacePath;
+    final environments = context.read<EnvironmentsBloc?>();
+    SettingsNumberField.flushFocused(settings);
     final drainWorker = widget.flushStorage;
     final started = Stopwatch()..start();
     while (true) {
       final beforeTabs = tabs.state;
       var beforeTree = collections.state;
-      final results = await Future.wait([
+      final beforeSettings = settings?.state.settings;
+      final beforeEnvironments = environments?.state.environments;
+      final path = beforeSettings?.workspacePath;
+      var (
+        tabsSaved,
+        treeSaved,
+        settingsSaved,
+        environmentsSaved,
+        folder,
+      ) = await (
         _attempt(tabs.flushPendingSaves),
         _attempt(collections.flushPendingSaves),
+        _attempt(settings?.flushPendingSaves),
+        _attempt(environments?.flushPendingSaves),
         // On the next boot the folder wins over Hive. An unacknowledged
         // mirror can therefore lose an edit even after a local save.
         _attempt(() async {
@@ -130,27 +145,40 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
           }
           throw const PersistenceFailure('Workspace mirror failed');
         }),
-      ]);
-      final folder = results[2];
+      ).wait;
       if (!folder &&
           path != null &&
           settings?.state.settings.workspacePath == path) {
         // A timeout has no service error yet. Persist the pause before a
         // user can choose to quit, so boot cannot discard a newer local edit.
         if (workspace.issue.value == null) workspace.pauseWorkspace(path);
-        if (results[1] && !beforeTree.library.workspacePaused) {
-          results[1] = await _attempt(collections.flushPendingSaves);
+        if (treeSaved && !beforeTree.library.workspacePaused) {
+          treeSaved = await _attempt(collections.flushPendingSaves);
           beforeTree = collections.state;
         }
       }
       // Still flush the successful writes if any sibling failed.
-      final worker = drainWorker == null || await _attempt(drainWorker);
+      final worker = await _attempt(drainWorker);
       final changed =
+          SettingsNumberField.flushFocused(settings) ||
           !identical(beforeTabs.panels, tabs.state.panels) ||
           beforeTabs.activePanelId != tabs.state.activePanelId ||
           !identical(beforeTree.collections, collections.state.collections) ||
-          !identical(beforeTree.library, collections.state.library);
-      final local = results[0] && results[1] && worker;
+          !identical(beforeTree.library, collections.state.library) ||
+          !identical(beforeSettings, settings?.state.settings) ||
+          !identical(beforeEnvironments, environments?.state.environments);
+      // A watch can fail without replacing the list while the worker drains.
+      final preferenceFailure =
+          settings?.state.saveFailed == true ||
+          environments?.state.saveFailed == true ||
+          environments?.state.loadFailed == true;
+      final local =
+          tabsSaved &&
+          treeSaved &&
+          settingsSaved &&
+          environmentsSaved &&
+          !preferenceFailure &&
+          worker;
       // Another edit may have arrived while a different queue was busy.
       if (changed && local && folder && started.elapsed < _timeout && mounted) {
         continue;
@@ -162,7 +190,8 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
               worker &&
               (complete ||
                   tabs.state.saveFailed ||
-                  collections.state.saveFailed),
+                  collections.state.saveFailed ||
+                  preferenceFailure),
           workspace: folder || path == null || workspace.issue.value != null,
         );
       }
@@ -177,7 +206,10 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
 /// One persistent, live notice for an unresolved save. It stays out of the
 /// snackbar queue so it cannot obscure errors or consume an undo action.
 class SaveFailureNotice extends StatefulWidget {
-  const new({super.key});
+  const new({this.preferencesOnly = false, super.key});
+  // A modal barrier prevents interaction with the underlying page. Carry
+  // the same notice into the open editor without replacing its fields.
+  final bool preferencesOnly;
 
   @override
   State<SaveFailureNotice> createState() => _SaveFailureNoticeState();
@@ -186,14 +218,22 @@ class SaveFailureNotice extends StatefulWidget {
 class _SaveFailureNoticeState extends State<SaveFailureNotice> {
   bool _retrying = false;
 
-  Future<void> _retry(
-    _ExitFlushGuardState owner,
-    WorkspaceSyncService workspace,
-  ) async {
+  Future<void> _retry(_ExitFlushGuardState? owner) async {
     if (_retrying) return;
     setState(() => _retrying = true);
     try {
-      workspace.retryMirror(
+      if (owner == null) {
+        await Future.wait([
+          _ExitFlushGuardState._attempt(
+            context.read<SettingsBloc?>()?.flushPendingSaves,
+          ),
+          _ExitFlushGuardState._attempt(
+            context.read<EnvironmentsBloc?>()?.flushPendingSaves,
+          ),
+        ]);
+        return;
+      }
+      context.read<WorkspaceSyncService>().retryMirror(
         context.read<SettingsBloc?>()?.state.settings.workspacePath,
         context.read<CollectionsBloc>().state.collections,
       );
@@ -206,6 +246,29 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
   @override
   Widget build(BuildContext context) {
     final owner = context.findAncestorStateOfType<_ExitFlushGuardState>();
+    final settingsFailed = context.select<SettingsBloc?, bool>(
+      (b) => b?.state.saveFailed ?? false,
+    );
+    final env = context.select<EnvironmentsBloc?, ({bool read, bool write})>(
+      (b) => (
+        read: b?.state.loadFailed ?? false,
+        write: b?.state.saveFailed ?? false,
+      ),
+    );
+    final strings = context.l10n;
+    final preference = switch ((settingsFailed, env.write, env.read)) {
+      (true, false, false) => strings.persistenceSettings,
+      (false, true, _) => strings.persistenceEnvironments,
+      (false, false, true) => strings.persistenceEnvironmentRead,
+      (false, false, false) => null,
+      _ => strings.persistenceLocal,
+    };
+    if (widget.preferencesOnly) {
+      if (preference == null) {
+        return const SizedBox.shrink();
+      }
+      return _bar(context, preference);
+    }
     if (owner == null) return const SizedBox.shrink();
     final tabsFailed = context.select<TabsBloc, bool>(
       // A failed initial read already offers retry in the empty editor.
@@ -227,80 +290,93 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
         final folder =
             path != null &&
             (issue != null || !owner._confirmed.value.workspace);
+        if (!local &&
+            preference != null &&
+            ModalRoute.isCurrentOf(context) != false) {
+          return _bar(context, preference, owner: owner);
+        }
         if (!local && !folder) return const SizedBox.shrink();
-        final strings = context.l10n;
-        final colors = Theme.of(context).colorScheme;
-        final layout = context.appLayout;
         final message = local
             ? strings.persistenceLocal
             : switch (issue) {
                 WorkspaceMirrorIssue.credentials => strings.credentialBlocked,
                 WorkspaceMirrorIssue.reload => strings.persistenceReload,
+                WorkspaceMirrorIssue.overlap => strings.workspaceOverlap,
                 _ => strings.persistenceFolder,
               };
-        final actionStyle = TextButton.styleFrom(
-          foregroundColor: colors.onErrorContainer,
-        );
-        return Material(
-          color: colors.errorContainer,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
-              child: SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: layout.tabSpacing,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        message,
-                        style: TextStyle(color: colors.onErrorContainer),
-                      ),
-                    ),
-                    if (!local && issue == WorkspaceMirrorIssue.credentials)
-                      TextButton(
-                        style: actionStyle,
-                        onPressed: () => reviewCredentials(
-                          context,
-                          context.read<CollectionsBloc>().state.collections,
-                        ),
-                        child: Text(strings.credentialTitle),
-                      )
-                    else if (!local &&
-                        issue == WorkspaceMirrorIssue.reload &&
-                        path != null)
-                      TextButton(
-                        style: actionStyle,
-                        onPressed: () =>
-                            WorkspaceSettingsTile.reload(context, path),
-                        child: Text(strings.reloadDisk),
-                      )
-                    else
-                      TextButton(
-                        style: actionStyle,
-                        onPressed: _retrying
-                            ? null
-                            : () => _retry(owner, workspace),
-                        child: Text(strings.persistenceRetry),
-                      ),
-                    if (folder && !local)
-                      TextButton(
-                        style: actionStyle,
-                        onPressed: () => context.read<SettingsBloc>().add(
-                          const UpdateWorkspacePath(null),
-                        ),
-                        child: Text(strings.disconnect),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        return _bar(
+          context,
+          message,
+          owner: owner,
+          path: folder && !local ? path : null,
+          issue: local ? null : issue,
         );
       },
+    );
+  }
+
+  Widget _bar(
+    BuildContext context,
+    String message, {
+    _ExitFlushGuardState? owner,
+    WorkspaceMirrorIssue? issue,
+    String? path,
+  }) {
+    final strings = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final layout = context.appLayout;
+    final actionStyle = TextButton.styleFrom(
+      foregroundColor: colors.onErrorContainer,
+    );
+    return Material(
+      color: colors.errorContainer,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: layout.inputPadding),
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: layout.tabSpacing,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    style: TextStyle(color: colors.onErrorContainer),
+                  ),
+                ),
+                if (issue == WorkspaceMirrorIssue.credentials)
+                  TextButton(
+                    style: actionStyle,
+                    onPressed: () => reviewCredentials(
+                      context,
+                      context.read<CollectionsBloc>().state.collections,
+                    ),
+                    child: Text(strings.credentialTitle),
+                  )
+                else if (issue == WorkspaceMirrorIssue.reload && path != null)
+                  WorkspaceReloadButton(path, style: actionStyle)
+                else
+                  TextButton(
+                    style: actionStyle,
+                    onPressed: _retrying ? null : () => _retry(owner),
+                    child: Text(strings.persistenceRetry),
+                  ),
+                if (path != null)
+                  TextButton(
+                    style: actionStyle,
+                    onPressed: () => context.read<SettingsBloc>().add(
+                      const UpdateWorkspacePath(null),
+                    ),
+                    child: Text(strings.disconnect),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

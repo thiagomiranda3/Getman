@@ -19,10 +19,13 @@ import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/utils/perf_trace.dart';
 import 'package:getman/features/history/domain/usecases/history_usecases.dart';
-import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
+import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/logic/private_inputs.dart';
+import 'package:getman/features/tabs/domain/logic/response_history.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+
+typedef HistoryPermissions = ({bool response, bool large});
 
 class SendRequestUseCase {
   new({
@@ -34,7 +37,21 @@ class SendRequestUseCase {
   final PromptInput? prompt;
   final TabsRepository tabsRepository;
   final AddToHistoryUseCase addToHistoryUseCase;
-  final GetSettingsUseCase getSettingsUseCase;
+  final Future<SettingsEntity> Function() getSettingsUseCase;
+
+  // Keep only permission flags across the network wait. A later opt-in is
+  // for subsequent sends. Failure to read the policy cannot grant consent.
+  Future<HistoryPermissions> historyPermissions() async {
+    try {
+      final settings = await getSettingsUseCase();
+      return (
+        response: settings.saveResponseInHistory,
+        large: settings.saveLargeResponsesInHistory,
+      );
+    } on Object {
+      return (response: false, large: false);
+    }
+  }
 
   Future<HttpResponseEntity> call({
     required HttpRequestConfigEntity config,
@@ -44,10 +61,14 @@ class SendRequestUseCase {
     NetworkCancelHandle? cancelHandle,
     HttpRequestConfigEntity? historyConfig,
     bool Function()? canRecordHistory,
+    Future<HistoryPermissions>? initialPermissions,
   }) async {
     bool admitted() =>
         !(cancelHandle?.isCancelled ?? false) &&
         (canRecordHistory?.call() ?? true);
+    final capture = admitted()
+        ? initialPermissions ?? historyPermissions()
+        : null;
     final inputs = await collectInputs(config, envVars, prompt, cancelHandle);
     final values = privateInputs(
       config,
@@ -95,6 +116,7 @@ class SendRequestUseCase {
         'send.recordHistory',
         () => _record(
           historyConfig ?? config,
+          capture,
           response: response,
           admitted: admitted,
         ),
@@ -109,7 +131,12 @@ class SendRequestUseCase {
         );
       }
       if (f.type != NetworkFailureType.cancelled) {
-        await _record(historyConfig ?? config, failure: f, admitted: admitted);
+        await _record(
+          historyConfig ?? config,
+          capture,
+          failure: f,
+          admitted: admitted,
+        );
       }
       rethrow;
     } on Object {
@@ -126,23 +153,31 @@ class SendRequestUseCase {
   }
 
   Future<void> _record(
-    HttpRequestConfigEntity config, {
+    HttpRequestConfigEntity config,
+    Future<HistoryPermissions>? capture, {
+    required bool Function() admitted,
     HttpResponseEntity? response,
     NetworkFailure? failure,
-    bool Function()? admitted,
   }) async {
     try {
-      if (!(admitted?.call() ?? true)) return;
+      if (capture == null || !admitted()) return;
+      final initial = await capture;
+      if (!admitted()) return;
       final settings = await getSettingsUseCase();
-      if (!(admitted?.call() ?? true)) return;
+      if (!admitted()) return;
       // Keep real HTTP response bodies intact, even on a 4xx/5xx.
       // An exception message may contain the resolved URL or request values.
       final rawBody = response?.body ?? failure?.type.code;
-      final cappedBody =
-          rawBody != null && rawBody.length > kMaxPersistedResponseBodyChars
-          ? kResponseBodyTooLargePlaceholder
-          : rawBody;
-      final historyConfig = settings.saveResponseInHistory
+      final saveLarge = initial.large && settings.saveLargeResponsesInHistory;
+      var cappedBody = rawBody;
+      if (rawBody != null && rawBody.length > kMaxPersistedResponseBodyChars) {
+        cappedBody = kResponseBodyTooLargePlaceholder;
+      } else if (!saveLarge &&
+          response != null &&
+          isLargeHistoryResponse(response)) {
+        cappedBody = kHistoryBodyNotKeptPlaceholder;
+      }
+      final historyConfig = initial.response && settings.saveResponseInHistory
           ? config.copyWith(
               responseBody: cappedBody,
               // Typed empty literal: `copyWith` casts to
@@ -166,6 +201,8 @@ class SendRequestUseCase {
               statusCode: null,
               durationMs: null,
             );
+      // The global limit trims *other* requests too. Use the current value
+      // so a late reply cannot trim newer entries after a limit increase.
       await addToHistoryUseCase(historyConfig, settings.historyLimit);
     } on Object catch (e, st) {
       // History is best-effort; never fail the request because of persistence —

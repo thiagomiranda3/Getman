@@ -50,7 +50,8 @@ class PanelModel extends HiveObject {
       id: id,
       name: name,
       tabs: tabs,
-      activeTabId: activeTabId,
+      activeTabId:
+          tabs.byId(activeTabId)?.tabId ?? tabs.firstOrNull?.tabId ?? '',
     );
   }
 }

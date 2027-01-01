@@ -2,6 +2,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/scripting/domain/entities/script_error_kind.dart';
 import 'package:getman/features/scripting/domain/entities/script_phase.dart';
 import 'package:getman/features/scripting/domain/logic/script_diagnostic_redactor.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
@@ -31,6 +32,7 @@ class ScriptConsoleView extends StatelessWidget {
     );
     String columnLabel(int? column) =>
         column == null ? '' : strings.atColumn(column);
+    String lineLabel(int? line) => line == null ? '' : strings.atLine(line);
     final outputs = [
       if (result.preRequest != null) result.preRequest!,
       if (result.postResponse != null) result.postResponse!,
@@ -57,11 +59,14 @@ class ScriptConsoleView extends StatelessWidget {
                     ),
               child: Text(
                 redactor.redact(
-                  '${scriptPhaseLabel(context, error.phase)}: '
-                  '${error.kind.name}'
-                  '${error.line == null ? '' : strings.atLine(error.line!)}'
-                  '${columnLabel(error.column)}'
-                  ': ${error.message}',
+                  error.kind == ScriptErrorKind.persistence
+                      ? '${scriptPhaseLabel(context, error.phase)}: '
+                            '${strings.scriptEnvironmentSave}'
+                      : '${scriptPhaseLabel(context, error.phase)}: '
+                            '${error.kind.name}'
+                            '${lineLabel(error.line)}'
+                            '${columnLabel(error.column)}'
+                            ': ${error.message}',
                 ),
               ),
             ),

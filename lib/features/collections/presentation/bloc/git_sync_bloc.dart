@@ -11,8 +11,9 @@ import 'dart:developer';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/git/git_service.dart'
-    show GitException, PullOutcome;
+    show GitException, PullOutcome, StashChangedException;
 import 'package:getman/features/collections/domain/branch_service.dart';
+import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
 
@@ -79,10 +80,21 @@ class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
   }
 
   /// Re-reads git state.
-  Future<void> _refresh(String root, Emitter<GitSyncState> emit) async {
+  Future<void> _refresh(
+    String root,
+    Emitter<GitSyncState> emit, {
+    bool stashChanged = false,
+  }) async {
     try {
       final branch = await _service.status(root);
-      emit(state.copyWith(status: GitSyncStatus.ready, branch: branch));
+      emit(
+        state.copyWith(
+          status: stashChanged
+              ? GitSyncStatus.stashChanged
+              : GitSyncStatus.ready,
+          branch: branch,
+        ),
+      );
     } on Object catch (e) {
       _fail(e, emit, 'status');
     }
@@ -122,6 +134,11 @@ class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
     emit(state.copyWith(status: GitSyncStatus.busy));
     try {
       await action();
+    } on StashChangedException {
+      // The final CLI check rejected the operation. Update the list in
+      // place without signaling a change to working-tree files.
+      await _refresh(root, emit, stashChanged: true);
+      return;
     } on Object catch (e) {
       _fail(e, emit, op);
       return;
@@ -312,24 +329,34 @@ class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
     );
   }
 
+  bool _acceptStash(StashInfo stash, Emitter<GitSyncState> emit) {
+    if (state.branch.hasStash(stash)) return true;
+    emit(state.copyWith(status: GitSyncStatus.stashChanged));
+    return false;
+  }
+
   Future<void> _onPop(PopStash event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('pop stash')) return;
+    if (_dropWhileBusy('pop stash') || !_acceptStash(event.stash, emit)) {
+      return;
+    }
     await _run(
       event.root,
       emit,
       'pop stash',
-      () => _service.popStash(event.root, event.index),
+      () => _service.popStash(event.root, event.stash),
       changedDisk: true,
     );
   }
 
   Future<void> _onDrop(DropStash event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('drop stash')) return;
+    if (_dropWhileBusy('drop stash') || !_acceptStash(event.stash, emit)) {
+      return;
+    }
     await _run(
       event.root,
       emit,
       'drop stash',
-      () => _service.dropStash(event.root, event.index),
+      () => _service.dropStash(event.root, event.stash),
     );
   }
 }

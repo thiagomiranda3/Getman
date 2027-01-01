@@ -7,6 +7,14 @@ import 'package:getman/features/history/data/datasources/history_local_data_sour
 import 'package:getman/features/history/data/models/request_config_model.dart';
 import 'package:hive_ce/hive.dart';
 
+class _FailingHistoryAdapter extends HttpRequestConfigAdapter {
+  @override
+  void write(BinaryWriter writer, HttpRequestConfig obj) {
+    if (obj.id == 'rejected') throw const FormatException('synthetic');
+    super.write(writer, obj);
+  }
+}
+
 void main() {
   late Directory tempDir;
   late Box<HttpRequestConfig> box;
@@ -16,7 +24,7 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('getman_history_ds_test');
     Hive.init(tempDir.path);
     if (!Hive.isAdapterRegistered(1)) {
-      Hive.registerAdapter(HttpRequestConfigAdapter());
+      Hive.registerAdapter<HttpRequestConfig>(_FailingHistoryAdapter());
     }
     box = await Hive.openBox<HttpRequestConfig>(HiveBoxes.history);
     dataSource = HistoryLocalDataSourceImpl();
@@ -81,6 +89,57 @@ void main() {
     expect(await dataSource.getHistory(), hasLength(1));
   });
 
+  test(
+    'a failed repeat send cannot erase the previous history entry',
+    () async {
+      final original = makeConfig()..responseBody = 'earlier result';
+      final rejected = makeConfig()
+        ..id = 'rejected'
+        ..responseBody = 'rejected result';
+      await dataSource.addToHistory(original, 10);
+      await expectLater(
+        dataSource.addToHistory(rejected, 10),
+        throwsA(isA<PersistenceException>()),
+      );
+      expect((await dataSource.getHistory()).single.id, original.id);
+      await box.close();
+      box = await Hive.openBox<HttpRequestConfig>(HiveBoxes.history);
+      dataSource = HistoryLocalDataSourceImpl();
+      expect(
+        (await dataSource.getHistory()).single.responseBody,
+        'earlier result',
+      );
+      final retry = makeConfig()..responseBody = 'saved result';
+      await dataSource.addToHistory(retry, 10);
+      expect((await dataSource.getHistory()).single.id, retry.id);
+    },
+  );
+
+  for (final reopen in [false, true]) {
+    test(
+      'repeat keeps the newer response when trimming, reopen=$reopen',
+      () async {
+        HttpRequestConfig at(String url, int day) =>
+            makeConfig(url: url)..sentAt = DateTime(2026, 1, day);
+        await dataSource.addToHistory(at('https://first.test', 1), 2);
+        await dataSource.addToHistory(at('https://second.test', 2), 2);
+        final repeat = at('https://first.test', 3);
+        await dataSource.addToHistory(repeat, 2);
+        if (reopen) {
+          await box.close();
+          box = await Hive.openBox<HttpRequestConfig>(HiveBoxes.history);
+          dataSource = HistoryLocalDataSourceImpl();
+        }
+        final last = at('https://third.test', 4);
+        await dataSource.addToHistory(last, 2);
+        expect((await dataSource.getHistory()).map((row) => row.id), [
+          repeat.id,
+          last.id,
+        ]);
+      },
+    );
+  }
+
   test('delete after an in-flight undo removes the restored record', () async {
     final restored = makeConfig()..id = 'restored';
     await Future.wait([
@@ -89,6 +148,56 @@ void main() {
     ]);
     expect(await dataSource.getHistory(), isEmpty);
   });
+  for (final reopen in [false, true]) {
+    test('trim after Undo keeps newer requests (reopen=$reopen)', () async {
+      HttpRequestConfig dated(int day) =>
+          makeConfig(url: 'https://item-$day.test')
+            ..sentAt = DateTime(2026, 1, day);
+
+      await dataSource.addToHistory(dated(3), 3);
+      await dataSource.restoreToHistory([dated(2), dated(1)]);
+      if (reopen) {
+        await box.close();
+        box = await Hive.openBox<HttpRequestConfig>(HiveBoxes.history);
+        dataSource = HistoryLocalDataSourceImpl();
+      }
+      await dataSource.addToHistory(dated(4), 3);
+      expect(
+        (await dataSource.getHistory()).map((row) => row.sentAt!.day),
+        unorderedEquals([2, 3, 4]),
+      );
+      await dataSource.addToHistory(dated(5), 2);
+      expect(
+        (await dataSource.getHistory()).map((row) => row.sentAt!.day),
+        unorderedEquals([4, 5]),
+      );
+    });
+  }
+
+  test(
+    'undo preserves newer duplicate signatures and trims legacy rows first',
+    () async {
+      final newer = makeConfig(url: 'https://sent.test')
+        ..sentAt = DateTime(2026, 2, 2);
+      await dataSource.addToHistory(newer, 3);
+      final old = makeConfig(url: 'https://sent.test')
+        ..sentAt = DateTime(2026, 2);
+      final legacy = makeConfig(url: 'https://legacy.test');
+      await dataSource.restoreToHistory([old, legacy, legacy]);
+      expect((await dataSource.getHistory()).map((row) => row.id), [
+        newer.id,
+        legacy.id,
+      ]);
+      final latest = makeConfig(url: 'https://latest.test')
+        ..sentAt = DateTime(2026, 2, 3);
+      await dataSource.addToHistory(latest, 2);
+      expect((await dataSource.getHistory()).map((row) => row.id), [
+        newer.id,
+        latest.id,
+      ]);
+    },
+  );
+
   group('addToHistory – dedup', () {
     test('same method+url+body is deduplicated: only one entry remains, '
         'moved to newest position', () async {

@@ -15,6 +15,7 @@ class _MockDataSource extends Mock implements WorkspaceCollectionsDataSource;
 
 void main() {
   const root = '/ws';
+  const selected = StashInfo(index: 2, oid: 'target', message: 'WIP');
   late _MockGit git;
   late _MockDataSource ds;
   late WorkspaceSyncService sync;
@@ -38,14 +39,18 @@ void main() {
     when(() => git.aheadBehind(root))
         .thenAnswer((_) async => const AheadBehind(ahead: 2, behind: 1));
     when(() => git.stashList(root)).thenAnswer(
-      (_) async => const [StashEntry(index: 0, message: 'WIP on main')],
+      (_) async => const [
+        StashEntry(index: 0, oid: 'first', message: 'WIP on main'),
+      ],
     );
     when(() => git.status(root)).thenAnswer((_) async => const []);
     when(() => git.switchBranch(root, any())).thenAnswer((_) async {});
     when(() => git.createBranch(root, any())).thenAnswer((_) async {});
     when(() => git.stashPush(root, any())).thenAnswer((_) async {});
-    when(() => git.stashPop(root, any())).thenAnswer((_) async {});
-    when(() => git.stashDrop(root, any())).thenAnswer((_) async {});
+    when(() => git.stashPop(root, 2, expectedOid: 'target'))
+        .thenAnswer((_) async {});
+    when(() => git.stashDrop(root, 2, expectedOid: 'target'))
+        .thenAnswer((_) async {});
     when(
       () => git.pull(
         root,
@@ -124,6 +129,7 @@ void main() {
     expect(s.hasRemote, isTrue);
     expect(s.isRepo, isTrue);
     expect(s.stashCount, 1);
+    expect(s.stashes.single.oid, 'first');
     expect(s.stashes.single.message, 'WIP on main');
     expect(s.rebaseInProgress, isFalse);
   });
@@ -298,25 +304,25 @@ void main() {
   test('popStash waits for the pending mirror to land first', () {
     return expectGitWaitsForMirror(
       stubGitOp: (onGitOp) {
-        when(() => git.stashPop(root, any()))
+        when(() => git.stashPop(root, 2, expectedOid: 'target'))
             .thenAnswer((_) async => onGitOp());
       },
-      invoke: () => service.popStash(root, 2),
+      invoke: () => service.popStash(root, selected),
     );
   });
 
   test('dropStash delegates to git', () async {
-    await service.dropStash(root, 1);
-    verify(() => git.stashDrop(root, 1)).called(1);
+    await service.dropStash(root, selected);
+    verify(() => git.stashDrop(root, 2, expectedOid: 'target')).called(1);
   });
 
   test('dropStash does not flush: it never touches the tree', () async {
     sync.scheduleMirror(root, const []);
 
-    await service.dropStash(root, 1);
+    await service.dropStash(root, selected);
 
     verifyNever(() => ds.write(any(), any()));
-    verify(() => git.stashDrop(root, 1)).called(1);
+    verify(() => git.stashDrop(root, 2, expectedOid: 'target')).called(1);
   });
 
   test('addRemote delegates to git', () async {
@@ -442,9 +448,9 @@ void main() {
           ),
           'popStash': (
             (onOp) =>
-                when(() => git.stashPop(root, any()))
+                when(() => git.stashPop(root, 2, expectedOid: 'target'))
                     .thenAnswer((_) async => onOp()),
-            () => service.popStash(root, 0),
+            () => service.popStash(root, selected),
           ),
         };
 

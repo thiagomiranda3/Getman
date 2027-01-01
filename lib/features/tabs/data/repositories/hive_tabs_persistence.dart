@@ -63,7 +63,9 @@ class HiveTabsPersistence implements TabsPersistence {
         ),
       ];
     }
-    return panelModels.map((pm) => pm.toEntity(tabsById)).toList();
+    // Preserve overlapping membership until TabsBloc can register the
+    // repair for retry. Unowned records may be intentional deletions.
+    return [for (final panel in panelModels) panel.toEntity(tabsById)];
   });
 
   @override
@@ -73,6 +75,11 @@ class HiveTabsPersistence implements TabsPersistence {
   @override
   Future<void> putPanel(PanelEntity panel) => guardPersistence(
     () => localDataSource.putPanel(PanelModel.fromEntity(panel)),
+  );
+
+  @override
+  Future<void> putPanels(List<PanelEntity> panels) => guardPersistence(
+    () => localDataSource.putPanels(panels.map(PanelModel.fromEntity).toList()),
   );
 
   @override

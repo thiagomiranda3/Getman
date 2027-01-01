@@ -5,12 +5,13 @@ import 'package:equatable/equatable.dart';
 /// One stashed change set. Domain-owned (the domain layer never depends on
 /// infrastructure types).
 class StashInfo extends Equatable {
-  const new({required this.index, required this.message});
+  const new({required this.index, required this.oid, required this.message});
   final int index;
+  final String oid;
   final String message;
 
   @override
-  List<Object?> get props => [index, message];
+  List<Object?> get props => [index, oid, message];
 }
 
 /// The git state of the workspace, as the branch chip needs it.
@@ -46,6 +47,13 @@ class BranchStatus extends Equatable {
   final bool rebaseInProgress;
 
   int get stashCount => stashes.length;
+
+  /// The message can be repeated. A reflog can even point to the same
+  /// commit more than once, in which case the selection is ambiguous.
+  bool hasStash(StashInfo selected) =>
+      selected.oid.isNotEmpty &&
+      stashes.where((s) => s.oid == selected.oid).singleOrNull?.index ==
+          selected.index;
 
   @override
   List<Object?> get props => [

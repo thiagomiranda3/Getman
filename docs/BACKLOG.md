@@ -28,22 +28,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M5 — Recovery outside the request editor
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q15 | Make a failed preference or environment change recoverable, including a failure followed by another edit or script update. Keep successful changes quiet. Prevent raw storage details in notices. | SettingsBloc, EnvironmentsBloc, ExitFlushGuard | L |
-| Q16 | Reconcile history after failed delete, clear, restore or watch. Preserve newer entries. Never claim a change was saved after failure. Retain the previous result when replacing an entry fails. | HistoryBloc and history list | M |
-| Q17 | Recover an interrupted tab move even if only one panel write succeeds. After reopening the workspace, keep each tab reachable from exactly one panel. Verify both failure orders, retry, an entirely new panel and exit with a storage failure. Repaired ownership must survive a later move and another abrupt exit. | Tab moves, queued writes and panel loading | L |
-| Q28 | When Undo follows a confirmed deletion, restore the latest environment including script changes made while the question was open. A removed environment must stay removed. | EnvironmentsDialog, EnvironmentWrites | M |
-| Q33 | Honor the current response history preference and limit even while a settings write is queued or failed. A locally disabled response must never be retained by a stale disk value, including a change during a send. | SettingsBloc, SendRequestUseCase, DI | M |
-| Q126 | Deleting active A, pressing Undo, then selecting B and deliberately returning to No environment before the write completes must restore A without activating it. Track the later choice even when the final id is null again. | Environment deletion, SettingsBloc and environment selector | M |
-| Q128 | Closing Settings during Reload from disk must never lose a collection edit made while mirroring was suspended. Preserve both versions and the durable pause after leaving, on success or failure. A retired dialog cannot publish a stale message or apply disk data. | WorkspaceSettingsTile.reload, WorkspaceSyncListener | M |
-| Q129 | A press on Send must not send a different draft if a paste or edit finishes before release. Check the exact revision at pointer down and release, without changing manual keyboard, screen reader or cancellation behavior. Include a real same-method POST on a mock executor. | HttpSendButton, URL and Smart Paste | M |
-| Q130 | A pending Pop or Drop must stay bound to that stash even if another stash appears at its index before confirmation or execution. Use its stable identity, fail closed on ambiguity and preserve both entries. Test duplicate subjects. | StashListDialog, GitSyncBloc and GitService | M |
-| Q132 | Choosing a parent directory must never overwrite or delete a nested, independent workspace with a matching folder name. Cover root detection, first export and later writes. Verify preservation byte for byte. | WorkspaceCollectionsDataSource and workspace settings | M |
-| Q135 | A slow Choose folder read must also protect a concurrent edit to the current workspace, including when the chosen path differs or Settings closes. Verify persistence after restart. | WorkspaceSettingsTile and WorkspaceSyncService | S |
-
 ### M6 — Predictable saves and workspace choices
 
 | ID | Work and acceptance check | Main seam | Effort |

@@ -12,7 +12,7 @@ import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 import 'package:getman/features/scripting/domain/logic/script_cancellation.dart';
 import 'package:getman/features/scripting/domain/repositories/script_runtime_repository.dart';
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
-import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
+import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 import 'package:getman/features/tabs/domain/logic/script_execution_registry.dart';
@@ -24,8 +24,6 @@ import 'package:mocktail/mocktail.dart';
 class _Tabs extends Mock implements TabsRepository;
 
 class _History extends Mock implements AddToHistoryUseCase;
-
-class _Settings extends Mock implements GetSettingsUseCase;
 
 class ScriptEnvironment extends Mock implements EnvironmentsRepository {
   final values = <String, String>{};
@@ -80,7 +78,7 @@ class RecordingSend extends SendRequestUseCase {
     : super(
         tabsRepository: _Tabs(),
         addToHistoryUseCase: _History(),
-        getSettingsUseCase: _Settings(),
+        getSettingsUseCase: () async => const SettingsEntity(),
       );
   int calls = 0;
   HttpRequestConfigEntity? sent;
@@ -96,6 +94,7 @@ class RecordingSend extends SendRequestUseCase {
     NetworkCancelHandle? cancelHandle,
     HttpRequestConfigEntity? historyConfig,
     bool Function()? canRecordHistory,
+    Future<HistoryPermissions>? initialPermissions,
   }) async {
     calls++;
     sent = config;

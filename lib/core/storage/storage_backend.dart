@@ -188,6 +188,13 @@ class StorageBackend {
     }
   }
 
+  Future<void> _putPanels(
+    List<(String, String, List<String>, String)> panels,
+  ) => tabs.localDataSource.putPanels([
+    for (final (id, name, ids, active) in panels)
+      PanelModel(id: id, name: name, orderedTabIds: ids, activeTabId: active),
+  ]);
+
   Future<void> _flush() async {
     for (final box in _boxes) {
       await box.flush();
@@ -281,16 +288,7 @@ class StorageBackend {
       case StorageOperation.panelActive:
         return await tabs.getActivePanelId();
       case StorageOperation.panelPut:
-        final (id, name, ids, active) =
-            args! as (String, String, List<String>, String);
-        await tabs.localDataSource.putPanel(
-          PanelModel(
-            id: id,
-            name: name,
-            orderedTabIds: ids,
-            activeTabId: active,
-          ),
-        );
+        await _putPanels(args! as List<(String, String, List<String>, String)>);
         return null;
       case StorageOperation.panelsDelete:
         await tabs.deletePanels(args! as List<String>);
@@ -316,7 +314,7 @@ class StorageBackend {
         await history.deleteHistoryEntry(args! as String);
         return null;
       case StorageOperation.historyClear:
-        await history.clearHistory();
+        await history.clearHistory(ids: args as Set<String>?);
         return null;
       case StorageOperation.historyRestore:
         await history.restoreHistoryEntries(
@@ -329,8 +327,7 @@ class StorageBackend {
         await environments.putEnvironment(args! as EnvironmentEntity);
         return null;
       case StorageOperation.environmentDelete:
-        await environments.deleteEnvironment(args! as String);
-        return null;
+        return await environments.deleteEnvironment(args! as String);
       case StorageOperation.environmentsImport:
         await environments.importEnvironments(args! as List<EnvironmentEntity>);
         return null;
@@ -338,9 +335,18 @@ class StorageBackend {
         await environments.saveEnvironments(args! as List<EnvironmentEntity>);
         return null;
       case StorageOperation.environmentUpdate:
+        final (
+          edited,
+          previous,
+          retrying,
+          recoverAddition,
+        ) = args!
+            as (EnvironmentEntity, EnvironmentEntity, EnvironmentEntity?, bool);
         await environments.updateEnvironment(
-          (args! as (EnvironmentEntity, EnvironmentEntity)).$1,
-          previous: (args as (EnvironmentEntity, EnvironmentEntity)).$2,
+          edited,
+          previous: previous,
+          retrying: retrying,
+          recoverAddition: recoverAddition,
         );
         return null;
       case StorageOperation.environmentPatch:

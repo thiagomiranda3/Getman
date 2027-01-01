@@ -458,8 +458,8 @@ void main() {
             branches: ['main'],
             hasRemote: true,
             stashes: [
-              StashInfo(index: 0, message: 'WIP on main'),
-              StashInfo(index: 1, message: 'Getman WIP'),
+              StashInfo(index: 0, oid: 'a', message: 'WIP on main'),
+              StashInfo(index: 1, oid: 'b', message: 'Getman WIP'),
             ],
           ),
         ),

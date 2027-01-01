@@ -87,6 +87,21 @@ void main() {
     expect(result.response?.body, 'ok');
     expect(result.postResponse?.error?.kind, ScriptErrorKind.runtime);
   });
+  test(
+    'storage failures keep the response and exclude raw exception details',
+    () async {
+      h.environment.admitted = () async =>
+          throw StateError('/private/token.db');
+      h.runtime.run = (_) async => ScriptOutput(
+        environmentPatch: ScriptPatch(sets: const {'token': 'x'}),
+      );
+      final result = await h.send(post: 'set');
+      expect(result.response?.body, 'ok');
+      expect(result.error?.kind, ScriptErrorKind.persistence);
+      expect(result.error?.message, isNot(contains('/private/token.db')));
+      expect(h.environment.values, isEmpty);
+    },
+  );
   test('failed post assertion permits patch', () async {
     h.runtime.run = (input) async => ScriptOutput(
       tests: [failed(input.phase)],

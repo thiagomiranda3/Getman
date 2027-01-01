@@ -1,5 +1,6 @@
 // Shared row layout and input lifecycle for settings panes. Numeric edits
-// commit on focus loss, submission or dismissal. Partial input stays local.
+// commit on focus loss, submission, dismissal or a shutdown checkpoint.
+// Partial input stays local and a checkpoint never moves the selection.
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -19,12 +20,31 @@ class SettingsNumberField extends StatefulWidget {
   final int Function(SettingsEntity) read;
   final SettingsEvent Function(int) update;
   final Key? fieldKey;
+
+  /// Native exit and update requests can arrive without a focus change.
+  /// Only the active numeric field of this workspace can submit a draft.
+  static bool flushFocused(SettingsBloc? settings) {
+    final focus = FocusManager.instance.primaryFocus;
+    return focus is _NumberFocus && focus.submit(settings);
+  }
+
   @override
   State<SettingsNumberField> createState() => _SettingsNumberFieldState();
 }
 
+class _NumberFocus extends FocusNode {
+  new(this.submit);
+  final bool Function(SettingsBloc?) submit;
+}
+
 class _SettingsNumberFieldState extends State<SettingsNumberField> {
-  final _focus = FocusNode();
+  late final _focus = _NumberFocus(
+    (settings) =>
+        identical(settings, _bloc) &&
+        !_controller.value.composing.isValid &&
+        _submit(),
+  );
+  bool _edited = false;
   late final TextEditingController _controller;
   late final SettingsBloc _bloc;
 
@@ -42,13 +62,22 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
     if (!_focus.hasFocus) _commit();
   }
 
+  bool _submit() {
+    if (!_edited || _bloc.isClosed) return false;
+    final value = int.tryParse(_controller.text.trim());
+    if (value == null) return false;
+    _edited = false;
+    if (value == widget.read(_bloc.state.settings)) return false;
+    _bloc.add(widget.update(value));
+    return true;
+  }
+
   void _commit() {
     if (_bloc.isClosed) return;
-    final value = int.tryParse(_controller.text.trim());
-    final current = widget.read(_bloc.state.settings);
-    if (value != null && value != current) _bloc.add(widget.update(value));
+    _submit();
+    _edited = false;
     // Even if clamping produces the previous value there may be no emission.
-    _echo(current);
+    _echo(widget.read(_bloc.state.settings));
   }
 
   void _echo(int value) {
@@ -83,6 +112,7 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
           controller: _controller,
           focusNode: _focus,
           decoration: settingsInputDecoration(context),
+          onChanged: (_) => _edited = true,
           onSubmitted: (_) => _focus.unfocus(),
         ),
       ),

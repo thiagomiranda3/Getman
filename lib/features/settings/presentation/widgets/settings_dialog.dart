@@ -9,6 +9,7 @@ import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_network_tab.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_shortcuts_tab.dart';
@@ -121,6 +122,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             ],
           ),
         ),
+        const SaveFailureNotice(preferencesOnly: true),
       ],
     );
 

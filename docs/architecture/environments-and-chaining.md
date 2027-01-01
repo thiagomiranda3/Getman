@@ -157,10 +157,34 @@ editor reconciles external snapshots with local edits awaiting their echo,
 including variable order and secret toggles; clean name fields refresh on an
 external rename, while unfinished local name edits remain intact.
 
+### Recovering environment edits
+
+`EnvironmentWrites` keeps each unconfirmed edit by environment ID, including
+a pending deletion, restore, creation or import. A failed attempt leaves the
+latest draft available for retry in the environment dialog and the app
+shell. Reconcile incoming snapshots with local edits before rendering. A
+stream failure has a separate recovery path from a failed mutation.
+
+`mergeEnvironmentEdit` applies the differences on the storage owner's queue.
+A retry preserves newer captures and lock changes on the same key even
+if a watcher has yet to deliver the update. Apply the value and lock
+together. A failed unlock must never affect a later capture. Apply a
+subsequent explicit edit on that recovered record. A retry never runs the original script or sends another request.
+Workspace backup, update installation and quit wait for this queue.
+
 ### Add / delete gotchas
 
 - **`AddEnvironment` carries the full `EnvironmentEntity`,** not a name: bloc state updates are asynchronous, so an id generated inside the handler would be unknowable at the call site (the dialog needs it to select the new row).
-- **Deleting the active environment** is handled at the widget layer in `EnvironmentsDialog._deleteEnvironment`: if the just-deleted id matches `SettingsEntity.activeEnvironmentId`, dispatch `UpdateActiveEnvironmentId(null)` on `SettingsBloc` after the delete. BLoC-to-BLoC coupling is intentionally avoided — the coordinator is the widget with both blocs in scope.
+- `deleteEnvironmentWithUndo` is shared by the environment dialog and desktop
+  command. Resolve the live row and active selection at confirmation. The
+  storage queue returns the row actually removed, including earlier script
+  captures. `EnvironmentUndo` reconciles any local draft with that result.
+  If the deletion reply is lost, only the last in-memory snapshot may be
+  available. Never replace a recreated row or override a newer active choice.
+  A deletion owns the automatic selection clear through an in-memory
+  token in `SettingsBloc`. An explicit choice revokes the token even when
+  choosing No Environment again emits no state. Undo can still restore
+  the environment without selecting it.
 
 ## Script captures
 

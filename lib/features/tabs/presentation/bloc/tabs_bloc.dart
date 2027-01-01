@@ -64,6 +64,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     required this._repository,
     required this._sendRequestUseCase,
     this._executeRequestUseCase,
+    this._timelinePreferences,
     this._journal,
   }) : super(const TabsState()) {
     on<LoadTabs>(_onLoadTabs);
@@ -101,6 +102,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   final TabsRepository _repository;
   final SendRequestUseCase _sendRequestUseCase;
   final ExecuteRequestUseCase? _executeRequestUseCase;
+  final ReadTimelinePreferences? _timelinePreferences;
 
   final RequestManager _requests = RequestManager();
 
@@ -155,6 +157,25 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     return await super.close();
   }
 
+  // An interrupted transfer can leave the same tab in two panels.
+  // First owner wins in stored panel order, before any pin sorting.
+  PanelEntity _restorePanel(PanelEntity panel, Set<String> claimed) {
+    final pinned = <HttpRequestTabEntity>[];
+    final regular = <HttpRequestTabEntity>[];
+    for (final tab in panel.tabs) {
+      if (!claimed.add(tab.tabId)) continue;
+      (tab.isPinned ? pinned : regular).add(
+        tab.isSending ? tab.copyWith(isSending: false) : tab,
+      );
+    }
+    final tabs = pinned..addAll(regular);
+    return panel.copyWith(
+      tabs: tabs,
+      activeTabId:
+          tabs.byId(panel.activeTabId)?.tabId ?? tabs.firstOrNull?.tabId ?? '',
+    );
+  }
+
   Future<void> _onLoadTabs(LoadTabs event, Emitter<TabsState> emit) async {
     if (state.isLoading) return;
     emit(state.copyWith(isLoading: true));
@@ -191,23 +212,15 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         return;
       }
 
-      // Sanitize transient flags. Panels may be empty (a workspace the user
-      // closed every tab in) — they round-trip empty, never re-seeded.
-      panels = panels
-          .map(
-            (p) => p.copyWith(
-              tabs:
-                  [
-                        ...p.tabs.where((t) => t.isPinned),
-                        ...p.tabs.where((t) => !t.isPinned),
-                      ]
-                      .map(
-                        (t) => t.isSending ? t.copyWith(isSending: false) : t,
-                      )
-                      .toList(),
-            ),
-          )
-          .toList();
+      // Remember which memberships changed. Otherwise a subsequent move
+      // could leave an invisible owner that takes the tab on the next boot.
+      final claimed = <String>{};
+      final repairs = <String>{};
+      panels = panels.map((panel) {
+        final restored = _restorePanel(panel, claimed);
+        if (restored.tabs.length != panel.tabs.length) repairs.add(panel.id);
+        return restored;
+      }).toList();
 
       final activeId =
           (storedActive != null && panels.byId(storedActive) != null)
@@ -219,13 +232,16 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
             .withPanels(panels, activeId, isLoading: false),
       );
 
-      // If meta was absent, we just migrated from the legacy layout — persist
-      // the assembled panels so the next launch reads from the panels box.
-      if (storedActive == null) {
-        for (final p in panels) {
-          await _writes.putLivePanel(p);
-        }
-        await _writes.saveMeta();
+      // Repair through the regular save queue so a write error leaves
+      // the workspace open with Retry available. A legacy migration still
+      // writes all panels and their metadata.
+      if (storedActive == null || repairs.isNotEmpty) {
+        await Future.wait([
+          for (final panel in panels)
+            if (storedActive == null || repairs.contains(panel.id))
+              _writes.putLivePanel(panel),
+        ]);
+        if (storedActive == null) await _writes.saveMeta();
       }
     } on PersistenceFailure {
       log('Workspace read failed', name: 'TabsBloc');
@@ -359,6 +375,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       apply: (edit) => _applyToTab(emit, tabId, edit),
       send: _sendRequestUseCase,
       execute: _executeRequestUseCase,
+      timelinePreferences: _timelinePreferences,
     );
     if (await run.start(tab) && state.findTab(tabId) != null) {
       _writes.schedule(tabId);

@@ -61,6 +61,18 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
 
 `collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive holds the live tree during a session. An unpaused workspace imports disk → Hive once (`read`). Later edits debounce a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
 
+### Boundaries between workspaces
+
+`checkExport` tests the destination before connecting to a seemingly
+empty folder. A nested workspace can be invisible to a parent's read
+because it lacks a collection's `.folder.json`. Walk the proposed slugs
+and orphaned collection directories before writing any siblings. Ignore
+unrelated directories. A nested manifest, a linked collection directory
+or unmanaged request files under a new slug stop the write. A directory
+with its own workspace manifest is never an orphan to delete. Check the
+destination again on each write, including retries. This preflight cannot
+lock files against other processes. Use a separate folder per workspace.
+
 ## Save failures and workspace recovery
 
 `CollectionsState.saveFailed` drives the shell's `SaveFailureNotice`. An
@@ -83,6 +95,14 @@ confirmation. Cancel keeps the pause. To preserve the local version
 separately, choose a different empty folder before importing. An accepted
 reload replaces the local tree, preserving app-only data on matching nodes,
 then resumes sync after the local save succeeds.
+
+During a suspended manual read, `readForReload` marks the connection
+until the read returns. The first local edit pauses the active folder
+immediately. Persist that pause even if the dialog is gone or the drive
+never responds. Once a reload begins applying the imported tree, ignore
+its own mirror event. Verify the connection and save before resuming.
+Closing the route or opening a different screen retires pending reloads.
+A successful read alone cannot clear an earlier block.
 
 ## Folder defaults
 
