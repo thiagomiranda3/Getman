@@ -26,15 +26,29 @@ import 'package:getman/features/tabs/presentation/widgets/request_section_index.
 import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/l10n/l10n.dart';
 
-// Only the most recent paste can publish a result. Switching away and
-// back also cancels a pending read, even if the same draft is still open.
-final _pending = Expando<_Paste>();
+// URL, body, GraphQL and scripts share one pending clipboard edit per
+// workspace. A cut becomes an edit only after a successful clipboard write.
+// Switching away and back retires a read, even on the same open tab.
+final _pending = Expando<RequestClipboardEdit>();
 
-class _Paste {
-  new(this.tabs, this.target) : ownsEditor = QuickSwitcher.watchEditor(tabs) {
+class RequestClipboardEdit {
+  new _(this.tabs, this.target, {required this.cut})
+    : ownsEditor = QuickSwitcher.watchEditor(tabs) {
     FocusManager.instance.addListener(_onFocusChanged);
   }
 
+  static RequestClipboardEdit? begin(
+    TabsBloc tabs,
+    String tabId, {
+    bool cut = false,
+  }) {
+    final target = tabs.state.activeDraft;
+    if (tabs.isClosed || target == null || target.tabId != tabId) return null;
+    _pending[tabs]?.cancel();
+    return _pending[tabs] = RequestClipboardEdit._(tabs, target, cut: cut);
+  }
+
+  final bool cut;
   final FocusNode? _owner = FocusManager.instance.primaryFocus;
   final TabsBloc tabs;
   final RequestDraft target;
@@ -63,10 +77,15 @@ class _Paste {
   }
 }
 
-bool isSmartPastePending(TabsBloc tabs, String tabId) {
+RequestClipboardEdit? pendingRequestEdit(TabsBloc tabs, String tabId) {
   final pending = _pending[tabs];
-  return pending != null && pending.target.tabId == tabId && pending.active;
+  return pending != null && pending.target.tabId == tabId && pending.active
+      ? pending
+      : null;
 }
+
+bool isSmartPastePending(TabsBloc tabs, String tabId) =>
+    pendingRequestEdit(tabs, tabId)?.cut == false;
 
 void cancelPendingSmartPaste(TabsBloc tabs) => _pending[tabs]?.cancel();
 
@@ -119,10 +138,8 @@ Future<void> smartPaste(
   FocusManager.instance.applyFocusChangesIfNeeded();
   if (!context.mounted) return;
   final tabs = context.read<TabsBloc>();
-  final target = tabs.state.activeDraft;
-  if (target == null || target.tabId != tabId) return;
-  cancelPendingSmartPaste(tabs);
-  final attempt = _pending[tabs] = _Paste(tabs, target);
+  final attempt = RequestClipboardEdit.begin(tabs, tabId);
+  if (attempt == null) return;
 
   bool current() =>
       attempt.active &&
@@ -177,7 +194,7 @@ Future<void> smartPaste(
 
 Future<void> _apply(
   BuildContext context,
-  _Paste attempt,
+  RequestClipboardEdit attempt,
   SmartPaste paste, {
   required bool direct,
   bool Function()? selectionIsCurrent,

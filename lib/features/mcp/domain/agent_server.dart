@@ -27,6 +27,7 @@ abstract interface class AgentWorkspace {
   HttpRequestTabEntity? lookup(String id);
   String? get activeId;
   Iterable<HttpRequestTabEntity> get httpTabs;
+  bool hasPendingEdit(String id);
   ScriptVariableSnapshot snapshot(HttpRequestTabEntity tab);
   Future<AgentJson> preflight(
     HttpRequestTabEntity tab,

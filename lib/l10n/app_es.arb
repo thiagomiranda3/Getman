@@ -870,6 +870,7 @@
   "pasteApply": "Aplicar",
   "pasteRequest": "¿Reemplazar esta solicitud por el cURL pegado?",
   "pasteUrl": "¿Reemplazar la URL de la solicitud?",
+  "cutPending": "No se envió nada. Espera a que termine el corte.",
   "pastePending": "No se envió nada. Espera a que termine el pegado.",
   "pasteFailed": "No se pudo pegar el contenido del portapapeles",
   "pasteUnknown": "Copia una URL, cURL, JSON, encabezados, parámetros, token Bearer, .env o especificación OpenAPI.",

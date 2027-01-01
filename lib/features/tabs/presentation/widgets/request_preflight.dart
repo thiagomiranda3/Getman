@@ -152,8 +152,15 @@ Future<void> showPreflight(
   FocusManager.instance.applyFocusChangesIfNeeded();
   if (!ctx.mounted) return;
   final tabs = ctx.read<TabsBloc>();
-  if (send && isSmartPastePending(tabs, tab.tabId)) {
-    showAppSnackBar(ctx, ctx.l10n.pastePending, routine: true);
+  String? clipboardNotice(AppLocalizations strings) {
+    if (!send) return null;
+    final edit = pendingRequestEdit(tabs, tab.tabId);
+    if (edit == null) return null;
+    return edit.cut ? strings.cutPending : strings.pastePending;
+  }
+
+  if (clipboardNotice(ctx.l10n) case final message?) {
+    showAppSnackBar(ctx, message, routine: true);
     return;
   }
   final snapshot = _snapshot(ctx, tab.tabId, send: send);
@@ -195,9 +202,9 @@ Future<void> showPreflight(
 
   bool current() {
     if (pending[tab.tabId] != attempt) return false;
-    // A paste can start while the worker is still checking the old draft.
-    if (send && isSmartPastePending(tabs, tab.tabId)) {
-      notice(s.pastePending, routine: true);
+    // A clipboard edit can start while the worker checks the old draft.
+    if (clipboardNotice(s) case final message?) {
+      notice(message, routine: true);
       return false;
     }
     if (attempt.leftTab ||

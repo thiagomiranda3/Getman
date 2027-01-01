@@ -21,6 +21,7 @@ import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/usecases/compare_baseline.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:uuid/uuid.dart';
 
 class EditorWorkspace implements AgentWorkspace {
@@ -194,6 +195,9 @@ class EditorWorkspace implements AgentWorkspace {
     _tabs.add(StartPlayground(id, createdTabId: created));
     return created;
   }
+
+  @override
+  bool hasPendingEdit(String id) => pendingRequestEdit(_tabs, id) != null;
 
   @override
   void send(HttpRequestTabEntity tab, ScriptVariableSnapshot variables) {

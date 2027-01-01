@@ -91,6 +91,46 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
+  testWidgets('explicit find reveals folded text without taking Redo away', (
+    tester,
+  ) async {
+    const source = '{\n  "id": 1\n}\nend';
+    controller
+      ..text = source
+      ..collapseChunk(0, 2)
+      ..clearHistory()
+      ..text = 'edited id';
+    await mount(tester);
+    controller.undo();
+    await tester.pump();
+    expect(controller.codeLines.first.chunkParent, isTrue);
+    final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
+    final finder = editor.findController!..findMode();
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'id');
+    await tester.pump(kFindDebounce);
+    await settleSearch(tester, finder);
+    expect(controller.selectedText, 'id');
+    expect(controller.codeLines.first.chunkParent, isFalse);
+    await mount(tester, hidden: true);
+    await mount(tester);
+    expect(controller.canRedo, isTrue);
+    await settleSearch(tester, finder);
+    await tester.tap(find.byType(CodeEditor).hitTestable());
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(controller.text, 'edited id');
+    await settleSearch(tester, finder);
+    expect(finder.value!.result!.matches, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 600));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets(
     'passive search after Undo keeps Redo if the editor has lost focus',
     (tester) async {

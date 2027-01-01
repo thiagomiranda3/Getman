@@ -15,12 +15,14 @@
 // focus. The editor is keyed by GlobalObjectKey(controller) so a theme
 // switch changing the panel wrapper reparents the element instead of
 // disposing/remounting it (remounting while the old element is still
-// subscribed crashes re_editor).
+// subscribed crashes re_editor). The local Focus passes plain and shifted
+// delete events to CodeEditHistoryController before they lose repeat state.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+import 'package:getman/features/tabs/presentation/widgets/code_edit_redo.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
@@ -60,7 +62,9 @@ export 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dar
 ///   (`ShowShortcutsIntent`) wins instead. We drop the activator entirely.
 @visibleForTesting
 class AppCodeShortcutsActivatorsBuilder extends CodeShortcutsActivatorsBuilder {
-  const new();
+  const new({this.localDelete = false});
+
+  final bool localDelete;
 
   static const _defaults = DefaultCodeShortcutsActivatorsBuilder();
 
@@ -81,6 +85,13 @@ class AppCodeShortcutsActivatorsBuilder extends CodeShortcutsActivatorsBuilder {
     // Cmd/Ctrl+Shift+/ (multiLineComment) is not an app shortcut and is left
     // alone.
     if (type == CodeShortcutType.singleLineComment) return null;
+    // Only the Focus handler can tell physical repeats from separate presses.
+    // Leave word and line deletion shortcuts with the package.
+    if (localDelete &&
+        (type == CodeShortcutType.delete ||
+            type == CodeShortcutType.backspace)) {
+      return null;
+    }
     final activators = _defaults.build(type);
     if (type == CodeShortcutType.newLine && activators != null) {
       return activators.where((a) => !_isSendRequestChord(a)).toList();
@@ -136,7 +147,17 @@ TextSpan codeLinePaintSpan(CodeLine line, TextSpan original) {
 CodeLineEditingController createBoundedCodeController({
   required CodeLineSpanBuilder spanBuilder,
 }) {
-  final controller = CodeLineEditingController(spanBuilder: spanBuilder);
+  final controller = CodeEditHistoryController(
+    spanBuilder: spanBuilder,
+    owner: (controller) {
+      // Resolve only for explicit clipboard actions. The mounted editor
+      // identifies its request, even when another split pane has focus.
+      final context = GlobalObjectKey(controller).currentContext;
+      final editor = context?.findAncestorWidgetOfExactType<JsonCodeEditor>();
+      if (context == null || editor == null) return null;
+      return (context: context, tabId: editor.tabId, readOnly: editor.readOnly);
+    },
+  );
   const limit = maxRenderedLineChars;
   int safe(int index, int offset) {
     if (offset != limit) return offset;
@@ -266,6 +287,7 @@ class JsonCodeEditor extends StatelessWidget {
   const new({
     required this.controller,
     super.key,
+    this.tabId,
     this.readOnly = false,
     this.wordWrap = true,
     this.autofocus = true,
@@ -275,6 +297,7 @@ class JsonCodeEditor extends StatelessWidget {
     this.scrollController,
   });
   final CodeLineEditingController controller;
+  final String? tabId;
   final bool readOnly;
   final bool wordWrap;
   final bool autofocus;
@@ -291,16 +314,28 @@ class JsonCodeEditor extends StatelessWidget {
   // re_editor owns Tab and Shift+Tab for indentation. Bind traversal
   // locally, once per key press. In particular, F6 can convert text
   // during Japanese composition and must reach the input method then.
-  KeyEventResult _traverse(KeyEvent event, CodeFindController finder) {
+  KeyEventResult _onKey(KeyEvent event, CodeFindController finder) {
+    final keys = HardwareKeyboard.instance;
+    final modified =
+        keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed;
+    final history = controller;
+    if (!readOnly && history is CodeEditHistoryController) {
+      if ((event is KeyDownEvent || event is KeyRepeatEvent) &&
+          (event.logicalKey == LogicalKeyboardKey.delete ||
+              event.logicalKey == LogicalKeyboardKey.backspace) &&
+          !modified &&
+          !finder.findInputFocusNode.hasFocus &&
+          !finder.replaceInputFocusNode.hasFocus) {
+        return history.deleteFromKeyboard(event);
+      }
+      history.endDeleteGesture();
+    }
     if (event is! KeyDownEvent ||
+        modified ||
         (event.logicalKey != LogicalKeyboardKey.f6 &&
             (!readOnly || event.logicalKey != LogicalKeyboardKey.tab)) ||
         controller.isComposing ||
         finder.findInputFocusNode.hasFocus) {
-      return KeyEventResult.ignored;
-    }
-    final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return KeyEventResult.ignored;
     }
     final origin = FocusManager.instance.primaryFocus;
@@ -324,7 +359,7 @@ class JsonCodeEditor extends StatelessWidget {
         editorBuilder: (finder) => Focus(
           canRequestFocus: false,
           includeSemantics: false,
-          onKeyEvent: (_, event) => _traverse(event, finder),
+          onKeyEvent: (_, event) => _onKey(event, finder),
           child: LayoutBuilder(
             builder: (context, pane) => CodeEditor(
               // A theme can replace the surrounding document surface.
@@ -354,7 +389,9 @@ class JsonCodeEditor extends StatelessWidget {
               // shortcuts fire even while this editor has focus
               // (see [AppCodeShortcutsActivatorsBuilder]).
               shortcutsActivatorsBuilder:
-                  const AppCodeShortcutsActivatorsBuilder(),
+                  !readOnly && controller is CodeEditHistoryController
+                  ? const AppCodeShortcutsActivatorsBuilder(localDelete: true)
+                  : const AppCodeShortcutsActivatorsBuilder(),
               findBuilder: (context, controller, readOnly) => CodeFindPanel(
                 key: ObjectKey(controller),
                 metrics: context.appLayout.findBarMetrics(

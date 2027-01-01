@@ -5,6 +5,28 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.32.0] - 2027-01-01
+
+### Fixed
+
+- **Cut** in a code editor waits for the clipboard to accept the text.
+  With the caret on a folded line, it removes just that line. The hidden
+  lines stay in the document. **Undo** restores the fold in one step.
+- A delayed **Paste** or **Cut** leaves a new selection, edit or tab alone.
+  Pressing **SEND** during a pending edit cannot send the previous contents.
+  Check the draft and press **SEND** again when ready.
+
+### Changed
+
+- Moving the caret, selecting text, using Find or folding code keeps
+  **Redo** available. A new edit starts a new history from that point.
+- Typing after a caret move or replacing selected text now has its own
+  **Undo** step. Consecutive typing on a line and input method composition
+  stay grouped.
+- Holding **Backspace** or **Delete** on one line creates a single
+  **Undo** step. Separate presses, deleting a selection and joining
+  lines have their own steps.
+
 ## [1.31.0] - 2027-01-01
 
 - Reopening Settings during a backup check shows that check in progress.

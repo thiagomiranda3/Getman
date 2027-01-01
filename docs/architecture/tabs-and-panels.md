@@ -401,6 +401,45 @@ Each `CodeTextLoader` consumes its own edits in order. Echoes leave the
 caret and undo stack alone. Another field's pending input never delays a
 restored document. An unexpected model value supersedes the queue.
 
+### Clipboard and pending edits
+
+`CodeEditHistoryController` passes keyboard and menu actions through
+`CodeClipboard` in `code_clipboard.dart`. During an exchange, bind the
+mounted editor, selection, route and pane. A change of selection or
+document, even one reversed by Undo, retires the operation. For a cut,
+wait for the platform write. A collapsed selection copies one visible
+line, so removing a folded header must promote its hidden children into
+the document in the same history step.
+
+`RequestClipboardEdit` in `smart_paste_action.dart` binds a URL paste,
+body or GraphQL edit, or script operation to the current draft and visit.
+Check at pointer down and release, on entry to preflight and after it.
+A pending cut or paste blocks sending only that draft. Never queue a
+send for a later clipboard completion. On touch screens, Send belongs
+to the code editor's tap region while the exchange is in progress.
+
+### Undo, Redo and held deletion keys
+
+The bounded controller wraps re_editor with `CodeEditHistoryController`.
+Keep selection, composing range and page references together. A change
+of `CodeLines` identity indicates a new text revision except during
+explicit fold, unfold or replay. Never join the document to decide.
+Reset the package cache to its current value on each document change.
+Clear both stacks for external replacements, including response changes.
+
+A revocable operation groups its first revision with the remaining changes.
+For continuous input, group the same line until an explicit selection or
+caret move, respecting composition updates. Undo and Redo never resume
+an old keyboard composition. A real edit during replay starts a new branch.
+
+A local focus listener passes plain and Shift-modified Delete and Backspace
+to the normal editor action before repeat information is lost. Only repeats
+of the same key with a collapsed caret on the same line can share the first
+snapshot. End the hold on key up, a move, a focus transfer, an unrelated
+edit, joining lines, selecting text or two seconds without a repeat.
+
+### Formatting and Find
+
 The shortcut and toolbar share `beautifyCodeText`. It reads the cached
 document once, skips unchanged output and rejects stale editor revisions
 before indexing and applying the replacement. A temporary listener also

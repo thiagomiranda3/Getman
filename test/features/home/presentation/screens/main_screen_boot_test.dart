@@ -61,6 +61,7 @@ import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart
 import 'package:getman/features/mcp/domain/agent_server.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
+import 'package:getman/features/mcp/presentation/widgets/agent_workspace.dart';
 import 'package:getman/features/scripting/domain/entities/script_output.dart';
 import 'package:getman/features/scripting/domain/entities/script_request_patch.dart';
 import 'package:getman/features/scripting/domain/logic/script_cancellation.dart';
@@ -526,7 +527,7 @@ void _oneTimeInputCases() {
   }
 }
 
-void main() {
+void _mockPackageInfo() {
   setUpAll(() {
     // UpdateGate fires an unawaited PackageInfo.fromPlatform() in initState;
     // without mock values the missing platform channel throws into the zone.
@@ -538,7 +539,10 @@ void main() {
       buildSignature: '',
     );
   });
+}
 
+void main() {
+  _mockPackageInfo();
   group('MainScreen full boot', () {
     group('Palette ownership', () {
       testWidgets('a closed tab refreshes the list without losing the query', (
@@ -1884,8 +1888,11 @@ class _RecordSends extends Fake implements ExecuteRequestUseCase {
   }
 }
 
-// Hold only explicit reads. Leave all other platform messages alone.
-List<Completer<String>> _holdClipboard(WidgetTester tester) {
+// Hold explicit reads and, for Cut, the write. Forward non-clipboard messages.
+List<Completer<String>> _holdClipboard(
+  WidgetTester tester, {
+  Future<void>? write,
+}) {
   final reads = <Completer<String>>[];
   final messenger = tester.binding.defaultBinaryMessenger;
   const platform = SystemChannels.platform;
@@ -1908,6 +1915,7 @@ List<Completer<String>> _holdClipboard(WidgetTester tester) {
         case 'Clipboard.hasStrings':
           return codec.encodeSuccessEnvelope({'value': true});
         case 'Clipboard.setData':
+          if (write != null) await write;
           return codec.encodeSuccessEnvelope(null);
       }
     }
@@ -1915,6 +1923,207 @@ List<Completer<String>> _holdClipboard(WidgetTester tester) {
   });
   addTearDown(() => messenger.setMockMessageHandler(platform.name, null));
   return reads;
+}
+
+// re_editor caches the platform when the first code editor is mounted.
+// Each entry point runs the real boot checks on just one platform.
+void checkCodeClipboard(TargetPlatform platform) {
+  _mockPackageInfo();
+  final desktop = platform == TargetPlatform.linux;
+  const draft = HttpRequestConfigEntity(
+    id: 'codeClipboard',
+    url: 'https://example.test/doc',
+    method: 'POST',
+    body: '{"before":1}',
+  );
+
+  Future<CodeLineEditingController> openEditor(
+    WidgetTester tester,
+    _RecordSends execute, {
+    String field = 'body',
+  }) async {
+    await _bootGetman(tester, execute: execute);
+    final script = field == 'pre' || field == 'post';
+    final graph = field == 'variables' || field == 'query';
+    di.sl<TabsBloc>().add(
+      AddTab(
+        config: graph
+            ? draft.copyWith(
+                bodyType: BodyType.graphql,
+                body: 'query { before }',
+                graphqlVariables: '{"before":1}',
+              )
+            : draft,
+      ),
+    );
+    await _pumpBounded(tester);
+    final section = script ? 'SCRIPTS' : 'BODY';
+    await tester.tap(find.byKey(ValueKey('reqtab_tab_$section')));
+    await _pumpBounded(tester);
+    if (field == 'post') {
+      await tester.tap(find.text('POST-RESPONSE').hitTestable());
+      await _pumpBounded(tester);
+    }
+    final inputs = find.byType(CodeEditor).hitTestable();
+    final input = field == 'variables' ? inputs.last : inputs.first;
+    await tester.tap(input, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    final editor = tester.widget<CodeEditor>(input).controller!..selectAll();
+    await tester.pump();
+    return editor;
+  }
+
+  for (final cut in [true, false]) {
+    testWidgets('a tap on Send waits for ${cut ? "Cut" : "Paste"}', (
+      tester,
+    ) async {
+      final write = Completer<void>();
+      final reads = _holdClipboard(tester, write: write.future);
+      final execute = _RecordSends();
+      final editor = await openEditor(tester, execute);
+      final id = di.sl<TabsBloc>().state.activeTab!.tabId;
+      final button = find.byKey(const ValueKey('send'));
+      final workspace = EditorWorkspace(tester.element(button));
+      // Mobile uses these controller actions from the selection menu.
+      if (cut) {
+        editor.cut();
+      } else {
+        editor.paste();
+      }
+      expect(workspace.hasPendingEdit(id), isTrue);
+      expect(editor.text, draft.body);
+      await tester.tap(button);
+      await tester.pump();
+      expect(execute.sent, isEmpty);
+      expect(
+        find.text(cut ? english.cutPending : english.pastePending),
+        findsOneWidget,
+      );
+      if (cut) {
+        write.complete();
+      } else {
+        reads.single.complete('{"after":2}');
+      }
+      await _pumpBounded(tester);
+      expect(workspace.hasPendingEdit(id), isFalse);
+      expect(execute.sent, isEmpty);
+      final expected = cut ? '' : '{"after":2}';
+      expect(editor.text, expected);
+      editor.selectAll();
+      final editorFocus = FocusManager.instance.primaryFocus!;
+      expect(
+        editorFocus.context!.findAncestorWidgetOfExactType<CodeEditor>(),
+        isNotNull,
+      );
+      await tester.tap(button);
+      await _pumpBounded(tester);
+      expect(execute.sent.single.body, expected);
+      if (!desktop) {
+        expect(editorFocus.hasPrimaryFocus, isFalse);
+        expect(editor.selection.isCollapsed, isTrue);
+      }
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  if (!desktop) return;
+
+  for (final field in ['body', 'query', 'variables', 'pre', 'post']) {
+    testWidgets('$field waits for paste before a fresh explicit Send', (
+      tester,
+    ) async {
+      final reads = _holdClipboard(tester);
+      final execute = _RecordSends();
+      final editor = await openEditor(tester, execute, field: field);
+      final tab = di.sl<TabsBloc>().state.activeTab!;
+      final replacement = switch (field) {
+        'pre' || 'post' => '// edited',
+        'query' => 'query { after }',
+        _ => '{"after":2}',
+      };
+      String value(HttpRequestConfigEntity config) => switch (field) {
+        'pre' => config.scripts.preRequest,
+        'post' => config.scripts.postResponse,
+        'variables' => config.graphqlVariables,
+        _ => config.body,
+      };
+
+      expect(editor.text, value(tab.config));
+      await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+      expect(reads, hasLength(1));
+      await _pressCtrl(tester, LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(execute.sent, isEmpty);
+      expect(find.text(english.pastePending), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('send')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(execute.sent, isEmpty);
+      reads.single.complete(replacement);
+      await _pumpBounded(tester);
+      expect(execute.sent, isEmpty);
+      expect(editor.text, replacement);
+      expect(value(di.sl<TabsBloc>().state.activeTab!.config), replacement);
+      await tester.tap(find.byKey(const ValueKey('send')));
+      await _pumpBounded(tester);
+      expect(value(execute.sent.single), replacement);
+      editor.undo();
+      await _pumpBounded(tester);
+      expect(editor.text, value(tab.config));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
+
+  testWidgets('a Send held through a refused paste cannot use the old draft', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    final execute = _RecordSends();
+    final editor = await openEditor(tester, execute);
+    final button = find.byKey(const ValueKey('send'));
+    editor.paste();
+    final press = await tester.startGesture(tester.getCenter(button));
+    reads.single.completeError(PlatformException(code: 'denied'));
+    await tester.pump();
+    expect(find.text(english.pasteFailed), findsOneWidget);
+    await press.up();
+    await _pumpBounded(tester);
+    expect(execute.sent, isEmpty);
+    expect(editor.text, draft.body);
+    await tester.tap(button);
+    await _pumpBounded(tester);
+    expect(execute.sent.single.body, draft.body);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a pending body edit never follows the next tab or the return', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    final execute = _RecordSends();
+    final editor = await openEditor(tester, execute);
+    final tabs = di.sl<TabsBloc>();
+    final first = tabs.state.activeTab!;
+    await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+    expect(reads, hasLength(1));
+    tabs.add(
+      const AddTab(
+        config: HttpRequestConfigEntity(
+          id: 'another',
+          url: 'https://example.test/another',
+        ),
+      ),
+    );
+    await _pumpBounded(tester);
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await _pumpBounded(tester);
+    expect(execute.sent.single.id, 'another');
+    tabs.add(ActivateTab(first.tabId));
+    await _pumpBounded(tester);
+    reads.single.complete('{"late":3}');
+    await _pumpBounded(tester);
+    expect(editor.text, draft.body);
+    expect(tabs.state.activeTab!.config, first.config);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }
 
 void _pendingPasteTests() {
