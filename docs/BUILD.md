@@ -88,6 +88,11 @@ fvm install                # first time only
 fvm flutter pub get
 ```
 
+The editor is a local path dependency in
+[`packages/re_editor`](../packages/re_editor/GETMAN.md). The checkout
+already includes its MIT license and the mobile input fixes. No SDK or
+package cache edits are needed.
+
 ### Code generation (Hive adapters)
 
 The generated `*.g.dart` Hive adapters **are committed**, so a clean checkout

@@ -482,6 +482,23 @@ retaining a running request or the wrong execution metadata.
 
 `JsonCodeEditor` (`json_code_editor.dart`) must never set `CodeEditorStyle.codeTheme` — re_editor's built-in highlighter runs in an `isolate_manager` worker whose colored results never reach the paint path in this app, so setting `codeTheme` silently reverts everything to a single color. Highlighting instead comes from a synchronous per-line `jsonHighlightSpanBuilder` wired via the controller's `spanBuilder`. Always build controllers fed to `JsonCodeEditor` with `createJsonCodeController()` — it backs both the request body and response body editors in `request_view.dart`.
 
+### Touch input and physical keyboards
+
+The [local editor package](../../packages/re_editor/GETMAN.md) owns the
+delayed mobile blink, the floating cursor animation and edge scrolling.
+Retire each gesture when the input connection ends. A second gesture must
+not inherit the first gesture's timer or selection. A platform echo for
+the previous line must never replace text on the destination line. Accept
+the next composition against the current line, even if the keyboard never
+echoed the gesture.
+
+Test the painted cursor as well as focus. The editor, Find and an input
+method can all own different parts of an interaction. Use the target
+platform variants and `TextInputClient` messages in
+`mobile_editor_caret_test.dart` and `mobile_editor_input_test.dart`.
+For physical keys, `code_delete_gesture_test.dart` checks the read-only
+boundary, composition and the surrounding Send shortcut.
+
 ### Native document index
 
 `indexCodeLines` asks the Rust core for UTF-16 line starts and JSON token
@@ -777,9 +794,8 @@ expansion return the exact original for the viewer and Beautify. The
 Developer Toolbox uses the throwing version for Format and Minify. Each
 path copies number and string tokens verbatim and retains repeated keys.
 
-Do not clear the outgoing re_editor controller during teardown. Its listener can
-schedule a cursor-blink callback after disposal. The mobile read-only
-editor disables that insertion caret. Focus and selection remain active.
+Avoid editing an outgoing controller during teardown. The mobile read-only
+editor hides the insertion caret. Focus and selection remain active.
 Desktop keyboard navigation retains the caret. Find searches the full raw or
 formatted body; its window builder binary-searches sorted match offsets and
 visits only matches intersecting the bounded window.

@@ -380,9 +380,8 @@ class JsonCodeEditor extends StatelessWidget {
               findController: finder,
               scrollController: scrollController,
               readOnly: readOnly,
-              // re_editor delays a mobile blink after focus and can notify
-              // a disposed controller when Find closes just before Tree.
-              // Only the insertion caret changes. Selection still works.
+              // A touch selection stays available in a response without
+              // displaying a blinking insertion point in read-only text.
               showCursorWhenReadOnly:
                   defaultTargetPlatform != TargetPlatform.android &&
                   defaultTargetPlatform != TargetPlatform.iOS,

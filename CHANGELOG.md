@@ -5,6 +5,21 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.42.0] - 2027-01-01
+
+### Fixed
+
+- Leaving an editor, selecting text or opening Find on a touch screen
+  no longer leaves a blinking insertion point behind. Quick typing
+  still makes the cursor visible.
+- On iOS, moving the cursor to the edge follows the scrolling document.
+  Releasing without moving keeps the original position. A second drag,
+  closing the keyboard or switching tabs ends any earlier gesture and
+  preserves the next typed character.
+- With a physical keyboard on Android or iOS, **Ctrl+Enter** reaches Send.
+  Backspace and Enter leave read-only responses alone. The input method
+  keeps control of character conversion.
+
 ## [1.41.0] - 2027-01-01
 
 ### Fixed

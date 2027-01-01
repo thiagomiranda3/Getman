@@ -27,12 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M27 — Leave an editor cleanly on mobile
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q183 | Exercise quick dismissal, focus changes and Find on editable body and script editors under Android and iOS. A delayed cursor must not fire after disposal. Preserve cursor visibility and ongoing input. | JsonCodeEditor and re_editor | M |
-
 ### M28 — Quiet idle themes
 
 | ID | Work and acceptance check | Main seam | Effort |
