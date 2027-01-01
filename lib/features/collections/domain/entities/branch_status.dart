@@ -23,6 +23,7 @@ class BranchStatus extends Equatable {
     this.ahead = 0,
     this.behind = 0,
     this.hasRemote = false,
+    this.remoteNames = const [],
     this.stashes = const [],
     this.rebaseInProgress = false,
   });
@@ -36,6 +37,7 @@ class BranchStatus extends Equatable {
   final int ahead;
   final int behind;
   final bool hasRemote;
+  final List<String> remoteNames;
   final List<StashInfo> stashes;
 
   /// A rebase is paused mid-conflict (e.g. a pull halted on conflicts).
@@ -63,6 +65,7 @@ class BranchStatus extends Equatable {
     ahead,
     behind,
     hasRemote,
+    remoteNames,
     stashes,
     rebaseInProgress,
   ];

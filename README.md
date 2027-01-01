@@ -244,7 +244,8 @@ step.
 
 The `master` branch auto-deploys to GitHub Pages via
 `.github/workflows/pages.yml`. The workflow builds with
-`--base-href=/Getman/` (matching the Pages subpath), adds `.nojekyll` +
+`--no-web-resources-cdn` for local CanvasKit and Roboto, verifies the
+generated loader and assets, sets `--base-href=/Getman/` for Pages, adds `.nojekyll` +
 `404.html`, and publishes via the official `actions/deploy-pages`.
 
 ### One-time setup (repo owner)

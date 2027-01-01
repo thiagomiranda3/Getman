@@ -197,10 +197,18 @@ class ApplyOpenApiSync extends CollectionsEvent {
 
 /// Replaces the entire collection tree (used when opening a workspace folder).
 class ReplaceCollections extends CollectionsEvent {
-  const new(this.rootNodes);
+  const new(this.rootNodes, {this.expected, this.applied});
   final List<CollectionNodeEntity> rootNodes;
+
+  /// Only replace the exact tree the caller reviewed, including edits that
+  /// were already queued when it decided to submit this event.
+  final List<CollectionNodeEntity>? expected;
+
+  /// Identity of the emitted, sorted tree. Null if the baseline changed.
+  /// This acknowledges the in-memory change, independently of disk I/O.
+  final Completer<List<CollectionNodeEntity>?>? applied;
   @override
-  List<Object?> get props => [rootNodes];
+  List<Object?> get props => [rootNodes, expected, applied];
 }
 
 /// Re-inserts a previously deleted node — with its full subtree, saved

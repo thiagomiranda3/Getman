@@ -14,6 +14,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,8 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/branch_service.dart';
+import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
@@ -42,6 +45,8 @@ import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/test_file_picker.dart';
+
+class _MockBranches extends Mock implements BranchService;
 
 class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
@@ -102,6 +107,7 @@ void main() {
 
   late MockCollectionsRepository collectionsRepo;
   late MockWorkspaceDataSource ds;
+  late _MockBranches branches;
   late MockSaveSettingsUseCase saveSettingsUseCase;
   late List<List<CollectionNodeEntity>> written;
 
@@ -117,6 +123,9 @@ void main() {
     when(() => collectionsRepo.saveCollections(any())).thenAnswer((_) async {});
 
     ds = MockWorkspaceDataSource();
+    branches = _MockBranches();
+    when(() => branches.preview(any()))
+        .thenAnswer((_) async => BranchStatus.none);
     when(() => ds.read(root)).thenAnswer((_) async => diskForest);
     // Recorded in the stub rather than via `captured`: mocktail's `verify`
     // fails outright on zero calls, which is exactly the passing case for
@@ -154,8 +163,11 @@ void main() {
     return MaterialApp(
       theme: brutalistTheme(Brightness.light),
       home: Scaffold(body: child),
-      builder: (_, navigator) => RepositoryProvider<WorkspaceSyncService>.value(
-        value: sync,
+      builder: (_, navigator) => MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<WorkspaceSyncService>.value(value: sync),
+          RepositoryProvider<BranchService>.value(value: branches),
+        ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider.value(value: collectionsBloc),
@@ -213,6 +225,39 @@ void main() {
     verifyNever(() => collectionsRepo.saveCollections(any()));
   });
 
+  for (final afterImport in [false, true]) {
+    testWidgets('boot handoff keeps the edit, afterImport=$afterImport', (
+      tester,
+    ) async {
+      final gate = Completer<List<CollectionNodeEntity>>();
+      when(() => ds.read(root)).thenAnswer((_) => gate.future);
+      final (bloc, sync) = await pumpBoot(tester);
+      const edit = AddFolder('Local edit');
+      if (afterImport) {
+        final subscription = bloc.stream.listen((state) {
+          if (state.collections.contains(pulledByGit) &&
+              !state.collections.any((n) => n.name == edit.name)) {
+            bloc.add(edit);
+          }
+        });
+        addTearDown(subscription.cancel);
+      }
+      gate.complete(diskForest);
+      if (!afterImport) bloc.add(edit);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final names = bloc.state.collections.map((n) => n.name);
+      expect(names, contains('Local edit'));
+      expect(
+        sync.isPaused(root),
+        isTrue,
+        reason: 'keep both trees until explicit review',
+      );
+      expect(bloc.state.library.workspacePaused, isTrue);
+      expect(written, isEmpty);
+    });
+  }
+
   testWidgets('an edit during boot keeps both versions and pauses the folder', (
     tester,
   ) async {
@@ -221,6 +266,8 @@ void main() {
     final (bloc, sync) = await pumpBoot(tester);
     bloc.add(const AddFolder('New local edit'));
     await tester.pump();
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(bloc.state.library.workspacePaused, isTrue);
     gate.complete(diskForest);
     await tester.pumpAndSettle();
     expect(
@@ -239,12 +286,56 @@ void main() {
     final (bloc, sync) = await pumpBoot(tester);
     bloc.add(const AddFolder('New local edit'));
     await tester.pump();
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(bloc.state.library.workspacePaused, isTrue);
     gate.completeError(Exception('offline'));
     await tester.pumpAndSettle();
     expect(bloc.state.library.workspacePaused, isTrue);
     expect(sync.issue.value, WorkspaceMirrorIssue.reload);
     expect(written, isEmpty);
   });
+
+  for (final fail in [false, true]) {
+    testWidgets('an earlier boot cannot affect a reconnect, fails=$fail', (
+      tester,
+    ) async {
+      final gate = Completer<List<CollectionNodeEntity>>();
+      when(() => ds.read(root)).thenAnswer((_) => gate.future);
+      final bloc = buildCollectionsBloc();
+      final settings = buildSettingsBloc(
+        const SettingsEntity(workspacePath: root),
+      );
+      final sync = WorkspaceSyncService(ds);
+      addTearDown(bloc.close);
+      addTearDown(settings.close);
+      addTearDown(sync.dispose);
+      await tester.pumpWidget(host(bloc, settings, sync));
+      bloc.add(const LoadCollections());
+      await tester.pump();
+      expect(sync.isMirroringSuspended, isTrue);
+
+      settings.add(const UpdateWorkspacePath(null));
+      await tester.pump();
+      settings.add(const UpdateWorkspacePath(root));
+      await tester.pump();
+      bloc.add(const AddFolder('After reconnect'));
+      await tester.pump();
+      expect(await sync.flushPending(), isTrue);
+      expect(written, hasLength(1));
+      expect(written.single.map((e) => e.name), contains('After reconnect'));
+      if (fail) {
+        gate.completeError(const FormatException('old read'));
+      } else {
+        gate.complete(diskForest);
+      }
+      await tester.pump();
+      expect(sync.issue.value, isNull);
+      expect(sync.isReloadBlocked(root), isFalse);
+      expect(bloc.state.library.workspacePaused, isFalse);
+      expect(bloc.state.collections, written.single);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  }
 
   void persistTree() {
     var stored = diskForest;
@@ -286,16 +377,9 @@ void main() {
 
   Future<NavigatorState> reloadFromSettings(
     WidgetTester tester,
-    Completer<List<CollectionNodeEntity>> pending, {
-    String? picked,
-  }) async {
-    if (picked != null) {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('miguelruivo.flutter.plugins.filepicker'),
-        (call) async => call.method == 'dir' ? picked : null,
-      );
-    }
-    when(() => ds.read(picked ?? root)).thenAnswer((_) => pending.future);
+    Completer<List<CollectionNodeEntity>> pending,
+  ) async {
+    when(() => ds.read(root)).thenAnswer((_) => pending.future);
     unawaited(
       SettingsDialog.show(
         tester.element(find.byType(WorkspaceSettingsTile)),
@@ -303,67 +387,117 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final button = find
-        .text(picked == null ? english.reloadDisk : english.chooseFolder)
-        .hitTestable();
-    await tester.tap(button);
+    final reload = find.text(english.reloadDisk).hitTestable();
+    await tester.tap(reload);
     await tester.pump();
-    return Navigator.of(tester.element(button));
+    return Navigator.of(tester.element(reload));
+  }
+
+  // These cases tap CHOOSE FOLDER or RELOAD FROM DISK in Settings. The
+  // web tile only explains availability (workspace_settings_tile_test).
+  // Keep the listener and service coverage on both platforms.
+  void testFolders(String name, WidgetTesterCallback callback) {
+    testWidgets(name, callback, skip: kIsWeb);
   }
 
   for (final fail in [false, true]) {
-    for (final picked in [null, root, '/different']) {
-      final action = picked == null ? 'reload' : 'choose $picked';
-      testWidgets('closing Settings during $action preserves the local edit '
-          'through restart, read fails=$fail', (tester) async {
+    for (final path in [root, '/different']) {
+      testFolders('choosing $path keeps the active mirror running even if '
+          'Settings closes, inspection fails=$fail', (tester) async {
         final library = _LocalLibrary();
         persistTree();
-        final (first, original, _) = await start(tester, library);
-        final pending = Completer<List<CollectionNodeEntity>>();
-        final navigator = await reloadFromSettings(
-          tester,
-          pending,
-          picked: picked,
+        final (first, original, settings) = await start(tester, library);
+        final pending = Completer<WorkspaceInspection>();
+        when(() => ds.inspect(path)).thenAnswer((_) => pending.future);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('miguelruivo.flutter.plugins.filepicker'),
+          (call) async => call.method == 'dir' ? path : null,
         );
-        expect(original.isMirroringSuspended, isTrue);
-        navigator.pop();
+        unawaited(
+          SettingsDialog.show(
+            tester.element(find.byType(WorkspaceSettingsTile)),
+            initialTab: SettingsTab.workspace,
+          ),
+        );
         await tester.pumpAndSettle();
-        expect(find.byType(SettingsDialog), findsNothing);
+        final button = find.text(english.chooseFolder).hitTestable();
+        await tester.tap(button);
+        await tester.pump();
+        verify(() => ds.inspect(path)).called(1);
+        expect(original.isMirroringSuspended, isFalse);
+        Navigator.of(tester.element(button)).pop();
+        await tester.pumpAndSettle();
         first.add(const AddFolder('Local only'));
         await tester.pump();
         await first.flushPendingSaves();
-        // Quitting before a stalled read returns must be safe, too.
-        expect((await library.load()).workspacePaused, isTrue);
+        expect(await original.flushPending(), isTrue);
+        expect(written.single.map((n) => n.name), contains('Local only'));
+        verify(() => ds.write(root, any())).called(1);
         if (fail) {
           pending.completeError(const FormatException('unavailable'));
         } else {
-          pending.complete(diskForest);
+          pending.complete((forest: diskForest, revision: 'earlier'));
         }
         await tester.pumpAndSettle();
-        await first.flushPendingSaves();
-        expect(original.isMirroringSuspended, isFalse);
-        expect(
-          first.state.collections.map((n) => n.name),
-          contains('Local only'),
-        );
+        expect(settings.state.settings.workspacePath, root);
+        expect((await library.load()).workspacePaused, isFalse);
         expect(find.byType(SnackBar), findsNothing);
-        expect(written, isEmpty);
+        expect(find.text(english.importWorkspace), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
-        clearInteractions(ds);
-
+        when(() => ds.read(root)).thenAnswer((_) async => written.single);
         final (next, sync, _) = await start(tester, library);
         expect(
           next.state.collections.map((n) => n.name),
           contains('Local only'),
         );
-        expect(sync.issue.value, WorkspaceMirrorIssue.reload);
-        expect((await library.load()).workspacePaused, isTrue);
-        verifyNever(() => ds.read(any()));
-        verifyNever(() => ds.write(any(), any()));
+        expect(sync.issue.value, isNull);
+        expect(written, hasLength(1));
       });
     }
+
+    testFolders('closing Settings during reload preserves the local edit '
+        'through restart, read fails=$fail', (tester) async {
+      final library = _LocalLibrary();
+      persistTree();
+      final (first, original, _) = await start(tester, library);
+      final pending = Completer<List<CollectionNodeEntity>>();
+      final navigator = await reloadFromSettings(tester, pending);
+      expect(original.isMirroringSuspended, isTrue);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsDialog), findsNothing);
+      first.add(const AddFolder('Local only'));
+      await tester.pump();
+      await first.flushPendingSaves();
+      // Quitting before a stalled read returns must be safe, too.
+      expect((await library.load()).workspacePaused, isTrue);
+      if (fail) {
+        pending.completeError(const FormatException('unavailable'));
+      } else {
+        pending.complete(diskForest);
+      }
+      await tester.pumpAndSettle();
+      await first.flushPendingSaves();
+      expect(original.isMirroringSuspended, isFalse);
+      expect(
+        first.state.collections.map((n) => n.name),
+        contains('Local only'),
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(written, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      clearInteractions(ds);
+
+      final (next, sync, _) = await start(tester, library);
+      expect(next.state.collections.map((n) => n.name), contains('Local only'));
+      expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+      expect((await library.load()).workspacePaused, isTrue);
+      verifyNever(() => ds.read(any()));
+      verifyNever(() => ds.write(any(), any()));
+    });
+
     for (final interruption in ['pop', 'cover', 'return', 'reconnect']) {
-      testWidgets('a retired reload cannot apply or announce its result '
+      testFolders('a retired reload cannot apply or announce its result '
           'after $interruption, read fails=$fail', (tester) async {
         persistTree();
         final (bloc, sync, settings) = await start(tester, _LocalLibrary());
@@ -411,7 +545,7 @@ void main() {
     }
   }
 
-  testWidgets('returning to compact Settings keeps both versions until '
+  testFolders('returning to compact Settings keeps both versions until '
       'a fresh confirmation', (tester) async {
     tester.view.physicalSize = const Size(500, 800);
     tester.view.devicePixelRatio = 1;
@@ -454,7 +588,7 @@ void main() {
     expect(written, isEmpty);
   });
 
-  testWidgets('a retired read cannot release a previous reload block', (
+  testFolders('a retired read cannot release a previous reload block', (
     tester,
   ) async {
     persistTree();
@@ -478,7 +612,7 @@ void main() {
     expect(written, isEmpty);
   });
 
-  testWidgets('a reload already applied finishes quietly after dismissal', (
+  testFolders('a reload already applied finishes quietly after dismissal', (
     tester,
   ) async {
     persistTree();
@@ -502,7 +636,7 @@ void main() {
     expect(written, isEmpty);
   });
 
-  testWidgets('a failed mirror survives restart until a confirmed reload', (
+  testFolders('a failed mirror survives restart until a confirmed reload', (
     tester,
   ) async {
     final library = _LocalLibrary();

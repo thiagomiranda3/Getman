@@ -14,7 +14,14 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   patrolWidgetTest('Enter in the URL field sends the request', ($) async {
-    final server = await MockServer.start(json: {'ok': true});
+    var replies = 0;
+    final server = await MockServer.start(
+      responder: (request) {
+        request.response
+          ..statusCode = replies++ == 0 ? 200 : 201
+          ..write('ok');
+      },
+    );
     addTearDown(server.close);
 
     await bootGetman($);
@@ -32,7 +39,7 @@ void main() {
     await $.tester.testTextInput.receiveAction(TextInputAction.done);
     await $.tester.pump();
     await waitForStatus($, 200);
-    expect(server.received, isNotEmpty);
+    expect(server.received, hasLength(1));
 
     // The field re-focuses after submit, so a plain Enter can re-send.
     final urlField = $.tester.widget<TextField>(
@@ -44,18 +51,18 @@ void main() {
       reason: 'URL field must re-focus after submit so Enter re-sends',
     );
 
-    // Second round-trip: tap re-attaches the test IME client (the "done"
-    // action tore the connection down), then submit again. The status chip
-    // already shows 200, so prove the re-send via the server's request count.
-    final firstCount = server.received.length;
-    await $(find.byKey(const ValueKey('url_field')).hitTestable()).tap();
-    await $.tester.pump();
+    // A real second Enter uses the existing input client. A second tap
+    // here can select text and open the native editing toolbar instead.
+    // Wait for a distinct status so a stale 200 cannot satisfy the test.
+    expect($.tester.testTextInput.hasAnyClients, isTrue);
     await $.tester.testTextInput.receiveAction(TextInputAction.done);
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (server.received.length <= firstCount &&
-        DateTime.now().isBefore(deadline)) {
-      await $.tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(server.received.length, greaterThan(firstCount));
+    await $.tester.pump();
+    await waitForStatus($, 201);
+    expect(server.received, hasLength(2));
+    expect(
+      server.received.map((request) => request.uri.path),
+      everyElement('/enter-send'),
+    );
+    expect(urlField.focusNode!.hasPrimaryFocus, isTrue);
   });
 }

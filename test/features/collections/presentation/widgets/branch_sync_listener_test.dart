@@ -15,9 +15,13 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/git/git_service.dart';
+import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/branch_service.dart';
+import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
 import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
@@ -32,12 +36,15 @@ import 'package:getman/features/collections/presentation/widgets/workspace_sync_
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
+
+class _MockBranchService extends Mock implements BranchService;
 
 class _MockGitSyncBloc extends MockBloc<GitSyncEvent, GitSyncState>
     implements GitSyncBloc;
@@ -93,13 +100,25 @@ void main() {
     required WorkspaceSyncService sync,
     bool withMirroring = false,
   }) {
-    const listener = BranchSyncListener(child: SizedBox());
+    if (collections is _MockCollectionsBloc) {
+      when(() => collections.isClosed).thenReturn(false);
+      when(() => collections.add(any())).thenAnswer((call) {
+        final event = call.positionalArguments.single;
+        if (event is ReplaceCollections) {
+          final updated = CollectionsState(collections: event.rootNodes);
+          when(() => collections.state).thenReturn(updated);
+          event.applied?.complete(updated.collections);
+        }
+      });
+    }
+    const listener = BranchSyncListener(child: Scaffold());
     // BranchSyncListener reads TabsBloc to refresh open tabs after a reload;
     // an empty panels state makes that a no-op for these collection-focused
     // tests (the tab-refresh logic is unit-tested separately below).
     final tabs = _MockTabsBloc();
     when(() => tabs.state).thenReturn(const TabsState());
     return MaterialApp(
+      theme: brutalistTheme(Brightness.light),
       home: RepositoryProvider<WorkspaceSyncService>.value(
         value: sync,
         child: MultiBlocProvider(
@@ -134,7 +153,11 @@ void main() {
       gitSync,
       Stream<GitSyncState>.fromIterable([
         const GitSyncState(status: GitSyncStatus.ready),
-        const GitSyncState(status: GitSyncStatus.ready, reloadToken: 1),
+        const GitSyncState(
+          root: root,
+          status: GitSyncStatus.ready,
+          reloadToken: 1,
+        ),
       ]),
       initialState: const GitSyncState(),
     );
@@ -199,7 +222,11 @@ void main() {
     whenListen(
       gitSync,
       Stream<GitSyncState>.fromIterable([
-        const GitSyncState(status: GitSyncStatus.ready, reloadToken: 1),
+        const GitSyncState(
+          root: root,
+          status: GitSyncStatus.ready,
+          reloadToken: 1,
+        ),
       ]),
       initialState: const GitSyncState(),
     );
@@ -243,7 +270,11 @@ void main() {
     whenListen(
       gitSync,
       Stream<GitSyncState>.fromIterable([
-        const GitSyncState(status: GitSyncStatus.ready, reloadToken: 1),
+        const GitSyncState(
+          root: root,
+          status: GitSyncStatus.ready,
+          reloadToken: 1,
+        ),
       ]),
       initialState: const GitSyncState(),
     );
@@ -320,7 +351,11 @@ void main() {
     whenListen(
       gitSync,
       Stream<GitSyncState>.fromIterable([
-        const GitSyncState(status: GitSyncStatus.ready, reloadToken: 1),
+        const GitSyncState(
+          root: root,
+          status: GitSyncStatus.ready,
+          reloadToken: 1,
+        ),
       ]),
       initialState: const GitSyncState(),
     );
@@ -343,6 +378,8 @@ void main() {
     );
     // Long enough for the mirror debounce to fire, if it were armed at all.
     await tester.pump(const Duration(milliseconds: 100));
+    expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+    expect(collections.state.library.workspacePaused, isTrue);
 
     gate.complete();
     await tester.pump(const Duration(milliseconds: 200));
@@ -356,6 +393,144 @@ void main() {
     expect(settings.state.settings.workspacePath, root);
     expect(sync.issue.value, WorkspaceMirrorIssue.reload);
     expect(collections.state.library.workspacePaused, isTrue);
+  });
+
+  group('workspace identity without the branch chip', () {
+    const other = '/other';
+    late _MockBranchService service;
+    late GitSyncBloc git;
+    late _MockCollectionsBloc collections;
+    late SettingsBloc settings;
+    late WorkspaceSyncService sync;
+
+    void setupSession() {
+      service = _MockBranchService();
+      when(() => service.status(any()))
+          .thenAnswer((_) async => BranchStatus.none);
+      git = GitSyncBloc(service: service);
+      addTearDown(git.close);
+      settings = buildSettingsBloc();
+      addTearDown(settings.close);
+      sync = WorkspaceSyncService(ds);
+      addTearDown(sync.dispose);
+      collections = _MockCollectionsBloc();
+      when(() => collections.state).thenReturn(CollectionsState());
+    }
+
+    Widget connected() => host(
+      gitSync: git,
+      collections: collections,
+      settings: settings,
+      sync: sync,
+    );
+
+    for (final path in [other, null]) {
+      testWidgets('a pull completed after changing to $path cannot reload', (
+        tester,
+      ) async {
+        setupSession();
+        final gate = Completer<PullOutcome>();
+        when(() => service.pull(root)).thenAnswer((_) => gate.future);
+        when(() => ds.read(other)).thenAnswer((_) async => const [node]);
+        await tester.pumpWidget(connected());
+        git.add(const PullChanges(root));
+        await tester.pump();
+        verify(() => service.pull(root)).called(1);
+        settings.add(UpdateWorkspacePath(path));
+        await tester.pump();
+        gate.complete(PullOutcome.clean);
+        await tester.pump();
+        await tester.pump();
+        expect(git.state.reloadToken, 0);
+        verifyNever(() => ds.read(any()));
+        verifyNever(() => collections.add(any()));
+        verifyNever(() => service.status(root));
+      });
+    }
+
+    testWidgets('a stale disk read cannot replace a reconnected folder', (
+      tester,
+    ) async {
+      setupSession();
+      final gate = Completer<List<CollectionNodeEntity>>();
+      when(() => ds.read(root)).thenAnswer((_) => gate.future);
+      await tester.pumpWidget(connected());
+      git.add(const ConflictsResolved(root));
+      await tester.pump();
+      verify(() => ds.read(root)).called(1);
+      settings.add(const UpdateWorkspacePath(null));
+      await tester.pump();
+      settings.add(const UpdateWorkspacePath(root));
+      await tester.pump();
+      gate.complete(const [node]);
+      await tester.pump();
+      verifyNever(() => collections.add(any()));
+      expect(sync.isMirroringSuspended, isFalse);
+      expect(sync.issue.value, isNull);
+    });
+
+    testWidgets('a repeated reload signal cannot race the active scan', (
+      tester,
+    ) async {
+      setupSession();
+      final gate = Completer<List<CollectionNodeEntity>>();
+      when(() => ds.read(root)).thenAnswer((_) => gate.future);
+      await tester.pumpWidget(connected());
+      git.add(const ConflictsResolved(root));
+      await tester.pump();
+      expect(sync.isMirroringSuspended, isTrue);
+      git.add(const ConflictsResolved(root));
+      await tester.pump();
+      verify(() => ds.read(root)).called(1);
+      gate.complete(const [node]);
+      await tester.pump(Duration.zero);
+      await tester.pump(Duration.zero);
+      expect(sync.isMirroringSuspended, isFalse);
+      expect(sync.issue.value, isNull);
+      verify(() => collections.add(any())).called(1);
+    });
+
+    testWidgets('an edit is protected even if the blocked branch read fails', (
+      tester,
+    ) async {
+      setupSession();
+      final gate = Completer<List<CollectionNodeEntity>>();
+      when(() => ds.read(root)).thenAnswer((_) => gate.future);
+      await tester.pumpWidget(connected());
+      git.add(const ConflictsResolved(root));
+      await tester.pump();
+      sync.scheduleMirror(root, const [node]);
+      expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+      gate.completeError(const FormatException('offline'));
+      await tester.pump(Duration.zero);
+      expect(sync.isMirroringSuspended, isFalse);
+      expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+      expect(sync.isReloadBlocked(root), isTrue);
+      verifyNever(() => collections.add(any()));
+      verifyNever(() => ds.write(any(), any()));
+      expect(find.byType(SnackBar), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('a stale resolver cannot reload the next folder', (
+      tester,
+    ) async {
+      setupSession();
+      await tester.pumpWidget(connected());
+      when(() => ds.read(other)).thenAnswer((_) async => const [node]);
+      settings.add(const UpdateWorkspacePath(other));
+      await tester.pump();
+      git.add(const ConflictsResolved(root));
+      await tester.pump();
+      verifyNever(() => ds.read(any()));
+      verifyNever(() => service.status(any()));
+
+      git.add(const ConflictsResolved(other));
+      await tester.pump();
+      verify(() => ds.read(other)).called(1);
+      verify(() => collections.add(any())).called(1);
+      await tester.pump(Duration.zero);
+    });
   });
 
   group('tabsToRefreshAfterReload', () {

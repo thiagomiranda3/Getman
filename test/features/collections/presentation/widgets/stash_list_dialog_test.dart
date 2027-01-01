@@ -30,7 +30,9 @@ void main() {
       theme: brutalistTheme(Brightness.light),
       home: BlocProvider<GitSyncBloc>.value(
         value: bloc,
-        child: const Scaffold(body: StashListBody(root: root)),
+        child: Scaffold(
+          body: StashListBody(root: root, branch: state.branch.current),
+        ),
       ),
     );
   }
@@ -72,7 +74,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('stash_pop_0')));
     await tester.pumpAndSettle();
 
-    verify(() => bloc.add(const PopStash(root, selected))).called(1);
+    verify(
+      () => bloc.add(const PopStash(root, selected, expectedBranch: 'main')),
+    ).called(1);
   });
 
   testWidgets('DROP confirms before dispatching DropStash', (tester) async {
@@ -141,7 +145,9 @@ void main() {
         theme: brutalistTheme(Brightness.light),
         home: BlocProvider<GitSyncBloc>.value(
           value: bloc,
-          child: const Scaffold(body: StashListBody(root: root)),
+          child: const Scaffold(
+            body: StashListBody(root: root, branch: 'main'),
+          ),
         ),
       ),
     );
@@ -174,6 +180,33 @@ void main() {
     expect(find.text(english.stashSelectionChanged), findsNothing);
   });
 
+  testWidgets('a confirmation cannot cross a reconnect to the same path', (
+    tester,
+  ) async {
+    final bloc = _MockGitSyncBloc();
+    final changes = StreamController<GitSyncState>.broadcast();
+    addTearDown(changes.close);
+    final widget = host(withStashes, bloc);
+    whenListen(bloc, changes.stream, initialState: withStashes);
+    await tester.pumpWidget(widget);
+    await tester.tap(find.byKey(const ValueKey('stash_drop_0')));
+    await tester.pumpAndSettle();
+    changes.add(
+      GitSyncState(
+        root: root,
+        branch: withStashes.branch,
+        connection: 2,
+        status: GitSyncStatus.ready,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'DROP').last);
+    await tester.pumpAndSettle();
+    verifyNever(() => bloc.add(any()));
+    expect(find.text(english.stashSelectionChanged), findsOneWidget);
+    expect(find.byKey(const ValueKey('stash_pop_0')), findsNothing);
+  });
+
   testWidgets('a DROP confirmation cannot outlive the stash dialog', (
     tester,
   ) async {
@@ -191,7 +224,7 @@ void main() {
             body: ValueListenableBuilder<bool>(
               valueListenable: visible,
               builder: (_, open, _) => open
-                  ? const StashListBody(root: root)
+                  ? const StashListBody(root: root, branch: 'main')
                   : const SizedBox.shrink(),
             ),
           ),
@@ -228,7 +261,9 @@ void main() {
       ),
       home: BlocProvider<GitSyncBloc>.value(
         value: bloc,
-        child: const Scaffold(body: StashListBody(root: root)),
+        child: const Scaffold(
+          body: StashListBody(root: root, branch: 'main'),
+        ),
       ),
     );
   }
@@ -291,11 +326,60 @@ void main() {
         await tester.ensureVisible(pop);
         await tester.pump();
         await tester.tap(pop);
-        verify(() => bloc.add(PopStash(root, inserted.branch.stashes.last)))
-            .called(1);
+        verify(
+          () => bloc.add(
+            PopStash(
+              root,
+              inserted.branch.stashes.last,
+              expectedBranch: 'main',
+            ),
+          ),
+        ).called(1);
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final rebase in [false, true]) {
+    testWidgets('a branch change interrupts a POP in place, rebase=$rebase', (
+      tester,
+    ) async {
+      final bloc = _MockGitSyncBloc();
+      final changes = StreamController<GitSyncState>.broadcast();
+      addTearDown(changes.close);
+      final widget = host(withStashes, bloc);
+      whenListen(bloc, changes.stream, initialState: withStashes);
+      await tester.pumpWidget(widget);
+      final pop = find.byKey(const ValueKey('stash_pop_0'));
+      final press = await tester.startGesture(tester.getCenter(pop));
+      await tester.pump();
+      final changed = GitSyncState(
+        status: GitSyncStatus.ready,
+        branch: BranchStatus(
+          isRepo: true,
+          current: rebase ? 'main' : 'feature',
+          stashes: withStashes.branch.stashes,
+          rebaseInProgress: rebase,
+        ),
+      );
+      changes.add(changed);
+      await tester.pumpAndSettle();
+      await press.up();
+      await tester.pumpAndSettle();
+      verifyNever(() => bloc.add(any(that: isA<PopStash>())));
+      expect(pop, findsNothing);
+      expect(find.text(english.stashBranchChanged), findsOneWidget);
+      if (!rebase) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(host(changed, bloc));
+        await tester.tap(pop);
+        verify(
+          () => bloc.add(
+            const PopStash(root, selected, expectedBranch: 'feature'),
+          ),
+        ).called(1);
+      }
+    });
   }
 
   testWidgets('POP released after insertion cannot target another row', (
@@ -318,7 +402,9 @@ void main() {
     await tester.pumpAndSettle();
     verifyNever(() => bloc.add(any(that: isA<PopStash>())));
     await tester.tap(find.byKey(const ValueKey('stash_pop_0')));
-    verify(() => bloc.add(const PopStash(root, replacement))).called(1);
+    verify(
+      () => bloc.add(const PopStash(root, replacement, expectedBranch: 'main')),
+    ).called(1);
   });
 
   testWidgets('a compact row keeps keyboard focus as the actions reflow', (
@@ -352,7 +438,8 @@ void main() {
     expect(focus.hasPrimaryFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    verify(() => bloc.add(const PopStash(root, stash))).called(1);
+    verify(() => bloc.add(const PopStash(root, stash, expectedBranch: null)))
+        .called(1);
     verifyNever(() => bloc.add(any(that: isA<DropStash>())));
   });
 
@@ -391,7 +478,9 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    verify(() => bloc.add(const PopStash(root, replacement))).called(1);
+    verify(
+      () => bloc.add(const PopStash(root, replacement, expectedBranch: 'main')),
+    ).called(1);
   });
 
   testWidgets('actions are disabled while an op is in flight', (tester) async {

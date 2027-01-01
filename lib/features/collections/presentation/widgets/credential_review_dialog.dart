@@ -7,7 +7,7 @@ import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
@@ -33,21 +33,27 @@ Future<void> reviewCredentials(
   affected.removeAll(rootIds);
   final canMove = affected.isNotEmpty;
   final messenger = ScaffoldMessenger.of(context);
+  var confirmed = false;
   await ConfirmDialog.show(
     context,
     title: s.credentialTitle,
     message: report,
     destructive: false,
     confirmLabel: canMove ? s.credentialReplace : s.close,
-    onConfirm: () {
-      if (!canMove || bloc.isClosed) return;
-      if (!identical(bloc.state.collections, forest)) {
-        showAppSnackBarVia(messenger, s.credentialBlocked);
-        return;
-      }
-      final prefix = const Uuid().v4().replaceAll('-', '').substring(0, 12);
-      final updated = CredentialReview.move(forest, affected, prefix);
-      bloc.add(ReplaceCollections(updated));
-    },
+    onConfirm: () => confirmed = true,
   );
+  if (!confirmed || !canMove || bloc.isClosed) return;
+  if (!identical(bloc.state.collections, forest)) {
+    if (messenger.mounted) showAppSnackBarVia(messenger, s.credentialBlocked);
+    return;
+  }
+  final prefix = const Uuid().v4().replaceAll('-', '').substring(0, 12);
+  final applied = await replaceReviewedCollections(
+    bloc,
+    before: forest,
+    next: CredentialReview.move(forest, affected, prefix),
+  );
+  if (!applied && messenger.mounted) {
+    showAppSnackBarVia(messenger, s.credentialBlocked);
+  }
 }

@@ -5,6 +5,40 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.0] - 2027-01-01
+
+### Changed
+
+- Review the local folder, branch and remote names before importing or
+  writing collections. A change during review asks you to check again.
+- Automatic Git checks wait while the window or Collections view is
+  inactive. They ask Git and supported credential helpers to avoid
+  interactive sign-in. Manual Fetch keeps your regular sign-in flow.
+- When the web app takes a moment to open, it shows a short message.
+  A loading failure offers **Try again**. The installed app supports both
+  portrait and landscape.
+- Matrix keeps its rain moving at the same pace while skipping invisible
+  glyphs and unnecessary screen updates when the pointer is still.
+
+### Fixed
+
+- The web app can start from a local web server when access to the
+  external CanvasKit and Roboto servers is blocked. The bundled shortcut
+  symbols also work before the theme fonts finish loading.
+- Quitting while Getman reads a connected folder no longer loses a local
+  edit made during that read. An edit at the exact moment the import
+  arrives is protected too. Sync pauses until you review the two copies.
+- Changing branches while STASHES is open stops a pending POP. Check the
+  branch and reopen STASHES to apply your changes there.
+- Closing Settings or opening another screen during a folder check
+  discards that choice. The preview cannot reopen over your next task.
+- When an action waits behind a background check, Getman verifies its
+  destination again. A stale menu or a failed check leaves the operation
+  for you to retry. Resuming checks local status before fetching.
+- A late Git result from a previous workspace can no longer open an
+  unrelated error or reload another folder. Reopening the sidebar keeps
+  the five-minute wait between fetches.
+
 ## [1.22.0] - 2027-01-01
 
 ### Changed

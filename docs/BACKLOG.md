@@ -13,7 +13,6 @@
 |---|---|---|
 | P1 | First signed upgrade from 1.15.0 | Verify downloaded release bytes and test the next signed update on Windows and Linux with a disposable profile. |
 | P1 | Portable distribution | Provision a separate publisher key, verify a clean install and recovery from a failed upgrade. A Windows production bundle also needs trusted native signing. |
-| P1 | LW3 first Git workspace | Show the target before the first sync and verify cancellation leaves it untouched. |
 | P3 | DW2, DW5, UX6 and DL7 | File-based environment import, explicit variable scope, private notes and pinned requests. |
 
 The [changelog](../CHANGELOG.md) and [architecture documentation](CODEMAP.md)
@@ -27,26 +26,6 @@ Prioritize uninterrupted work over new controls. Each milestone includes
 regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
-
-### M7 — Quiet workspaces and idle efficiency
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q26 | Measure and reduce redundant work in visible animated themes, starting with Matrix. Preserve intended frame cadence, appearance, focus loss and reduced motion. Leave unchanged when the cost or visual trade-off does not justify a patch. | AmbientMotion, Matrix painter, native performance runner | M |
-| Q31 | Keep the branch chip, actions and reload events tied to the selected workspace. Ignore a late result from another folder. A periodic check must stay quiet and avoid an inactive window. | BranchChip, GitSyncBloc, BranchSyncListener | M |
-| Q32 | Preview folder, branch and configured remote names before a first write or import. Recheck the choice and refuse a changed destination. Cancel without writing, connecting or pausing the previous workspace. | LW3, WorkspaceSettingsTile, BranchService | M |
-| Q39 | Automatic checks should never request interactive sign-in from Git or Git Credential Manager. Constrain only the automatic child process, leave manual actions and user configuration intact, and verify behavior in disposable local repositories. | GitSyncBloc, GitBranchService, GitService IO | M |
-| Q56 | The Matrix release painted at 20 Hz but scheduled 1,159 frames in 20 idle seconds. Try reducing idle scheduling while preserving exact animation steps, touch, parallax, reduced motion and foreground behavior. Ship only if native measurements justify it. | AmbientMotion, frame scheduling, session benchmark | M |
-| Q95 | Closing or covering Settings during a workspace picker or inspection must retire prompts, notices and any pending switch before the first write. | WorkspaceSettingsTile, dialog lifecycle | M |
-| Q97 | Recheck the displayed workspace and branch before running queued actions. On resume inspect local status before polling, especially during a suspended rebase or after an external switch. | GitSyncBloc, branch polling | M |
-| Q118 | Check why Matrix still schedules 399–778 visible frames for the same 20-second interval at rest. Compare delivered frame timestamps against actual changes on a real display. Avoid early wakeups without skipping a painted step or delaying the first pointer response. | AmbientMotion ticker, performance harness | M |
-| Q142 | An edit during an automatic Git reload or connected boot must be recoverable even if the app exits before the disk scan finishes. Persist the pause as soon as an edit arrives. A normal reload must still work. Cover slow reads, failures, reconnects and a fresh profile restart. | WorkspaceSyncListener, BranchSyncListener, WorkspaceSyncService | M |
-| Q145 | If the branch changes while STASHES is open, a pending POP should not apply a stash to the new branch. Invalidate the action when Getman detects a different target or an active rebase. Allow a new, deliberate POP on the selected branch. | StashListDialog, GitSyncBloc | M |
-| Q147 | A fresh web build from the release ZIP cannot start when gstatic is unavailable, even though CanvasKit is in the package. Use the local engine and fallback font in builds, guard the published bundle and test the root and Pages subpath with external requests blocked. | Web builds, Pages, release packaging | M |
-| Q148 | Avoid unnecessary downloads of fallback fonts for the app's own shortcut symbols on cold web launches. Keep keyboard hints legible and preserve non-Latin text. Measure real browser requests with and without accessibility enabled. | Theme typography, shortcut hints, web startup | M |
-| Q149 | A new web session shows an empty white page while assets load. Give delayed launches quiet, accessible feedback and explain an actual startup failure with a way to retry. Match the installed app name, description, orientation and icon to Getman. Exercise a slow load, an unavailable engine, reduced motion, a narrow window and a Pages subpath. | Web entry point and manifest | M |
-| Q151 | A native URL Enter test missed the second request in one full run. Observe field focus, IME attachment and the server count across fresh and repeated sends. Prove exactly one request per deliberate submit while preserving repeat-key and in-flight suppression. | UrlField, request preflight, integration test harness | M |
-| Q153 | An edit delivered with the result of a folder scan should survive both the queued import and the release of the mirroring gate. Exercise both event orders with a real CollectionsBloc and a restart. A conflicted import must never report success or write the other side. | ReplaceCollections, workspace listeners and settings | M |
 
 ### M8 — Receiving and revisiting a response
 
@@ -184,17 +163,6 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q150 | Verify the first launch, empty workspace, command hints, empty result and recovery text on small and wide screens. Test keyboard and pointer paths, translated copy, text scaling and system motion. Remove dead ends and visual noise without adding a walkthrough. | Empty state widgets and workspace chrome | M |
 | Q152 | A fresh session marks the built-in HTTP sample as an unsaved change. Let the untouched example close without a warning, while making edits, explicit saves and restored real drafts behave as expected. Verify that launch and closing an untouched example send no traffic. | TabsBloc, tab dirty state and close prompts | M |
-
-## 🪶 Lightweight & Privacy
-
-> Keep everyday work fast, offline and available without an account.
-> Users choose what to share and which repository receives it.
-
-### LW3 — First-time Git workspace setup
-- **M** · [Sync and conflict resolution already ship](architecture/git-sync.md).
-  Guide users through `workspace_settings_tile.dart` and `branch_chip.dart`.
-  Show the local folder, branch and remote before the first sync. Cancellation
-  leaves the repository untouched.
 
 ## ✨ Delight & Differentiation
 

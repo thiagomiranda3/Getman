@@ -24,6 +24,10 @@ class _MockGit extends Mock implements GitService;
 /// away.
 class _NoopWorkspaceDataSource implements WorkspaceCollectionsDataSource {
   @override
+  Future<WorkspaceInspection> inspect(String root) async =>
+      (forest: await read(root), revision: '');
+
+  @override
   Future<void> checkExport(
     String root,
     List<CollectionNodeEntity> forest,

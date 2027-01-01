@@ -25,6 +25,80 @@ void main() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
   });
 
+  test('reviewing a new folder leaves every file untouched', () async {
+    final other = File('${tmp.path}/other.txt')..writeAsStringSync('outside');
+    final review = await ds.inspect(tmp.path);
+    expect(review.forest, isEmpty);
+    expect(review.revision, isNotEmpty);
+    expect(review.revision, isNot(contains(tmp.path)));
+    expect(tmp.listSync().map((f) => f.path), [other.path]);
+    expect(other.readAsStringSync(), 'outside');
+    other.writeAsStringSync('different');
+    expect((await ds.inspect(tmp.path)).revision, review.revision);
+    await expectLater(
+      ds.inspect('${tmp.path}/missing'),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
+  test(
+    'a folder alias pointing to a new empty target is a new choice',
+    () async {
+      final a = Directory('${tmp.path}/a')..createSync();
+      final b = Directory('${tmp.path}/b')..createSync();
+      final link = Link('${tmp.path}/chosen')..createSync(a.path);
+      final first = await ds.inspect(link.path);
+      link
+        ..deleteSync()
+        ..createSync(b.path);
+      expect((await ds.inspect(link.path)).revision, isNot(first.revision));
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'review identifies changed requests, paths, folders and manifest',
+    () async {
+      const child = CollectionNodeEntity(
+        id: 'r',
+        name: 'Request',
+        isFolder: false,
+        config: HttpRequestConfigEntity(id: 'c', body: 'value'),
+      );
+      const folder = CollectionNodeEntity(
+        id: 'f',
+        name: 'Folder',
+        children: [child],
+      );
+      final blank = await ds.inspect(tmp.path);
+      await ds.write(tmp.path, [folder]);
+      final files = tmp.listSync(recursive: true).whereType<File>().toList();
+      final request = files.singleWhere((e) => e.path.endsWith('.req.json'));
+      final initial = await ds.inspect(tmp.path);
+      expect(initial.revision, isNot(blank.revision));
+      expect(initial.forest, await ds.read(tmp.path));
+      expect(initial.revision, isNot(contains('value')));
+      for (final file in files) {
+        final contents = file.readAsStringSync();
+        file.writeAsStringSync('$contents ');
+        expect((await ds.inspect(tmp.path)).revision, isNot(initial.revision));
+        file.writeAsStringSync(contents);
+      }
+      expect((await ds.inspect(tmp.path)).revision, initial.revision);
+      final copy = request.copySync('${request.parent.path}/second.req.json');
+      final copied = await ds.inspect(tmp.path);
+      expect(copied.forest.single.children, hasLength(2));
+      // The reader repairs duplicate IDs in memory on each read. Re-review
+      // must still succeed until the actual files change.
+      expect((await ds.inspect(tmp.path)).revision, copied.revision);
+      copy.renameSync('${request.parent.path}/moved.req.json');
+      expect((await ds.inspect(tmp.path)).revision, isNot(copied.revision));
+      request.writeAsStringSync('invalid');
+      await expectLater(ds.inspect(tmp.path), throwsA(isA<FormatException>()));
+      expect(request.readAsStringSync(), 'invalid');
+    },
+  );
+
   test(
     'shared tags travel to another checkout and retain each origin',
     () async {

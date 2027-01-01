@@ -357,7 +357,7 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
                     child: Text(strings.credentialTitle),
                   )
                 else if (issue == WorkspaceMirrorIssue.reload && path != null)
-                  WorkspaceReloadButton(path, style: actionStyle)
+                  WorkspaceActions.reload(path, style: actionStyle)
                 else
                   TextButton(
                     style: actionStyle,

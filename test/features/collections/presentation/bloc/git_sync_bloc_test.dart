@@ -53,9 +53,16 @@ void main() {
     ).thenAnswer((_) async => PullOutcome.clean);
     when(() => service.push(root)).thenAnswer((_) async {});
     when(() => service.stash(root, any())).thenAnswer((_) async {});
-    when(() => service.popStash(root, any())).thenAnswer((_) async {});
+    when(
+      () => service.popStash(
+        root,
+        any(),
+        expectedBranch: any(named: 'expectedBranch'),
+      ),
+    ).thenAnswer((_) async {});
     when(() => service.dropStash(root, any())).thenAnswer((_) async {});
     when(() => service.fetch(root)).thenAnswer((_) async {});
+    when(() => service.fetchInBackground(root)).thenAnswer((_) async {});
     when(() => service.addRemote(root, any(), any())).thenAnswer((_) async {});
   });
 
@@ -238,11 +245,14 @@ void main() {
   blocTest<GitSyncBloc, GitSyncState>(
     'FetchRemote(silent: true) swallows a failure — no error state',
     build: () {
-      when(() => service.fetch(root)).thenThrow(Exception('offline'));
+      when(() => service.fetchInBackground(root))
+          .thenThrow(Exception('offline'));
       return GitSyncBloc(service: service);
     },
     act: (b) => b.add(const FetchRemote(root, silent: true)),
     verify: (b) {
+      verify(() => service.fetchInBackground(root)).called(1);
+      verifyNever(() => service.fetch(any()));
       expect(b.state.status, GitSyncStatus.ready);
       expect(b.state.errorMessage, isNull);
     },
@@ -267,6 +277,7 @@ void main() {
     act: (b) => b.add(const FetchRemote(root)),
     verify: (b) {
       verify(() => service.fetch(root)).called(1);
+      verifyNever(() => service.fetchInBackground(any()));
       expect(b.state.status, GitSyncStatus.ready);
       expect(b.state.branch.current, 'main');
     },
@@ -321,7 +332,8 @@ void main() {
     "the fetch's git subprocess is still running, defeating _dropWhileBusy",
     build: () {
       fetchGate = Completer<void>();
-      when(() => service.fetch(root)).thenAnswer((_) => fetchGate.future);
+      when(() => service.fetchInBackground(root))
+          .thenAnswer((_) => fetchGate.future);
       return GitSyncBloc(service: service);
     },
     act: (b) async {
@@ -344,9 +356,19 @@ void main() {
     // The full emission trace proves no intermediate `ready` slipped in
     // between the resolve and the fetch's own terminal state.
     expect: () => [
-      const GitSyncState(status: GitSyncStatus.busy),
-      const GitSyncState(status: GitSyncStatus.busy, reloadToken: 1),
       const GitSyncState(
+        root: root,
+        background: true,
+        status: GitSyncStatus.busy,
+      ),
+      const GitSyncState(
+        root: root,
+        background: true,
+        status: GitSyncStatus.busy,
+        reloadToken: 1,
+      ),
+      const GitSyncState(
+        root: root,
         status: GitSyncStatus.ready,
         branch: status,
         reloadToken: 1,
@@ -498,12 +520,31 @@ void main() {
   _testStashSelection(root, status);
 
   blocTest<GitSyncBloc, GitSyncState>(
+    'a POP from a previous branch does not apply to a fresh view of the stash',
+    build: () => GitSyncBloc(service: service),
+    seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
+    act: (b) => b.add(const PopStash(root, selected, expectedBranch: 'old')),
+    verify: (b) {
+      verifyNever(
+        () => service.popStash(
+          root,
+          any(),
+          expectedBranch: any(named: 'expectedBranch'),
+        ),
+      );
+      expect(b.state.status, GitSyncStatus.stashChanged);
+      expect(b.state.reloadToken, 0);
+    },
+  );
+
+  blocTest<GitSyncBloc, GitSyncState>(
     'PopStash pops and bumps reloadToken',
     build: () => GitSyncBloc(service: service),
     seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
-    act: (b) => b.add(const PopStash(root, selected)),
+    act: (b) => b.add(const PopStash(root, selected, expectedBranch: 'main')),
     verify: (b) {
-      verify(() => service.popStash(root, selected)).called(1);
+      verify(() => service.popStash(root, selected, expectedBranch: 'main'))
+          .called(1);
       expect(b.state.status, GitSyncStatus.ready);
       expect(b.state.reloadToken, 1);
     },
@@ -512,11 +553,17 @@ void main() {
   blocTest<GitSyncBloc, GitSyncState>(
     'PopStash surfaces a failed mirror flush',
     build: () {
-      when(() => service.popStash(root, any())).thenThrow(flushFailure());
+      when(
+        () => service.popStash(
+          root,
+          any(),
+          expectedBranch: any(named: 'expectedBranch'),
+        ),
+      ).thenThrow(flushFailure());
       return GitSyncBloc(service: service);
     },
     seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
-    act: (b) => b.add(const PopStash(root, selected)),
+    act: (b) => b.add(const PopStash(root, selected, expectedBranch: 'main')),
     verify: (b) {
       expect(b.state.status, GitSyncStatus.error);
       expect(b.state.errorMessage, contains('writable'));
@@ -604,11 +651,16 @@ void main() {
     act: (b) => b.add(const PullChanges(root)),
     verify: (b) => expect(b.state.isBusy, isFalse),
     expect: () => [
-      const GitSyncState(status: GitSyncStatus.busy),
+      const GitSyncState(root: root, status: GitSyncStatus.busy),
       // The disk changed: the token is bumped before the status() read, so a
       // failing read cannot swallow the reload.
-      const GitSyncState(status: GitSyncStatus.busy, reloadToken: 1),
       const GitSyncState(
+        root: root,
+        status: GitSyncStatus.busy,
+        reloadToken: 1,
+      ),
+      const GitSyncState(
+        root: root,
         status: GitSyncStatus.ready,
         branch: status,
         reloadToken: 1,
@@ -660,15 +712,292 @@ void main() {
       expect(b.state.reloadToken, 1); // only the pull bumped
     },
     expect: () => [
-      const GitSyncState(status: GitSyncStatus.busy),
-      const GitSyncState(status: GitSyncStatus.busy, reloadToken: 1),
+      const GitSyncState(root: root, status: GitSyncStatus.busy),
       const GitSyncState(
+        root: root,
+        status: GitSyncStatus.busy,
+        reloadToken: 1,
+      ),
+      const GitSyncState(
+        root: root,
         status: GitSyncStatus.ready,
         branch: status,
         reloadToken: 1,
       ),
     ],
   );
+
+  group('workspace changes', () {
+    const other = '/other';
+    const otherStatus = BranchStatus(isRepo: true, current: 'new');
+    late GitSyncBloc git;
+    Future<void> flush() => Future<void>.delayed(Duration.zero);
+
+    setUp(() {
+      when(() => service.status(other)).thenAnswer((_) async => otherStatus);
+      git = GitSyncBloc(service: service)..add(const GitWorkspaceChanged(root));
+      addTearDown(git.close);
+    });
+
+    test(
+      'a late failure cannot clear the next busy guard or show an error',
+      () async {
+        final old = Completer<void>();
+        final current = Completer<void>();
+        when(() => service.push(root)).thenAnswer((_) => old.future);
+        when(() => service.push(other)).thenAnswer((_) => current.future);
+        git.add(const PushChanges(root));
+        await flush();
+        git
+          ..add(const GitWorkspaceChanged(other))
+          ..add(const PushChanges(other));
+        await flush();
+        old.completeError(GitException('offline'));
+        await flush();
+        expect(git.state.root, other);
+        expect(git.state.isBusy, isTrue);
+        expect(git.state.errorMessage, isNull);
+        current.complete();
+        await flush();
+        expect(git.state.branch, otherStatus);
+        expect(git.state.isBusy, isFalse);
+        verifyNever(() => service.status(root));
+      },
+    );
+
+    test('a folder change during isDirty suppresses the checkout', () async {
+      final gate = Completer<bool>();
+      when(() => service.isDirty(root)).thenAnswer((_) => gate.future);
+      git.add(const SwitchBranch(root, 'next'));
+      await flush();
+      git.add(const GitWorkspaceChanged(other));
+      await flush();
+      gate.complete(false);
+      await flush();
+      verifyNever(() => service.switchTo(any(), any()));
+      expect(git.state.reloadToken, 0);
+    });
+
+    test('a disconnect while adding origin stops a subsequent push', () async {
+      final gate = Completer<void>();
+      when(() => service.addRemote(root, 'origin', 'url'))
+          .thenAnswer((_) => gate.future);
+      git.add(const PushChanges(root, addRemoteUrl: 'url'));
+      await flush();
+      verify(() => service.addRemote(root, 'origin', 'url')).called(1);
+      git.add(const GitWorkspaceChanged(null));
+      await flush();
+      gate.complete();
+      await flush();
+      git
+        ..add(const PushChanges(root))
+        ..add(const LoadBranchStatus(root))
+        ..add(const ConflictsResolved(root));
+      await flush();
+      verifyNever(() => service.push(any()));
+      verifyNever(() => service.status(any()));
+      expect(git.state.reloadToken, 0);
+      expect(git.state.root, isNull);
+    });
+
+    test('reconnect waits for the old command and forgets the queue', () async {
+      final gate = Completer<void>();
+      when(() => service.fetchInBackground(root))
+          .thenAnswer((_) => gate.future);
+      git.add(const FetchRemote(root, silent: true));
+      await flush();
+      git.add(const PushChanges(root));
+      await flush();
+      expect(git.state.isBusy, isTrue);
+      final session = git.state.connection;
+      git
+        ..add(const GitWorkspaceChanged(null))
+        ..add(const GitWorkspaceChanged(root))
+        ..add(const LoadBranchStatus(root));
+      await flush();
+      expect(git.state.connection, greaterThan(session));
+      verifyNever(() => service.status(any()));
+      gate.complete();
+      await flush();
+      verifyNever(() => service.push(any()));
+      verify(() => service.status(root)).called(1);
+      expect(git.state.branch, status);
+    });
+
+    test('a new connection still accepts an explicit action', () async {
+      final gate = Completer<void>();
+      when(() => service.fetchInBackground(root))
+          .thenAnswer((_) => gate.future);
+      git.add(const FetchRemote(root, silent: true));
+      await flush();
+      git
+        ..add(const GitWorkspaceChanged(null))
+        ..add(const GitWorkspaceChanged(root))
+        ..add(const BranchPollingChanged(root, owner: 'test', enabled: true));
+      await flush();
+      git.add(const PushChanges(root));
+      await flush();
+      verifyNever(() => service.push(any()));
+      gate.complete();
+      await flush();
+      verify(() => service.push(root)).called(1);
+    });
+
+    test('one manual action can wait behind a quiet read', () async {
+      final gate = Completer<BranchStatus>();
+      when(() => service.status(root)).thenAnswer((_) => gate.future);
+      git.add(const BranchPollingChanged(root, owner: 'test', enabled: true));
+      await flush();
+      expect(git.state.status, GitSyncStatus.loading);
+      git
+        ..add(const PushChanges(root))
+        ..add(const PushChanges(root));
+      await flush();
+      expect(git.state.isBusy, isTrue);
+      verifyNever(() => service.push(any()));
+      gate.complete(status);
+      await flush();
+      verify(() => service.push(root)).called(1);
+      expect(git.state.isBusy, isFalse);
+    });
+
+    Future<void> queueDuringRead(GitOperation action, BranchStatus next) async {
+      git.add(const BranchPollingChanged(root, owner: 'test', enabled: true));
+      await flush();
+      expect(git.state.branch, status);
+      final gate = Completer<BranchStatus>();
+      when(() => service.status(root)).thenAnswer((_) => gate.future);
+      git.add(const LoadBranchStatus(root, silent: true));
+      await flush();
+      git.add(action);
+      await flush();
+      expect(git.state.isBusy, isTrue);
+      gate.complete(next);
+      await flush();
+      expect(git.state.isBusy, isFalse);
+      expect(git.state.branch, next);
+    }
+
+    test('new ahead and behind counts do not cancel a queued push', () async {
+      await queueDuringRead(
+        const PushChanges(root),
+        const BranchStatus(
+          isRepo: true,
+          current: 'main',
+          behind: 1,
+          hasRemote: true,
+        ),
+      );
+      verify(() => service.push(root)).called(1);
+    });
+
+    test('a queued push stops when the remote names change', () async {
+      await queueDuringRead(
+        const PushChanges(root),
+        const BranchStatus(
+          isRepo: true,
+          current: 'main',
+          hasRemote: true,
+          remoteNames: ['upstream'],
+        ),
+      );
+      verifyNever(() => service.push(any()));
+    });
+
+    test('a queued pull stops if a rebase was paused meanwhile', () async {
+      await queueDuringRead(
+        const PullChanges(root),
+        const BranchStatus(
+          isRepo: true,
+          hasRemote: true,
+          rebaseInProgress: true,
+        ),
+      );
+      verifyNever(() => service.pull(root));
+      expect(git.state.conflictToken, 0);
+      expect(git.state.reloadToken, 0);
+    });
+
+    for (final action in [
+      const PopStash(root, selected, expectedBranch: 'main'),
+      const DropStash(root, selected),
+    ]) {
+      test(
+        'a queued ${action.runtimeType} checks the ID for equal names',
+        () async {
+          await queueDuringRead(
+            action,
+            const BranchStatus(
+              isRepo: true,
+              current: 'main',
+              hasRemote: true,
+              stashes: [StashInfo(index: 0, oid: 'b', message: 'wip')],
+            ),
+          );
+          expect(git.state.status, GitSyncStatus.stashChanged);
+          expect(git.state.reloadToken, 0);
+          verifyNever(() => service.dropStash(root, any()));
+          verifyNever(
+            () => service.popStash(
+              root,
+              any(),
+              expectedBranch: any(named: 'expectedBranch'),
+            ),
+          );
+        },
+      );
+    }
+
+    test('only explicit fetch failures surface errors', () async {
+      when(() => service.fetchInBackground(root))
+          .thenThrow(GitException('offline'));
+      when(() => service.fetch(root)).thenThrow(GitException('offline'));
+      when(() => service.status(root)).thenThrow(GitException('read failed'));
+      git.add(const FetchRemote(root, silent: true));
+      await flush();
+      expect(git.state.errorMessage, isNull);
+      expect(git.state.isBusy, isFalse);
+      git.add(const FetchRemote(root));
+      await flush();
+      expect(git.state.errorMessage, contains('offline'));
+    });
+
+    test(
+      'a due poll waits for an explicit status load and uses that snapshot',
+      () async {
+        final gate = Completer<BranchStatus>();
+        when(() => service.status(root)).thenAnswer((_) => gate.future);
+        git.add(const LoadBranchStatus(root));
+        await flush();
+        git.add(const BranchPollingChanged(root, owner: 'test', enabled: true));
+        await flush();
+        verifyNever(() => service.fetchInBackground(any()));
+        gate.complete(status);
+        await flush();
+        verify(() => service.fetchInBackground(root)).called(1);
+        verify(() => service.status(root)).called(2);
+      },
+    );
+
+    test('reconnect keeps counters and ignores old completions', () async {
+      git.add(const ConflictsResolved(root));
+      await flush();
+      expect(git.state.reloadToken, 1);
+      final gate = Completer<PullOutcome>();
+      when(() => service.pull(root)).thenAnswer((_) => gate.future);
+      git.add(const PullChanges(root));
+      await flush();
+      git
+        ..add(const GitWorkspaceChanged(other))
+        ..add(const GitWorkspaceChanged(root));
+      await flush();
+      gate.complete(PullOutcome.conflicted);
+      await flush();
+      expect(git.state.reloadToken, 1);
+      expect(git.state.conflictToken, 0);
+      expect(git.state.branch, BranchStatus.none);
+    });
+  });
 
   group('GitSyncState.copyWith', () {
     const errorState = GitSyncState(
@@ -705,7 +1034,10 @@ void _testStashSelection(String root, BranchStatus status) {
     stashes: [replacement],
   );
 
-  for (final action in [PopStash(root, selected), DropStash(root, selected)]) {
+  for (final action in [
+    PopStash(root, selected, expectedBranch: 'main'),
+    DropStash(root, selected),
+  ]) {
     late _MockService service;
     blocTest<GitSyncBloc, GitSyncState>(
       '${action.runtimeType} declines a replacement with the same subject',
@@ -717,7 +1049,13 @@ void _testStashSelection(String root, BranchStatus status) {
           const GitSyncState(status: GitSyncStatus.ready, branch: replaced),
       act: (b) => b.add(action),
       verify: (b) {
-        verifyNever(() => service.popStash(root, any()));
+        verifyNever(
+          () => service.popStash(
+            root,
+            any(),
+            expectedBranch: any(named: 'expectedBranch'),
+          ),
+        );
         verifyNever(() => service.dropStash(root, any()));
         expect(b.state.reloadToken, 0);
         expect(b.state.status, GitSyncStatus.stashChanged);
@@ -730,7 +1068,7 @@ void _testStashSelection(String root, BranchStatus status) {
       build: () {
         service = _MockService();
         when(() => service.status(root)).thenAnswer((_) async => replaced);
-        when(() => service.popStash(root, selected))
+        when(() => service.popStash(root, selected, expectedBranch: 'main'))
             .thenThrow(StashChangedException());
         when(() => service.dropStash(root, selected))
             .thenThrow(StashChangedException());

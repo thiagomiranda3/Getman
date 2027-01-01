@@ -5,6 +5,41 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Matrix idle scheduling — 2027-01-01
+
+Matrix rain advances 20 times a second. On a stationary desktop the
+original clock still woke Flutter on every display refresh. Measure
+scheduled Flutter frames separately from changes to the painted image.
+Two diagnostic runs of the first timer recorded 778 and 772 frames for
+400 and 401 rain paints. The clock could wake after 33 ms, deliver an
+unchanged index and wake again one refresh later.
+
+[Measurements in trial order](../tool/performance/matrix-idle-macos.json)
+cover two blocks of six foreground macOS release sessions on the same
+M3 Max at 2× scale. Each session exercised the editors, then spent 20
+seconds visible and another 20 hidden. The build that ran first
+alternated between pairs within each block. The intermediate binary links the two blocks.
+
+| Block | Clock | Visible frames in each trial | CPU, % of one core | Median CPU |
+|---|---|---|---|---|
+| 1 | Original | 1,159 / 1,159 / 1,159 | 11.047 / 10.496 / 10.847 | 10.847 |
+| 1 | First timer | 399 / 774 / 778 | 4.498 / 7.797 / 8.197 | 7.797 |
+| 2 | First timer | 399 / 399 / 776 | 5.398 / 4.698 / 7.946 | 5.398 |
+| 2 | Final timer | 418 / 399 / 418 | 5.348 / 4.748 / 6.697 | 5.348 |
+
+All 12 runs passed the interactive checks. Hidden windows recorded zero
+frames and at most 0.05% of one core. One additional first-timer run
+lost focus during its visible sample. It failed validation and was
+repeated. The final clock reduced the spread of frame counts. The CPU
+medians within block 2 were close and the ranges overlap. These samples
+do not estimate battery life or performance on other systems.
+
+Use the [desktop session runner](../tool/performance/README.md#interactive-desktop-sessions)
+with `--counts 0 --runs 0 --session --themes matrix --idle-seconds 20`
+and `session_report.py --check-interactive`. Compare release builds with
+the same harness. See `matrix_motion_test.dart` for the separate clock
+tests at seven refresh rates and three start offsets.
+
 ## Repeated requests, dense searches and desktop startup — 2026-12-31
 
 An arm64 release build ran on macOS 27.2.1, Apple M3 Max, 14 CPU cores,

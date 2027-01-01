@@ -1,12 +1,13 @@
 {
-    "name": "getman",
-    "short_name": "getman",
-    "start_url": ".",
+    "name": "Getman",
+    "short_name": "Getman",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A fast an nice http program",
-    "orientation": "portrait-primary",
+    "background_color": "#F5F6FA",
+    "theme_color": "#F5F6FA",
+    "description": "An HTTP client for sending requests, inspecting responses and organizing API collections.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

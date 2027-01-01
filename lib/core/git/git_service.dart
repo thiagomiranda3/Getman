@@ -66,7 +66,7 @@ class AheadBehind {
   static const none = AheadBehind(ahead: 0, behind: 0);
 }
 
-/// The requested stash is no longer unambiguously at the selected index.
+/// The requested stash or its destination no longer matches the selection.
 class StashChangedException extends GitException {
   new() : super('Stash selection changed.');
 }
@@ -136,6 +136,9 @@ abstract class GitService {
 
   /// Whether the repo has at least one remote configured.
   Future<bool> hasRemote(String root);
+
+  /// Local names only. Never request remote URLs or contact a server.
+  Future<List<String>> remoteNames(String root);
 
   /// Adds a remote (`git remote add <name> <url>`) — e.g. `origin` when the
   /// user supplies a URL to enable pull/push/fetch on a repo with none yet.
@@ -224,4 +227,8 @@ abstract class GitService {
   /// `git fetch` — updates remote-tracking refs without touching the working
   /// tree.
   Future<void> fetch(String root);
+
+  /// Requests non-interactive authentication for this fetch only. There
+  /// is no interactive fallback for an unattended refresh.
+  Future<void> fetchInBackground(String root);
 }

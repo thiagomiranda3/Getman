@@ -1,6 +1,6 @@
 // Collections-header chip: current branch + ahead/behind counts, with a menu
-// for switch/new-branch/pull/push/stashes/PRs/fetch. Auto-fetches remotes
-// every kAutoFetchInterval and refreshes on WorkspaceSyncService.mirrored.
+// for switch/new-branch/pull/push/stashes/PRs/fetch. Reports foreground
+// visibility and workspace mirror writes to GitSyncBloc for quiet polling.
 // Hidden on web, without a workspace, or when the workspace isn't a git repo.
 //
 // Gotcha: a pull halted on conflicts opens ConflictResolutionDialog exactly
@@ -13,6 +13,7 @@
 // current == null, i.e. detached HEAD mid-rebase) that keeps the resolver
 // and abort reachable after any remount or app restart.
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -33,24 +34,20 @@ import 'package:getman/features/collections/presentation/widgets/conflict_resolu
 import 'package:getman/features/collections/presentation/widgets/pull_requests_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/review_changes_dialog.dart';
 import 'package:getman/features/collections/presentation/widgets/stash_list_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_target.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/l10n/l10n.dart';
 
-/// How often the chip auto-fetches remote-tracking refs in the background, so
-/// ahead/behind counts stay fresh without the user remembering to pull.
-/// `@visibleForTesting` so a test can assert the interval without waiting for
-/// it to elapse for real.
-@visibleForTesting
-const Duration kAutoFetchInterval = Duration(minutes: 5);
+export 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart'
+    show kAutoFetchInterval;
 
 /// Collections-header chip: current branch + ahead/behind, opening the branch
 /// and sync menu. Hidden on web, without a workspace, or when the workspace is
 /// not a git repo (the Review dialog owns `git init`).
 ///
-/// Stateful only to load the initial branch status: dispatch
-/// [LoadBranchStatus] in a post-frame callback and refresh it whenever the
-/// Hive → disk mirror lands (mirroring `ReviewChangesButton`).
+/// Automatic refresh is active only while the chip's view is visible,
+/// focused and on stage. GitSyncBloc retains the cadence across remounts.
 class BranchChip extends StatefulWidget {
   const new({super.key});
 
@@ -58,9 +55,15 @@ class BranchChip extends StatefulWidget {
   State<BranchChip> createState() => _BranchChipState();
 }
 
-class _BranchChipState extends State<BranchChip> {
+class _BranchChipState extends State<BranchChip> with WidgetsBindingObserver {
   StreamSubscription<String>? _mirrorSub;
-  Timer? _fetchTimer;
+  GitSyncBloc? _git;
+  String? _root;
+  int? _viewId;
+  bool _focused = true;
+  bool _onStage = true;
+  bool _polling = false;
+  final _watcher = Object();
 
   // Tracked locally (not derived from `previous` inside the listener, which
   // BlocConsumer doesn't expose) so the resolver opens exactly once per bump.
@@ -81,67 +84,147 @@ class _BranchChipState extends State<BranchChip> {
   void initState() {
     super.initState();
     if (kIsWeb) return;
-    // Git state must be re-read after the debounced Hive → disk write lands,
-    // otherwise the ahead/behind counts lag the working tree.
-    _mirrorSub = context.read<WorkspaceSyncService>().mirrored.listen(_refresh);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final root = context.read<SettingsBloc>().state.settings.workspacePath;
-      if (root != null && root.isNotEmpty) {
-        _refresh(root);
-        _fetchSilently(root);
+    WidgetsBinding.instance.addObserver(this);
+    _mirrorSub = context.read<WorkspaceSyncService>().mirrored.listen((root) {
+      if (!mounted || root != _root) return;
+      if (context.read<SettingsBloc>().state.settings.workspacePath != root) {
+        return;
       }
-    });
-    // Keeps ahead/behind counts fresh without the user remembering to pull.
-    // Silent: a routine offline tick must never surface a GIT ERROR dialog.
-    _fetchTimer = Timer.periodic(kAutoFetchInterval, (_) {
-      if (!mounted) return;
-      final root = context.read<SettingsBloc>().state.settings.workspacePath;
-      if (root != null && root.isNotEmpty) _fetchSilently(root);
+      _git?.add(LoadBranchStatus(root, silent: true));
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (kIsWeb) return;
+    _onStage = TickerMode.valuesOf(context).enabled;
+    final viewId = View.maybeOf(context)?.viewId;
+    if (viewId != _viewId) {
+      _viewId = viewId;
+      _focused = true;
+    }
+    _bindWorkspace(context.read<SettingsBloc>().state.settings.workspacePath);
+  }
+
+  void _bindWorkspace(String? path) {
+    final root = path?.isEmpty == true ? null : path;
+    if (root != _root) {
+      _root = root;
+      _abortingViaChip = false;
+      _lastConflictToken = null;
+      _polling = false;
+      if (root != null) _git = context.read<GitSyncBloc>();
+      _git?.add(GitWorkspaceChanged(root));
+      // A remount can miss a mirror write or an externally paused rebase.
+      // Read the local branch again without resetting the remote cooldown.
+      if (root != null && _git?.state.root == root) {
+        _git?.add(LoadBranchStatus(root, silent: true));
+      }
+    }
+    _syncActivity();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncActivity();
+
+  @override
+  void didChangeViewFocus(ui.ViewFocusEvent event) {
+    if (_viewId != event.viewId) return;
+    _focused = event.state == ui.ViewFocusState.focused;
+    _syncActivity();
+  }
+
+  void _syncActivity() {
+    final root = _root;
+    if (root == null) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final active =
+        _onStage &&
+        _focused &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+    if (active == _polling) return;
+    _polling = active;
+    _git?.add(BranchPollingChanged(root, owner: _watcher, enabled: active));
+  }
+
+  @override
   void dispose() {
+    if (!kIsWeb) WidgetsBinding.instance.removeObserver(this);
     unawaited(_mirrorSub?.cancel());
-    _fetchTimer?.cancel();
+    final root = _root;
+    final git = _git;
+    if (root != null && git != null && !git.isClosed && _polling) {
+      git.add(BranchPollingChanged(root, owner: _watcher, enabled: false));
+    }
     super.dispose();
   }
 
-  void _refresh(String root) {
-    if (!mounted) return;
-    context.read<GitSyncBloc>().add(LoadBranchStatus(root));
-  }
+  // A menu or prompt must retain the target it was opened on. Omit counts,
+  // stashes and other branches, which may change while a menu is in use.
+  Object _menuTarget(GitSyncState state) => (
+    state.connection,
+    BranchStatus(
+      isRepo: state.branch.isRepo,
+      current: state.branch.current,
+      hasRemote: state.branch.hasRemote,
+      remoteNames: state.branch.remoteNames,
+      rebaseInProgress: state.branch.rebaseInProgress,
+    ),
+  );
 
-  void _fetchSilently(String root) {
-    if (!mounted) return;
-    context.read<GitSyncBloc>().add(FetchRemote(root, silent: true));
-  }
+  // The context belongs to the keyed target, including after a prompt
+  // is confirmed. Reading Settings also closes the pre-rebuild gap between
+  // a workspace change and disposal of the old menu.
+  bool _current(BuildContext context, String root) =>
+      context.mounted &&
+      context.read<SettingsBloc>().state.settings.workspacePath == root &&
+      context.read<GitSyncBloc>().state.root == root;
 
   @override
   Widget build(BuildContext context) {
     if (kIsWeb) return const SizedBox.shrink();
 
-    return BlocBuilder<SettingsBloc, SettingsState>(
+    return BlocConsumer<SettingsBloc, SettingsState>(
+      listenWhen: (p, n) =>
+          p.settings.workspacePath != n.settings.workspacePath,
+      listener: (_, state) => _bindWorkspace(state.settings.workspacePath),
       buildWhen: (p, n) => p.settings.workspacePath != n.settings.workspacePath,
       builder: (context, settingsState) {
         final root = settingsState.settings.workspacePath;
         if (root == null || root.isEmpty) return const SizedBox.shrink();
 
         return BlocConsumer<GitSyncBloc, GitSyncState>(
+          key: ValueKey(root),
+          buildWhen: (p, n) =>
+              p.connection != n.connection ||
+              p.branch != n.branch ||
+              p.isBusy != n.isBusy,
           listenWhen: (p, n) =>
               (p.errorMessage != n.errorMessage && n.errorMessage != null) ||
+              (p.status != n.status &&
+                  n.status == GitSyncStatus.targetChanged) ||
               p.conflictToken != n.conflictToken,
           listener: (context, state) {
+            if (state.root != root ||
+                !_current(context, root) ||
+                state.connection !=
+                    context.read<GitSyncBloc>().state.connection) {
+              return;
+            }
             // A pull halted on conflicts — open the resolver. Checked first
             // and separately from the error path below: a conflicted pull is
-            // NOT an error state (see GitSyncBloc._onPull), so this is the
-            // only signal for it. `_lastConflictToken` is always seeded by
+            // NOT an error state, so the token is its only signal.
+            // `_lastConflictToken` is always seeded by
             // the builder below before the first stream event can arrive, so
             // it is never null here.
             if (state.conflictToken != _lastConflictToken) {
               _lastConflictToken = state.conflictToken;
               unawaited(ConflictResolutionDialog.show(context, root: root));
+              return;
+            }
+            if (state.status == GitSyncStatus.targetChanged) {
+              showAppSnackBar(context, context.l10n.gitActionCanceled);
               return;
             }
             final message = state.errorMessage;
@@ -157,6 +240,7 @@ class _BranchChipState extends State<BranchChip> {
             // `.read()` — this callback already has it) so a later real bump
             // is the only thing that can ever pop the dialog.
             _lastConflictToken ??= state.conflictToken;
+            if (state.root != root) return const SizedBox.shrink();
             final branch = state.branch;
             if (!branch.isRepo) return const SizedBox.shrink();
             // A paused rebase detaches HEAD (current == null) — hiding the
@@ -164,11 +248,15 @@ class _BranchChipState extends State<BranchChip> {
             // unreachable (the conflictToken bump is edge-delivered and may
             // already be consumed after a remount or app restart). The
             // durable flag keeps a way back on screen.
-            if (branch.rebaseInProgress) {
-              return _rebasePausedChip(context, root, state);
+            if (!branch.rebaseInProgress && branch.current == null) {
+              return const SizedBox.shrink();
             }
-            if (branch.current == null) return const SizedBox.shrink();
-            return _chip(context, root, state);
+            return Builder(
+              key: ValueKey(_menuTarget(state)),
+              builder: (context) => branch.rebaseInProgress
+                  ? _rebasePausedChip(context, root, state)
+                  : _chip(context, root, state),
+            );
           },
         );
       },
@@ -182,11 +270,14 @@ class _BranchChipState extends State<BranchChip> {
 
     return PopupMenuButton<String>(
       key: const ValueKey('branch_chip'),
-      tooltip: context.l10n.branchSync,
+      tooltip: [
+        context.l10n.branchSync,
+        workspaceTarget(context.l10n, root, branch),
+      ].join('\n'),
       position: PopupMenuPosition.under,
       offset: Offset(0, layout.tabSpacing),
       enabled: !state.isBusy,
-      onSelected: (value) => _onSelected(context, root, branch, value),
+      onSelected: (value) => _onSelected(context, root, state, value),
       itemBuilder: (context) => [
         for (final b in branch.branches)
           PopupMenuItem<String>(
@@ -301,14 +392,14 @@ class _BranchChipState extends State<BranchChip> {
         // Only the abort dispatched from THIS chip's menu — a transition
         // driven by an open ConflictResolutionDialog is that dialog's to
         // handle (it pops, snackbars, and refreshes on its own).
-        if (!_abortingViaChip) return;
+        if (!_abortingViaChip || !_current(context, root)) return;
         if (conflictState.status == ConflictStatus.done) {
           _abortingViaChip = false;
           showAppSnackBar(context, context.l10n.aborted);
           // The abort restored the pre-pull tree (which already matches
           // Hive — nothing to reload); only the branch status must be
           // re-read so this chip flips back to the normal one.
-          _refresh(root);
+          context.read<GitSyncBloc>().add(LoadBranchStatus(root));
         } else if (conflictState.status == ConflictStatus.error) {
           _abortingViaChip = false;
           _showError(
@@ -319,7 +410,15 @@ class _BranchChipState extends State<BranchChip> {
       },
       child: PopupMenuButton<String>(
         key: const ValueKey('rebase_paused_chip'),
-        tooltip: context.l10n.pausedHint,
+        tooltip: [
+          context.l10n.pausedHint,
+          workspaceTarget(
+            context.l10n,
+            root,
+            state.branch,
+            includeRebase: false,
+          ),
+        ].join('\n'),
         enabled: !state.isBusy,
         onSelected: (value) => _onRebaseAction(context, root, value),
         itemBuilder: (context) => [
@@ -361,6 +460,7 @@ class _BranchChipState extends State<BranchChip> {
   }
 
   void _onRebaseAction(BuildContext context, String root, String value) {
+    if (!_current(context, root)) return;
     switch (value) {
       case 'resolve':
         // Same open path the conflictToken listener uses — the dialog
@@ -376,6 +476,7 @@ class _BranchChipState extends State<BranchChip> {
             message: context.l10n.abortQuestion,
             confirmLabel: context.l10n.abortRebase,
             onConfirm: () {
+              if (!_current(context, root)) return;
               // ConflictBloc silently DROPS events while an op is in flight
               // (_dropWhileBusy). Arming _abortingViaChip for a dropped event
               // would leave it stuck true, and the next unrelated done/error
@@ -396,10 +497,13 @@ class _BranchChipState extends State<BranchChip> {
   void _onSelected(
     BuildContext context,
     String root,
-    BranchStatus branch,
+    GitSyncState shown,
     String value,
   ) {
+    if (!_current(context, root)) return;
     final bloc = context.read<GitSyncBloc>();
+    if (_menuTarget(shown) != _menuTarget(bloc.state)) return;
+    final branch = shown.branch;
     if (value.startsWith('switch:')) {
       bloc.add(SwitchBranch(root, value.substring('switch:'.length)));
       return;
@@ -412,7 +516,9 @@ class _BranchChipState extends State<BranchChip> {
             title: context.l10n.newBranch,
             hintText: 'feat/my-change',
             confirmLabel: context.l10n.create,
-            onConfirm: (name) => bloc.add(CreateBranch(root, name)),
+            onConfirm: (name) {
+              if (_current(context, root)) bloc.add(CreateBranch(root, name));
+            },
           ),
         );
       case 'pull':
@@ -487,7 +593,7 @@ class _BranchChipState extends State<BranchChip> {
       hintText: 'https://github.com/you/repo.git',
       confirmLabel: context.l10n.addRemote,
       onConfirm: (url) {
-        if (url.trim().isEmpty) return;
+        if (url.trim().isEmpty || !_current(context, root)) return;
         onUrl(url.trim());
       },
     );
@@ -496,6 +602,9 @@ class _BranchChipState extends State<BranchChip> {
   /// A switch was refused because the tree is dirty: offer the two ways out.
   void _promptDirty(BuildContext context, String root) {
     final bloc = context.read<GitSyncBloc>();
+    final target = _menuTarget(bloc.state);
+    bool current() =>
+        _current(context, root) && _menuTarget(bloc.state) == target;
     unawaited(
       showDialog<void>(
         context: context,
@@ -506,6 +615,7 @@ class _BranchChipState extends State<BranchChip> {
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
+                if (!current()) return;
                 unawaited(ReviewChangesDialog.show(context, root: root));
               },
               child: Text(context.l10n.reviewMenu),
@@ -513,6 +623,7 @@ class _BranchChipState extends State<BranchChip> {
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
+                if (!current()) return;
                 bloc.add(StashChanges(root, 'Getman WIP'));
               },
               child: Text(context.l10n.stashChanges),

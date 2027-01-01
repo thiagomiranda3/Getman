@@ -1,46 +1,146 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
-  <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A fast an nice http program">
-
-  <!-- iOS meta tags & icons -->
+  <!-- Flutter replaces this at build time, including for GitHub Pages. -->
+  <base href="$FLUTTER_BASE_HREF">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Getman</title>
+  <meta name="description" content="An HTTP client for sending requests, inspecting responses and organizing API collections.">
+  <meta name="theme-color" content="#F5F6FA">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="getman">
+  <meta name="apple-mobile-web-app-title" content="Getman">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>getman</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
   <link rel="manifest" href="manifest.json">
+
+  <style id="getman-launch-style">
+    /* ClassicPalette until Flutter can read the saved theme. No animation. */
+    #getman-launch:not([hidden]) {
+      --surface: #F5F6FA;
+      --ink: #20263A;
+      --accent: #5245CE;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      overflow: auto;
+      display: grid;
+      place-content: safe center;
+      justify-items: center;
+      gap: 1rem;
+      padding: 1rem;
+      background: var(--surface);
+      color: var(--ink);
+      font: 1rem/1.5 system-ui, sans-serif;
+      text-align: center;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+    }
+    @media (prefers-color-scheme: dark) {
+      #getman-launch:not([hidden]) {
+        --surface: #14161D;
+        --ink: #F0F2FA;
+        --accent: #A89BFF;
+      }
+    }
+    #getman-launch [role="status"]:not(:empty)::before {
+      content: "";
+      display: block;
+      margin: 0 auto 1rem;
+      width: 3rem;
+      height: 3rem;
+      background: url("icons/Icon-192.png") center / contain no-repeat;
+    }
+    #getman-launch button {
+      min-height: 2.75rem;
+      padding: .5rem 1rem;
+      border: 1px solid transparent;
+      border-radius: .5rem;
+      color: var(--surface);
+      background: var(--accent);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #getman-launch button:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: .25rem;
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <noscript>Getman needs JavaScript to start.</noscript>
+  <main id="getman-launch" hidden>
+    <div role="status" aria-atomic="true"></div>
+    <button type="button" hidden></button>
+  </main>
+  <script>
+    (() => {
+      const messages = {
+        en: ['Opening Getman…', 'Getman couldn’t finish loading.', 'Try again'],
+        pt: ['Abrindo o Getman…', 'Não foi possível carregar o Getman.', 'Tentar novamente'],
+        es: ['Abriendo Getman…', 'No se pudo cargar Getman.', 'Reintentar'],
+      };
+      const language = (navigator.languages ?? [navigator.language || 'en'])
+        .map(tag => tag.split('-')[0])
+        .find(code => Object.hasOwn(messages, code)) ?? 'en';
+      document.documentElement.lang = language;
+      const [opening, failed, retry] = messages[language];
+      const launch = document.getElementById('getman-launch');
+      const status = launch.querySelector('[role="status"]');
+      const button = launch.querySelector('button');
+      button.textContent = retry;
+      button.addEventListener('click', () => location.reload());
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+      // A slow connection is not a failure. Keep the same document loading.
+      const timer = setTimeout(() => { status.textContent = opening; }, 450);
+      function showFailure() {
+        if (!button.hidden) return;
+        clearTimeout(timer);
+        status.textContent = failed;
+        button.hidden = false;
+      }
+
+      // Script load errors and the engine's asynchronous module/WASM failures
+      // take different paths. Ignore optional resources and unrelated errors.
+      const startup = new AbortController();
+      const scripts = ['flutter_bootstrap.js', 'main.dart.js', 'canvaskit/']
+        .map(path => new URL(path, document.baseURI).href);
+      const fromFlutter = source => typeof source === 'string' &&
+        scripts.some(script => source.includes(script));
+      window.addEventListener('error', event => {
+        if (fromFlutter(event.filename) ||
+            (event.target instanceof HTMLScriptElement && fromFlutter(event.target.src))) {
+          showFailure();
+        }
+      }, { capture: true, signal: startup.signal });
+      window.addEventListener('unhandledrejection', event => {
+        const reason = event.reason;
+        // Flutter 3.50 compiles WASM in a separate promise. A missing file can
+        // reject that promise without settling flutterCanvasKitLoaded.
+        const renderer = window.flutterCanvasKitLoaded;
+        const compileFailed = renderer && !window.flutterCanvasKit &&
+          (reason?.name === 'CompileError' ||
+           (typeof reason?.message === 'string' && reason.message.includes('WebAssembly')));
+        if (event.promise === renderer || fromFlutter(reason?.stack) || compileFailed) {
+          showFailure();
+        }
+      }, { signal: startup.signal });
+
+      // The first frame may be the vault prompt or a recoverable storage error.
+      // Flutter owns all display, focus and recovery from this point onward.
+      window.addEventListener('flutter-first-frame', () => {
+        clearTimeout(timer);
+        startup.abort();
+        launch.remove();
+        document.getElementById('getman-launch-style').remove();
+      }, { once: true });
+
+      // An embedding host that omits this script must never leave an
+      // invisible overlay in front of the working Flutter application.
+      launch.hidden = false;
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -90,7 +90,7 @@ widgets + screens). Shared cross-feature code lives under `lib/core/`. See
 | `lib/features/collections/domain/repositories` | `collections_repository.dart` (abstract). |
 | `lib/features/collections/domain/usecases` | `collections_usecases.dart`. |
 | `lib/features/collections/presentation/bloc` | `collections_bloc.dart` + git blocs (`git_sync_bloc.dart`, `review_bloc.dart`, `pull_requests_bloc.dart`, `conflict_bloc.dart`). |
-| `lib/features/collections/presentation/widgets` | Tree UI + git UI: `collections_list.dart`, `collection_filter.dart`, `collection_toolbar.dart`, `collection_node_row.dart`, `node_drag_data.dart`, `branch_chip.dart`, `review_changes_dialog.dart`, `conflict_resolution_dialog.dart`, `spec_import_dialog.dart`. |
+| `lib/features/collections/presentation/widgets` | Tree UI + git UI: `collections_list.dart`, `collection_filter.dart`, `collection_toolbar.dart`, `collection_node_row.dart`, `node_drag_data.dart`, `branch_chip.dart`, `workspace_settings_tile.dart` and `workspace_target.dart` (local folder preview), `review_changes_dialog.dart`, `conflict_resolution_dialog.dart`, `spec_import_dialog.dart`. |
 
 ### `command_palette` — Cmd/Ctrl+K fuzzy jump
 

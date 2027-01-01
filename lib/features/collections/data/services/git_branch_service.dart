@@ -39,18 +39,40 @@ class GitBranchService implements BranchService {
   }
 
   @override
-  Future<BranchStatus> status(String root) async {
+  Future<BranchStatus> preview(String root) async {
+    // The folder has yet to be approved. Only local metadata is needed.
+    // Neither a failed inspection nor its raw diagnostic can be a preview.
+    try {
+      return await _readStatus(root, includeDetails: false);
+    } on Object {
+      throw GitException('Could not inspect the Git workspace.');
+    }
+  }
+
+  @override
+  Future<BranchStatus> status(String root) =>
+      _readStatus(root, includeDetails: true);
+
+  Future<BranchStatus> _readStatus(
+    String root, {
+    required bool includeDetails,
+  }) async {
     if (!await _git.isAvailable()) return BranchStatus.none;
     if (!await _git.isRepo(root)) return BranchStatus.none;
-    final ab = await _git.aheadBehind(root);
-    final stashes = await _git.stashList(root);
+    final current = await _git.currentBranch(root);
+    final remotes = List<String>.unmodifiable(await _git.remoteNames(root));
+    final ab = includeDetails ? await _git.aheadBehind(root) : AheadBehind.none;
+    final stashes = includeDetails
+        ? await _git.stashList(root)
+        : const <StashEntry>[];
     return BranchStatus(
       isRepo: true,
-      current: await _git.currentBranch(root),
-      branches: await _git.branches(root),
+      current: current,
+      branches: includeDetails ? await _git.branches(root) : const [],
       ahead: ab.ahead,
       behind: ab.behind,
-      hasRemote: await _git.hasRemote(root),
+      hasRemote: remotes.isNotEmpty,
+      remoteNames: remotes,
       stashes: [
         for (final s in stashes)
           StashInfo(index: s.index, oid: s.oid, message: s.message),
@@ -132,10 +154,19 @@ class GitBranchService implements BranchService {
       _runOnTree(root, () => _git.stashPush(root, message));
 
   @override
-  Future<void> popStash(String root, StashInfo stash) => _runOnTree(
-    root,
-    () => _git.stashPop(root, stash.index, expectedOid: stash.oid),
-  );
+  Future<void> popStash(
+    String root,
+    StashInfo stash, {
+    required String? expectedBranch,
+  }) => _runOnTree(root, () async {
+    // An external checkout can leave the same stash at the same index,
+    // including while the mirror is flushing. Only POP writes to this branch.
+    if (await _git.isRebaseInProgress(root) ||
+        await _git.currentBranch(root) != expectedBranch) {
+      throw StashChangedException();
+    }
+    await _git.stashPop(root, stash.index, expectedOid: stash.oid);
+  });
 
   // No flush here, deliberately: `git stash drop` only mutates the stash ref —
   // it never touches the working tree — so a pending mirror write cannot race
@@ -149,4 +180,7 @@ class GitBranchService implements BranchService {
   // race a pending mirror write.
   @override
   Future<void> fetch(String root) => _git.fetch(root);
+
+  @override
+  Future<void> fetchInBackground(String root) => _git.fetchInBackground(root);
 }

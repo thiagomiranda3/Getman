@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -61,6 +62,7 @@ void main() {
 
   setUp(() {
     bloc = _MockGitSyncBloc();
+    when(() => bloc.isClosed).thenReturn(false);
     settings = _MockSettingsBloc();
     when(() => settings.state).thenReturn(
       const SettingsState(settings: SettingsEntity(workspacePath: root)),
@@ -99,10 +101,36 @@ void main() {
     );
   }
 
+  if (kIsWeb) {
+    testWidgets('web hides the branch and never starts Git checks', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          const GitSyncState(
+            root: root,
+            status: GitSyncStatus.ready,
+            branch: BranchStatus(
+              isRepo: true,
+              current: 'main',
+              hasRemote: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(kAutoFetchInterval);
+      expect(find.byKey(const ValueKey('branch_chip')), findsNothing);
+      expect(find.text('main'), findsNothing);
+      verifyNever(() => bloc.add(any()));
+    });
+    return;
+  }
+
   testWidgets('shows the branch name and ahead/behind counts', (tester) async {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -111,12 +139,19 @@ void main() {
             ahead: 2,
             behind: 3,
             hasRemote: true,
+            remoteNames: ['office', 'origin'],
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    expect(
+      find.byTooltip(
+        'Branch & sync\n/ws\nGit branch · main\nGit remotes · office, origin',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('main'), findsOneWidget);
     expect(find.textContaining('2'), findsWidgets);
     expect(find.textContaining('3'), findsWidgets);
@@ -136,6 +171,7 @@ void main() {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -160,6 +196,7 @@ void main() {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -186,6 +223,7 @@ void main() {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -213,6 +251,7 @@ void main() {
       await tester.pumpWidget(
         host(
           const GitSyncState(
+            root: root,
             status: GitSyncStatus.ready,
             branch: BranchStatus(
               isRepo: true,
@@ -258,6 +297,7 @@ void main() {
       await tester.pumpWidget(
         host(
           const GitSyncState(
+            root: root,
             status: GitSyncStatus.ready,
             branch: BranchStatus(
               isRepo: true,
@@ -303,6 +343,7 @@ void main() {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -330,6 +371,7 @@ void main() {
       await tester.pumpWidget(
         host(
           const GitSyncState(
+            root: root,
             status: GitSyncStatus.ready,
             branch: BranchStatus(
               isRepo: true,
@@ -375,6 +417,7 @@ void main() {
       bloc,
       Stream<GitSyncState>.fromIterable([
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.error,
           errorMessage: 'You have uncommitted changes',
           branch: BranchStatus(
@@ -385,6 +428,7 @@ void main() {
         ),
       ]),
       initialState: const GitSyncState(
+        root: root,
         status: GitSyncStatus.ready,
         branch: BranchStatus(
           isRepo: true,
@@ -397,6 +441,7 @@ void main() {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -413,6 +458,7 @@ void main() {
   });
 
   const repoState = GitSyncState(
+    root: root,
     status: GitSyncStatus.ready,
     branch: BranchStatus(
       isRepo: true,
@@ -451,6 +497,7 @@ void main() {
     await tester.pumpWidget(
       host(
         const GitSyncState(
+          root: root,
           status: GitSyncStatus.ready,
           branch: BranchStatus(
             isRepo: true,
@@ -586,6 +633,7 @@ void main() {
   // (chip unmounted on the HISTORY tab / closed drawer) or consumed by the
   // remount seed, including after an app restart.
   const rebasePausedState = GitSyncState(
+    root: root,
     status: GitSyncStatus.ready,
     branch: BranchStatus(isRepo: true, rebaseInProgress: true),
   );
@@ -604,6 +652,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('REBASE PAUSED').hitTestable(), findsOneWidget);
+      expect(
+        find.byTooltip(
+          'Rebase paused on conflicts\n/ws\nDetached HEAD\nNo Git remotes',
+        ),
+        findsOneWidget,
+      );
       // The normal chip must NOT render — there is no current branch.
       expect(find.byKey(const ValueKey('branch_chip')), findsNothing);
 
@@ -720,25 +774,23 @@ void main() {
       await tester.pump();
 
       expect(find.text('Rebase aborted.'), findsOneWidget);
-      // Once from the post-frame boot, once from the abort completing — the
-      // second read is what flips the chip back to the normal one.
-      verify(() => bloc.add(const LoadBranchStatus(root))).called(2);
+      // The explicit refresh after abort flips the paused chip back.
+      verify(() => bloc.add(const LoadBranchStatus(root))).called(1);
 
       await tester.pumpAndSettle();
     },
   );
 
-  testWidgets('auto-fetches silently every kAutoFetchInterval', (tester) async {
+  testWidgets('the mounted chip enables polling for its workspace', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(repoState));
-    await tester.pumpAndSettle();
-
-    // The post-frame boot already fired one silent fetch.
-    verify(() => bloc.add(const FetchRemote(root, silent: true))).called(1);
-
-    await tester.pump(kAutoFetchInterval);
-    verify(() => bloc.add(const FetchRemote(root, silent: true))).called(1);
-
-    await tester.pump(kAutoFetchInterval);
-    verify(() => bloc.add(const FetchRemote(root, silent: true))).called(1);
+    await tester.pumpWidget(const SizedBox());
+    final events = verify(
+      () => bloc.add(captureAny(that: isA<BranchPollingChanged>())),
+    ).captured.cast<BranchPollingChanged>();
+    expect(events.map((e) => e.enabled), [true, false]);
+    expect(events.map((e) => e.root), [root, root]);
+    expect(events.last.owner, same(events.first.owner));
   });
 }

@@ -56,7 +56,8 @@ jobs:
           test/features/scripting/runtime/script_tests_test.dart
           test/features/scripting/runtime/script_secret_values_test.dart
           test/features/scripting/runtime/script_snippets_test.dart
-      - run: fvm flutter build web --release --base-href "$BASE_HREF"
+      - run: fvm flutter build web --release --no-web-resources-cdn --base-href "$BASE_HREF"
+      - run: node tool/performance/verify_web_bundle.mjs
 
       - name: Prepare Pages artifact
         run: |

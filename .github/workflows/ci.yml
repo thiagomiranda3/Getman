@@ -232,7 +232,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build web --release
+      - run: flutter build web --release --no-web-resources-cdn
+      - run: node tool/performance/verify_web_bundle.mjs
 
   # Secret scan: gitleaks fails the job if a credential/key/token is committed.
   # Free for public repos (no license key required). Read-only token only — it
