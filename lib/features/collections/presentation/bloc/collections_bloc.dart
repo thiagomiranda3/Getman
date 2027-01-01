@@ -76,16 +76,32 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       _updateLibrary(emit, state.library.tag(e.id, e.tags));
       e.accepted?.complete(true);
     });
-    on<SaveSmartCollection>(
-      (e, emit) =>
-          _updateLibrary(emit, state.library.filter(e.name, e.expression)),
-    );
+    on<SaveSmartCollection>((e, emit) {
+      // Check only this name, in event order. Another save can be ahead of
+      // the prompt, Delete or Undo, including a save under a trimmed name.
+      final name = e.name.trim();
+      final query = e.expression?.trim();
+      final current = state.library.smart[name];
+      final deleting = query == null || query.isEmpty;
+      final unchanged = !deleting && current == query;
+      final allowed =
+          name.isNotEmpty &&
+          (!e.restoring || current == null) &&
+          (!deleting || current != null) &&
+          (e.expected == null || e.expected!.query == current || unchanged);
+      if (!_canEdit(e, allowed)) return;
+      if (!unchanged) _updateLibrary(emit, state.library.filter(name, query));
+      e.accepted?.complete(true);
+    });
     on<PurgeTrash>((e, emit) {
-      var next = state.library;
-      for (final id in e.ids) {
-        next = next.removeTrash(id, purgeAgainst: state.collections);
-      }
-      _updateLibrary(emit, next);
+      final library = state.library;
+      // One decision for the whole batch. Later additions are not targets.
+      if (!_canEdit(e, library.containsCaptures(e.captures))) return;
+      _updateLibrary(
+        emit,
+        library.purgeTrash(e.captures.keys, state.collections),
+      );
+      e.accepted?.complete(true);
       unawaited(_flush());
     });
     on<LoadCollections>((_, emit) {
@@ -282,9 +298,16 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       final next = snapshot.library;
       final changed = _library != null && !identical(_persisted, next);
       // A crash between writes must leave at least one recoverable copy.
+      // A branch may have brought back an ID that was already in Trash.
       if (changed &&
           ((next.workspacePaused && !_persisted.workspacePaused) ||
-              next.trash.keys.any((id) => !_persisted.trash.containsKey(id)))) {
+              !identical(next.trash, _persisted.trash) &&
+                  next.trash.entries.any(
+                    (entry) => !_persisted.containsCapture(
+                      entry.key,
+                      entry.value.receipt,
+                    ),
+                  ))) {
         final retained = {..._persisted.trash, ...next.trash};
         final protected = retained.length == next.trash.length
             ? next
@@ -584,12 +607,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     // Return exactly what Trash captured, before waiting on persistence.
     final removed = library.trash[event.id]!;
     event.undo?.complete(
-      RestoreNodeSubtree(
-        node: removed.node,
-        ancestorIds: removed.ancestors,
-        siblingIndex: removed.index,
-        canApply: event.canApply,
-      ),
+      RestoreNodeSubtree.fromTrash(removed, canApply: event.canApply),
     );
     _scheduleSave();
     return _library == null ? Future.value() : _flush();
@@ -816,10 +834,14 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     RestoreNodeSubtree event,
     Emitter<CollectionsState> emit,
   ) {
-    if (event.canApply?.call() == false) return Future.value();
-    // A stale UNDO must not resurrect an item after permanent deletion.
-    if (_library != null &&
-        state.library.trash[event.node.id]?.node != event.node) {
+    final receipt = event.receipt;
+    final current = receipt == null
+        ? _library == null
+        : state.library.containsCapture(event.node.id, receipt);
+    if (!_canEdit(
+      event,
+      current && canRestore(state.collections, event.node),
+    )) {
       return Future.value();
     }
     String? parentId;
@@ -829,7 +851,6 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         break;
       }
     }
-    if (!canRestore(state.collections, event.node)) return Future.value();
     final tree = CollectionsTreeHelper.insertIntoTree(
       state.collections,
       parentId,
@@ -842,6 +863,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         library: state.library.removeTrash(event.node.id),
       ),
     );
+    event.accepted?.complete(true);
     _scheduleSave();
     return _library == null ? Future.value() : _flush();
   }

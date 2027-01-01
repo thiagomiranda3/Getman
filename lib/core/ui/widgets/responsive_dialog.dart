@@ -293,6 +293,23 @@ class _DialogBody extends StatelessWidget {
   }
 }
 
+/// Keep a dialog's own Undo actions above its barrier. Reparent the
+/// content on a width change so the current query and selection survive.
+Future<void> showDialogWithFeedback(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) {
+  final key = GlobalKey();
+  return showResponsiveDialog<void>(
+    context,
+    builder: (_) => ScaffoldMessenger(
+      child: DialogFeedbackSurface(
+        child: Builder(key: key, builder: builder),
+      ),
+    ),
+  );
+}
+
 /// Opens [builder] as either a centered [AlertDialog]-style modal or a full-
 /// screen [MaterialPageRoute] based on the viewport width.
 ///

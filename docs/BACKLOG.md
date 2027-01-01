@@ -27,6 +27,18 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
+### Q215 — Preserve the response behind an open menu
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q215 | Open More actions, then receive a different response, change an active timeline entry or reopen the tab before choosing. Never copy, compare, project or save an unintended response. Keep valid menu choices and the response chosen before naming an example. Check before and after a frame and without touching the system clipboard. | Response controls and menu callbacks | M |
+
+### Q216 — Keep a held click on the displayed response
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q216 | Hold Copy, Save or a header or cookie action through a response refresh. Never copy or save the next response by accident. Check open and filtered lists, same-length replacement, a fresh click, keyboard focus and unrelated rebuilds. Do not present a completed comparison over a different request. | Response actions, row filters, copy feedback and comparison | M |
+
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |

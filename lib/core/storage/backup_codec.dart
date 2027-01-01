@@ -118,6 +118,7 @@ class BackupCodec {
     for (final row in (data['trash'] as List).cast<Map<String, dynamic>>()) {
       final node = (_decode(row['node'])! as CollectionNode).toEntity();
       trash[node.id] = (
+        receipt: Object(),
         node: node,
         ancestors: List<String>.from(row['ancestors'] as List),
         index: row['index'] as int,

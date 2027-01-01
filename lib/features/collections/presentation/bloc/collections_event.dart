@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 
@@ -316,19 +317,33 @@ class ReplaceCollections extends CollectionsEvent {
 /// (root first, nearest parent last) captured at delete time: the handler
 /// restores under the NEAREST SURVIVING ancestor, falling back to root when
 /// none survive (never crashes). No-op when the node id already exists.
-class RestoreNodeSubtree extends CollectionsEvent {
+class RestoreNodeSubtree extends CollectionDialogEdit {
+  /// Direct insertion for a standalone tree without a Trash repository.
   const new({
     required this.node,
     required this.ancestorIds,
     required this.siblingIndex,
-    this.canApply,
-  });
+    super.canApply,
+  }) : receipt = null;
+
+  new fromTrash(TrashedNode item, {super.canApply, super.accepted})
+    : node = item.node,
+      ancestorIds = item.ancestors,
+      siblingIndex = item.index,
+      receipt = item.receipt;
+
   final CollectionNodeEntity node;
   final List<String> ancestorIds;
   final int siblingIndex;
-  final bool Function()? canApply;
+  final Object? receipt;
   @override
-  List<Object?> get props => [node, ancestorIds, siblingIndex, canApply];
+  List<Object?> get props => [
+    node,
+    ancestorIds,
+    siblingIndex,
+    receipt,
+    ...super.props,
+  ];
 }
 
 /// Re-inserts a previously deleted saved example at its original index — the
@@ -357,17 +372,37 @@ class SetNodeTags extends CollectionDialogEdit {
   List<Object?> get props => [id, tags, ...super.props];
 }
 
-class SaveSmartCollection extends CollectionsEvent {
-  const new(this.name, this.expression);
+class SaveSmartCollection extends CollectionDialogEdit {
+  const new(
+    this.name,
+    this.expression, {
+    this.restoring = false,
+    this.expected,
+    super.canApply,
+    super.accepted,
+  });
+
   final String name;
   final String? expression;
+  final bool restoring;
+
+  /// A reviewed edit distinguishes a new name (query: null) from a
+  /// programmatic upsert that did not start from a saved filter.
+  final ({String? query})? expected;
+
   @override
-  List<Object?> get props => [name, expression];
+  List<Object?> get props => [
+    name,
+    expression,
+    restoring,
+    expected,
+    ...super.props,
+  ];
 }
 
-class PurgeTrash extends CollectionsEvent {
-  const new(this.ids);
-  final Set<String> ids;
+class PurgeTrash extends CollectionDialogEdit {
+  const new(this.captures, {super.canApply, super.accepted});
+  final Map<String, Object> captures;
   @override
-  List<Object?> get props => [ids];
+  List<Object?> get props => [captures, ...super.props];
 }

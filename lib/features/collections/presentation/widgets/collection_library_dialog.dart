@@ -20,6 +20,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
+import 'package:getman/features/collections/presentation/widgets/smart_collection_actions.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -70,7 +71,7 @@ Future<void> showLibrary(
   LibraryView view = LibraryView.search,
 ]) async {
   final collections = context.read<CollectionsBloc>();
-  await showResponsiveDialog<void>(
+  await showDialogWithFeedback(
     context,
     builder: (_) =>
         BlocProvider.value(value: collections, child: _Browser(view)),
@@ -90,7 +91,7 @@ class _BrowserState extends State<_Browser> {
   final delay = Debouncer();
   int version = 0;
   int limit = 80;
-  String? smart;
+  ({String name, String query})? smart;
   bool busy = false;
   List<SearchHit> results = [];
   late CollectionActionOrigin _resultOrigin;
@@ -152,7 +153,7 @@ class _BrowserState extends State<_Browser> {
 
   void _select(LibraryView next, {String? name, String query = ''}) {
     view = next;
-    smart = name;
+    smart = name == null ? null : (name: name, query: query);
     text.value = TextEditingValue(
       text: query,
       selection: TextSelection.collapsed(offset: query.length),
@@ -213,32 +214,56 @@ class _BrowserState extends State<_Browser> {
     final s = context.l10n;
     final query = text.text.trim();
     if (query.isEmpty) return;
+    final b = bloc;
+    // The selected query can predate this prompt. Other names use the
+    // immutable map from when naming started, including absent names.
+    final selected = smart;
+    final filters = b.state.library.smart;
     unawaited(
       NamePromptDialog.show(
         context,
         title: s.workSmartSave,
-        initialText: smart,
+        initialText: selected?.name,
         confirmLabel: s.save,
+        beforeConfirm: (value) async {
+          final name = value.trim();
+          final accepted = await applySmartFilter(
+            b,
+            name,
+            expected: selected?.name == name ? selected!.query : filters[name],
+            query: query,
+          );
+          return accepted && b.state.library.smart[name] == query
+              ? null
+              : s.workSmartConflict;
+        },
         onConfirm: (name) {
-          bloc.add(SaveSmartCollection(name, query));
-          _select(LibraryView.smart, name: name, query: query);
+          if (!mounted) return;
+          _select(LibraryView.smart, name: name.trim(), query: query);
         },
       ),
     );
   }
 
-  void _forget(String key, String query) {
-    final b = bloc;
-    final s = context.l10n;
-    b.add(SaveSmartCollection(key, null));
-    if (smart == key) _select(LibraryView.smart);
-    showAppSnackBar(
+  Future<void> _forget(String name, String query) async {
+    final removed = await deleteSmartCollectionWithUndo(
       context,
-      s.deletedNamed(key),
-      actionLabel: s.undo,
-      duration: const Duration(seconds: 5),
-      onAction: () => b.add(SaveSmartCollection(key, query)),
+      bloc,
+      name,
+      query,
     );
+    if (!mounted) return;
+    if (!removed) {
+      showAppSnackBar(context, context.l10n.collectionDeleteChanged);
+      return;
+    }
+    if (smart != (name: name, query: query)) return;
+    if (text.text == query) {
+      _select(LibraryView.smart);
+    } else {
+      // Keep an unsaved expression available for a new name.
+      setState(() => smart = null);
+    }
   }
 
   List<Widget> _search(CollectionLibrary library) {
@@ -249,17 +274,20 @@ class _BrowserState extends State<_Browser> {
         Text(s.workSmartHint),
         for (final e in library.smart.entries)
           ListTile(
+            key: ValueKey((e.key, e.value)),
             leading: const Icon(Icons.folder_special_outlined),
-            selected: smart == e.key,
+            selected: smart == (name: e.key, query: e.value),
             title: Text(e.key),
             subtitle: Text(e.value),
             trailing: IconButton(
               tooltip: s.delete,
-              onPressed: () => _forget(e.key, e.value),
+              onPressed: () => unawaited(_forget(e.key, e.value)),
               icon: const Icon(Icons.delete_outline),
             ),
-            onTap: () =>
-                _select(LibraryView.smart, name: e.key, query: e.value),
+            onTap: () {
+              if (bloc.state.library.smart[e.key] != e.value) return;
+              _select(LibraryView.smart, name: e.key, query: e.value);
+            },
           ),
       ],
       if (view == LibraryView.smart)
@@ -335,22 +363,44 @@ class _BrowserState extends State<_Browser> {
     ];
   }
 
-  void _purge(Set<String> ids) {
+  Future<void> _trashAction(
+    CollectionActionOrigin origin,
+    CollectionDialogEdit Function(bool Function(), Completer<bool>) edit,
+  ) async {
+    if (!mounted) return;
+    final problem = await origin.confirm(context.l10n.workTrashChanged, edit);
+    if (problem != null && mounted && ModalRoute.isCurrentOf(context) == true) {
+      showAppSnackBar(context, problem);
+    }
+  }
+
+  void _purge(CollectionActionOrigin origin, Map<String, Object> captures) {
     final s = context.l10n;
-    final b = bloc;
+    if (!origin.current() || !bloc.state.library.containsCaptures(captures)) {
+      showAppSnackBar(context, s.workTrashChanged);
+      return;
+    }
     unawaited(
       ConfirmDialog.show(
         context,
         title: s.workTrashPurge,
         message: s.workTrashWarning,
         confirmLabel: s.workTrashPurge,
-        onConfirm: () => b.add(PurgeTrash(ids)),
+        onConfirm: () => unawaited(
+          _trashAction(
+            origin,
+            (current, accepted) =>
+                PurgeTrash(captures, canApply: current, accepted: accepted),
+          ),
+        ),
       ),
     );
   }
 
   List<Widget> _trash(CollectionLibrary library) {
     final s = context.l10n;
+    final origin = CollectionActionOrigin.capture(context, bloc);
+    final opening = bloc.state.workspaceOpening;
     final entries = library.trash.values.toList()
       ..sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
     return [
@@ -360,12 +410,16 @@ class _BrowserState extends State<_Browser> {
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: () => _purge(library.trash.keys.toSet()),
+            key: ValueKey((opening, library.trash)),
+            onPressed: () => _purge(origin, {
+              for (final item in entries) item.node.id: item.receipt,
+            }),
             child: Text(s.clearAll),
           ),
         ),
       for (final item in entries)
         ListTile(
+          key: ValueKey((opening, item.receipt)),
           leading: Icon(
             item.node.isFolder
                 ? Icons.folder_outlined
@@ -388,11 +442,14 @@ class _BrowserState extends State<_Browser> {
                     showAppSnackBar(context, s.workTrashConflict);
                     return;
                   }
-                  bloc.add(
-                    RestoreNodeSubtree(
-                      node: item.node,
-                      ancestorIds: item.ancestors,
-                      siblingIndex: item.index,
+                  unawaited(
+                    _trashAction(
+                      origin,
+                      (current, accepted) => RestoreNodeSubtree.fromTrash(
+                        item,
+                        canApply: current,
+                        accepted: accepted,
+                      ),
                     ),
                   );
                 },
@@ -400,7 +457,7 @@ class _BrowserState extends State<_Browser> {
               IconButton(
                 tooltip: s.workTrashPurge,
                 icon: const Icon(Icons.delete_forever_outlined),
-                onPressed: () => _purge({item.node.id}),
+                onPressed: () => _purge(origin, {item.node.id: item.receipt}),
               ),
             ],
           ),
