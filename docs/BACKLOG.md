@@ -45,6 +45,12 @@ and pointer, in translated layouts and with reduced motion.
 | Q16 | Reconcile history after failed delete, clear, restore or watch. Preserve newer entries. Never claim a change was saved after failure. | HistoryBloc and history list | M |
 | Q17 | Recover an interrupted tab move even if only one panel write succeeds. After reopening the workspace, keep each tab reachable from exactly one panel. Verify both failure orders, retry, an entirely new panel and exit with a storage failure. | Tab moves, queued writes and panel loading | L |
 
+### Maintenance — Keep local edits through a Git operation
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q96 | A linked save or edit while a Git operation suspends the workspace mirror must survive the subsequent disk reload. Detect local edits from the start of the operation, prevent manual reload while Git owns the folder and pause divergent writes until reviewed. | GitBranchService, WorkspaceSyncListener, BranchSyncListener | L |
+
 ## 🪶 Lightweight & Privacy
 
 > Keep everyday work fast, offline and available without an account.
