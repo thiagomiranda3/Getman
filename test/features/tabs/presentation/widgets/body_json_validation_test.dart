@@ -2,13 +2,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/classic/classic_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_json_validation.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
 
 Widget _host(
   CodeLineEditingController controller, {
   bool enabled = true,
   bool offstage = false,
+  Locale? locale,
 }) => MaterialApp(
+  locale: locale,
+  supportedLocales: AppLocalizations.supportedLocales,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
   theme: classicTheme(Brightness.light),
   home: Scaffold(
     body: Offstage(
@@ -37,6 +42,23 @@ void main() {
     expect(advisory.hitTestable(), findsOneWidget);
     expect(find.textContaining('line 1, column 2'), findsOneWidget);
   });
+
+  for (final (language, hint) in [
+    ('pt', 'Caractere inesperado'),
+    ('es', 'Carácter inesperado'),
+  ]) {
+    testWidgets('syntax feedback uses the editor language ($language)', (
+      tester,
+    ) async {
+      final controller = CodeLineEditingController.fromText('{"item": ]}');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_host(controller, locale: Locale(language)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(hint).hitTestable(), findsOneWidget);
+      await tester.tap(advisory);
+      expect(controller.selection.extentOffset, 9);
+    });
+  }
 
   testWidgets('clears stale errors immediately and debounces replacement', (
     tester,

@@ -5,12 +5,23 @@ import 'package:equatable/equatable.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 
+// A request edit survives focus and response changes. Saving as a new
+// request can change its identity without advancing the revision.
+typedef RequestDraft = ({
+  String panelId,
+  String tabId,
+  String requestId,
+  int revision,
+  int visit,
+});
+
 class TabsState extends Equatable {
   const new({
     this.panels = const [],
     this.activePanelId = '',
     this.tabs = const [],
     this.activeIndex = 0,
+    this.selectionRevision = 0,
     this.isLoading = false,
     this.saveFailed = false,
     this.splitLeftId,
@@ -30,6 +41,10 @@ class TabsState extends Equatable {
   /// Index of the active panel's active tab within [tabs].
   final int activeIndex;
 
+  /// A selection is continuous across response updates and tab reorders.
+  /// Leaving and returning to the same tab starts a different visit.
+  final int selectionRevision;
+
   final bool isLoading;
 
   /// A local read or write failed. Clear only after a successful retry.
@@ -45,6 +60,18 @@ class TabsState extends Equatable {
   HttpRequestTabEntity? get activeTab =>
       activeIndex >= 0 && activeIndex < tabs.length ? tabs[activeIndex] : null;
 
+  RequestDraft? get activeDraft {
+    final tab = activeTab;
+    if (tab == null) return null;
+    return (
+      panelId: activePanelId,
+      tabId: tab.tabId,
+      requestId: tab.config.id,
+      revision: tab.requestRevision,
+      visit: selectionRevision,
+    );
+  }
+
   PanelEntity? get activePanel => panels.byId(activePanelId);
 
   @override
@@ -53,6 +80,7 @@ class TabsState extends Equatable {
     activePanelId,
     tabs,
     activeIndex,
+    selectionRevision,
     isLoading,
     saveFailed,
     splitLeftId,
@@ -70,13 +98,21 @@ class TabsState extends Equatable {
     String? splitRightId,
     bool clearSplit = false,
   }) {
+    final nextTabs = tabs ?? this.tabs;
+    final nextIndex = activeIndex ?? this.activeIndex;
+    final nextPanel = activePanelId ?? this.activePanelId;
+    final nextId = nextIndex >= 0 && nextIndex < nextTabs.length
+        ? nextTabs[nextIndex].tabId
+        : null;
+    final stays = nextPanel == this.activePanelId && nextId == activeTab?.tabId;
     return TabsState(
+      selectionRevision: stays ? selectionRevision : selectionRevision + 1,
       splitLeftId: clearSplit ? null : splitLeftId ?? this.splitLeftId,
       splitRightId: clearSplit ? null : splitRightId ?? this.splitRightId,
       panels: panels ?? this.panels,
-      activePanelId: activePanelId ?? this.activePanelId,
-      tabs: tabs ?? this.tabs,
-      activeIndex: activeIndex ?? this.activeIndex,
+      activePanelId: nextPanel,
+      tabs: nextTabs,
+      activeIndex: nextIndex,
       isLoading: isLoading ?? this.isLoading,
       saveFailed: saveFailed ?? this.saveFailed,
     );
@@ -152,7 +188,8 @@ extension TabTransitions on TabsState {
         left = active?.activeTabId;
       }
     }
-    return TabsState(
+    return copyWith(
+      clearSplit: left == null,
       splitLeftId: left,
       splitRightId: right,
       panels: panels,

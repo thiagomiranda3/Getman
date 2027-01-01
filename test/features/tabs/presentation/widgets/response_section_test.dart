@@ -951,6 +951,70 @@ void main() {
     );
   });
 
+  testWidgets('stopping a post script keeps the status and body on screen', (
+    tester,
+  ) async {
+    const received = HttpResponseEntity(
+      statusCode: 201,
+      body: 'created',
+      headers: {},
+      durationMs: 4,
+    );
+    const tab = HttpRequestTabEntity(
+      tabId: 'created',
+      config: HttpRequestConfigEntity(id: 'create', method: 'POST'),
+      response: received,
+      isSending: true,
+      scriptExecutionPhase: ScriptExecutionPhase.postResponse,
+      scriptExecutionResult: ExecuteRequestResult(response: received),
+    );
+    var state = const TabsState(tabs: [tab]);
+    final stream = StreamController<TabsState>.broadcast();
+    addTearDown(stream.close);
+    final bloc = _MockTabsBloc();
+    when(() => bloc.state).thenAnswer((_) => state);
+    when(() => bloc.stream).thenAnswer((_) => stream.stream);
+    final controller = CodeLineEditingController();
+    addTearDown(controller.dispose);
+    await _pump(
+      tester,
+      bloc: bloc,
+      tabId: tab.tabId,
+      controller: controller,
+      showMetadata: true,
+    );
+    expect(controller.text, 'created');
+    expect(find.text('201').hitTestable(), findsOneWidget);
+    expect(find.text('Previous response'), findsNothing);
+    expect(find.byTooltip('Running post-response script'), findsOneWidget);
+    final status = tester.getRect(find.text('201'));
+    state = TabsState(
+      tabs: [
+        tab.copyWith(
+          isSending: false,
+          scriptExecutionPhase: ScriptExecutionPhase.idle,
+          scriptExecutionResult: const ExecuteRequestResult(
+            response: received,
+            cancelled: true,
+          ),
+        ),
+      ],
+    );
+    stream.add(state);
+    await tester.idle();
+    await tester.pump();
+    const detail = 'Response received. Post-response script stopped.';
+    expect(find.byTooltip(detail), findsOneWidget);
+    expect(tester.getRect(find.text('201')), status);
+    expect(controller.text, 'created');
+    expect(find.text('CANCELLED'), findsNothing);
+    await tester.tap(find.text('CONSOLE'));
+    await tester.pumpAndSettle();
+    expect(find.text(detail).hitTestable(), findsOneWidget);
+    expect(find.text('CANCELLED'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('preserves the selected response tab across another send', (
     tester,
   ) async {

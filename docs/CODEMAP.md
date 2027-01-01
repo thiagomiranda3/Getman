@@ -273,6 +273,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Request tools sidebar menu and palette actions | `lib/features/tabs/presentation/widgets/request_tools_menu.dart` |
 | Tab groups, Ctrl+Tab quick switcher and Zen mode | `lib/features/tabs/presentation/widgets/tab_groups.dart`, `lib/features/tabs/presentation/bloc/editor_library_cubit.dart`, `lib/features/home/presentation/screens/main_screen.dart` |
 | Snippet library and tab group storage | `lib/features/tabs/domain/repositories/editor_library.dart`, `lib/features/tabs/data/repositories/editor_library_impl.dart`, `lib/features/tabs/presentation/widgets/snippet_library.dart` |
+| One-time inputs and draft ownership | `lib/features/tabs/presentation/widgets/request_input.dart` (`promptForRequest`), `lib/features/tabs/domain/logic/one_time_input.dart`, `TabsState.activeDraft` in `lib/features/tabs/presentation/bloc/tabs_state.dart`. |
 | Variable explorer and request preflight | `lib/features/tabs/presentation/widgets/variable_explorer.dart`, `lib/features/tabs/presentation/widgets/request_preflight.dart`, `lib/features/tabs/domain/logic/request_edits.dart` |
 | Playground merge and Time Machine timeline | `lib/features/tabs/domain/logic/request_edits.dart`, `lib/features/tabs/presentation/widgets/request_time_machine.dart` |
 | HAR import and HTTP file support (.http, .rest) | `lib/features/tabs/domain/logic/request_files.dart`, `lib/features/tabs/presentation/widgets/request_file_dialog.dart` |
@@ -315,7 +316,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | HTTP methods list | `lib/core/network/http_methods.dart` |
 | HTTP send / network client | `lib/core/network/network_service.dart` |
 | JSONPath | `lib/core/utils/json_path.dart`, `lib/core/utils/json_path_builder.dart` |
-| JSON body syntax validation | `lib/features/tabs/domain/logic/json_body_validation.dart`, `lib/features/tabs/presentation/widgets/body_json_validation.dart` (debounced advisory + jump to error) |
+| JSON body syntax validation | `lib/features/tabs/domain/logic/json_body_validation.dart`, `lib/features/tabs/domain/logic/json_error_offset.dart` (decoder fallback), `lib/features/tabs/presentation/widgets/body_json_validation.dart` (debounced advisory + jump to error) |
 | Keyboard shortcuts | `lib/main.dart`, `lib/core/navigation/intents.dart`, `lib/core/navigation/shortcut_catalog.dart` (single-source labels/hints), `lib/core/ui/widgets/shortcut_reference_table.dart`, `lib/features/home/presentation/widgets/shortcuts_help_dialog.dart`, `lib/features/settings/presentation/widgets/settings_shortcuts_tab.dart` |
 | Language (localization, i18n) | `lib/l10n/l10n.dart`, `lib/features/settings/presentation/widgets/settings_dialog.dart`, `l10n.yaml` |
 | Large request and response editors, loading and find | `lib/features/tabs/presentation/widgets/code_text_loader.dart` (async line preparation and stale-result guards), `lib/features/tabs/presentation/widgets/json_code_editor.dart` (syntax/layout budgets), `lib/features/tabs/presentation/widgets/indexed_code_find_controller.dart` (editable search and visible highlights), `lib/features/tabs/presentation/widgets/code_find_index.dart` (UTF-16 offsets), `lib/features/tabs/presentation/widgets/large_line_find_guard.dart` (windowed find on oversized lines) |
@@ -375,7 +376,7 @@ features; follow them to trace an end-to-end behavior.
 ### 1. Send an HTTP request
 
 1. `lib/features/tabs/presentation/widgets/request_preflight.dart` — `dispatchPreflight` reads live variables and history settings for SEND, Enter and the shortcut in `main_screen_actions.dart`.
-2. `lib/features/tabs/presentation/bloc/tabs_bloc.dart` — `_onSendRequest` delegates the send, progress and cancellation checks to `TabRequestRun` in `tab_request_run.dart`.
+2. `lib/features/tabs/presentation/bloc/tabs_bloc.dart` — `_onSendRequest` delegates the send, progress and cancellation checks to `TabRequestRun` in `tab_request_run.dart`. The approved draft is checked before the send. `ExecuteRequestUseCase` binds the one-time prompt before pre-request scripts and publishes the HTTP response before post-response scripts.
 3. `lib/features/tabs/domain/usecases/send_request_use_case.dart` — couples the network send with best-effort history recording.
 4. `lib/features/tabs/data/repositories/tabs_repository_impl.dart` — resolves `{{var}}` in URL/params/headers/body directly via `EnvironmentResolver`; `lib/features/tabs/data/request_serializer.dart` handles auth injection + body building (also resolving vars in auth/body values), then the repository calls the network service.
 5. `lib/core/network/network_service.dart` — performs the send with the manual redirect loop; the cookie interceptor (`cookie_interceptor.dart`) runs per hop.

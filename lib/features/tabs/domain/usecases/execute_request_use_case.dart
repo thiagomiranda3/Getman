@@ -19,6 +19,7 @@ import 'package:getman/features/scripting/domain/repositories/script_runtime_rep
 import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/logic/script_execution_registry.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 
@@ -29,12 +30,14 @@ class ExecuteRequestUseCase {
     required this.environments,
     required this.trust,
     required this.registry,
+    this.promptForTab,
   });
   final SendRequestUseCase sendRequest;
   final ScriptRuntimeRepository runtime;
   final EnvironmentsRepository environments;
   final ScriptTrustRepository trust;
   final ScriptExecutionRegistry registry;
+  final PromptInput Function(String tabId)? promptForTab;
   Future<ExecuteRequestResult> call({
     required String executionId,
     required String tabId,
@@ -42,6 +45,7 @@ class ExecuteRequestUseCase {
     required ScriptVariableSnapshot variables,
     required ScriptCancellation cancellation,
     NetworkCancelHandle? cancelHandle,
+    PromptInput? prompt,
     bool recordHistory = true,
     void Function(ScriptExecutionPhase phase)? onPhase,
     void Function(ExecuteRequestResult result)? onProgress,
@@ -56,7 +60,7 @@ class ExecuteRequestUseCase {
     onPhase,
     onProgress,
     recordHistory: recordHistory,
-  ).start();
+  ).start(prompt);
 }
 
 // One execution owns its working copy. Concurrent sends never share patches.
@@ -168,10 +172,11 @@ class _Execution {
     );
   }
 
-  Future<ExecuteRequestResult> start() async {
+  Future<ExecuteRequestResult> start(PromptInput? approvedPrompt) async {
     useCase.registry.register(tabId, executionId);
     try {
       if (!current()) return const ExecuteRequestResult.cancelled();
+      final prompt = approvedPrompt ?? useCase.promptForTab?.call(tabId);
       // Capture consent before trust checks and pre-request hooks. The user
       // may change settings while either is pending.
       final permissions = recordHistory
@@ -213,7 +218,7 @@ class _Execution {
         if (failure != null) return failure;
       }
       if (!current()) return const ExecuteRequestResult.cancelled();
-      response = await _send(permissions);
+      response = await _send(permissions, prompt);
       if (!current() || response == null) {
         return const ExecuteRequestResult.cancelled();
       }
@@ -221,6 +226,8 @@ class _Execution {
       phase = ScriptPhase.postResponse;
 
       return await _finish();
+    } on InputInterrupted {
+      return const ExecuteRequestResult.cancelled(inputInterrupted: true);
     } on NetworkFailure {
       // Without a pre-request script, a failed send has not yet published
       // the original secret variables used to mask the Inspector.
@@ -415,6 +422,7 @@ class _Execution {
 
   Future<HttpResponseEntity?> _send(
     Future<HistoryPermissions>? permissions,
+    PromptInput? prompt,
   ) async {
     onPhase?.call(ScriptExecutionPhase.network);
     try {
@@ -422,6 +430,7 @@ class _Execution {
         config: effective,
         historyConfig: config,
         initialPermissions: permissions,
+        prompt: prompt,
         canRecordHistory: () => recordHistory && current(),
         envVars: {...variables.collectionVariables, ...env, ...temporary},
         restricted: variables.restricted,
@@ -439,6 +448,8 @@ class _Execution {
         headers: const {},
         durationMs: 0,
       );
+    } on InputInterrupted {
+      rethrow;
     } on Object {
       // A send exception belongs to transport, not script persistence.
       if (!current()) return null;

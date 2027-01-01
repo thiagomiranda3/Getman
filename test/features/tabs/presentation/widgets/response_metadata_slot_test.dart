@@ -18,6 +18,7 @@ import 'package:getman/core/theme/extensions/app_components.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/history/domain/usecases/history_usecases.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
@@ -31,10 +32,12 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/response_history_entry.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -42,12 +45,15 @@ import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
 
 import '../../../../support/saved_collections_bloc.dart';
+import '../../support/script_execution_harness.dart';
 
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
 
 class _Journal extends Mock implements RequestJournal;
+
+class _RecordHistory extends Mock implements AddToHistoryUseCase;
 
 class _Tabs extends Mock implements TabsBloc;
 
@@ -82,9 +88,10 @@ SettingsBloc _settingsBloc() {
 /// Creates and loads a [TabsBloc] whose active panel contains [tab].
 Future<TabsBloc> _loadedBloc(
   MockTabsRepository repository,
-  MockSendRequestUseCase useCase,
-  HttpRequestTabEntity tab,
-) async {
+  SendRequestUseCase useCase,
+  HttpRequestTabEntity tab, {
+  ExecuteRequestUseCase? execute,
+}) async {
   when(() => repository.getPanels()).thenAnswer(
     (_) async => [
       PanelEntity(
@@ -96,10 +103,173 @@ Future<TabsBloc> _loadedBloc(
     ],
   );
   when(() => repository.getActivePanelId()).thenAnswer((_) async => 'p1');
-  final bloc = TabsBloc(repository: repository, sendRequestUseCase: useCase)
-    ..add(const LoadTabs());
+  final bloc = TabsBloc(
+    repository: repository,
+    sendRequestUseCase: useCase,
+    executeRequestUseCase: execute,
+  )..add(const LoadTabs());
   await bloc.stream.firstWhere((s) => !s.isLoading && s.tabs.isNotEmpty);
   return bloc;
+}
+
+const _created = HttpResponseEntity(
+  statusCode: 201,
+  body: 'created',
+  headers: {},
+  durationMs: 4,
+);
+const _accepted = HttpResponseEntity(
+  statusCode: 202,
+  body: 'accepted',
+  headers: {},
+  durationMs: 10,
+);
+const _historyTab = HttpRequestTabEntity(
+  tabId: 'history',
+  config: HttpRequestConfigEntity(
+    id: 'history',
+    method: 'POST',
+    url: 'https://example.invalid/check',
+    headers: {'X-Code': r'{{$prompt:OTP}}'},
+  ),
+  response: _created,
+  viewedHistoryEntryId: 'older',
+  responseHistory: [
+    ResponseHistoryEntry(id: 'latest', capturedAt: 2, response: _accepted),
+    ResponseHistoryEntry(id: 'older', capturedAt: 1, response: _created),
+  ],
+);
+
+Future<void> _interruptPost(
+  WidgetTester tester,
+  MockTabsRepository repository,
+) async {
+  final harness = ScriptExecutionHarness();
+  final history = _RecordHistory();
+  final send = SendRequestUseCase(
+    tabsRepository: repository,
+    addToHistoryUseCase: history,
+    getSettingsUseCase: () async => const SettingsEntity(),
+  );
+  final execute = ExecuteRequestUseCase(
+    sendRequest: send,
+    runtime: harness.runtime,
+    environments: harness.environment,
+    trust: harness.trust,
+    registry: harness.registry,
+  );
+  const tab = _historyTab;
+  final tabs = await _loadedBloc(repository, send, tab, execute: execute);
+  addTearDown(tabs.close);
+  final settings = _settingsBloc();
+  addTearDown(settings.close);
+  final filter = FocusNode();
+  addTearDown(filter.dispose);
+  final controller = CodeLineEditingController();
+  addTearDown(controller.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: brutalistTheme(Brightness.light),
+      home: Scaffold(
+        body: MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: tabs),
+            BlocProvider.value(value: settings),
+            BlocProvider<CollectionsBloc>(
+              create: (_) => SavedCollectionsBloc(),
+            ),
+            BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
+          ],
+          child: Column(
+            children: [
+              TextField(focusNode: filter),
+              Expanded(
+                child: ResponseSection(
+                  tabId: tab.tabId,
+                  responseController: controller,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  final headers = find.byKey(const ValueKey('resptab_tab_HEADERS'));
+  await tester.tap(headers);
+  await tester.pumpAndSettle();
+  final area = find.byType(TabBarView);
+  final before = tester.getRect(area);
+  final navigator = Navigator.of(tester.element(headers));
+  SendRequest attempt() => SendRequest(
+    tabId: tab.tabId,
+    prompt: promptForRequest(
+      tabId: tab.tabId,
+      tabs: tabs,
+      settings: settings,
+      navigator: navigator,
+    ),
+  );
+  final pending = attempt();
+  filter.requestFocus();
+  FocusManager.instance.applyFocusChangesIfNeeded();
+  tabs.add(pending);
+  await tester.idle();
+  await tester.pump();
+  final warning = find.text('Not sent').hitTestable();
+  final prompt = find.byKey(const ValueKey('name_prompt_field'));
+  expect(prompt, findsNothing);
+  expect(warning, findsOneWidget);
+  expect(filter.hasPrimaryFocus, isTrue);
+  expect(tester.getRect(area), before);
+  expect(DefaultTabController.of(tester.element(area)).index, 1);
+  expect(find.text('201').hitTestable(), findsOneWidget);
+  expect(find.text(english.historyIndex(2)).hitTestable(), findsOneWidget);
+  expect(tabs.state.activeTab!.viewedHistoryEntryId, 'older');
+  final execution = tabs.state.activeTab!.executionId;
+  expect(execution, isNotNull);
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.pump();
+  expect(filter.hasPrimaryFocus, isFalse);
+  expect(
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<TabBar>(),
+    isNotNull,
+  );
+  expect(find.byIcon(Icons.manage_search), findsNothing);
+  await tester.tap(find.byKey(const ValueKey('response_history_button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(english.latest).hitTestable());
+  await tester.pumpAndSettle();
+  expect(warning, findsOneWidget);
+  expect(find.text('202').hitTestable(), findsOneWidget);
+  expect(tabs.state.activeTab!.executionId, execution);
+  expect(tabs.state.activeTab!.viewedHistoryEntryId, isNull);
+
+  // Only an explicit new send opens the prompt. Esc is a deliberate cancel.
+  tabs.add(attempt());
+  await tester.pumpAndSettle();
+  expect(warning, findsNothing);
+  expect(prompt.hitTestable(), findsOneWidget);
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  await tester.pumpAndSettle();
+  expect(warning, findsNothing);
+  expect(find.text('202').hitTestable(), findsOneWidget);
+  expect(
+    tabs.state.activeTab!.scriptExecutionResult?.inputInterrupted,
+    isFalse,
+  );
+  expect(tabs.state.activeTab!.responseHistory, tab.responseHistory);
+  verifyNever(
+    () => repository.sendRequest(
+      any(),
+      envVars: any(named: 'envVars'),
+      cancelHandle: any(named: 'cancelHandle'),
+    ),
+  );
+  verifyNever(() => history(any(), any()));
+  expect(tester.takeException(), isNull);
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +534,94 @@ void main() {
     },
   );
 
+  testWidgets(
+    'focus change before POST leaves the split reader and timeline in place '
+    'until a deliberate retry',
+    (tester) => _interruptPost(tester, repository),
+  );
+
+  for (final (language, width, label) in [
+    ('pt', 128.0, 'Não enviado'),
+    ('es', 320.0, 'No enviado'),
+    ('en', 800.0, 'Not sent'),
+  ]) {
+    testWidgets(
+      'unsent request is distinct from selected history at $width ($language)',
+      (tester) async {
+        const tab = _historyTab;
+        final strings = lookupAppLocalizations(Locale(language));
+        final timeline = find.byKey(const ValueKey('response_history_button'));
+        final index = width < 400 ? '#2' : strings.historyIndex(2);
+        final summary = find.byType(ResponseSummary);
+        Future<void> show(HttpRequestTabEntity next) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale(language),
+              theme: brutalistTheme(Brightness.light),
+              home: Scaffold(
+                body: MediaQuery(
+                  data: MediaQueryData(
+                    textScaler: TextScaler.linear(width == 128 ? 1.5 : 1),
+                  ),
+                  child: SizedBox(
+                    width: width,
+                    child: ResponseSummary(tab: next, compact: width == 320),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        await show(tab.copyWith(isSending: true));
+        final before = tester.getRect(summary);
+        final menuRect = tester.getRect(timeline);
+        const interrupted = ExecuteRequestResult.cancelled(
+          inputInterrupted: true,
+        );
+        await show(tab.copyWith(scriptExecutionResult: interrupted));
+        expect(find.text(label).hitTestable(), findsOneWidget);
+        final detail =
+            '${strings.inputInterrupted}\n${strings.previousResponse} · 7 B';
+        expect(find.byTooltip(detail), findsOneWidget);
+        expect(find.bySemanticsLabel(detail), findsOneWidget);
+        expect(find.text('201').hitTestable(), findsOneWidget);
+        expect(find.text(index).hitTestable(), findsOneWidget);
+        expect(tester.getRect(timeline), menuRect);
+        expect(tester.getRect(summary), before);
+        expect(
+          tester.widget<PopupMenuButton<String>>(timeline).enabled,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+
+        await show(
+          tab.copyWith(
+            viewedHistoryEntryId: null,
+            response: _accepted,
+            scriptExecutionResult: interrupted,
+          ),
+        );
+        expect(find.text(label).hitTestable(), findsOneWidget);
+        expect(find.text('202').hitTestable(), findsOneWidget);
+        expect(find.text(index), findsNothing);
+        expect(timeline.hitTestable(), findsOneWidget);
+
+        await show(
+          tab.copyWith(
+            scriptExecutionResult: const ExecuteRequestResult.cancelled(),
+          ),
+        );
+        expect(find.text(label), findsNothing);
+        expect(find.byTooltip(detail), findsNothing);
+        expect(find.text(index).hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('a new send has its own full grace period after cancellation', (
     tester,
   ) async {
@@ -408,6 +666,15 @@ void main() {
     expect(status, findsNothing);
     await tester.pump(const Duration(milliseconds: 200));
     expect(status.hitTestable(), findsOneWidget);
+    await show(
+      tab.copyWith(
+        scriptExecutionResult: const ExecuteRequestResult.cancelled(
+          inputInterrupted: true,
+        ),
+      ),
+    );
+    expect(find.text(english.inputInterrupted).hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.manage_search), findsNothing);
     await show(tab);
     expect(status, findsNothing);
     await show(tab.copyWith(isSending: true, executionId: 'third'));
@@ -505,8 +772,16 @@ void main() {
     });
   }
 
-  for (final width in [340.0, 800.0]) {
-    testWidgets('resend keeps controls, tabs and body in place at $width', (
+  for (final (width, scale) in [
+    (340.0, 1.0),
+    (800.0, 1.0),
+    (340.0, 1.35),
+    (800.0, 1.35),
+    (520.0, 1.0),
+    (660.0, 1.0),
+  ]) {
+    final size = '$width × $scale';
+    testWidgets('resend keeps controls, tabs and body in place at $size', (
       tester,
     ) async {
       const first = HttpResponseEntity(
@@ -549,6 +824,11 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: brutalistTheme(Brightness.light),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
           // Exercise the wider Portuguese labels in a real locale.
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -579,6 +859,19 @@ void main() {
       );
       await tester.pump();
       final flag = find.byKey(const ValueKey('response_baseline'));
+      if (width == 800 && scale == 1) {
+        // Crossing the compact breakpoint during a pending baseline read
+        // must preserve this exact button and its in-flight work.
+        final original = tester.element(flag);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.binding.setSurfaceSize(const Size(340, 600));
+        await tester.pump();
+        expect(tester.element(flag), same(original));
+        await tester.binding.setSurfaceSize(null);
+        await tester.pump();
+        expect(tester.element(flag), same(original));
+        verify(() => journal.baseline('one')).called(1);
+      }
       final inspector = find.byTooltip('Inspetor de requisição');
       final timeline = find.byKey(const ValueKey('response_history_button'));
       expect(
@@ -629,6 +922,33 @@ void main() {
       expect(tester.widget<PopupMenuButton<String>>(timeline).enabled, isFalse);
       baseline.complete();
       await tester.pump();
+      checkPosition();
+
+      final interrupted = tab.copyWith(
+        inspection: null,
+        scriptExecutionResult: const ExecuteRequestResult.cancelled(
+          inputInterrupted: true,
+        ),
+      );
+      await show(interrupted);
+      expect(find.text('Não enviado').hitTestable(), findsOneWidget);
+      expect(inspector.hitTestable(), findsNothing);
+      expect(find.bySemanticsLabel('Inspetor de requisição'), findsNothing);
+      expect(
+        Focus.of(tester.element(find.byIcon(Icons.manage_search)))
+            .canRequestFocus,
+        isFalse,
+      );
+      expect(tester.getRect(area), before[1]);
+      expect(tester.getRect(flag), before[2]);
+      expect(tester.getRect(timeline), before[4]);
+      // No frame may be rendered between the trigger and the focus move.
+      await show(tab);
+      await show(interrupted);
+      expect(tester.getRect(flag), before[2]);
+      expect(tester.getRect(timeline), before[4]);
+      await show(tab);
+      await show(tab.copyWith(isSending: true, inspection: null));
       checkPosition();
 
       await show(
@@ -737,6 +1057,29 @@ void main() {
     expect(copied, contains('DNS_LOOKUP_FAILED'));
     expect(copied, isNot(contains('private.invalid')));
     await tester.pumpAndSettle();
+    // The interruption can use the previous diagnostic's space, never
+    // its raw data. The diagnostic itself stays readable in the body.
+    bloc.add(
+      UpdateTab(
+        tab.copyWith(
+          scriptExecutionResult: const ExecuteRequestResult.cancelled(
+            inputInterrupted: true,
+          ),
+        ),
+      ),
+    );
+    await tester.idle();
+    await tester.pump();
+    final strings = lookupAppLocalizations(const Locale('es'));
+    final detail =
+        '${strings.inputInterrupted}\n'
+        '${strings.previousResponse} · Servidor no encontrado';
+    expect(find.byTooltip(detail), findsOneWidget);
+    expect(find.bySemanticsLabel(detail), findsOneWidget);
+    expect(find.text('No enviado').hitTestable(), findsOneWidget);
+    expect(find.text('DNS_LOOKUP_FAILED').hitTestable(), findsOneWidget);
+    expect(find.textContaining('private.invalid'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a real HTTP error keeps its matching body and timing', (

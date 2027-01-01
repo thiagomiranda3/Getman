@@ -25,7 +25,12 @@ class HttpSendButton extends StatefulWidget {
   State<HttpSendButton> createState() => _HttpSendButtonState();
 }
 
-typedef _Action = ({bool sending, String? execution, bool visible});
+typedef _Action = ({
+  bool sending,
+  bool runningPost,
+  String? execution,
+  bool visible,
+});
 
 typedef _Draft = ({String tabId, String requestId, int revision});
 
@@ -70,6 +75,7 @@ class _HttpSendButtonState extends State<HttpSendButton> {
       final tab = state.tabs.byId(tabId);
       return (
         sending: tab?.isSending ?? false,
+        runningPost: tab?.runningPostScript ?? false,
         execution: tab?.executionId,
         // Pressing the other split pane activates it at pointer down.
         visible:
@@ -79,6 +85,7 @@ class _HttpSendButtonState extends State<HttpSendButton> {
       );
     });
     final sending = action.sending;
+    final runningPost = action.runningPost;
     final layout = context.appLayout;
     final theme = Theme.of(context);
     final sendHint = shortcutHint(
@@ -97,6 +104,7 @@ class _HttpSendButtonState extends State<HttpSendButton> {
     );
     final strings = context.l10n;
     final cancel = isNarrow ? strings.stop : strings.cancel;
+    final stopLabel = runningPost ? strings.stop : cancel;
     final gap = isNarrow ? layout.tabSpacing / 2 : layout.tabSpacing;
     final inset = isNarrow ? layout.tabSpacing : layout.controlSpacing;
     // Reserve the longer translated label without mounting an invisible
@@ -108,11 +116,17 @@ class _HttpSendButtonState extends State<HttpSendButton> {
     ).ceilToDouble();
     final labelWidth = math.max(widthOf(strings.send), widthOf(cancel));
     final button = Tooltip(
-      message: sending ? strings.cancelRequest : strings.sendTooltip(sendHint),
+      message: runningPost
+          ? strings.stopPostScript
+          : sending
+          ? strings.cancelRequest
+          : strings.sendTooltip(sendHint),
       child: context.appDecoration.wrapInteractive(
         child: ElevatedButton(
           // InkWell handles a release with the latest onPressed. A press
           // begun on CANCEL must never land on SEND or another execution.
+          // The post-response phase belongs to the same execution. Keep
+          // a pending stop gesture when only the script label changes.
           key: ValueKey((tabId, sending, action.execution, action.visible)),
           focusNode: _focusNode,
           onPressed: () {
@@ -167,7 +181,7 @@ class _HttpSendButtonState extends State<HttpSendButton> {
               else
                 Icon(Icons.send_rounded, size: layout.smallIconSize),
               SizedBox(width: gap),
-              Text(sending ? cancel : strings.send, style: style),
+              Text(sending ? stopLabel : strings.send, style: style),
             ],
           ),
         ),

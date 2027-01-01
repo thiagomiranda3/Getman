@@ -19,6 +19,7 @@ import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/usecases/compare_baseline.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/insights_and_pages.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/request_inspector.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class ResponseTools extends StatefulWidget {
@@ -54,15 +55,19 @@ class _ResponseToolsState extends State<ResponseTools> {
     super.didUpdateWidget(oldWidget);
     // TabRequestRun clears the trace as the next send starts. Keep only
     // the visibility bit here, never the trace or its headers.
-    if (!widget.tab.isSending) {
-      _reserveInspector = false;
-    } else if (!oldWidget.tab.isSending) {
-      _reserveInspector = _hasInspector(oldWidget.tab);
-    }
-    if (oldWidget.tab.config.id != widget.tab.config.id ||
-        oldWidget.tab.playground != widget.tab.playground ||
-        !identical(oldWidget.tab.response, widget.tab.response) ||
-        oldWidget.tab.isSending != widget.tab.isSending) {
+    // Focus can move before the first sending frame. Keep the old space
+    // through the interruption, but only for this tab and timeline entry.
+    final tab = widget.tab;
+    final previous = oldWidget.tab;
+    _reserveInspector =
+        (tab.isSending || tab.showUnsentNotice) &&
+        tab.tabId == previous.tabId &&
+        tab.viewedHistoryEntryId == previous.viewedHistoryEntryId &&
+        (_reserveInspector || _hasInspector(previous));
+    if (previous.config.id != tab.config.id ||
+        previous.playground != tab.playground ||
+        !identical(previous.response, tab.response) ||
+        previous.isSending != tab.isSending) {
       _failed = false;
       _reference = null;
       _report = null;
@@ -327,6 +332,7 @@ class _ResponseToolsState extends State<ResponseTools> {
     final tab = widget.tab;
     if (tab.response == null) return const SizedBox.shrink();
     final hasHttpResponse = tab.response!.statusCode != 0;
+    final hasInspector = _hasInspector(tab);
     final s = context.l10n;
     final operation = context.select<CollectionsBloc?, String?>(
       (bloc) => bloc?.state.library.operations[tab.collectionNodeId],
@@ -351,14 +357,20 @@ class _ResponseToolsState extends State<ResponseTools> {
               size: context.appLayout.iconSize,
             ),
           ),
-        if (_hasInspector(tab) || _reserveInspector)
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: s.inspectorTitle,
-            onPressed: tab.isSending
-                ? null
-                : () => unawaited(showRequestInspector(context, tab)),
-            icon: Icon(Icons.manage_search, size: context.appLayout.iconSize),
+        if (hasInspector || _reserveInspector)
+          Visibility(
+            visible: hasInspector || tab.isSending,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: s.inspectorTitle,
+              onPressed: tab.isSending || !hasInspector
+                  ? null
+                  : () => unawaited(showRequestInspector(context, tab)),
+              icon: Icon(Icons.manage_search, size: context.appLayout.iconSize),
+            ),
           ),
         if (_journal != null && tab.responseHistory.isNotEmpty)
           IconButton(

@@ -20,13 +20,23 @@ String? sentEnvironmentLabel(AppLocalizations strings, ResponseOrigin? origin) {
 /// Update only on an environment switch or when the first edit invalidates
 /// the displayed result. Avoid rebuilding the response on each keystroke.
 ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
-  if (tab.isSending || tab.response == null || tab.viewingOlderResponse) {
-    return null;
-  }
+  if (tab.response == null || tab.viewingOlderResponse) return null;
   final text = context.l10n;
+  if (tab.runningPostScript) {
+    return (
+      icon: Icons.code_rounded,
+      label: text.scripts,
+      detail: text.runningPost,
+    );
+  }
+  if (tab.isSending) return null;
   final origin = tab.responseOrigin;
   final execution = tab.scriptExecutionResult;
-  final cancelled = execution?.cancelled ?? false;
+  // Interrupted input belongs to the attempted send, even while inspecting
+  // an older entry. ResponseSummary reports it separately from the timeline.
+  final cancelled =
+      execution != null && execution.cancelled && !execution.inputInterrupted;
+  final stopped = execution?.postResponseStopped ?? false;
   final blocked = execution?.error != null && execution?.response == null;
   final edited = tab.editedSinceResponse;
   final snapshot = tab.viewingHistorySnapshot;
@@ -38,6 +48,7 @@ ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
           );
   if (!cancelled && !blocked && !edited && !changed && !snapshot) return null;
   final (icon, label) = switch (true) {
+    _ when stopped => (Icons.code_off_rounded, text.scriptStopped),
     _ when cancelled => (Icons.cancel_outlined, text.cancelled),
     _ when blocked => (Icons.history, text.previousResponse),
     _ when changed => (
@@ -51,7 +62,10 @@ ResponseNotice? responseNotice(BuildContext context, HttpRequestTabEntity tab) {
     icon: icon,
     label: label,
     detail: [
-      if (cancelled) text.previousAfterCancel,
+      if (stopped)
+        text.responseAfterScriptStop
+      else if (cancelled)
+        text.previousAfterCancel,
       if (blocked) text.previousAfterScriptError,
       if (snapshot) text.historyResponsePreview,
       if (edited) text.editedAfterSend,

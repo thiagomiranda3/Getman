@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/features/tabs/domain/logic/json_body_validation.dart';
+import 'package:getman/features/tabs/domain/logic/json_error_offset.dart';
 
 void main() {
   group('validateJsonBody', () {
@@ -45,6 +46,45 @@ void main() {
       });
     }
 
+    for (final (source, expected) in const [
+      ('{\n "a": }', 8),
+      ('[true,false,]', 12),
+      ('{"k":null,}', 10),
+      ('{"a":1 "b":2}', 7),
+      ('{"a" 1}', 5),
+      ('[{"n": 1e+}]', 10),
+      ('{"x":truX}', 5),
+      (r'"a\u01', 6),
+      (r'"a\u0X', 3),
+      (r'["ok\u00a0", 0e+2,]', 18),
+      ('[01]', 2),
+      ('[-]', 2),
+      ('[{}]x', 4),
+      (r'["bad\u123z"]', 6),
+      ('"x\n"', 2),
+      ('"unclosed', 9),
+      ('[1,{"in":[]},null, ]', 19),
+    ]) {
+      test('reports the malformed token at $expected for $source', () {
+        expect(jsonErrorOffset(source), expected);
+        expect(validateJsonBody(source)!.offset, expected);
+      });
+    }
+
+    test('an error does not echo private values in decoder excerpts', () {
+      const body = '{"private":"abc", "x": !}';
+      final error = validateJsonBody(body)!;
+      expect(error.offset, body.indexOf('!'));
+      expect(error.message, isNot(contains('abc')));
+      expect(error.message, isNot(contains('private')));
+    });
+
+    test('deeply nested arrays keep the source position', () {
+      final body = '${'[' * 12000}false,${']' * 12000}';
+      expect(jsonErrorOffset(body), 12006);
+      expect(validateJsonBody(body)!.offset, 12006);
+    });
+
     test('keeps original Unicode offsets after unquoted placeholders', () {
       const body = '{\n"😀":{{value}},\n"x": ]\n}';
       final error = validateJsonBody(body)!;
@@ -53,7 +93,7 @@ void main() {
       expect(error.column, 6);
     });
 
-    test('keeps malformed escape visible beside a placeholde', () {
+    test('keeps malformed escape visible beside a placeholder', () {
       const body = r'{"x":"\q{{name}}"}';
       final error = validateJsonBody(body)!;
       expect(error.offset, 8);

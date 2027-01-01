@@ -5,6 +5,7 @@
 import 'dart:convert';
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/features/tabs/domain/logic/json_error_offset.dart';
 
 /// The first syntax error, with one-based line/column and UTF-16 offset.
 class JsonBodyValidationError extends Equatable {
@@ -39,11 +40,17 @@ class JsonBodyValidationError extends Equatable {
 /// Validates template syntax only; empty bodies are valid for this advisory.
 JsonBodyValidationError? validateJsonBody(String source) {
   if (source.trim().isEmpty) return null;
+  final masked = _maskUnquotedVariables(source);
   try {
-    jsonDecode(_maskUnquotedVariables(source));
+    jsonDecode(masked);
     return null;
   } on FormatException catch (error) {
-    final offset = (error.offset ?? source.length).clamp(0, source.length);
+    // The JS decoder can return only a localized message containing
+    // pieces of the request. Never show or parse that text.
+    final offset = (error.offset ?? jsonErrorOffset(masked)).clamp(
+      0,
+      source.length,
+    );
     var line = 1;
     var lineStart = 0;
     for (var i = 0; i < offset; i++) {
@@ -53,7 +60,11 @@ JsonBodyValidationError? validateJsonBody(String source) {
       }
     }
     return JsonBodyValidationError(
-      message: error.message,
+      message: error.offset != null
+          ? error.message
+          : offset == source.length
+          ? 'Unexpected end of input'
+          : 'Unexpected character',
       offset: offset,
       line: line,
       column: offset - lineStart + 1,

@@ -10,6 +10,11 @@ import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/core/utils/http_url.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
 
+/// The prompt would interrupt an unrelated interaction. Nothing was sent.
+class InputInterrupted implements Exception {
+  const new();
+}
+
 typedef PromptInput = Future<String?> Function(String name, String host);
 
 Future<Map<String, String>> collectInputs(

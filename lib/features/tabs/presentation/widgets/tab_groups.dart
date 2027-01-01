@@ -147,7 +147,18 @@ class GroupRow extends StatelessWidget {
   }
 }
 
-class QuickSwitcher {
+class QuickSwitcher with WidgetsBindingObserver {
+  // This overlay is not a route. A pending editor action can still see
+  // ModalRoute.isCurrent even while our preview owns the keyboard.
+  static final _visits = Expando<Object>();
+
+  /// Capture the foreground interaction before a clipboard or worker wait.
+  /// A fresh identity on dismissal also closes the gap before ActivateTab.
+  static bool Function() watchEditor(TabsBloc bloc) {
+    final visit = _visits[bloc];
+    return () => visit is! QuickSwitcher && identical(visit, _visits[bloc]);
+  }
+
   OverlayEntry? _overlay;
   List<HttpRequestTabEntity> _tabs = const [];
   int _index = 0;
@@ -158,46 +169,57 @@ class QuickSwitcher {
       _tabs = bloc.recentTabs;
       if (_tabs.length < 2) return;
       _bloc = bloc;
+      _visits[bloc] = this;
       _index = 0;
-      HardwareKeyboard.instance.addHandler(_key);
+      // An overlay barrier only blocks pointers. Claim keys before the
+      // focused editor and the page actions can see a command for the old tab.
+      WidgetsBinding.instance.addObserver(this);
+      FocusManager.instance.addEarlyKeyEventHandler(_key);
       _overlay = OverlayEntry(
         builder: (ctx) {
           final current = _tabs[_index];
-          return Stack(
-            children: [
-              ModalBarrier(
-                onDismiss: dispose,
-                color: Theme.of(ctx).colorScheme.scrim.withValues(alpha: 0.3),
-              ),
-              Center(
-                child: Card(
-                  child: SizedBox(
-                    width: ctx.appLayout.dialogWidth,
-                    child: Padding(
-                      padding: EdgeInsets.all(ctx.appLayout.pagePadding),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${ctx.l10n.workQuick} · ${_index + 1}/${_tabs.length}',
-                          ),
-                          for (var offset = -1; offset <= 1; offset++)
-                            if (_tabs.length > 2 || offset >= 0)
-                              _preview(ctx, (_index + offset) % _tabs.length),
-                          if (current.response case final response?)
-                            Text(ctx.l10n.statusWithTime(response)),
-                        ],
+          return FocusScope(
+            autofocus: true,
+            child: Stack(
+              children: [
+                ModalBarrier(
+                  onDismiss: dispose,
+                  color: Theme.of(ctx).colorScheme.scrim.withValues(alpha: 0.3),
+                ),
+                Center(
+                  child: Card(
+                    child: SizedBox(
+                      width: ctx.appLayout.dialogWidth,
+                      child: Padding(
+                        padding: EdgeInsets.all(ctx.appLayout.pagePadding),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${ctx.l10n.workQuick} · ${_index + 1}/${_tabs.length}',
+                            ),
+                            for (var offset = -1; offset <= 1; offset++)
+                              if (_tabs.length > 2 || offset >= 0)
+                                _preview(ctx, (_index + offset) % _tabs.length),
+                            if (current.response case final response?)
+                              Text(ctx.l10n.statusWithTime(response)),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       );
       Overlay.of(context).insert(_overlay!);
     }
+    _advance(direction);
+  }
+
+  void _advance(int direction) {
     _index = (_index + direction) % _tabs.length;
     _overlay?.markNeedsBuild();
   }
@@ -226,26 +248,49 @@ class QuickSwitcher {
     dispose();
   }
 
-  bool _key(KeyEvent event) {
+  KeyEventResult _key(KeyEvent event) {
+    if (_overlay == null) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
     if (event is KeyUpEvent &&
         (key == LogicalKeyboardKey.controlLeft ||
-            key == LogicalKeyboardKey.controlRight)) {
-      _select(_index);
-    } else if (key == LogicalKeyboardKey.escape) {
-      dispose();
-      return true;
+            key == LogicalKeyboardKey.controlRight) &&
+        !keyboard.isControlPressed) {
+      if (event.synthesized) {
+        dispose();
+      } else {
+        _select(_index);
+      }
+    } else if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      if (key == LogicalKeyboardKey.escape) {
+        dispose();
+      } else if (key == LogicalKeyboardKey.tab &&
+          keyboard.isControlPressed &&
+          !keyboard.isAltPressed &&
+          !keyboard.isMetaPressed) {
+        _advance(keyboard.isShiftPressed ? -1 : 1);
+      }
     }
-    return false;
+    return KeyEventResult.handled;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) dispose();
   }
 
   void dispose() {
     if (_overlay == null) return;
-    HardwareKeyboard.instance.removeHandler(_key);
+    WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
     _overlay
       ?..remove()
       ..dispose();
     _overlay = null;
+    final bloc = _bloc;
+    if (bloc != null && identical(_visits[bloc], this)) {
+      _visits[bloc] = Object();
+    }
     _tabs = const [];
     _bloc = null;
   }

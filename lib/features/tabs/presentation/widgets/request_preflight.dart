@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/folder_chain.dart';
+import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/ui/material.dart';
@@ -16,11 +17,17 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
 import 'package:getman/features/tabs/domain/logic/request_validation.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart'
+    show RequestDraft;
+import 'package:getman/features/tabs/presentation/widgets/request_input.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/l10n/l10n.dart';
 
 FolderChain currentFolders(BuildContext context, HttpRequestTabEntity tab) =>
@@ -51,8 +58,14 @@ void dispatchPreflight(BuildContext context, String tabId) {
   unawaited(showPreflight(context, tab, send: true));
 }
 
+// Keep the gesture-specific prompt out of this comparison. Two presses on
+// the same draft must still share one check, even when a worker is involved.
 typedef _Snapshot = ({
-  SendRequest event,
+  HttpRequestConfigEntity config,
+  RequestDraft? draft,
+  ScriptVariableSnapshot variables,
+  int responseHistoryLimit,
+  bool saveLargeResponsesInHistory,
   String panelId,
   String? sourceId,
   String? executionId,
@@ -74,18 +87,16 @@ _Snapshot? _snapshot(BuildContext context, String tabId, {required bool send}) {
     sourceId: tab.variableNodeId,
     executionId: tab.executionId,
     environmentId: settings.activeEnvironmentId,
-    event: SendRequest(
-      tabId: tabId,
-      approvedConfig: tab.config,
-      variables: RequestVariableResolver.snapshotFor(
-        environments: context.read<EnvironmentsBloc>().state.environments,
-        activeEnvironmentId: settings.activeEnvironmentId,
-        collections: context.read<CollectionsBloc>().state.collections,
-        collectionNodeId: tab.variableNodeId,
-      ),
-      responseHistoryLimit: settings.responseHistoryLimit,
-      saveLargeResponsesInHistory: settings.saveLargeResponsesInHistory,
+    config: tab.config,
+    draft: state.activeDraft,
+    variables: RequestVariableResolver.snapshotFor(
+      environments: context.read<EnvironmentsBloc>().state.environments,
+      activeEnvironmentId: settings.activeEnvironmentId,
+      collections: context.read<CollectionsBloc>().state.collections,
+      collectionNodeId: tab.variableNodeId,
     ),
+    responseHistoryLimit: settings.responseHistoryLimit,
+    saveLargeResponsesInHistory: settings.saveLargeResponsesInHistory,
   );
 }
 
@@ -94,21 +105,23 @@ _Snapshot? _snapshot(BuildContext context, String tabId, {required bool send}) {
 final _pending = Expando<Map<String, _Attempt>>();
 
 class _Attempt {
-  new(this.snapshot, {required this.send});
+  new(this.snapshot, this.ownsEditor, {required this.send});
   final _Snapshot snapshot;
+  final bool Function() ownsEditor;
   final bool send;
   bool reviewing = false;
   bool leftTab = false;
 
   bool covers(_Snapshot next, {required bool sending}) =>
-      reviewing || (!leftTab && snapshot == next && (send || !sending));
+      reviewing ||
+      (!leftTab && ownsEditor() && snapshot == next && (send || !sending));
 }
 
 // A short template can expand into a very large document. Include headers,
 // form fields and GraphQL variables, even when the raw body is empty.
-Future<RequestWarnings> _validate(SendRequest event) async {
-  final snapshot = event.variables!;
-  final config = event.approvedConfig!;
+Future<RequestWarnings> _validate(_Snapshot request) async {
+  final snapshot = request.variables;
+  final config = request.config;
   final effective = snapshot.folders.apply(config);
   final input = (
     request: effective,
@@ -134,12 +147,24 @@ Future<void> showPreflight(
   HttpRequestTabEntity tab, {
   bool send = false,
 }) async {
+  // An action picked in the command palette can arrive before focus has
+  // returned to the editor. Settle that transition before binding input.
+  FocusManager.instance.applyFocusChangesIfNeeded();
+  if (!ctx.mounted) return;
   final tabs = ctx.read<TabsBloc>();
+  if (send && isSmartPastePending(tabs, tab.tabId)) {
+    showAppSnackBar(ctx, ctx.l10n.pastePending, routine: true);
+    return;
+  }
   final snapshot = _snapshot(ctx, tab.tabId, send: send);
   if (snapshot == null) return;
   final pending = _pending[tabs] ??= {};
   if (pending[tab.tabId]?.covers(snapshot, sending: send) ?? false) return;
-  final attempt = _Attempt(snapshot, send: send);
+  final attempt = _Attempt(
+    snapshot,
+    QuickSwitcher.watchEditor(tabs),
+    send: send,
+  );
   pending[tab.tabId] = attempt;
   final messenger = ScaffoldMessenger.maybeOf(ctx);
   // Manual preflight can originate in the mobile drawer. Keep that context
@@ -149,6 +174,16 @@ Future<void> showPreflight(
       ? scaffold?.closeDrawer
       : null;
   final s = ctx.l10n;
+  final owner = ModalRoute.of(ctx);
+  final originalFocus = FocusManager.instance.primaryFocus;
+  final prompt = send
+      ? promptForRequest(
+          tabId: tab.tabId,
+          tabs: tabs,
+          settings: ctx.read<SettingsBloc>(),
+          navigator: Navigator.maybeOf(ctx, rootNavigator: true),
+        )
+      : null;
   void notice(String message, {bool routine = false}) {
     if (ctx.mounted) {
       closeDrawer?.call();
@@ -160,6 +195,11 @@ Future<void> showPreflight(
 
   bool current() {
     if (pending[tab.tabId] != attempt) return false;
+    // A paste can start while the worker is still checking the old draft.
+    if (send && isSmartPastePending(tabs, tab.tabId)) {
+      notice(s.pastePending, routine: true);
+      return false;
+    }
     if (attempt.leftTab ||
         !ctx.mounted ||
         !identical(ctx.read<TabsBloc>(), tabs) ||
@@ -182,13 +222,24 @@ Future<void> showPreflight(
   try {
     final RequestWarnings warnings;
     try {
-      warnings = await _validate(snapshot.event);
+      warnings = await _validate(snapshot);
     } on Exception {
       if (current()) notice(s.workCheckFailed);
       return;
     }
     if (!current() || !ctx.mounted) return;
     if (warnings.isNotEmpty) {
+      if (!attempt.ownsEditor()) return;
+      // A worker can finish after the user has opened a different dialog
+      // or moved into another field. Never put Send anyway under their keys.
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      final focus = FocusManager.instance.primaryFocus;
+      if (owner?.isCurrent == false ||
+          (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
+          (focus != originalFocus && isEditorFocus(focus))) {
+        notice(send ? s.workReviewInterrupted : s.workManualReviewInterrupted);
+        return;
+      }
       attempt.reviewing = true;
       final result = await _review(ctx, warnings, send: send);
       if (result == null || !current() || !ctx.mounted) return;
@@ -200,7 +251,19 @@ Future<void> showPreflight(
       }
     }
     if (send) {
-      tabs.add(snapshot.event);
+      tabs.add(
+        SendRequest(
+          tabId: tab.tabId,
+          approvedConfig: snapshot.config,
+          approvedDraft: snapshot.draft,
+          variables: snapshot.variables,
+          responseHistoryLimit: snapshot.responseHistoryLimit,
+          saveLargeResponsesInHistory: snapshot.saveLargeResponsesInHistory,
+          // Explicit approval starts its own interaction. Let the pipeline
+          // bind that one after the warning dialog closes.
+          prompt: attempt.reviewing ? null : prompt,
+        ),
+      );
     } else {
       notice(s.workReady, routine: true);
     }

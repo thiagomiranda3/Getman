@@ -150,11 +150,13 @@ class _ResponseContent extends StatelessWidget {
               children: [
                 if (response == null)
                   Center(
-                    child: Text(
-                      tab.scriptExecutionResult?.cancelled == true
-                          ? context.l10n.cancelled
-                          : context.l10n.noHttp,
-                    ),
+                    child: Text(switch (tab.scriptExecutionResult) {
+                      ExecuteRequestResult(inputInterrupted: true) =>
+                        context.l10n.inputInterrupted,
+                      ExecuteRequestResult(cancelled: true) =>
+                        context.l10n.cancelled,
+                      _ => context.l10n.noHttp,
+                    }, textAlign: TextAlign.center),
                   )
                 else
                   MediaPreviewTab(

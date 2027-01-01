@@ -140,6 +140,19 @@ class AppLayout extends ThemeExtension<AppLayout> {
 
   /// Keep the status, duration and size columns steady for common responses.
   double get responseFullMetricWidth => isCompact ? 400 : 460;
+  // Leave room for the compact measurements and four toolbar buttons
+  // before adding the localized history label.
+  double get responseTimelineLabelWidth => isCompact ? 552 : 640;
+  double get responsePillPadding => tabSpacing / 2;
+  double get responseMetricsReserve {
+    final widths = responseMetricWidths(pills: true);
+    return widths.status +
+        widths.time +
+        widths.size +
+        smallIconSize +
+        4 * tabSpacing;
+  }
+
   ({double status, double time, double size}) responseMetricWidths({
     required bool pills,
   }) {

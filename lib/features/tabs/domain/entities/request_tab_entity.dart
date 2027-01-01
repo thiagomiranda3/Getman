@@ -1,5 +1,5 @@
 // Domain entity for one request tab: request config, the currently displayed
-// response (a cancelled send preserves the previous result), isSending,
+// response (stopping a script preserves any received result), isSending,
 // time-travel responseHistory, and viewedHistoryEntryId (which history entry
 // the response was time-travelled to; null = viewing the latest — view state,
 // never persisted). copyWith uses an internal sentinel so callers can
@@ -58,8 +58,8 @@ class HttpRequestTabEntity extends Equatable {
   });
   final HttpRequestConfigEntity config;
 
-  /// Currently displayed result. A cancelled send leaves an earlier result
-  /// visible, or null if there is none. The newest result is shown by default.
+  /// A cancellation before HTTP finishes keeps the earlier result, if any.
+  /// The received result is already visible during a post-response hook.
   /// Time travel (`ViewResponseHistoryEntry`) swaps it to an older
   /// [responseHistory] entry without mutating the history.
   final HttpResponseEntity? response;
@@ -96,6 +96,11 @@ class HttpRequestTabEntity extends Equatable {
   final String? executionId;
   final ScriptExecutionPhase scriptExecutionPhase;
   final ExecuteRequestResult? scriptExecutionResult;
+  bool get runningPostScript =>
+      isSending &&
+      scriptExecutionPhase == ScriptExecutionPhase.postResponse &&
+      scriptExecutionResult?.hasHttpResponse == true;
+
   final Set<String> scriptSecretValues;
   final String? collectionNodeId;
   final String? collectionName;

@@ -47,8 +47,7 @@ class TabRequestRun {
   bool get _current =>
       !isDone() && requests.isCurrent(_id, _handle) && !_handle.isCancelled;
 
-  /// Returns true only if the run recorded a persistable response.
-  Future<bool> start(HttpRequestTabEntity tab) async {
+  Future<void> start(HttpRequestTabEntity tab) async {
     _handle = requests.start(_id);
     _origin = (
       revision: tab.requestRevision,
@@ -84,26 +83,25 @@ class TabRequestRun {
         secretKeys: event.variables?.secretKeys ?? const {},
         cancelHandle: _handle,
       );
-      if (!_current) return false;
+      if (!_current) return;
       apply((live) => _record(live, response));
-      return true;
     } on NetworkFailure catch (f) {
-      if (!_current) return false;
+      if (!_current) return;
       if (f.type == NetworkFailureType.cancelled) {
         _stop();
-        return false;
+        return;
       }
-      return _fail(f.type, status: f.statusCode);
+      _fail(f.type, status: f.statusCode);
     } on Object catch (error) {
-      if (!_current) return false;
+      if (!_current) return;
       log('Unexpected send error (${error.runtimeType})', name: 'TabsBloc');
-      return _fail(NetworkFailureType.unknown);
+      _fail(NetworkFailureType.unknown);
     } finally {
       requests.finish(_id, handle: _handle);
     }
   }
 
-  bool _fail(NetworkFailureType type, {int? status}) {
+  void _fail(NetworkFailureType type, {int? status}) {
     final diagnostic = HttpResponseEntity(
       statusCode: status ?? 0,
       body: type.code,
@@ -111,7 +109,6 @@ class TabRequestRun {
       durationMs: 0,
     );
     apply((live) => _record(live.copyWith(networkFailure: type), diagnostic));
-    return true;
   }
 
   void _stop() => apply(
@@ -142,13 +139,14 @@ class TabRequestRun {
     );
   }
 
-  Future<bool> _runScripts(
+  Future<void> _runScripts(
     ExecuteRequestUseCase pipeline,
     HttpRequestTabEntity tab,
   ) async {
     final result = await pipeline(
       executionId: _executionId,
       tabId: _id,
+      prompt: event.prompt,
       recordHistory: tab.playground == null,
       config: tab.config,
       variables:
@@ -167,15 +165,32 @@ class TabRequestRun {
         }
       },
       onPhase: (phase) {
-        if (_current) {
-          apply((live) => live.copyWith(scriptExecutionPhase: phase));
-        }
+        if (!_current) return;
+        apply((live) {
+          // The pipeline publishes the HTTP receipt before yielding to a
+          // post hook. The hook can be stopped or fail independently.
+          final progress = live.scriptExecutionResult;
+          if (phase == ScriptExecutionPhase.postResponse &&
+              !live.runningPostScript &&
+              progress != null &&
+              progress.hasHttpResponse) {
+            return _record(
+              live,
+              progress.response!,
+            ).copyWith(isSending: true, scriptExecutionPhase: phase);
+          }
+          return live.copyWith(scriptExecutionPhase: phase);
+        });
       },
     );
-    if (!_current) return false;
+    if (!_current) return;
     final response = result.response;
     apply((live) {
-      final updated = response == null ? live : _record(live, response);
+      final updated = live.runningPostScript
+          ? finishPostResponse(live, timelinePreferences?.call())
+          : response == null
+          ? live
+          : _record(live, response);
       return updated.copyWith(
         isSending: false,
         scriptExecutionPhase: ScriptExecutionPhase.idle,
@@ -184,6 +199,5 @@ class TabRequestRun {
         scriptSecretValues: result.secretValues,
       );
     });
-    return response != null;
   }
 }

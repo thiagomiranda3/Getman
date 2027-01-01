@@ -27,23 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M9 — Act only on the request the user chose
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q42 | A delayed one-time prompt must never take text or focus from another tab, a new edit or an existing dialog. Abort safely before HTTP when interaction is no longer owned, and report why on the original request. Preserve normal prompts and concurrent sends without prompts. | Request preflight, execution, prompt callback and focus | L |
-| Q44 | Delayed smart paste must not replace a newer draft, cover another tab or open the wrong section in split view. Keep text paste, immediate cURL, header review and Undo working. | SmartPasteAction, UrlField, RequestSectionIndex | M |
-| Q45 | If the HTTP response has arrived, stopping post-response scripts must keep its actual status and body visible. Distinguish interrupted scripts from a cancelled request, skip late side effects and never replay the send. | ExecuteRequestUseCase, TabsBloc, response section | L |
-| Q46 | During the Ctrl+Tab preview do not dispatch destructive commands, type into the old tab or send an ambiguous request. Escape cancels, navigation continues and releasing Ctrl commits the preview. | TabGroups, keyboard focus and page actions | M |
-| Q47 | Pressing Enter or Send immediately after a paste must never dispatch the previous URL or an intermediate body. Limit any wait to the active paste on that tab, allow superseding input, avoid automatic sends and handle a late or failed clipboard. | SmartPasteAction, UrlField, request preflight | M |
-| Q48 | A delayed validation or send review must not open above a newer dialog or take focus away from an editor. Edits followed by Undo cannot revive the old approval. Continue to allow manual checks from the drawer and explicit Send anyway. | RequestPreflight, request revision and current route | M |
-| Q68 | JSON syntax hints on web must identify the bad source position as on desktop, including Unicode, templates and escaping. Chrome currently points to the end of the body when no decoder offset is supplied. Keep valid requests on the original path. | JsonBodyValidation, preflight and body hints | M |
-| Q110 | Keep the original input owner while preparing a request with a prompt. Do not open a modal over a field where the user has already started a new task. Preserve ordinary sends. | RequestPreflight, RequestInput | M |
-| Q111 | A late Smart Paste or preflight warning must not interrupt a Ctrl+Tab preview or survive over the next tab. Preserve focus, drafts and deliberate foreground actions. | QuickSwitcher, SmartPaste, request dispatch | M |
-| Q131 | A delayed clipboard result must not open Smart Paste on top of a different editor that has taken focus. Preserve text, selection and new focus, keeping the explicit Send interaction intact. | URL field and SmartPasteAction | S |
-| Q133 | When a prompt is interrupted, keep its no-send explanation visible in the originating tab even in a unified panel with no prior response or an older response selected. Preserve the section, timeline and deliberate cancellation behavior. | UnifiedRequestPanel and response origin | M |
-| Q140 | Check how a real browser paste reaches Smart Paste. Preserve explicit review for structured headers and JSON without reading the clipboard outside a user gesture. Cover IME input, URL selection, regular pasting and a stale focus. | UrlField, Smart Paste and browser tests | M |
-
 ### M10 — Trustworthy command and collection navigation
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -54,6 +37,8 @@ and pointer, in translated layouts and with reduced motion.
 | Q52 | Measure large local collection and command searches. Target proven stalls, repeated work and lost keystrokes without changing matches, order, expansion or retaining old documents. Check realistic short and large workspaces, repeated typing and late results. | CollectionFilter, CollectionsList, CommandCatalog, FuzzyMatcher | L |
 | Q112 | If a history result has been replaced before activation, keep the command palette open with its query, refresh the options, and wait for a deliberate choice. Verify mouse and keyboard on a real route. | CommandPalette, CommandCatalog | M |
 | Q114 | When a palette result targets a deleted request, closed tab or missing environment, refresh just on use. Keep the current query and keyboard focus. A second event in the same frame must not run the replacement, even during async ranking. | CommandCatalog, CommandPalette | M |
+| Q175 | A Revert confirmation may outlive a collection refresh, newer draft, changed link or removed node. Apply only to the exact reviewed pair of draft and saved request, from the tab menu and the editor. Preserve later edits, the response and timeline. Explain why the action stopped. Cover queued changes and same-ID replacements. | RevertTabButton, tab context menu, TabsBloc and CollectionsBloc | M |
+| Q176 | Duplicating a temporary Playground can accidentally persist its contents and lose the original folder scope. Keep all copies temporary, preserve the source and variable scope with fresh IDs, and check normal duplicates, Apply, explicit Save as new, checkpoint, backup, pinning, panel moves, sending and reopening. | Tab lifecycle and Playground | M |
 
 ### M11 — Keep live sessions attached to their tabs
 
@@ -82,6 +67,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q69 | Keep warnings, unresolved variables, prompt collection and text exports aligned with the active form editor. Hidden file names must not trigger input requests or appear as empty text fields in URL-encoded exports. Preserve the full request for saving and future multipart edits. | HttpRequestConfigEntity, RequestValidation, UnresolvedVariableCollector and request files | M |
 | Q106 | Measure and bound the browser cost of learning field names in large JSON bodies, including an active dictionary during typing. Preserve exact usage counts across interruptions and tab switches. | BodyCodeEditor, JSON field extractor | M |
 | Q116 | Profile the first paste with thousands of new JSON names through actual dictionary ranking and local persistence. If it stalls, keep the 2,000-name cap, exact ordering and shutdown flush while bounding the work. | BodyFieldDictionaryCubit, dictionary store | M |
+| Q177 | Measure first paint and repeated edits of a long JavaScript line in request and folder scripts. Bound highlighting only where it stalls the editor. Retain text, valid emoji, Undo, caret and short-line coloring on VM and Chrome. | ScriptsTabView, folder defaults and code highlighting | M |
 
 ### M13 — Keep the sidebar useful at every width
 
@@ -135,6 +121,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q120 | Exercise keyboard-only editing, navigation and dismissal in a real request, scripts and a dialog. Verify the new focus is visible in short viewports, stays on the current route, skips hidden panes, and never activates a control, changes text or sends. Keep the shortcuts guide accurate. | Focus traversal, keyboard help, integration tests | M |
 | Q123 | Verify editor context menus survive a real pointer press, a painted frame and release. Select All and selection tools must act once on their original text, while Escape, focus loss and an outside click still dismiss safely. | ToolboxCodeMenu, CodeEditorTapRegion | M |
 | Q125 | Starting at the URL, Tab on a short split currently zigzags between section tabs, wrapped body types and the editor. Keep adjacent controls together in visual groups. Check both directions, script toolbars and the unified layout without changing the request or stealing focus across panes. | RequestConfigSection, UnifiedRequestPanel, scripts and body toolbar | M |
+| Q173 | Escape in the focused Find field should close just Find and return focus to the originating code editor. Preserve the draft and outer dialog, honor composition and suggestions, and verify repeated Escape, Tab, Undo and reopen. | CodeFindPanel, folder scripts, editor keyboard routing | M |
 
 ### M19 — Dismiss obsolete overlays
 
@@ -170,6 +157,7 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
+| Q172 | After replacing an entire body or script by pasting, selecting all and typing again, Undo can skip the pasted text. Keep explicit replacement as its own revision for single and multiple lines, while retaining normal typing and IME grouping. | Editor revision grouping, paste and selection | M |
 
 ### M24 — Protect unsaved dialog edits
 
@@ -177,6 +165,12 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
 | Q169 | If a folder or its defaults, variables or notes changed while its editor was open, verify Save cannot silently replace the newer copy, recreate a deleted folder or dismiss a draft as saved. Preserve unrelated edits and treat explicit Cancel as a discard. | Collection editors, stable node identity, CollectionsBloc | M |
+
+### M25 — Keep reading large responses responsive
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q170 | Measure first-frame cost for a large text response without Content-Length. Avoid encoding a second multi-megabyte buffer on the UI thread when the reader has already counted the bytes. Keep valid declared lengths, empty, omitted, masked and restored bodies correct. Exercise Latin-1, malformed UTF-8, compression, history, duplication and web. | Response reader, byte formatting and response metadata | M |
 
 ## ✨ Delight & Differentiation
 

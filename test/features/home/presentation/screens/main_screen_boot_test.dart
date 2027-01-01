@@ -39,6 +39,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/domain/entities/request_scripts.dart';
+import 'package:getman/core/navigation/intents.dart';
+import 'package:getman/core/network/cancel_handle.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/mcp_service.dart';
 import 'package:getman/core/network/request_inspection.dart';
@@ -55,19 +58,34 @@ import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart
 import 'package:getman/features/mcp/domain/agent_server.dart';
 import 'package:getman/features/mcp/presentation/bloc/agent_server_cubit.dart';
 import 'package:getman/features/mcp/presentation/widgets/agent_window.dart';
+import 'package:getman/features/scripting/domain/entities/script_output.dart';
+import 'package:getman/features/scripting/domain/entities/script_request_patch.dart';
+import 'package:getman/features/scripting/domain/logic/script_cancellation.dart';
+import 'package:getman/features/scripting/domain/repositories/script_runtime_repository.dart';
+import 'package:getman/features/scripting/domain/repositories/script_trust_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
+import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
+import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:getman/main.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:re_editor/re_editor.dart';
+
+import '../../../tabs/support/script_execution_harness.dart';
 
 /// Desktop-sized test surface (mirrors integration_test's kE2eWindowSize):
 /// inline side menu + full tab strip.
@@ -127,6 +145,8 @@ Future<void> _bootGetman(
   WidgetTester tester, {
   Size window = _desktopSize,
   bool waitBeforeMount = false,
+  ScriptRuntime? runtime,
+  ExecuteRequestUseCase? execute,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -164,6 +184,17 @@ Future<void> _bootGetman(
     }
   });
 
+  if (runtime != null || execute != null) {
+    di.sl.pushNewScope();
+    if (runtime != null) {
+      di.sl
+        ..registerSingleton<ScriptRuntimeRepository>(runtime)
+        ..registerSingleton<ScriptTrustRepository>(ScriptTrust());
+    }
+    if (execute != null) {
+      di.sl.registerSingleton<ExecuteRequestUseCase>(execute);
+    }
+  }
   final app = MyApp.forStartup(initialSettings: settings);
   if (waitBeforeMount) {
     // Let storage beat the first shell frame, then check that mounting
@@ -217,6 +248,275 @@ Future<void> _pressCtrl(
   await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
 }
 
+Future<({HttpServer server, List<String> methods})> _startLocalPost(
+  WidgetTester tester,
+) async {
+  final previous = HttpOverrides.current;
+  HttpOverrides.global = null;
+  addTearDown(() {
+    HttpOverrides.global = previous;
+  });
+  final methods = <String>[];
+  final server = (await tester.runAsync(() async {
+    final api = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    api.listen((req) async {
+      methods.add(req.method);
+      await req.drain<void>();
+      req.response
+        ..persistentConnection = false
+        ..statusCode = 201
+        ..write('created');
+      await req.response.close();
+    });
+    return api;
+  }))!;
+  addTearDown(() => server.close(force: true));
+  return (server: server, methods: methods);
+}
+
+void _oneTimeInputCases() {
+  for (final source in ['header', 'pre-request script', 'no prompt']) {
+    testWidgets('focus moves during clean preflight, $source', (tester) async {
+      final execute = _RecordSends();
+      final needsInput = source != 'no prompt';
+      final scripted = source == 'pre-request script';
+      const header = {'X-Code': r'{{$prompt:OTP}}'};
+      final runtime = ScriptRuntime()
+        ..run = (_) async =>
+            ScriptOutput(requestPatch: ScriptRequestPatch(headerSets: header));
+      await _bootGetman(
+        tester,
+        runtime: scripted ? runtime : null,
+        execute: needsInput ? null : execute,
+      );
+      final bloc = di.sl<TabsBloc>();
+      final tab = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(
+          tab.copyWith(
+            config: tab.config.copyWith(
+              url: 'https://example.invalid/check',
+              headers: source == 'header'
+                  ? header
+                  : const {'X-Id': r'{{$guid}}'},
+              scripts: scripted
+                  ? const RequestScripts(preRequest: '/* add input */')
+                  : const RequestScripts(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final url = find.byKey(const ValueKey('url_field')).hitTestable();
+      await tester.tap(url);
+      await tester.pump();
+      final filter = find.byKey(const ValueKey('collections_search_field'));
+      final focus = tester
+          .widget<EditableText>(
+            find.descendant(of: filter, matching: find.byType(EditableText)),
+          )
+          .focusNode;
+      final pending = showPreflight(
+        tester.element(url),
+        bloc.state.activeTab!,
+        send: true,
+      );
+      focus.requestFocus();
+      FocusManager.instance.applyFocusChangesIfNeeded();
+      expect(focus.hasPrimaryFocus, isTrue);
+      await _awaitWithPumps(tester, pending);
+      await _pumpBounded(tester);
+      final prompt = find.byKey(const ValueKey('name_prompt_field'));
+      if (prompt.evaluate().isNotEmpty) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _pumpBounded(tester);
+        fail('Input for a send took over the collection filter.');
+      }
+      expect(focus.hasPrimaryFocus, isTrue);
+      if (scripted) expect(runtime.inputs, hasLength(1));
+      if (needsInput) {
+        expect(
+          bloc.state.activeTab!.scriptExecutionResult?.inputInterrupted,
+          isTrue,
+        );
+        expect(bloc.state.activeTab!.response, isNull);
+      } else {
+        expect(execute.sent, hasLength(1));
+      }
+    });
+  }
+
+  for (final action in ['palette', 'button', 'approval']) {
+    testWidgets('one-time input after deliberate $action', (tester) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      final tab = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(
+          tab.copyWith(
+            config: tab.config.copyWith(
+              url: 'https://example.invalid/check',
+              headers: {
+                'X-Code': r'{{$prompt:OTP}}',
+                if (action == 'approval') 'X-Other': '{{missing}}',
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('url_field')).hitTestable());
+      await tester.pump();
+      if (action == 'palette') {
+        await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+        await _pumpBounded(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('palette_search_field')),
+          '>${english.sendRequest}',
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      } else {
+        await tester.tap(
+          find.byKey(const ValueKey('send')),
+          kind: PointerDeviceKind.mouse,
+        );
+      }
+      await _pumpBounded(tester);
+      if (action == 'approval') {
+        await tester.tap(find.text(english.workAnyway).hitTestable());
+        await _pumpBounded(tester);
+      }
+      final input = find.byKey(const ValueKey('name_prompt_field'));
+      expect(input.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _pumpBounded(tester);
+      expect(input, findsNothing);
+      expect(bloc.state.activeTab!.isSending, isFalse);
+      expect(bloc.state.activeTab!.response, isNull);
+    });
+  }
+
+  for (final action in [
+    'switch tab',
+    'return to tab',
+    'dismiss preview',
+    'new edit',
+    'different dialog',
+    'complete',
+  ]) {
+    testWidgets('late one-time input: $action', (tester) async {
+      final target = await _startLocalPost(tester);
+      final gate = Completer<ScriptOutput>();
+      final runtime = ScriptRuntime()..run = (_) => gate.future;
+      await _bootGetman(tester, runtime: runtime);
+      final bloc = di.sl<TabsBloc>();
+      if (action == 'dismiss preview') {
+        bloc.add(const AddTab());
+        await _pumpBounded(tester);
+      }
+      final original = bloc.state.activeTab!;
+      final config = original.config.copyWith(
+        url: 'http://127.0.0.1:${target.server.port}/ask',
+        method: 'POST',
+        headers: const {
+          'X-Code': r'{{$prompt:OTP}}',
+          'X-Second': r'{{$prompt:SECOND}}',
+        },
+        scripts: const RequestScripts(preRequest: '/* hold */'),
+      );
+      bloc.add(UpdateTab(original.copyWith(config: config)));
+      await _pumpBounded(tester);
+      await tester.tap(find.byKey(const ValueKey('url_field')).hitTestable());
+      await tester.pump();
+      await _pressCtrl(tester, LogicalKeyboardKey.enter);
+      await _pumpBounded(tester);
+      expect(runtime.inputs, hasLength(1));
+      expect(bloc.state.activeTab?.isSending, isTrue);
+      final prompt = find.byKey(const ValueKey('name_prompt_field'));
+      expect(prompt, findsNothing);
+      switch (action) {
+        case 'switch tab' || 'return to tab':
+          await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+          await _pumpBounded(tester);
+          await tester.enterText(
+            find.byKey(const ValueKey('url_field')).hitTestable(),
+            'next.invalid',
+          );
+          await tester.pump();
+          if (action == 'return to tab') bloc.add(ActivateTab(original.tabId));
+        case 'dismiss preview':
+          final draft = bloc.state.activeDraft;
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          try {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            expect(find.textContaining('Quick switcher'), findsOneWidget);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } finally {
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          }
+          await _pumpBounded(tester);
+          expect(bloc.state.activeDraft, draft);
+          expect(find.textContaining('Quick switcher'), findsNothing);
+        case 'new edit':
+          await tester.enterText(
+            find.byKey(const ValueKey('url_field')).hitTestable(),
+            'next.invalid',
+          );
+        case 'different dialog':
+          await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+        case 'complete':
+          break;
+      }
+      await _pumpBounded(tester);
+      final focus = FocusManager.instance.primaryFocus;
+      gate.complete(ScriptOutput());
+      await _pumpBounded(tester);
+      if (action == 'complete') {
+        for (final hint in ['OTP', 'SECOND']) {
+          expect(prompt.hitTestable(), findsOneWidget);
+          expect(
+            tester.widget<TextField>(prompt.hitTestable()).decoration?.hintText,
+            hint,
+          );
+          await tester.enterText(prompt.hitTestable(), 'test-input');
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await _pumpBounded(tester);
+        }
+        expect(target.methods, ['POST']);
+        expect(bloc.state.activeTab!.response?.statusCode, 201);
+        return;
+      }
+      expect(prompt, findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      expect(target.methods, isEmpty);
+      final previous = bloc.state.findTab(original.tabId)!;
+      expect(previous.isSending, isFalse);
+      expect(previous.scriptExecutionResult?.cancelled, isTrue);
+      expect(previous.response, isNull);
+      expect(previous.responseHistory, isEmpty);
+      if (action == 'different dialog') {
+        expect(
+          find.byKey(const ValueKey('palette_search_field')),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _pumpBounded(tester);
+      }
+      if (action == 'switch tab') {
+        expect(bloc.state.activeTab?.config.url, 'next.invalid');
+        bloc.add(ActivateTab(original.tabId));
+        await _pumpBounded(tester);
+      }
+      expect(
+        find.text('Request not sent. Send again to enter the required value.'),
+        findsOneWidget,
+      );
+    });
+  }
+}
+
 void main() {
   setUpAll(() {
     // UpdateGate fires an unawaited PackageInfo.fromPlatform() in initState;
@@ -231,6 +531,7 @@ void main() {
   });
 
   group('MainScreen full boot', () {
+    _oneTimeInputCases();
     Future<void> tool(WidgetTester tester, String name) async {
       await tester.tap(find.byTooltip('Request tools'));
       await _pumpBounded(tester);
@@ -647,267 +948,10 @@ void main() {
       expect(bloc.state.tabs.single.config.body, original.config.body);
     });
 
-    testWidgets('request tools, Zen mode and Ctrl+Tab work across tabs', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      final bloc = di.sl<TabsBloc>();
-      final first = bloc.state.tabs.single.tabId;
-      await _pressCtrl(tester, LogicalKeyboardKey.keyN);
-      await _pumpBounded(tester);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await _pumpBounded(tester);
-      expect(find.textContaining('Quick switcher'), findsOneWidget);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await _pumpBounded(tester);
-      expect(bloc.state.activePanel?.activeTabId, first);
-      await tester.tap(find.byTooltip('Request tools'));
-      await _pumpBounded(tester);
-      await tester.tap(find.text('Zen mode').hitTestable().last);
-      await _pumpBounded(tester);
-      expect(find.byType(SideMenu), findsNothing);
-      await tester.tap(find.text('Exit Zen mode'));
-      await _pumpBounded(tester);
-      expect(find.byType(SideMenu), findsOneWidget);
-      expect(bloc.state.activePanel?.activeTabId, first);
-    });
+    _sendAndSwitchTests();
+    _requestToolsTests();
 
-    testWidgets('group chip folds inactive members without closing them', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      await tester.tap(find.byTooltip('Request tools'));
-      await _pumpBounded(tester);
-      await tester.tap(find.text('Tab groups').hitTestable().first);
-      await _pumpBounded(tester);
-      await tester.tap(find.text('New group').hitTestable().last);
-      await _pumpBounded(tester);
-      await tester.enterText(find.byType(TextField).hitTestable().last, 'API');
-      await tester.pump();
-      await tester.tap(
-        find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
-      );
-      await _pumpBounded(tester);
-      expect(find.text('API · 1'), findsOneWidget);
-      await _pressCtrl(tester, LogicalKeyboardKey.keyN);
-      await _pumpBounded(tester);
-      expect(_chipTabIds(tester), hasLength(2));
-      await tester.tap(find.text('API · 1'));
-      await _pumpBounded(tester);
-      expect(di.sl<TabsBloc>().state.tabs, hasLength(2));
-      expect(_chipTabIds(tester), hasLength(1));
-      await tester.tap(find.text('API · 1'));
-      await _pumpBounded(tester);
-      expect(_chipTabIds(tester), hasLength(2));
-    });
-
-    testWidgets('preflight reports unresolved values and cancels safely', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      await tester.enterText(
-        find.byKey(const ValueKey('url_field')),
-        'https://site.test/{{unresolved}}',
-      );
-      await _pumpBounded(tester);
-      await tester.tap(find.text('SEND').hitTestable().first);
-      await _pumpBounded(tester);
-      expect(find.text('Unresolved variables'), findsOneWidget);
-      await tester.tap(find.text('CANCEL').hitTestable().last);
-      await _pumpBounded(tester);
-      expect(di.sl<TabsBloc>().state.tabs.single.response, isNull);
-    });
-
-    testWidgets('selection opens toolbox with decoded text', (tester) async {
-      await _bootGetman(tester);
-      final field = find.byKey(const ValueKey('url_field'));
-      await tester.enterText(field, 'SGVsbG8=');
-      final editable = tester.state<EditableTextState>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
-      );
-      editable.widget.controller.selection = const TextSelection(
-        baseOffset: 0,
-        extentOffset: 8,
-      );
-      await tester.pump();
-      editable.showToolbar();
-      await _pumpBounded(tester);
-      await tester.tap(find.text('Developer Toolbox').hitTestable().last);
-      await _pumpBounded(tester);
-      expect(find.text('Hello'), findsOneWidget);
-    });
-
-    testWidgets('playground applies changes and time machine restores', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      final bloc = di.sl<TabsBloc>();
-      final field = find.byKey(const ValueKey('url_field')).hitTestable();
-      await tester.enterText(field, 'https://old.test');
-      await _pumpBounded(tester);
-      final original = bloc.state.tabs.single;
-      Future<void> command(String name) async {
-        await _pressCtrl(tester, LogicalKeyboardKey.keyK);
-        await _pumpBounded(tester);
-        await tester.enterText(
-          find.byKey(const ValueKey('palette_search_field')),
-          '>$name',
-        );
-        await _pumpBounded(tester);
-        await tester.tap(find.text(name).hitTestable().first);
-        await _pumpBounded(tester);
-      }
-
-      Future<void> confirm(String name) async {
-        await tester.tap(find.byTooltip(name).hitTestable().first);
-        await _pumpBounded(tester);
-        await tester.tap(
-          find.widgetWithText(TextButton, name).hitTestable().last,
-        );
-        await _pumpBounded(tester);
-      }
-
-      await command('Request Playground');
-      expect(bloc.state.tabs.last.playground?.tabId, original.tabId);
-      expect(bloc.state.tabs.last.config.id, isNot(original.config.id));
-      await tester.enterText(field, 'https://new.test');
-      await _pumpBounded(tester);
-      expect(bloc.state.tabs.first.config.url, 'https://old.test');
-      await confirm('Apply to original');
-      expect(bloc.state.tabs.single.config.url, 'https://new.test');
-      final versions = await _awaitWithPumps(
-        tester,
-        di.sl<RequestJournal>().revisions(original.config.id),
-      );
-      expect(versions.first.config, original.config);
-      await command('Request Time Machine');
-      await confirm('Restore version');
-      expect(bloc.state.tabs.single.config, original.config);
-      expect(
-        tester.widget<TextField>(field).controller!.text,
-        'https://old.test',
-      );
-    });
-
-    testWidgets('saving a Playground copy promotes it to a separate tab', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      final bloc = di.sl<TabsBloc>();
-      final original = bloc.state.tabs.single;
-      bloc.add(StartPlayground(original.tabId));
-      await _pumpBounded(tester);
-      final scratch = bloc.state.tabs.last;
-      final repository = di.sl<TabsRepository>();
-      final before = await _awaitWithPumps(tester, repository.getPanels());
-      expect(before.single.tabs.single.tabId, original.tabId);
-      await tester.tap(find.byTooltip('Save as new'));
-      await _pumpBounded(tester);
-      await tester.enterText(
-        find.byType(TextField).hitTestable().last,
-        'A copy',
-      );
-      await tester.tap(
-        find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
-      );
-      await _pumpBounded(tester);
-      // Promotion writes the tab first and queues the panel only after the
-      // worker acknowledges it. A read between those two writes still sees
-      // the original layout. Wait for the on-disk panel, not a frame count.
-      var after = await _awaitWithPumps(tester, repository.getPanels());
-      for (var i = 0; i < 50 && after.single.tabs.length == 1; i++) {
-        await _pumpBounded(tester, rounds: 1);
-        after = await _awaitWithPumps(tester, repository.getPanels());
-      }
-      expect(after.single.tabs, hasLength(2));
-      expect(after.single.tabs.last.tabId, scratch.tabId);
-      expect(after.single.tabs.last.collectionName, 'A copy');
-      expect(bloc.state.tabs.last.playground, isNull);
-      expect(bloc.state.tabs.first, original);
-    });
-
-    testWidgets('inspect a send and set its response as a baseline', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      final bloc = di.sl<TabsBloc>();
-      final trace = RequestInspection();
-      trace.hops.add((
-        method: 'GET',
-        url: 'https://api.dev',
-        body: '',
-        status: 200,
-        headers: {'Cookie': 'secret'},
-        previewOnly: false,
-      ));
-      const response = HttpResponseEntity(
-        statusCode: 200,
-        headers: {},
-        durationMs: 100,
-        body: 'ok',
-      );
-      final tab = bloc.state.tabs.single.copyWith(
-        inspection: trace,
-        response: response,
-      );
-      bloc.add(UpdateTab(tab));
-      await _pumpBounded(tester);
-      await tester.tap(find.byTooltip('Request Inspector').hitTestable().first);
-      await _pumpBounded(tester);
-      expect(find.text('Cookie: ***'), findsOneWidget);
-      await tester.tap(find.text('CLOSE').hitTestable().last);
-      await _pumpBounded(tester);
-      await tester.tap(
-        find.byKey(const ValueKey('response_baseline')).hitTestable().first,
-      );
-      await _pumpBounded(tester);
-      for (var i = 0; i < 2; i++) {
-        await tester.tap(find.text('Set as baseline').hitTestable().last);
-        await _pumpBounded(tester);
-      }
-      final saved = await _awaitWithPumps(
-        tester,
-        di.sl<RequestJournal>().baseline(tab.config.id),
-      );
-      expect(saved?.body, 'ok');
-      bloc.add(UpdateTab(tab.copyWith(response: response.copyWithBody('new'))));
-      await _pumpBounded(tester, rounds: 16);
-      expect(find.byTooltip('Changes detected'), findsOneWidget);
-    });
-
-    testWidgets('toolbox opens from sidebar and palette with fresh input', (
-      tester,
-    ) async {
-      await _bootGetman(tester);
-      final button = find.byKey(const ValueKey('developer_toolbox_button'));
-      await tester.tap(button);
-      await _pumpBounded(tester);
-      final input = find.byKey(const ValueKey('toolbox_input'));
-      expect(input.hitTestable(), findsOneWidget);
-      await tester.enterText(input, 'invalid.jwt');
-      await _pumpBounded(tester);
-      expect(find.text('Invalid input for this conversion.'), findsOneWidget);
-      await tester.tap(find.text('CLOSE').hitTestable().last);
-      await _pumpBounded(tester);
-      await _pressCtrl(tester, LogicalKeyboardKey.keyK);
-      await _pumpBounded(tester);
-      await tester.enterText(
-        find.byKey(const ValueKey('palette_search_field')),
-        '>base64',
-      );
-      await _pumpBounded(tester);
-      await tester.tap(find.text('Base64').hitTestable().first);
-      await _pumpBounded(tester);
-      expect(tester.widget<TextField>(input).controller!.text, isEmpty);
-      await tester.enterText(input, 'Getman');
-      await _pumpBounded(tester);
-      expect(find.text('R2V0bWFu'), findsOneWidget);
-      await tester.tap(find.byTooltip('Use result as input'));
-      await _pumpBounded(tester);
-      expect(tester.widget<TextField>(input).controller!.text, 'R2V0bWFu');
-      expect(find.text('Getman'), findsOneWidget);
-    });
+    group('Pending paste', _pendingPasteTests);
 
     testWidgets('Smart Paste cancel and apply keep headers out of the URL', (
       tester,
@@ -1289,6 +1333,1001 @@ void main() {
       }
       expect(find.text('Nothing to reopen'), findsNothing);
     });
+  });
+}
+
+void _sendAndSwitchTests() {
+  testWidgets('a held Send shortcut issues one fast POST per physical press', (
+    tester,
+  ) async {
+    final (server: api, methods: received) = await _startLocalPost(tester);
+    await _bootGetman(tester);
+    final bloc = di.sl<TabsBloc>();
+    final current = bloc.state.activeTab!;
+    bloc.add(
+      UpdateTab(
+        current.copyWith(
+          config: current.config.copyWith(
+            method: 'POST',
+            url: 'http://127.0.0.1:${api.port}/submit',
+          ),
+        ),
+      ),
+    );
+    await _pumpBounded(tester);
+    await tester.tap(find.byKey(const ValueKey('url_field')).hitTestable());
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    try {
+      var count = 0;
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+        LogicalKeyboardKey.enter,
+      ]) {
+        final run = bloc.state.activeTab!.executionId;
+        await tester.sendKeyDownEvent(key);
+        try {
+          await _awaitWithPumps(
+            tester,
+            bloc.stream.firstWhere((state) {
+              final next = state.activeTab!;
+              return next.executionId != run && !next.isSending;
+            }),
+          );
+          expect(bloc.state.activeTab!.response?.statusCode, 201);
+          count++;
+          expect(received, List.filled(count, 'POST'));
+          final completed = bloc.state.activeTab!.executionId;
+          await tester.sendKeyRepeatEvent(key);
+          await _pumpBounded(tester);
+          expect(received, List.filled(count, 'POST'));
+          expect(bloc.state.activeTab!.executionId, completed);
+        } finally {
+          await tester.sendKeyUpEvent(key);
+        }
+      }
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    }
+  });
+
+  testWidgets('Quick switcher owns the keyboard until Ctrl is released', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final bloc = di.sl<TabsBloc>();
+    final first = bloc.state.activeTab!.tabId;
+    await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+    await _pumpBounded(tester);
+    final last = bloc.state.activeTab!.tabId;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    try {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await _pumpBounded(tester);
+      expect(find.textContaining('Quick switcher'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await _pumpBounded(tester);
+      expect(bloc.state.tabs.map((t) => t.tabId), [first, last]);
+      expect(bloc.state.activeTab!.tabId, last);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.textContaining('Quick switcher'), findsNothing);
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    }
+    await _pumpBounded(tester);
+    expect(bloc.state.activeTab!.tabId, last);
+    await _pressCtrl(tester, LogicalKeyboardKey.keyW);
+    await _pumpBounded(tester);
+    expect(bloc.state.tabs.single.tabId, first);
+  });
+
+  testWidgets(
+    'holding Ctrl+Tab cycles and reversing the preview still commits once',
+    (tester) async {
+      await _bootGetman(tester);
+      final bloc = di.sl<TabsBloc>();
+      await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+      await _pumpBounded(tester);
+      await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+      await _pumpBounded(tester);
+      final recent = bloc.recentTabs;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(find.textContaining('3/3'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(find.textContaining('2/3'), findsOneWidget);
+      expect(bloc.state.activeTab!.tabId, recent.first.tabId);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _pumpBounded(tester);
+      expect(bloc.state.activeTab!.tabId, recent[1].tabId);
+      expect(find.textContaining('Quick switcher'), findsNothing);
+    },
+  );
+
+  testWidgets('request tools, Zen mode and Ctrl+Tab work across tabs', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final bloc = di.sl<TabsBloc>();
+    final first = bloc.state.tabs.single.tabId;
+    await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+    await _pumpBounded(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await _pumpBounded(tester);
+    expect(find.textContaining('Quick switcher'), findsOneWidget);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await _pumpBounded(tester);
+    expect(bloc.state.activePanel?.activeTabId, first);
+    await tester.tap(find.byTooltip('Request tools'));
+    await _pumpBounded(tester);
+    await tester.tap(find.text('Zen mode').hitTestable().last);
+    await _pumpBounded(tester);
+    expect(find.byType(SideMenu), findsNothing);
+    await tester.tap(find.text('Exit Zen mode'));
+    await _pumpBounded(tester);
+    expect(find.byType(SideMenu), findsOneWidget);
+    expect(bloc.state.activePanel?.activeTabId, first);
+  });
+
+  testWidgets('group chip folds inactive members without closing them', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    await tester.tap(find.byTooltip('Request tools'));
+    await _pumpBounded(tester);
+    await tester.tap(find.text('Tab groups').hitTestable().first);
+    await _pumpBounded(tester);
+    await tester.tap(find.text('New group').hitTestable().last);
+    await _pumpBounded(tester);
+    await tester.enterText(find.byType(TextField).hitTestable().last, 'API');
+    await tester.pump();
+    await tester.tap(
+      find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
+    );
+    await _pumpBounded(tester);
+    expect(find.text('API · 1'), findsOneWidget);
+    await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+    await _pumpBounded(tester);
+    expect(_chipTabIds(tester), hasLength(2));
+    await tester.tap(find.text('API · 1'));
+    await _pumpBounded(tester);
+    expect(di.sl<TabsBloc>().state.tabs, hasLength(2));
+    expect(_chipTabIds(tester), hasLength(1));
+    await tester.tap(find.text('API · 1'));
+    await _pumpBounded(tester);
+    expect(_chipTabIds(tester), hasLength(2));
+  });
+
+  testWidgets('preflight reports unresolved values and cancels safely', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('url_field')),
+      'https://site.test/{{unresolved}}',
+    );
+    await _pumpBounded(tester);
+    await tester.tap(find.text('SEND').hitTestable().first);
+    await _pumpBounded(tester);
+    expect(find.text('Unresolved variables'), findsOneWidget);
+    await tester.tap(find.text('CANCEL').hitTestable().last);
+    await _pumpBounded(tester);
+    expect(di.sl<TabsBloc>().state.tabs.single.response, isNull);
+  });
+}
+
+void _requestToolsTests() {
+  testWidgets('selection opens toolbox with decoded text', (tester) async {
+    await _bootGetman(tester);
+    final field = find.byKey(const ValueKey('url_field'));
+    await tester.enterText(field, 'SGVsbG8=');
+    final editable = tester.state<EditableTextState>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    editable.widget.controller.selection = const TextSelection(
+      baseOffset: 0,
+      extentOffset: 8,
+    );
+    await tester.pump();
+    editable.showToolbar();
+    await _pumpBounded(tester);
+    await tester.tap(find.text('Developer Toolbox').hitTestable().last);
+    await _pumpBounded(tester);
+    expect(find.text('Hello'), findsOneWidget);
+  });
+
+  testWidgets('playground applies changes and time machine restores', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final bloc = di.sl<TabsBloc>();
+    final field = find.byKey(const ValueKey('url_field')).hitTestable();
+    await tester.enterText(field, 'https://old.test');
+    await _pumpBounded(tester);
+    final original = bloc.state.tabs.single;
+    Future<void> command(String name) async {
+      await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+      await _pumpBounded(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('palette_search_field')),
+        '>$name',
+      );
+      await _pumpBounded(tester);
+      await tester.tap(find.text(name).hitTestable().first);
+      await _pumpBounded(tester);
+    }
+
+    Future<void> confirm(String name) async {
+      await tester.tap(find.byTooltip(name).hitTestable().first);
+      await _pumpBounded(tester);
+      await tester.tap(
+        find.widgetWithText(TextButton, name).hitTestable().last,
+      );
+      await _pumpBounded(tester);
+    }
+
+    await command('Request Playground');
+    expect(bloc.state.tabs.last.playground?.tabId, original.tabId);
+    expect(bloc.state.tabs.last.config.id, isNot(original.config.id));
+    await tester.enterText(field, 'https://new.test');
+    await _pumpBounded(tester);
+    expect(bloc.state.tabs.first.config.url, 'https://old.test');
+    await confirm('Apply to original');
+    expect(bloc.state.tabs.single.config.url, 'https://new.test');
+    final versions = await _awaitWithPumps(
+      tester,
+      di.sl<RequestJournal>().revisions(original.config.id),
+    );
+    expect(versions.first.config, original.config);
+    await command('Request Time Machine');
+    await confirm('Restore version');
+    expect(bloc.state.tabs.single.config, original.config);
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'https://old.test',
+    );
+  });
+
+  testWidgets('saving a Playground copy promotes it to a separate tab', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final bloc = di.sl<TabsBloc>();
+    final original = bloc.state.tabs.single;
+    bloc.add(StartPlayground(original.tabId));
+    await _pumpBounded(tester);
+    final scratch = bloc.state.tabs.last;
+    final repository = di.sl<TabsRepository>();
+    final before = await _awaitWithPumps(tester, repository.getPanels());
+    expect(before.single.tabs.single.tabId, original.tabId);
+    await tester.tap(find.byTooltip('Save as new'));
+    await _pumpBounded(tester);
+    await tester.enterText(find.byType(TextField).hitTestable().last, 'A copy');
+    await tester.tap(
+      find.widgetWithText(TextButton, 'SAVE').hitTestable().last,
+    );
+    await _pumpBounded(tester);
+    // Promotion writes the tab first and queues the panel only after the
+    // worker acknowledges it. A read between those two writes still sees
+    // the original layout. Wait for the on-disk panel, not a frame count.
+    var after = await _awaitWithPumps(tester, repository.getPanels());
+    for (var i = 0; i < 50 && after.single.tabs.length == 1; i++) {
+      await _pumpBounded(tester, rounds: 1);
+      after = await _awaitWithPumps(tester, repository.getPanels());
+    }
+    expect(after.single.tabs, hasLength(2));
+    expect(after.single.tabs.last.tabId, scratch.tabId);
+    expect(after.single.tabs.last.collectionName, 'A copy');
+    expect(bloc.state.tabs.last.playground, isNull);
+    expect(bloc.state.tabs.first, original);
+  });
+
+  testWidgets('inspect a send and set its response as a baseline', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final bloc = di.sl<TabsBloc>();
+    final trace = RequestInspection();
+    trace.hops.add((
+      method: 'GET',
+      url: 'https://api.dev',
+      body: '',
+      status: 200,
+      headers: {'Cookie': 'secret'},
+      previewOnly: false,
+    ));
+    const response = HttpResponseEntity(
+      statusCode: 200,
+      headers: {},
+      durationMs: 100,
+      body: 'ok',
+    );
+    final tab = bloc.state.tabs.single.copyWith(
+      inspection: trace,
+      response: response,
+    );
+    bloc.add(UpdateTab(tab));
+    await _pumpBounded(tester);
+    await tester.tap(find.byTooltip('Request Inspector').hitTestable().first);
+    await _pumpBounded(tester);
+    expect(find.text('Cookie: ***'), findsOneWidget);
+    await tester.tap(find.text('CLOSE').hitTestable().last);
+    await _pumpBounded(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('response_baseline')).hitTestable().first,
+    );
+    await _pumpBounded(tester);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Set as baseline').hitTestable().last);
+      await _pumpBounded(tester);
+    }
+    final saved = await _awaitWithPumps(
+      tester,
+      di.sl<RequestJournal>().baseline(tab.config.id),
+    );
+    expect(saved?.body, 'ok');
+    bloc.add(UpdateTab(tab.copyWith(response: response.copyWithBody('new'))));
+    await _pumpBounded(tester, rounds: 16);
+    expect(find.byTooltip('Changes detected'), findsOneWidget);
+  });
+
+  testWidgets('toolbox opens from sidebar and palette with fresh input', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final button = find.byKey(const ValueKey('developer_toolbox_button'));
+    await tester.tap(button);
+    await _pumpBounded(tester);
+    final input = find.byKey(const ValueKey('toolbox_input'));
+    expect(input.hitTestable(), findsOneWidget);
+    await tester.enterText(input, 'invalid.jwt');
+    await _pumpBounded(tester);
+    expect(find.text('Invalid input for this conversion.'), findsOneWidget);
+    await tester.tap(find.text('CLOSE').hitTestable().last);
+    await _pumpBounded(tester);
+    await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+    await _pumpBounded(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('palette_search_field')),
+      '>base64',
+    );
+    await _pumpBounded(tester);
+    await tester.tap(find.text('Base64').hitTestable().first);
+    await _pumpBounded(tester);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    await tester.enterText(input, 'Getman');
+    await _pumpBounded(tester);
+    expect(find.text('R2V0bWFu'), findsOneWidget);
+    await tester.tap(find.byTooltip('Use result as input'));
+    await _pumpBounded(tester);
+    expect(tester.widget<TextField>(input).controller!.text, 'R2V0bWFu');
+    expect(find.text('Getman'), findsOneWidget);
+  });
+}
+
+class _RecordSends extends Fake implements ExecuteRequestUseCase {
+  final sent = <HttpRequestConfigEntity>[];
+
+  @override
+  Future<ExecuteRequestResult> call({
+    required String executionId,
+    required String tabId,
+    required HttpRequestConfigEntity config,
+    required ScriptVariableSnapshot variables,
+    required ScriptCancellation cancellation,
+    NetworkCancelHandle? cancelHandle,
+    PromptInput? prompt,
+    bool recordHistory = true,
+    void Function(ScriptExecutionPhase phase)? onPhase,
+    void Function(ExecuteRequestResult result)? onProgress,
+  }) async {
+    sent.add(config);
+    return const ExecuteRequestResult(
+      response: HttpResponseEntity(
+        statusCode: 200,
+        body: 'ok',
+        headers: {},
+        durationMs: 1,
+      ),
+    );
+  }
+}
+
+// Hold only explicit reads. Leave all other platform messages alone.
+List<Completer<String>> _holdClipboard(WidgetTester tester) {
+  final reads = <Completer<String>>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  const platform = SystemChannels.platform;
+  final codec = platform.codec;
+  messenger.setMockMessageHandler(platform.name, (message) async {
+    if (message != null) {
+      final call = codec.decodeMethodCall(message);
+      switch (call.method) {
+        case 'Clipboard.getData':
+          final read = Completer<String>();
+          reads.add(read);
+          try {
+            return codec.encodeSuccessEnvelope({'text': await read.future});
+          } on PlatformException catch (error) {
+            return codec.encodeErrorEnvelope(
+              code: error.code,
+              message: error.message,
+            );
+          }
+        case 'Clipboard.hasStrings':
+          return codec.encodeSuccessEnvelope({'value': true});
+        case 'Clipboard.setData':
+          return codec.encodeSuccessEnvelope(null);
+      }
+    }
+    return await messenger.delegate.send(platform.name, message);
+  });
+  addTearDown(() => messenger.setMockMessageHandler(platform.name, null));
+  return reads;
+}
+
+void _pendingPasteTests() {
+  for (final paste in [true, false]) {
+    testWidgets('Ctrl+Tab retires a late ${paste ? "paste" : "review"}', (
+      tester,
+    ) async {
+      final reads = _holdClipboard(tester);
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      final tabs = di.sl<TabsBloc>();
+      final url = find.byKey(const ValueKey('url_field')).hitTestable();
+      await tester.enterText(url, '');
+      await tester.pump();
+      final first = tabs.state.activeTab!;
+      tabs.add(const AddTab());
+      await _pumpBounded(tester);
+      final second = tabs.state.activeTab!;
+      await tester.tap(url);
+      await tester.pump();
+      final context = tester.element(url);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      try {
+        if (paste) {
+          unawaited(smartPaste(context, second.tabId));
+        } else {
+          // An empty URL produces a warning in the next microtask.
+          dispatchPreflight(context, second.tabId);
+        }
+        Actions.invoke(context, const NextTabIntent());
+        await tester.pump();
+        expect(isSmartPastePending(tabs, second.tabId), isFalse);
+        if (paste) reads.single.complete('X-Test: draft');
+        await _pumpBounded(tester, rounds: 4);
+        expect(find.textContaining('Quick switcher'), findsOneWidget);
+        expect(find.text(english.smartPaste), findsNothing);
+        expect(find.text(english.workAnyway), findsNothing);
+      } finally {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await _pumpBounded(tester);
+      expect(tabs.state.activeTab!.tabId, first.tabId);
+      expect(find.text(english.smartPaste), findsNothing);
+      expect(find.text(english.workAnyway), findsNothing);
+      expect(tabs.state.findTab(first.tabId)!.config, first.config);
+      expect(tabs.state.findTab(second.tabId)!.config, second.config);
+      expect(execute.sent, isEmpty);
+      // A new gesture in the selected editor can still ask for permission.
+      final editor = tester.element(url);
+      if (paste) {
+        unawaited(smartPaste(editor, first.tabId));
+        await tester.pump();
+        expect(reads, hasLength(2));
+        reads.last.complete('X-Test: new');
+      } else {
+        dispatchPreflight(editor, first.tabId);
+      }
+      await _pumpBounded(tester);
+      expect(
+        find
+            .text(paste ? english.smartPaste : english.workAnyway)
+            .hitTestable(),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _pumpBounded(tester);
+      expect(tabs.state.activeTab!.config, first.config);
+      expect(execute.sent, isEmpty);
+    });
+  }
+
+  const curl =
+      'curl -X POST https://example.test/curl '
+      "-H 'Content-Type: text/plain' -d data";
+  Finder url() => find.byKey(const ValueKey('url_field')).hitTestable();
+  Future<void> paste(WidgetTester tester) async {
+    await _pressCtrl(tester, LogicalKeyboardKey.keyV);
+    await tester.pump();
+  }
+
+  for (final (kind, text, restore) in [
+    ('header', 'X-Team: orders', false),
+    ('cURL', curl, false),
+    ('text', 'purchases', false),
+    ('header after returning to the URL', 'X-Team: orders', true),
+  ]) {
+    testWidgets('editing the collection filter retires a pending $kind paste', (
+      tester,
+    ) async {
+      final reads = _holdClipboard(tester);
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      final tabs = di.sl<TabsBloc>();
+      await tester.enterText(url(), 'https://example.test/orders');
+      final field = tester.widget<TextField>(url());
+      final address = field.controller!
+        ..selection = const TextSelection(baseOffset: 21, extentOffset: 27);
+      await tester.pump();
+      final original = tabs.state.activeTab!;
+      final before = address.value;
+      await paste(tester);
+      expect(isSmartPastePending(tabs, original.tabId), isTrue);
+      final filter = find.byKey(const ValueKey('collections_search_field'));
+      await tester.tap(filter, kind: PointerDeviceKind.mouse);
+      await tester.enterText(filter, 'billing');
+      final input = tester.widget<EditableText>(
+        find.descendant(of: filter, matching: find.byType(EditableText)),
+      );
+      input.controller.selection = const TextSelection(
+        baseOffset: 1,
+        extentOffset: 5,
+      );
+      await tester.pump();
+      expect(input.focusNode.hasPrimaryFocus, isTrue);
+      final query = input.controller.value;
+      if (restore) {
+        field.focusNode!.requestFocus();
+        await tester.pump();
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+      }
+      expect(address.value, before);
+      expect(isSmartPastePending(tabs, original.tabId), isFalse);
+      reads.single.complete(text);
+      await tester.pump();
+      expect(find.text(english.smartPaste), findsNothing);
+      await _pumpBounded(tester, rounds: 3);
+      expect(find.text(english.smartPaste), findsNothing);
+      expect(input.focusNode.hasPrimaryFocus, !restore);
+      expect(field.focusNode!.hasPrimaryFocus, restore);
+      expect(input.controller.value, query);
+      expect(address.value, before);
+      expect(tabs.state.activeTab!.config, original.config);
+      expect(tabs.state.activeTab!.requestRevision, original.requestRevision);
+      expect(execute.sent, isEmpty);
+      if (restore) {
+        await paste(tester);
+        expect(reads, hasLength(2));
+        reads.last.complete('fresh');
+        await tester.pump();
+        expect(address.text, 'https://example.test/fresh');
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
+
+  testWidgets('a body caret retires a pending URL paste without editing', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester, execute: _RecordSends());
+    final tabs = di.sl<TabsBloc>()
+      ..add(
+        const AddTab(
+          config: HttpRequestConfigEntity(
+            id: 'paste',
+            url: 'https://example.test/orders',
+            body: '{}',
+          ),
+        ),
+      );
+    await _pumpBounded(tester);
+    await tester.tap(find.byKey(const ValueKey('reqtab_tab_BODY')));
+    await _pumpBounded(tester);
+    final original = tabs.state.activeTab!;
+    await tester.tap(url());
+    await tester.pump();
+    await paste(tester);
+    expect(isSmartPastePending(tabs, original.tabId), isTrue);
+    final editor = find.byType(CodeEditor).hitTestable().first;
+    await tester.tap(editor, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    final focus = FocusManager.instance.primaryFocus!;
+    expect(
+      focus.context!.findAncestorWidgetOfExactType<CodeEditor>(),
+      isNotNull,
+    );
+    final caret = tester.widget<CodeEditor>(editor).controller!.selection;
+    reads.single.complete('X-Team: orders');
+    await _pumpBounded(tester, rounds: 3);
+    expect(find.text(english.smartPaste), findsNothing);
+    expect(focus.hasPrimaryFocus, isTrue);
+    expect(tester.widget<CodeEditor>(editor).controller!.selection, caret);
+    expect(tabs.state.activeTab!.config, original.config);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('dismissing a preview never revives the previous paste', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester, execute: _RecordSends());
+    final tabs = di.sl<TabsBloc>()..add(const AddTab());
+    await _pumpBounded(tester);
+    final tab = tabs.state.activeTab!;
+    await tester.tap(url());
+    await tester.pump();
+    await paste(tester);
+    expect(isSmartPastePending(tabs, tab.tabId), isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    try {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(find.textContaining('Quick switcher'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    }
+    await _pumpBounded(tester);
+    expect(find.textContaining('Quick switcher'), findsNothing);
+    expect(tabs.state.activeTab!.tabId, tab.tabId);
+    expect(isSmartPastePending(tabs, tab.tabId), isFalse);
+    reads.single.complete('https://example.invalid/stale');
+    await _pumpBounded(tester);
+    expect(tabs.state.activeTab!.config, tab.config);
+    expect(find.text('https://example.invalid/stale'), findsNothing);
+  });
+
+  for (final trigger in ['Enter', 'Ctrl+Enter', 'Send']) {
+    testWidgets('$trigger waits for paste and only a fresh action sends', (
+      tester,
+    ) async {
+      final reads = _holdClipboard(tester);
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      await tester.enterText(url(), 'https://example.test/old');
+      await tester.pump();
+      await paste(tester);
+      switch (trigger) {
+        case 'Enter':
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+        case 'Ctrl+Enter':
+          await _pressCtrl(tester, LogicalKeyboardKey.enter);
+        case 'Send':
+          await tester.tap(
+            find.byKey(const ValueKey('send')),
+            kind: PointerDeviceKind.mouse,
+          );
+      }
+      await tester.pump();
+      expect(execute.sent, isEmpty);
+      expect(
+        find.text('Nothing sent. Wait for the paste to finish.'),
+        findsOneWidget,
+      );
+      reads.single.complete(curl);
+      await _pumpBounded(tester);
+      expect(execute.sent, isEmpty);
+      expect(
+        di.sl<TabsBloc>().state.activeTab!.config.url,
+        'https://example.test/curl',
+      );
+      await tester.tap(find.byKey(const ValueKey('send')));
+      await tester.pump();
+      expect(execute.sent.single.url, 'https://example.test/curl');
+      expect(execute.sent.single.body, 'data');
+      // Let re_editor finish its initial cursor blink before unmounting.
+      await tester.pump(const Duration(milliseconds: 150));
+    });
+  }
+
+  testWidgets(
+    'a failed paste releases Send without exposing platform details',
+    (tester) async {
+      final reads = _holdClipboard(tester);
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      await tester.enterText(url(), 'https://example.test/draft');
+      await tester.pump();
+      await paste(tester);
+      reads.single.completeError(
+        PlatformException(code: 'read', message: 'private detail'),
+      );
+      await tester.pump();
+      expect(find.text('Could not paste from the clipboard'), findsOneWidget);
+      expect(find.textContaining('private detail'), findsNothing);
+      await _pressCtrl(tester, LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(execute.sent.single.url, 'https://example.test/draft');
+    },
+  );
+
+  testWidgets('typing during paste releases Send for the newer edit', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    final execute = _RecordSends();
+    await _bootGetman(tester, execute: execute);
+    await tester.enterText(url(), 'https://example.test/old');
+    await tester.pump();
+    await paste(tester);
+    await tester.enterText(url(), 'https://example.test/new');
+    await tester.pump();
+    await _pressCtrl(tester, LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(execute.sent.single.url, 'https://example.test/new');
+    reads.single.complete(curl);
+    await tester.pump();
+    expect(
+      di.sl<TabsBloc>().state.activeTab!.config.url,
+      execute.sent.single.url,
+    );
+  });
+
+  testWidgets('a second plain paste finishes independently from a slow read', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    final execute = _RecordSends();
+    await _bootGetman(tester, execute: execute);
+    await tester.enterText(url(), 'https://example.test/old');
+    await tester.pump();
+    await _pressCtrl(tester, LogicalKeyboardKey.keyL);
+    await tester.pump();
+    await paste(tester);
+    await paste(tester);
+    reads.last.complete('https://example.test/updated');
+    await tester.pump();
+    await _pressCtrl(tester, LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(execute.sent.single.url, 'https://example.test/updated');
+    reads.first.complete(curl);
+    await tester.pump();
+    expect(
+      di.sl<TabsBloc>().state.activeTab!.config.url,
+      execute.sent.single.url,
+    );
+  });
+
+  testWidgets('switching away and back releases Send before the read ends', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    final execute = _RecordSends();
+    await _bootGetman(tester, execute: execute);
+    final tabs = di.sl<TabsBloc>();
+    final id = tabs.state.activeTab!.tabId;
+    await tester.enterText(url(), 'https://example.test/old');
+    await tester.pump();
+    await paste(tester);
+    tabs.add(const AddTab());
+    await tester.pump();
+    tabs.add(ActivateTab(id));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await tester.pump();
+    expect(execute.sent.single.url, 'https://example.test/old');
+    reads.single.complete(curl);
+    await tester.pump();
+    expect(tabs.state.activeTab!.config.url, execute.sent.single.url);
+  });
+
+  testWidgets('a delayed cURL must not overwrite the next edit', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    await tester.enterText(url(), 'https://example.test');
+    await tester.pump();
+    await paste(tester);
+    await tester.enterText(url(), 'https://example.test/draft');
+    await tester.pump();
+    final edited = tabs.state.activeTab!.config;
+    reads.single.complete(curl);
+    await tester.pump();
+    expect(tabs.state.activeTab!.config, edited);
+    expect(tester.widget<TextField>(url()).controller!.text, edited.url);
+    expect(find.text('Smart Paste'), findsNothing);
+  });
+
+  testWidgets('a newer paste owns the selection even if it finishes first', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    await tester.enterText(url(), 'https://old.test/path');
+    await tester.pump();
+    final controller = tester.widget<TextField>(url()).controller!
+      ..selection = const TextSelection(baseOffset: 8, extentOffset: 11);
+    await paste(tester);
+    await paste(tester);
+    expect(reads, hasLength(2));
+    reads.last.complete('new');
+    await tester.pump();
+    expect(controller.text, 'https://new.test/path');
+    expect(controller.selection, const TextSelection.collapsed(offset: 11));
+    reads.first.complete(curl);
+    await tester.pump();
+    expect(di.sl<TabsBloc>().state.activeTab!.config.url, controller.text);
+    expect(controller.text, 'https://new.test/path');
+  });
+
+  for (final back in [false, true]) {
+    testWidgets('switching tabs cancels delayed JSON, return=$back', (
+      tester,
+    ) async {
+      final reads = _holdClipboard(tester);
+      await _bootGetman(tester);
+      final tabs = di.sl<TabsBloc>();
+      final original = tabs.state.activeTab!;
+      await tester.tap(url());
+      await paste(tester);
+      tabs.add(const AddTab());
+      await tester.pump();
+      if (back) {
+        tabs.add(ActivateTab(original.tabId));
+        await tester.pump();
+      }
+      await tester.tap(url());
+      await tester.pump();
+      final focus = tester.widget<TextField>(url()).focusNode!;
+      expect(focus.hasFocus, isTrue);
+      reads.single.complete('{"id":42}');
+      await _pumpBounded(tester, rounds: 3);
+      expect(find.text('Smart Paste'), findsNothing);
+      expect(focus.hasFocus, isTrue);
+      expect(tabs.state.findTab(original.tabId)!.config, original.config);
+    });
+  }
+
+  testWidgets('palette asks before cURL and rejects a draft changed '
+      'while the question is open', (tester) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    final original = tabs.state.activeTab!;
+    await _pressCtrl(tester, LogicalKeyboardKey.keyK);
+    await _pumpBounded(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('palette_search_field')),
+      '>Smart Paste',
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _pumpBounded(tester);
+    reads.single.complete(curl);
+    await _pumpBounded(tester);
+    expect(find.text('Smart Paste').hitTestable(), findsOneWidget);
+    expect(tabs.state.activeTab, original);
+    tabs.add(EditTabText(original.tabId, TabTextField.body, 'newer'));
+    await tester.pump();
+    await tester.tap(find.text('Apply').hitTestable());
+    await _pumpBounded(tester);
+    expect(
+      tabs.state.activeTab!.config,
+      original.config.copyWith(body: 'newer'),
+    );
+  });
+
+  testWidgets('URL cURL remains direct and does not send a request', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    final original = tabs.state.activeTab!;
+    await tester.tap(url());
+    await paste(tester);
+    reads.single.complete(curl);
+    await tester.pump();
+    final tab = tabs.state.activeTab!;
+    expect(tab.config.id, original.config.id);
+    expect(tab.config.method, 'POST');
+    expect(tab.config.url, 'https://example.test/curl');
+    expect(tab.config.body, 'data');
+    expect(tab.requestRevision, original.requestRevision + 1);
+    expect(tab.executionId, isNull);
+    expect(find.text('Smart Paste'), findsNothing);
+  });
+
+  testWidgets('Apply cannot overwrite a same-turn edit queued in the bloc', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    final before = tabs.state.activeTab!;
+    await tester.tap(url());
+    await paste(tester);
+    reads.single.complete('X-Team: orders');
+    await _pumpBounded(tester);
+    final apply = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Apply').hitTestable(),
+    );
+    tabs.add(EditTabText(before.tabId, TabTextField.body, 'newer'));
+    apply.onPressed!();
+    await _pumpBounded(tester);
+    expect(tabs.state.activeTab!.config, before.config.copyWith(body: 'newer'));
+    expect(
+      find.byKey(const ValueKey('param_key_0')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('headers appear in the targeted right split only', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    final right = tabs.state.activeTab!.tabId;
+    tabs.add(const AddTab());
+    await tester.pump();
+    final left = tabs.state.activeTab!.tabId;
+    tabs.add(SetSplitView(right));
+    await _pumpBounded(tester);
+    Finder inside(String tab, String key) => find
+        .descendant(
+          of: find.byKey(ValueKey('view_$tab')),
+          matching: find.byKey(ValueKey(key)),
+        )
+        .hitTestable();
+    await tester.tap(inside(right, 'url_field'));
+    await tester.pump();
+    expect(tabs.state.activeTab!.tabId, right);
+    await paste(tester);
+    reads.single.complete('X-Team: orders');
+    await _pumpBounded(tester);
+    await tester.tap(find.text('Apply').hitTestable());
+    await _pumpBounded(tester);
+    expect(tabs.state.findTab(right)!.config.headers['X-Team'], 'orders');
+    expect(tabs.state.findTab(left)!.config.headers['X-Team'], isNull);
+    expect(inside(right, 'header_key_0'), findsOneWidget);
+    expect(inside(left, 'param_key_0'), findsOneWidget);
+  });
+
+  testWidgets('JSON commits one formatted edit and Undo restores the draft', (
+    tester,
+  ) async {
+    final reads = _holdClipboard(tester);
+    await _bootGetman(tester);
+    final tabs = di.sl<TabsBloc>();
+    final id = tabs.state.activeTab!.tabId;
+    tabs.add(EditTabText(id, TabTextField.body, 'draft'));
+    await tester.pump();
+    final revision = tabs.state.activeTab!.requestRevision;
+    await tester.tap(url());
+    await paste(tester);
+    reads.single.complete('{"id":42}');
+    await _pumpBounded(tester);
+    await tester.tap(find.text('Apply').hitTestable());
+    await _pumpBounded(tester);
+    final body = tabs.state.activeTab!.config.body;
+    expect(body, contains('"id": 42'));
+    expect(tabs.state.activeTab!.requestRevision, revision + 1);
+    final editor = tester.widget<CodeEditor>(find.byType(CodeEditor).first);
+    editor.controller!.undo();
+    await tester.pump();
+    expect(tabs.state.activeTab!.config.body, 'draft');
+    editor.controller!.redo();
+    await tester.pump();
+    expect(tabs.state.activeTab!.config.body, body);
   });
 }
 

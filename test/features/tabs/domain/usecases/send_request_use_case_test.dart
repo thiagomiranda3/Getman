@@ -79,15 +79,6 @@ void main() {
         headers: const {'ignored': r'{{$prompt:disabled}}'},
         disabledHeaderKeys: const {'ignored'},
       );
-      useCase = SendRequestUseCase(
-        tabsRepository: repository,
-        addToHistoryUseCase: addToHistory,
-        getSettingsUseCase: getSettings.call,
-        prompt: (name, host) async {
-          prompts.add('$name@$host');
-          return '54321';
-        },
-      );
       when(() => getSettings.call()).thenAnswer(
         (_) async => const SettingsEntity(saveResponseInHistory: true),
       );
@@ -104,6 +95,10 @@ void main() {
       });
       for (var i = 0; i < 2; i++) {
         final result = await useCase(
+          prompt: (name, host) async {
+            prompts.add('$name@$host');
+            return '54321';
+          },
           config: request,
           envVars: {...envVars, 'nested': r'{{$prompt:OTP}}'},
         );
@@ -120,14 +115,11 @@ void main() {
   );
 
   test('dismissing a prompt cancels before network and history', () async {
-    useCase = SendRequestUseCase(
-      tabsRepository: repository,
-      addToHistoryUseCase: addToHistory,
-      getSettingsUseCase: getSettings.call,
-      prompt: (_, _) async => null,
-    );
     await expectLater(
-      useCase(config: config.copyWith(body: r'{{$prompt:code}}')),
+      useCase(
+        config: config.copyWith(body: r'{{$prompt:code}}'),
+        prompt: (_, _) async => null,
+      ),
       throwsA(
         isA<NetworkFailure>().having(
           (e) => e.type,

@@ -268,3 +268,71 @@ test('native Copy after Select All uses the full displayed response once', async
   }, oldSelection), 0);
   assert.equal(sends, 1);
 });
+
+// Exercise the real Flutter DOM hosts in both keyboard modes. A cancelable
+// paste event with local fixture data keeps the operating system clipboard
+// and any user selections outside the page untouched.
+for (const semantics of [false, true]) {
+  test('URL paste preserves structured input with semantics ' + semantics, async t => {
+    const external = [];
+    const page = await launch(t, 'en-US', async () => false, { desktop: true, external });
+    await checkHandoff(page);
+    const ui = page.locator('flt-semantics-host');
+    if (semantics) {
+      await page.locator('flt-semantics-placeholder').evaluate(el => el.click());
+      await ui.locator('input[type=url]').waitFor({ state: 'attached' });
+    }
+    const paste = text => page.evaluate(text => {
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data, cancelable: true, bubbles: true, composed: true,
+      });
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, text);
+
+    async function address() {
+      await page.mouse.click(649, 98);
+      // Focus can precede Flutter attaching the editing value, especially
+      // with accessibility enabled. Start from a populated draft.
+      await page.waitForFunction(() => {
+        const field = document.activeElement;
+        return field instanceof HTMLInputElement && field.value.length > 0;
+      }, null, { timeout: 5000 });
+      return page.evaluate(() => document.activeElement.value);
+    }
+
+    const original = await address();
+    assert.equal(original, 'https://httpbin.org/get');
+    for (const value of ['https://example.test/one', '[::1]', '{{host}}/two', 'plain text']) {
+      assert.equal(await paste(value), false, value);
+    }
+    const cases = [
+      ['Accept: application/json\r\nX-Name: sample', /Merge these headers/i],
+      ['{"body":"' + 'x'.repeat(72000) + '"}', /Replace the body with this JSON/i],
+    ];
+    for (const [input, label] of cases) {
+      assert.equal(await paste(input), true);
+      await page.waitForFunction(() => !(document.activeElement instanceof HTMLInputElement));
+      if (semantics) {
+        await ui.getByText(label).waitFor({ state: 'attached', timeout: 5000 });
+      }
+      await page.keyboard.press('Escape');
+      if (semantics) {
+        await ui.getByText(label).waitFor({ state: 'detached', timeout: 5000 });
+      }
+      assert.equal(await address(), original);
+    }
+    const target = 'https://example.test/resource';
+    assert.equal(await paste("curl '" + target + "' -X PUT"), true);
+    await page.waitForFunction(url => document.activeElement.value === url, target, { timeout: 5000 });
+    await page.mouse.click(102, 132);
+    await page.waitForFunction(() => {
+      const editor = document.activeElement;
+      return editor instanceof HTMLInputElement && editor.value === '';
+    }, null, { timeout: 5000 });
+    assert.equal(await paste(cases[0][0]), false);
+    assert.deepEqual(external, []);
+  });
+}

@@ -197,6 +197,12 @@ promised for writes or HTTP already started. Environment deletion is never
 undone by a late script patch. Ordinary editor updates and imports share the
 same serialized queue, merging edits with their prior snapshot.
 
+Publish HTTP progress before entering the first post-response hook or
+script. The response stays available while the script runs. Stopping in
+this phase reports a stopped script and keeps the existing HTTP result.
+`TabRequestRun` and `TabsBloc` share the same finalization path. Skip late
+progress and subsequent patches for cancelled executions.
+
 Local trust stores the request identity plus SHA-256 of API version and both
 source strings. Enabling a stage cannot grant trust. Local source editing can
 approve its exact content; imported or externally changed source shows a

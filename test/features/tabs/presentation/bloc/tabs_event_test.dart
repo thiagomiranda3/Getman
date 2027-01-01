@@ -167,6 +167,37 @@ void main() {
     expect(link(), isNot(link(approval: plan)));
   });
 
+  test('ApplySmartPaste compares draft, configuration and callback', () {
+    const target = (
+      panelId: 'panel',
+      tabId: 'tab-a',
+      revision: 0,
+      visit: 0,
+      requestId: 'cfg-a',
+    );
+    final applied = Completer<bool>();
+    final event = ApplySmartPaste(target, configA, applied);
+    expect(event, ApplySmartPaste(target, configA, applied));
+    expect(
+      event,
+      isNot(
+        ApplySmartPaste(
+          (
+            panelId: 'panel',
+            tabId: 'tab-a',
+            revision: 1,
+            visit: 0,
+            requestId: 'cfg-a',
+          ),
+          configA,
+          applied,
+        ),
+      ),
+    );
+    expect(event, isNot(ApplySmartPaste(target, configB, applied)));
+    expect(event, isNot(ApplySmartPaste(target, configA, Completer<bool>())));
+  });
+
   group('UpdateTab', () {
     test('tab participates in props', () {
       expect(const UpdateTab(tabA), const UpdateTab(tabA));

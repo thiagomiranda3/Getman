@@ -15,6 +15,7 @@ import 'package:getman/features/scripting/domain/repositories/script_trust_repos
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/logic/script_execution_registry.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
@@ -95,6 +96,7 @@ class RecordingSend extends SendRequestUseCase {
     HttpRequestConfigEntity? historyConfig,
     bool Function()? canRecordHistory,
     Future<HistoryPermissions>? initialPermissions,
+    PromptInput? prompt,
   }) async {
     calls++;
     sent = config;
