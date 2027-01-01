@@ -27,10 +27,12 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
@@ -71,9 +73,115 @@ class EnvironmentsDialog extends StatefulWidget {
 class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
   String? _selectedId;
   bool _importing = false;
+  bool _unfinished = false;
+  bool _confirming = false;
+
+  // A resize can move the same open editor between a pane and a page.
+  // Reparent it with drafts and local Undo intact. Switching environments
+  // deliberately replaces the keyed child and retires its actions.
+  final GlobalKey _editorKey = GlobalKey();
+
+  Widget _editor(EnvironmentEntity selected) => KeyedSubtree(
+    key: _editorKey,
+    child: EnvironmentEditor(
+      key: ValueKey(selected.id),
+      environment: selected,
+      onDraftChanged: (unfinished) {
+        if (_selectedId == selected.id) _unfinished = unfinished;
+      },
+    ),
+  );
+
+  // All valid edits autosave. A row the map cannot represent exists only
+  // in this editor, so only leaving that editor needs a decision.
+  Future<void> _beforeLeaving(VoidCallback leave) async {
+    if (!mounted || _confirming || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (!_unfinished) {
+      leave();
+      return;
+    }
+    final source = _selectedId;
+    final s = context.l10n;
+    _confirming = true;
+    try {
+      await ConfirmDialog.show(
+        context,
+        title: s.unsaved,
+        message: s.discardDraftQuestion,
+        cancelLabel: s.keepEditing,
+        confirmLabel: s.discard,
+        focusCancel: true,
+        onConfirm: () {
+          if (mounted &&
+              _unfinished &&
+              source == _selectedId &&
+              ModalRoute.of(context)?.isCurrent == true) {
+            leave();
+          }
+        },
+      );
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  void _select(String? id) {
+    if (_selectedId == id) return;
+    unawaited(
+      _beforeLeaving(() {
+        if (id == null) {
+          if (!context.isDialogFullscreen) return;
+        } else if (context.read<EnvironmentsBloc>().state.environments.every(
+          (env) => env.id != id,
+        )) {
+          return;
+        }
+        setState(() {
+          _unfinished = false;
+          _selectedId = id;
+        });
+      }),
+    );
+  }
+
+  void _back() {
+    if (context.isDialogFullscreen && _selectedId != null) {
+      _select(null);
+    } else {
+      unawaited(_beforeLeaving(() => dismissCurrentDialog(context)));
+    }
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    final input = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>();
+    if (input?.controller.value.composing.isCollapsed == false) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    if (event is KeyDownEvent) _back();
+    return KeyEventResult.handled;
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _back();
+    },
+    child: Focus(
+      canRequestFocus: false,
+      includeSemantics: false,
+      onKeyEvent: _onKey,
+      child: _dialog(),
+    ),
+  );
+
+  Widget _dialog() {
     // Dialog-local ScaffoldMessenger -- see the file header for why this
     // exists. `Builder` re-derives `context` below the messenger so every
     // descendant, including deleteEnvironmentWithUndo, resolves the
@@ -88,6 +196,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
             if (_selectedId != null &&
                 environments.every((e) => e.id != _selectedId)) {
               _selectedId = null;
+              _unfinished = false;
             }
             final isFullscreen = context.isDialogFullscreen;
             // Wide: auto-select first so the editor pane shows something.
@@ -141,7 +250,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
                     child: _listPane(
                       context,
                       environments,
-                      onItemTap: (env) => setState(() => _selectedId = env.id),
+                      onItemTap: (env) => _select(env.id),
                     ),
                   ),
                   SizedBox(width: layout.sectionSpacing),
@@ -158,10 +267,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
                               ),
                             ),
                           )
-                        : EnvironmentEditor(
-                            key: ValueKey(selected.id),
-                            environment: selected,
-                          ),
+                        : _editor(selected),
                   ),
                 ],
               ),
@@ -170,12 +276,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.close),
-        ),
-      ],
+      actions: [TextButton(onPressed: _back, child: Text(context.l10n.close))],
     );
   }
 
@@ -187,52 +288,32 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
     final showDetail = selected != null;
     final theme = Theme.of(context);
 
-    // Intercept system back when a detail page is open so it pops to the list
-    // rather than dismissing the whole dialog.
-    return PopScope(
-      canPop: !showDetail,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (showDetail) setState(() => _selectedId = null);
-      },
-      child: Scaffold(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        bottomNavigationBar: const SaveFailureNotice(preferencesOnly: true),
-        appBar: AppBar(
-          leading: IconButton(
-            icon: Icon(showDetail ? Icons.arrow_back : Icons.close),
-            onPressed: () {
-              if (showDetail) {
-                setState(() => _selectedId = null);
-              } else {
-                Navigator.of(context).maybePop();
-              }
-            },
-          ),
-          title: Text(
-            showDetail
-                ? selected.name.toUpperCase()
-                : context.l10n.environments,
-          ),
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      bottomNavigationBar: const SaveFailureNotice(preferencesOnly: true),
+      appBar: AppBar(
+        leading: IconButton(
+          icon: Icon(showDetail ? Icons.arrow_back : Icons.close),
+          onPressed: _back,
         ),
-        body: SafeArea(
-          child: showDetail
-              ? Padding(
-                  padding: EdgeInsets.all(context.appLayout.pagePadding),
-                  child: EnvironmentEditor(
-                    key: ValueKey(selected.id),
-                    environment: selected,
-                  ),
-                )
-              : Padding(
-                  padding: EdgeInsets.all(context.appLayout.pagePadding),
-                  child: _listPane(
-                    context,
-                    environments,
-                    onItemTap: (env) => setState(() => _selectedId = env.id),
-                  ),
+        title: Text(
+          showDetail ? selected.name.toUpperCase() : context.l10n.environments,
+        ),
+      ),
+      body: SafeArea(
+        child: showDetail
+            ? Padding(
+                padding: EdgeInsets.all(context.appLayout.pagePadding),
+                child: _editor(selected),
+              )
+            : Padding(
+                padding: EdgeInsets.all(context.appLayout.pagePadding),
+                child: _listPane(
+                  context,
+                  environments,
+                  onItemTap: (env) => _select(env.id),
                 ),
-        ),
+              ),
       ),
     );
   }
@@ -345,7 +426,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           // the event — reading bloc.state right after add() would race.
           final environment = EnvironmentEntity(name: name);
           bloc.add(AddEnvironment(environment));
-          setState(() => _selectedId = environment.id);
+          if (!_unfinished) setState(() => _selectedId = environment.id);
         },
       ),
     );
@@ -370,7 +451,9 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           return result;
         },
         onImported: (imported) {
-          if (!bloc.isClosed) setState(() => _selectedId = imported.first.id);
+          if (!bloc.isClosed && !_unfinished) {
+            setState(() => _selectedId = imported.first.id);
+          }
         },
         noun: context.l10n.environmentNoun,
       );

@@ -64,7 +64,7 @@ class HeadersTabView extends StatelessWidget {
         final p = prev.tabs.byId(tabId)?.config;
         final n = next.tabs.byId(tabId)?.config;
         if (identical(p, n)) return false;
-        if (p == null || n == null) return true;
+        if (p == null || n == null || p.id != n.id) return true;
         return !_orderedHeadersEqual(p.headers, n.headers) ||
             !_stringSetEquality.equals(
               p.disabledHeaderKeys,
@@ -91,6 +91,7 @@ class HeadersTabView extends StatelessWidget {
         // Changes before the next rebuild share this editor projection.
         var previous = tab.config.headers;
         return RequestRows<Map<String, String>>(
+          key: ValueKey((tabId, tab.config.id)),
           tabId: tabId,
           header: true,
           items: tab.config.headers,
@@ -103,6 +104,11 @@ class HeadersTabView extends StatelessWidget {
           onChanged: (rows) {
             bloc.add(EditTabHeaders(tabId, rows, previous: previous));
             previous = rows;
+          },
+          deleteRow: (_, key) {
+            if (!previous.containsKey(key)) return null;
+            previous = Map.of(previous)..remove(key);
+            return DeleteTabHeader(tabId, tab.config.id, key);
           },
           onReorder: (from, to) {
             if (from < 0) return;

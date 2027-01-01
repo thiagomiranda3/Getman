@@ -229,6 +229,16 @@ A request must explicitly select inheritance. Empty request auth disables it.
 Empty folder auth inherits and `noauth` blocks the walk. Omitted Postman auth
 inherits, explicit Postman `noauth` stays public.
 
+### Editing variables and default headers
+
+The collection variables and folder defaults dialogs use a local
+`ScaffoldMessenger` with `DialogFeedbackSurface` on desktop. Their editors
+keep the same content during a resize. Keep folder header pairs in order
+until Save can check trimmed names case-insensitively and reject
+Authorization. The header page stays alive while the user checks Auth or
+scripts. A remounted page reads the latest draft. Undo is local to the
+open dialog. Cancel leaves the tree untouched.
+
 ## Import confirmation and recovery
 
 Use `importCollectionsWithFeedback` in `collection_import.dart` for

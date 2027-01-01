@@ -70,6 +70,126 @@ void main() {
     secretKeys: {'TOKEN'},
   );
 
+  for (final size in [const Size(1200, 900), const Size(390, 844)]) {
+    testWidgets('variable Undo stays in the current dialog at $size', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final bloc = await open(tester, source);
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+      expect(find.text('UNDO').hitTestable(), findsOneWidget);
+      final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect((bar.content as Text).data, isNot(contains('TOKEN')));
+      expect((bar.content as Text).data, isNot(contains('fixture')));
+      await tester.enterText(field('val', 0), 'new value');
+      await tester.pump();
+      await tester.tap(find.text('UNDO'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+      verifyNever(() => bloc.add(any()));
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+      final event =
+          verify(() => bloc.add(captureAny())).captured.single
+              as UpdateNodeVariables;
+      expect(event.secretKeys, {'TOKEN'});
+      expect(event.variables, {'TOKEN': 'fixture', 'API': 'new value'});
+      expect(event.variables.keys, ['TOKEN', 'API']);
+    });
+  }
+
+  testWidgets('Save while Undo is visible commits only once', (tester) async {
+    final bloc = await open(tester, source);
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+    final undo = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
+    final save = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'SAVE'),
+    );
+    save.onPressed!();
+    undo.onPressed();
+    save.onPressed!();
+    await tester.pumpAndSettle();
+    expect(find.text('open').hitTestable(), findsOneWidget);
+    expect(find.text('UNDO'), findsNothing);
+    final event =
+        verify(() => bloc.add(captureAny())).captured.single
+            as UpdateNodeVariables;
+    expect(event.secretKeys, isEmpty);
+    expect(event.variables, {'API': 'other'});
+  });
+
+  testWidgets('Save waits for unique names even before a frame', (
+    tester,
+  ) async {
+    final bloc = await open(tester, source);
+    final save = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'SAVE'),
+    );
+    await tester.enterText(field('key', 0), ' API ');
+    save.onPressed!();
+    await tester.pumpAndSettle();
+    verifyNever(() => bloc.add(any()));
+    expect(find.textContaining('unique name'), findsWidgets);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'SAVE'))
+          .onPressed,
+      isNull,
+    );
+    await tester.enterText(field('key', 0), 'api');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final event =
+        verify(() => bloc.add(captureAny())).captured.single
+            as UpdateNodeVariables;
+    expect(event.variables, {'api': 'fixture', 'API': 'other'});
+    expect(event.secretKeys, {'api'});
+  });
+
+  testWidgets('a resize keeps an unfinished rename and local Undo', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1200, 900);
+    final bloc = await open(tester, source);
+    await tester.enterText(field('key', 1), ' TOKEN ');
+    await tester.pump();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(field('key', 1)).controller!.text,
+      ' TOKEN ',
+    );
+    expect(find.textContaining('unique name'), findsWidgets);
+    await tester.tap(find.byIcon(Icons.delete_outline).at(1));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1200, 900);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(field('key', 1)).controller!.text,
+      ' TOKEN ',
+    );
+    await tester.enterText(field('key', 1), 'T');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final event =
+        verify(() => bloc.add(captureAny())).captured.single
+            as UpdateNodeVariables;
+    expect(event.variables, {'TOKEN': 'fixture', 'T': 'other'});
+    expect(event.secretKeys, {'TOKEN'});
+  });
+
   testWidgets('the lock follows the value through an empty and trimmed name', (
     tester,
   ) async {

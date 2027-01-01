@@ -3,6 +3,23 @@ import 'package:getman/core/domain/entities/query_param_entity.dart';
 import 'package:getman/core/utils/url_query_utils.dart';
 
 void main() {
+  test('parsePair recognizes the same rows as the URL editor', () {
+    const query = '&%EF%BB%BF=ignored&=orphan&%74ag=a+b&flag&tag={{a+b}}=z';
+    final visible = query
+        .split('&')
+        .map(UrlQueryUtils.parsePair)
+        .whereType<QueryParamEntity>();
+    expect(
+      visible,
+      UrlQueryUtils.parseQuery('https://rows.invalid/?$query#?x'),
+    );
+    expect(visible, const [
+      QueryParamEntity(key: 'tag', value: 'a b'),
+      QueryParamEntity(key: 'flag', value: ''),
+      QueryParamEntity(key: 'tag', value: '{{a+b}}=z'),
+    ]);
+  });
+
   group('UrlQueryUtils.parse', () {
     test('splits base, empty query, no fragment', () {
       final parts = UrlQueryUtils.parse('https://example.com/path');

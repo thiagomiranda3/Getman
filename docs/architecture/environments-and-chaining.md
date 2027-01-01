@@ -143,6 +143,24 @@ draft, even across several inputs in one frame. In both the editor and
 the repository, `secretEditsSince` carries the lock with a changed value
 if a script has removed the earlier row. Leave unchanged values alone.
 
+A duplicate trimmed name keeps the raw rows local. The same applies
+when a saved name is cleared during a rename or a value lacks a name.
+Keep the last valid row until an explicit deletion or valid edit.
+Switching away, Back and Escape offer to keep editing or discard the draft.
+Leave focus on the safe action. On an invalid edit
+`onVariableConflictChanged` pauses variable saves, imports and reordering.
+`EnvironmentEditor` holds the last unambiguous projection while the live
+draft continues to receive script captures. Upon correction, merge deferred
+edits with the same protection for newer captures as a retried write.
+Restricted names and new names captured during review remain unavailable.
+Collection variables wait for explicit Save.
+
+Local row Undo restores the controller, value and lock as one edit before
+publishing it. Reject a replacement, a restricted name or a changed dialog.
+A keyed subtree moves the selected environment editor between desktop and
+phone layouts. Changing the selected ID retires the old local action.
+A dialog owns its messenger so dismissing it also dismisses its actions.
+
 Postman export emits an empty value with type `secret`. The bug report
 composer masks both environment and collection secrets before variable
 resolution. HTTP sends and the ordinary code preview use resolved values.

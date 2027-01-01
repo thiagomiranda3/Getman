@@ -21,12 +21,14 @@ class ConfirmDialog extends StatelessWidget {
     super.key,
     this.confirmLabel,
     this.cancelLabel,
+    this.focusCancel = false,
     this.destructive = true,
   });
   final String title;
   final String message;
   final String? confirmLabel;
   final String? cancelLabel;
+  final bool focusCancel;
   final bool destructive;
   final VoidCallback onConfirm;
 
@@ -38,6 +40,7 @@ class ConfirmDialog extends StatelessWidget {
     required VoidCallback onConfirm,
     String? confirmLabel,
     String? cancelLabel,
+    bool focusCancel = false,
     bool destructive = true,
   }) {
     return showResponsiveDialog<void>(
@@ -48,6 +51,7 @@ class ConfirmDialog extends StatelessWidget {
         onConfirm: onConfirm,
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
+        focusCancel: focusCancel,
         destructive: destructive,
       ),
     );
@@ -64,6 +68,7 @@ class ConfirmDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
+          autofocus: focusCancel,
           onPressed: () => dismissCurrentDialog(context),
           child: Text(cancelLabel ?? context.l10n.cancel),
         ),

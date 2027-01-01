@@ -5,6 +5,22 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.0] - 2027-01-01
+
+- Delete a parameter or header and choose **UNDO** within five seconds.
+  Getman remembers the row, its position and its checkbox, including
+  repeated parameters. Switching tabs or opening **Bulk edit** keeps
+  the action tied to the original request. A newer replacement wins.
+- Environment and collection variables and folder headers have local
+  **UNDO** actions. A recovered secret stays masked. Changing the window
+  width preserves the current draft, focus and pending action.
+- Duplicate variable names stay editable with a message beside the key.
+  Saving waits for distinct names. Folder defaults validate header names
+  before saving and keep edits when you move between sections.
+- Clearing an environment variable name during an edit keeps the saved
+  row. Leaving with an unfinished name lets you choose **KEEP EDITING**
+  or **DISCARD**. Deleting a row remains a separate action.
+
 ## [1.33.0] - 2027-01-01
 
 - Change a method, body type or authentication setting immediately after

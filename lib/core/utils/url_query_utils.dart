@@ -49,13 +49,8 @@ class UrlQueryUtils {
     final params = <QueryParamEntity>[];
     if (queryStr.isNotEmpty) {
       for (final pair in queryStr.split('&')) {
-        if (pair.isEmpty) continue;
-        final eqIndex = pair.indexOf('=');
-        final rawKey = eqIndex == -1 ? pair : pair.substring(0, eqIndex);
-        final rawVal = eqIndex == -1 ? '' : pair.substring(eqIndex + 1);
-        final key = _decode(rawKey);
-        if (key.isEmpty) continue;
-        params.add(QueryParamEntity(key: key, value: _decode(rawVal)));
+        final param = parsePair(pair);
+        if (param != null) params.add(param);
       }
     }
 
@@ -63,6 +58,19 @@ class UrlQueryUtils {
   }
 
   static List<QueryParamEntity> parseQuery(String url) => parse(url).params;
+
+  /// Parse one literal query segment. A missing or decoded-empty name takes
+  /// no editor row, even when the raw segment contains text.
+  static QueryParamEntity? parsePair(String pair) {
+    if (pair.isEmpty) return null;
+    final eq = pair.indexOf('=');
+    final key = _decode(eq < 0 ? pair : pair.substring(0, eq));
+    if (key.isEmpty) return null;
+    return QueryParamEntity(
+      key: key,
+      value: eq < 0 ? '' : _decode(pair.substring(eq + 1)),
+    );
+  }
 
   /// Rewrite selected query values without re-encoding unrelated pairs,
   /// duplicate keys, separators or the fragment. Callbacks see the decoded

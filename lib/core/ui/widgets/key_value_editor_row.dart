@@ -20,6 +20,7 @@ class KeyValueEditorRow extends StatefulWidget {
     required this.onDelete,
     super.key,
     this.rowIndex = 0,
+    this.keyError,
     this.fieldPrefix,
     this.showSecretToggle = false,
     this.isSecret = false,
@@ -44,6 +45,7 @@ class KeyValueEditorRow extends StatefulWidget {
   final bool showDragHandle;
   final VoidCallback? onDuplicate;
   final int rowIndex;
+  final String? keyError;
   final String? fieldPrefix;
   final TextEditingController keyController;
   final bool Function(String key)? supportsRecentValues;
@@ -118,7 +120,11 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       key: _keyInput,
       focusNode: _keyFocusNode,
       style: textStyle,
-      decoration: decoration.copyWith(hintText: context.l10n.fieldKey),
+      decoration: decoration.copyWith(
+        hintText: context.l10n.fieldKey,
+        errorText: widget.keyError,
+        errorMaxLines: 3,
+      ),
       controller: widget.keyController,
       onChanged: (value) {
         if (_revealed) setState(() => _revealed = false);

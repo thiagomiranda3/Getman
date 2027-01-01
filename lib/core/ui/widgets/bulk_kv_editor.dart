@@ -12,9 +12,8 @@ import 'package:getman/l10n/l10n.dart';
 /// existing `encode` closure, so bulk and row modes produce identical canonical
 /// values.
 ///
-/// Echo suppression mirrors `KeyValueListEditor`: the controller is re-seeded
-/// only when [initialText] genuinely changes AND differs from the controller's
-/// current text, so the BLoC round-trip echo never resets the cursor mid-type.
+/// Echoes keep the live editing value. An external insertion (e.g. Undo after
+/// switching from rows) adds one line without reformatting unfinished drafts.
 class BulkKvEditor extends StatefulWidget {
   const new({
     required this.initialText,
@@ -54,15 +53,82 @@ class _BulkKvEditorState extends State<BulkKvEditor> {
   @override
   void didUpdateWidget(BulkKvEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Only re-seed on a genuine external change — and never clobber what the
-    // user is currently typing (the echo of our own emission, matched either
-    // exactly or through the owner's canonicalization).
-    final echoOfOwnEdit =
-        widget.initialText == _controller.text ||
-        widget.canonicalize?.call(_controller.text) == widget.initialText;
-    if (widget.initialText != oldWidget.initialText && !echoOfOwnEdit) {
-      _controller.text = widget.initialText;
+    final next = widget.initialText;
+    if (next == oldWidget.initialText || next == _controller.text) return;
+    final canonicalize = widget.canonicalize;
+    if (canonicalize != null && widget.fieldPrefix == oldWidget.fieldPrefix) {
+      // A row can already contain spaces that the bulk parser trims. Use
+      // the original spelling until the first keystroke. The latest edit
+      // may not have had a frame of its own.
+      final current = _controller.text == oldWidget.initialText
+          ? _controller.text
+          : canonicalize(_controller.text);
+      if (next == current) return;
+      final inserted = _insertedRow(current, next, canonicalize);
+      if (inserted != null) {
+        _controller.value = inserted;
+        return;
+      }
     }
+    _controller.text = next;
+  }
+
+  TextEditingValue? _insertedRow(
+    String current,
+    String next,
+    String Function(String) canonicalize,
+  ) {
+    final before = current.isEmpty ? const <String>[] : current.split('\n');
+    final after = next.split('\n');
+    if (after.length != before.length + 1) return null;
+    var index = 0;
+    while (index < before.length && before[index] == after[index]) {
+      index++;
+    }
+    for (var i = index; i < before.length; i++) {
+      if (before[i] != after[i + 1]) return null;
+    }
+    final row = after[index];
+    if (canonicalize(row).isEmpty) return null;
+
+    // Locate the gap after the preceding *named* line. A blank line, a bare
+    // disable marker or a value without a key belongs to the user's draft.
+    final value = _controller.value;
+    final raw = value.text;
+    final newline = raw.contains('\r\n') ? '\r\n' : '\n';
+    final literal = current == raw;
+    var offset = 0;
+    while (index > 0) {
+      final end = raw.indexOf('\n', offset);
+      if (end < 0) {
+        // Appending after an unfinished line leaves its caret and IME alone.
+        return value.copyWith(text: '$raw$newline$row');
+      }
+      if (literal || canonicalize(raw.substring(offset, end)).isNotEmpty) {
+        index--;
+      }
+      offset = end + 1;
+    }
+    // TextEditingValue.replaced drops direction and expands a selection
+    // ending at the gap. Only move endpoints belonging to the next line.
+    final inserted = raw.isEmpty ? row : '$row$newline';
+    int shift(int point, TextRange range) =>
+        point > offset || (point == offset && range.start == offset)
+        ? point + inserted.length
+        : point;
+    final selection = value.selection;
+    final composing = value.composing;
+    return value.copyWith(
+      text: raw.replaceRange(offset, offset, inserted),
+      selection: selection.copyWith(
+        baseOffset: shift(selection.baseOffset, selection),
+        extentOffset: shift(selection.extentOffset, selection),
+      ),
+      composing: TextRange(
+        start: shift(composing.start, composing),
+        end: shift(composing.end, composing),
+      ),
+    );
   }
 
   @override

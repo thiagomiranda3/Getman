@@ -56,9 +56,11 @@
 // hosts (params) keep the original every-non-empty-key-counts rule.
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_editor_row.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
+import 'package:getman/l10n/l10n.dart';
 
 /// How [KeyValueListEditor] translates its own row indices into the host's
 /// canonical row indices for [KeyValueListEditor.onReorder],
@@ -123,6 +125,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.secretKeys,
     this.onChanged,
     this.onVariablesChanged,
+    this.onVariableConflictChanged,
+    this.requireVariableNames = false,
     this.variableContext,
     this.fieldPrefix,
     this.rowEnabled,
@@ -131,6 +135,8 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     this.disabledRowsReadOnly = false,
     this.onReorder,
     this.onDuplicate,
+    this.onDeleteRow,
+    this.unavailableNames,
     this.hostIndexing = KeyValueHostIndexing.auto,
   }) : assert(
          secretKeys == null
@@ -161,6 +167,15 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// Replaces [onChanged] for variables. A renamed secret must never be
   /// delivered to a host separately from its new lock.
   final void Function(T items, Set<String> secrets)? onVariablesChanged;
+
+  /// Map-backed variables cannot represent two equal names. Keep both
+  /// editable, notify the host and resume publishing once they are unique.
+  final ValueChanged<bool>? onVariableConflictChanged;
+
+  /// A live environment must not interpret clearing a name as deletion.
+  /// Keep unnamed edits local just like duplicates until corrected or
+  /// explicitly deleted. The unused trailing row does not need a name.
+  final bool requireVariableNames;
 
   /// When non-null, value fields highlight `{{var}}` tokens, show a hover
   /// popover resolving them, and offer autocomplete suggestions from the
@@ -221,6 +236,16 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
   /// new items arrive as an external change.
   final void Function(int index)? onDuplicate;
 
+  /// Optional host-owned deletion. A real request row needs its raw URL,
+  /// disabled state and tab identity, which the editor cannot reconstruct.
+  /// Unnamed drafts and shadowed headers are local to this editor.
+  final void Function(int index, String key)? onDeleteRow;
+
+  /// Read reserved names at edit and Undo time. Null blocks any use. If
+  /// a capture changed a visible row, only its original value and lock
+  /// may pass through for the host to merge with the new snapshot.
+  final Map<String, String?> Function()? unavailableNames;
+
   /// Editor-row → host-row index translation semantics for [onReorder],
   /// [onDuplicate] and [onToggleEnabled] — see [KeyValueHostIndexing].
   /// Defaults to [KeyValueHostIndexing.auto], which infers
@@ -240,6 +265,38 @@ class _KeyValueListEditorState<T extends Object>
   late List<bool> _rowEnabledFlags;
   T? _lastEmitted;
   bool _pendingRowAction = false;
+  bool _variableConflict = false;
+  final Object _undoOwner = Object();
+  ScaffoldMessengerState? _undoMessenger;
+
+  bool _requiresName(int index) =>
+      widget.requireVariableNames &&
+      (index != _keyControllers.length - 1 ||
+          _valControllers[index].text.isNotEmpty);
+
+  Set<String> get _conflictingNames {
+    final conflicts = <String>{};
+    final secretKeys = widget.secretKeys;
+    if (secretKeys != null) {
+      final names = <String>{};
+      final reserved =
+          widget.unavailableNames?.call() ?? const <String, String?>{};
+      bool replaced(int index, String name) =>
+          reserved.containsKey(name) &&
+          (reserved[name] != _valControllers[index].text ||
+              secretKeys.contains(name) !=
+                  _locked.contains(_keyControllers[index]));
+      for (var i = 0; i < _keyControllers.length; i++) {
+        final name = _keyControllers[i].text.trim();
+        if (name.isEmpty
+            ? _requiresName(i)
+            : !names.add(name) || replaced(i, name)) {
+          conflicts.add(name);
+        }
+      }
+    }
+    return conflicts;
+  }
 
   // A key may be blank or the same as a neighbor while typing. A lock
   // belongs to its row until the user explicitly removes it. Persist only
@@ -427,11 +484,27 @@ class _KeyValueListEditorState<T extends Object>
 
   @override
   void dispose() {
+    if (_undoMessenger case final messenger?) {
+      dismissAppAction(messenger, _undoOwner);
+    }
     _disposeControllers();
     super.dispose();
   }
 
   void _emit() {
+    final report = widget.onVariableConflictChanged;
+    if (report != null) {
+      final conflict = _conflictingNames.isNotEmpty;
+      if (conflict != _variableConflict) {
+        _variableConflict = conflict;
+        report(conflict);
+      }
+      if (conflict) {
+        // Keep each row's original lock even as the shared name changes.
+        setState(() {});
+        return;
+      }
+    }
     final rows = [
       for (int i = 0; i < _keyControllers.length; i++)
         (_keyControllers[i].text, _valControllers[i].text),
@@ -444,6 +517,97 @@ class _KeyValueListEditorState<T extends Object>
     } else {
       widget.onChanged!(value);
     }
+  }
+
+  // Resolve by controller. A second click before the next frame must not
+  // delete the row which has just moved into this one's slot.
+  void _delete(TextEditingController row) {
+    if (!mounted) return;
+    final index = _keyControllers.indexOf(row);
+    if (index == -1) return;
+    final key = row.text;
+    final value = _valControllers[index].text;
+    final enabled = _rowEnabledFlags[index];
+    final locked = _locked.remove(row);
+    final trailing = index == _keyControllers.length - 1;
+    final after = trailing ? null : _keyControllers[index + 1];
+    final host = widget.onDeleteRow;
+    final canonical =
+        host != null &&
+        key.isNotEmpty &&
+        (!_useMapHostIndexing ||
+            !_keyControllers.any((c) => c != row && c.text == key));
+    final hostIndex = canonical ? _hostIndexFor(index) : -1;
+    setState(() {
+      _keyControllers.removeAt(index).dispose();
+      _valControllers.removeAt(index).dispose();
+      _rowEnabledFlags.removeAt(index);
+      if (trailing) _addEmptyRow();
+    });
+    if (canonical) {
+      // Never project the remaining pairs through encode here: an active
+      // and a parked parameter may have exactly the same text.
+      _lastEmitted = null;
+      _pendingRowAction = true;
+      host(hostIndex, key);
+      return;
+    }
+
+    final publish = host == null || key.isNotEmpty;
+    if (publish) _emit();
+    if (key.isEmpty &&
+        value.isEmpty &&
+        (trailing || !widget.requireVariableNames)) {
+      return;
+    }
+    final name = key.trim();
+    // Do not overwrite a newly created value with this name. In a draft
+    // which already has duplicates, allow only the original peers.
+    Set<TextEditingController> peers() => {
+      if (name.isNotEmpty)
+        for (final c in _keyControllers)
+          if (c.text.trim() == name) c,
+    };
+    final siblings = peers();
+    var used = false;
+    _undoMessenger = ScaffoldMessenger.of(context);
+    showAppSnackBar(
+      context,
+      context.l10n.rowDeleted,
+      actionOwner: _undoOwner,
+      actionLabel: context.l10n.undo,
+      duration: const Duration(seconds: 5),
+      onAction: () {
+        if (used || !mounted || ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        used = true;
+        if (!setEquals(siblings, peers()) ||
+            widget.unavailableNames?.call().containsKey(name) == true) {
+          return;
+        }
+        final next = after == null ? -1 : _keyControllers.indexOf(after);
+        final slot = next == -1
+            ? index.clamp(0, _keyControllers.length - 1)
+            : next;
+        final restored = TextEditingController(text: key);
+        setState(() {
+          if (trailing &&
+              _keyControllers.last.text.isEmpty &&
+              _valControllers.last.text.isEmpty) {
+            _keyControllers.removeLast().dispose();
+            _valControllers.removeLast().dispose();
+            _rowEnabledFlags.removeLast();
+          }
+          _keyControllers.insert(slot, restored);
+          _valControllers.insert(slot, _newValueController(value));
+          _rowEnabledFlags.insert(slot, enabled);
+          if (locked) _locked.add(restored);
+          if (_keyControllers.last.text.isNotEmpty) _addEmptyRow();
+        });
+        if (publish) _emit();
+      },
+    );
   }
 
   void _toggleSecret(TextEditingController row) {
@@ -515,7 +679,9 @@ class _KeyValueListEditorState<T extends Object>
     return _keyControllers[editorIndex].text.isNotEmpty;
   }
 
-  void _toggleEnabled(int index) {
+  void _toggleEnabled(TextEditingController row) {
+    final index = _keyControllers.indexOf(row);
+    if (index < 0 || index == _keyControllers.length - 1) return;
     final next = !_rowEnabledFlags[index];
     setState(() => _rowEnabledFlags[index] = next);
     // An empty-key row exists only in this editor — there is no canonical
@@ -541,7 +707,7 @@ class _KeyValueListEditorState<T extends Object>
   /// is scoped to the enabled rows only rather than a flat splice.
   void _handleReorder(int oldIndex, int newIndex) {
     final host = widget.onReorder;
-    if (host == null) return;
+    if (host == null || _variableConflict) return;
     final blankIndex = _keyControllers.length - 1;
     if (oldIndex < 0 || oldIndex >= blankIndex) return;
     var target = newIndex;
@@ -624,14 +790,7 @@ class _KeyValueListEditorState<T extends Object>
   Widget build(BuildContext context) {
     final onDuplicate = widget.onDuplicate;
     final secretNames = widget.secretKeys == null ? null : _lockedNames;
-    final duplicates = <String>{};
-    if (secretNames != null) {
-      final names = <String>{};
-      for (final row in _keyControllers) {
-        final name = row.text.trim();
-        if (!names.add(name)) duplicates.add(name);
-      }
-    }
+    final conflicts = _conflictingNames;
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
@@ -655,10 +814,16 @@ class _KeyValueListEditorState<T extends Object>
           recentValues: widget.recentValues,
           supportsRecentValues: widget.supportsRecentValues,
           rowIndex: index,
+          keyError:
+              _variableConflict &&
+                  conflicts.contains(keyText) &&
+                  (keyText.isNotEmpty || _requiresName(index))
+              ? context.l10n.variableNameConflict
+              : null,
           showToggleColumn: showToggles,
           isRowEnabled: _rowEnabledFlags[index],
           onToggleEnabled: showToggles && !isTrailingBlankRow
-              ? () => _toggleEnabled(index)
+              ? () => _toggleEnabled(keyController)
               : null,
           readOnlyWhenDisabled: widget.disabledRowsReadOnly,
           fieldPrefix: widget.fieldPrefix,
@@ -672,7 +837,7 @@ class _KeyValueListEditorState<T extends Object>
           onToggleSecret:
               secretNames == null ||
                   keyText.isEmpty ||
-                  duplicates.contains(keyText)
+                  conflicts.contains(keyText)
               ? null
               : () => _toggleSecret(keyController),
           variableContext: widget.variableContext,
@@ -681,9 +846,13 @@ class _KeyValueListEditorState<T extends Object>
           // key is cleared — flags follow rows through every local edit).
           showDragHandle: widget.onReorder != null,
           showDuplicate: onDuplicate != null,
-          dragEnabled: !isTrailingBlankRow && _rowEnabledFlags[index],
+          dragEnabled:
+              !_variableConflict &&
+              !isTrailingBlankRow &&
+              _rowEnabledFlags[index],
           onDuplicate:
-              onDuplicate == null ||
+              _variableConflict ||
+                  onDuplicate == null ||
                   isTrailingBlankRow ||
                   !_rowEnabledFlags[index]
               ? null
@@ -692,33 +861,24 @@ class _KeyValueListEditorState<T extends Object>
                   // host's collapsed duplicate — see _rowCountsInHost) has
                   // nothing to duplicate; translate the rest into decoded
                   // space (_hostIndexFor).
-                  if (!_rowCountsInHost(index)) return;
-                  onDuplicate(_hostIndexFor(index));
+                  final current = _keyControllers.indexOf(keyController);
+                  if (_variableConflict ||
+                      current < 0 ||
+                      !_rowEnabledFlags[current] ||
+                      !_rowCountsInHost(current)) {
+                    return;
+                  }
+                  onDuplicate(_hostIndexFor(current));
                 },
           onKeyChanged: (val) {
-            if (index == _keyControllers.length - 1 && val.isNotEmpty) {
+            if (identical(_keyControllers.last, keyController) &&
+                (widget.requireVariableNames ? val.trim() : val).isNotEmpty) {
               setState(_addEmptyRow);
             }
             _emit();
           },
           onValChanged: (_) => _emit(),
-          onDelete: () {
-            setState(() {
-              _locked.remove(_keyControllers[index]);
-              _keyControllers.removeAt(index).dispose();
-              _valControllers.removeAt(index).dispose();
-              _rowEnabledFlags.removeAt(index);
-              // Re-add a blank row whenever the list is now empty OR the new
-              // last row has a non-empty key — otherwise deleting a trailing
-              // blank row (leaving e.g. [a=1]) would strand the editor with
-              // no row left to type a new entry into.
-              if (_keyControllers.isEmpty ||
-                  _keyControllers.last.text.isNotEmpty) {
-                _addEmptyRow();
-              }
-              _emit();
-            });
-          },
+          onDelete: () => _delete(keyController),
         );
       },
     );
