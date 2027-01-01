@@ -82,6 +82,8 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<ApplyPlayground>(_onApplyPlayground);
     on<RestoreRevision>(_onRestoreRevision);
     on<EditTabText>(_onEditTabText);
+    on<PrepareSaveAll>((event, _) => event.ready.complete(state.panels));
+    on<PrepareTabSave>(_onPrepareTabSave);
     on<UpdateTab>(_onUpdateTab);
     on<RevertTab>(_onRevertTab);
     on<CloseRelatedTabs>(_onCloseRelated);
@@ -289,6 +291,40 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     );
   }
 
+  Future<void> _onPrepareTabSave(
+    PrepareTabSave event,
+    Emitter<TabsState> emit,
+  ) async {
+    final current = state.findTab(event.tabId);
+    final approval = event.approval;
+    final panel = approval == null ? null : state.panels.byId(approval.panelId);
+    if (current == null ||
+        current.collectionNodeId != event.previousNodeId ||
+        (approval != null && (panel == null || !approval.matches(panel)))) {
+      event.ready.complete(null);
+      return;
+    }
+    final link = event.newLink;
+    if (link == null) {
+      event.ready.complete(current.config);
+      return;
+    }
+    // An original in Trash can be restored later. Keep the copy's baseline,
+    // revisions and local script approvals independent from that original.
+    final config = event.previousNodeId == null
+        ? current.config
+        : current.config.withId(_uuid.v4());
+    final linked = current.copyWith(
+      config: config,
+      collectionNodeId: link.nodeId,
+      collectionName: link.name,
+      playground: null,
+    );
+    emit(state.withTab(linked, relinking: true));
+    event.ready.complete(config);
+    await _persistEdit(current, linked);
+  }
+
   Future<void> _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) async {
     final current = state.findTab(event.tab.tabId);
     if (current == null) return;
@@ -317,6 +353,13 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     );
     if (current == edited) return;
     emit(state.withTab(edited));
+    await _persistEdit(current, edited);
+  }
+
+  Future<void> _persistEdit(
+    HttpRequestTabEntity current,
+    HttpRequestTabEntity edited,
+  ) async {
     if (current.playground != null && edited.playground == null) {
       // Save as new promotes a transient editor into its owning panel.
       final owner = state.panels.firstWhere(
@@ -326,7 +369,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       await _writes.putLivePanel(owner);
       return;
     }
-    _writes.schedule(event.tab.tabId);
+    _writes.schedule(edited.tabId);
   }
 
   Future<void> _onEditTabText(

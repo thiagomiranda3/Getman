@@ -17,19 +17,39 @@ import 'package:getman/features/home/presentation/widgets/shortcuts_help_dialog.
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_all_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/l10n/l10n.dart';
 
 Future<bool> confirmTabClose(BuildContext context, String tabId) async {
-  final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
+  final tabs = context.read<TabsBloc>();
+  final tab = tabs.state.tabs.byId(tabId);
   if (tab == null) return false;
+  final collections = context.read<CollectionsBloc>();
+  final id = tab.collectionNodeId;
   final dirty = context.read<TabDirtyChecker>()(
     tab: tab,
-    savedConfigs: context.read<CollectionsBloc>().state.configById,
+    savedConfigs: collections.state.configById,
   );
-  if (!dirty) return true;
+  bool unchanged() {
+    final live = tabs.state.findTab(tabId);
+    return live?.config == tab.config && live?.collectionNodeId == id;
+  }
+
+  if (!dirty) {
+    if (id == null || !collections.unconfirmedRequestIds.contains(id)) {
+      return true;
+    }
+    // A failure during close leaves the tab open. A fresh explicit close
+    // can still discard it via the usual unsaved-changes confirmation.
+    if (!collections.state.saveFailed) {
+      return await collections.confirmRequestSaves({id}) &&
+          unchanged() &&
+          collections.state.configById[id] == tab.config;
+    }
+  }
   var confirmed = false;
   await ConfirmDialog.show(
     context,
@@ -38,7 +58,7 @@ Future<bool> confirmTabClose(BuildContext context, String tabId) async {
     confirmLabel: context.l10n.closeAnyway,
     onConfirm: () => confirmed = true,
   );
-  return confirmed;
+  return confirmed && unchanged();
 }
 
 class MainScreenActions extends StatefulWidget {
@@ -72,7 +92,7 @@ class _MainScreenActionsState extends State<MainScreenActions> {
     final tab = _tabs.state.activeTab;
     if (tab == null) return;
     if (await confirmTabClose(context, tab.tabId) && mounted) {
-      _tabs.add(RemoveTab(tab.tabId));
+      _tabs.add(RemoveTab(tab.tabId, approvedConfig: tab.config));
     }
   }
 

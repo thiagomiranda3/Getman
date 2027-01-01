@@ -44,6 +44,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
 import '../../../../support/test_file_picker.dart';
 
@@ -103,12 +104,13 @@ void main() {
     MockTabsBloc tabs, {
     TabsState tabsInitial = const TabsState(),
     List<TabsState> tabsStates = const [],
+    Stream<TabsState>? updates,
   }) {
     when(() => tabs.state)
         .thenReturn(tabsStates.isNotEmpty ? tabsStates.last : tabsInitial);
     whenListen(
       tabs,
-      Stream<TabsState>.fromIterable(tabsStates),
+      updates ?? Stream<TabsState>.fromIterable(tabsStates),
       initialState: tabsInitial,
     );
     final settings = MockSettingsBloc();
@@ -149,6 +151,197 @@ void main() {
       ),
     );
   }
+
+  group('selection reveal', () {
+    late StreamController<TabsState> updates;
+    late CollectionsBloc collections;
+    late ScrollController scroll;
+    late double height;
+    String key(int i) => 'request-${i.toString().padLeft(2, '0')}';
+    Finder row(int i) => find.byKey(ValueKey(key(i)));
+    List<CollectionNodeEntity> requests(int count) => [
+      for (var i = 0; i < count; i++)
+        CollectionNodeEntity(
+          id: key(i),
+          name: key(i),
+          isFolder: false,
+          config: HttpRequestConfigEntity(id: key(i)),
+        ),
+    ];
+    ScrollController verticalScroll(WidgetTester tester) {
+      final tree = tester.widget<TreeView<dynamic>>(
+        find.byWidgetPredicate((w) => w is TreeView<dynamic>),
+      );
+      return tree.verticalDetails.controller!;
+    }
+
+    Future<void> mount(
+      WidgetTester tester, {
+      bool reduced = false,
+      int count = 50,
+    }) async {
+      if (reduced) {
+        final platform = tester.binding.platformDispatcher;
+        addTearDown(platform.clearAccessibilityFeaturesTestValue);
+        platform.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        tester.view.physicalSize = const Size(390, 750);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+      }
+      collections = build();
+      addTearDown(collections.close);
+      final tabs = MockTabsBloc();
+      addTearDown(tabs.close);
+      updates = StreamController<TabsState>.broadcast(sync: true);
+      addTearDown(updates.close);
+      collections.add(ReplaceCollections(requests(count)));
+      await collections.stream.first;
+      await tester.pumpWidget(host(collections, tabs, updates: updates.stream));
+      await tester.pump();
+      scroll = verticalScroll(tester);
+      height = tester.getSize(row(0)).height;
+    }
+
+    Future<void> select(WidgetTester tester, int? index) async {
+      final id = index == null ? null : key(index);
+      updates.add(_stateWith(_tab('tab-$id', linkedNodeId: id)));
+      await tester.pump();
+    }
+
+    for (final reduced in [false, true]) {
+      testWidgets(
+        'preserves fractional offsets on visible rows, reduced=$reduced',
+        (tester) async {
+          await mount(tester, reduced: reduced);
+          final before = 8.5 * height;
+          scroll.jumpTo(before);
+          await tester.pump();
+          expect(row(11).hitTestable(), findsOneWidget);
+          await select(tester, 11);
+          expect(tester.widget<CollectionNodeRow>(row(11)).isSelected, isTrue);
+          expect(scroll.position.isScrollingNotifier.value, isFalse);
+          expect(scroll.offset, before);
+          await tester.pumpAndSettle();
+          expect(scroll.offset, before);
+        },
+      );
+
+      testWidgets('reveals only the hidden edge, reduced=$reduced', (
+        tester,
+      ) async {
+        await mount(tester, reduced: reduced);
+        final screen = scroll.position.viewportDimension;
+        // Partial clipping at either edge and a large jump to the final row.
+        for (final index in [24, 4, 49, 0]) {
+          final expected = index == 0 || index == 4
+              ? index * height
+              : (index + 1) * height - screen;
+          if (index == 24 || index == 4) {
+            scroll.jumpTo(expected + (index == 4 ? height : -height) / 3);
+            await tester.pump();
+          }
+          await select(tester, index);
+          if (reduced) {
+            expect(scroll.position.isScrollingNotifier.value, isFalse);
+            expect(scroll.offset, closeTo(expected, 0.01));
+            expect(row(index).hitTestable(), findsOneWidget);
+          } else {
+            await tester.pumpAndSettle();
+          }
+          expect(scroll.offset, closeTo(expected, 0.01));
+          expect(row(index).hitTestable(), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('restores a tab loaded before its tree only on first load', (
+      tester,
+    ) async {
+      final pending = Completer<List<CollectionNodeEntity>>();
+      when(() => repo.getCollections()).thenAnswer((_) => pending.future);
+      collections = build()..add(const LoadCollections());
+      addTearDown(collections.close);
+      final tabs = MockTabsBloc();
+      addTearDown(tabs.close);
+      await tester.pumpWidget(
+        host(
+          collections,
+          tabs,
+          tabsInitial: _stateWith(_tab('initial', linkedNodeId: key(49))),
+        ),
+      );
+      await tester.pump();
+      expect(collections.state.isLoading, isTrue);
+      pending.complete([
+        CollectionNodeEntity(
+          id: 'folder',
+          name: 'Folder',
+          children: requests(50),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(row(49).hitTestable(), findsOneWidget);
+      final controller = verticalScroll(tester)..jumpTo(0);
+      await tester.pump();
+      collections.add(const RenameNode('folder', 'Renamed'));
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0);
+      expect(row(0).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('uses the new extent after a reload in the same frame', (
+      tester,
+    ) async {
+      await mount(tester, reduced: true, count: 6);
+      expect(scroll.position.maxScrollExtent, 0);
+      collections.add(ReplaceCollections(requests(50)));
+      await collections.stream.first;
+      await select(tester, 49);
+      await tester.pump();
+      expect(row(49).hitTestable(), findsOneWidget);
+      expect(scroll.offset, scroll.position.maxScrollExtent);
+    });
+
+    testWidgets('only the final focus in one frame changes the offset', (
+      tester,
+    ) async {
+      await mount(tester, reduced: true);
+      final before = 8.5 * height;
+      scroll.jumpTo(before);
+      await tester.pump();
+      updates.add(_stateWith(_tab('intermediate', linkedNodeId: key(40))));
+      await select(tester, 11);
+      expect(row(11).hitTestable(), findsOneWidget);
+      expect(scroll.offset, before);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, before);
+    });
+
+    for (final unlinked in [false, true]) {
+      testWidgets(
+        'interrupts a previous reveal on a new selection, unlinked=$unlinked',
+        (tester) async {
+          await mount(tester);
+          await select(tester, 40);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 35));
+          final before = scroll.offset;
+          expect(before, greaterThan(0));
+          final visible = (before / height).ceil() + 1;
+          // Flutter blocks pointer hits during a driven scroll. The row must
+          // become interactive the first frame after stopping the reveal.
+          expect(row(visible), findsOneWidget);
+          await select(tester, unlinked ? null : visible);
+          expect(scroll.position.isScrollingNotifier.value, isFalse);
+          expect(row(visible).hitTestable(), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(scroll.offset, before);
+        },
+      );
+    }
+  });
 
   testWidgets('folder stays expanded after a child inside it is renamed', (
     tester,

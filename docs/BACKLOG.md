@@ -28,28 +28,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M6 — Predictable saves and workspace choices
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q18 | Repeated Save all must never alternate between versions of the same request. Save identical copies once, leave conflicting copies intact and explain how to choose one. Cover clean plus edited tabs and edits in separate panels. | SaveAllCoordinator, SaveAllTabsIntent | M |
-| Q19 | Cancelling Save after the original collection entry was deleted must preserve its link. Undo the deletion and save to the original without a duplicate. Cover single and panel-close prompts. | RequestView, PanelCloseCoordinator | M |
-| Q20 | Close several tabs then reopen them in order. Restore their positions around pinned, dirty and other surviving tabs even when the closed tabs were interleaved. | TabClosing | S |
-| Q21 | Keep a collection entry in place if the destination was removed or is no longer a folder while the move menu was open. Never silently move it to the root. | NodeActionSheet, CollectionsBloc | M |
-| Q22 | Selecting a visible request must not scroll the collection tree. Reveal clipped rows with minimal movement and respect reduced motion. | CollectionsList | S |
-| Q23 | Keep the highlighted palette result visible after filtering a scrolled list. Ignore clicks and Enter on older results during asynchronous filtering. | CommandPalette | M |
-| Q25 | Protect a pending bulk close or panel review from intervening edits, additions, moves and stale confirmations. Only close the versions that were reviewed. Normal responses and deliberate Save remain valid. | PanelCloseCoordinator, RequestTabMenu, TabsBloc | M |
-| Q27 | Keep a confirmed replacement for a deleted request independent of the original in Trash, including revision history. Preserve edits queued during confirmation. A failed save or a removed destination must leave the panel open. | SaveRequestCoordinator, TabCloseReview, TabsBloc | M |
-| Q29 | When a matching copy already exists, reopening a request should activate it even if another open copy has different edits. | TabLifecycle | S |
-| Q94 | Save all may report success before a queued edit is accepted or durable. Count accepted requests only, handle vanished targets, show failures and keep retry useful. | SaveAllCoordinator, CollectionsBloc | M |
-| Q100 | Save during closing should wait for a local write before retiring the only persisted tab copy. Leave a failed or edited request open. Verify recovery in a fresh store and Retry. | SaveRequestCoordinator, panel close, CollectionsBloc | M |
-| Q102 | Regular Close and Close saved tabs must not mistake an in-memory update for a saved copy. Preserve the existing quick close and recovery behavior for unrelated drafts and previews. | Tab close actions, CollectionsBloc | M |
-| Q103 | An MCP close request must not discard the only saved draft while a matching local collection edit is still optimistic. Recheck the tab and its ownership after waiting for persistence. | AgentTabsCommands, CollectionsBloc | M |
-| Q127 | If the linked request changes while Review and Save is open or while the write is queued, leave the panel open and keep the newer destination. Skip an already saved identical version. Folder and label edits or an incoming response must not veto a valid save. | TabCloseReview, SaveRequestCoordinator, CollectionsBloc | M |
-| Q134 | Investigate the intermittent macOS raster crash during real window resizes after MP4 playback. Reproduce with isolated synthetic media, separate debug harness timing from product behavior, and rerun the exact desktop → phone → desktop sequence. Preserve the real breakpoints. | Native integration harness and media preview | M |
-| Q139 | Simultaneous audio or video previews must keep distinct files even in one millisecond. Opening a second app instance must leave live files alone. Release the player before removing its file and clean abandoned previews safely. | MediaResponseView and media temp storage | M |
-| Q141 | Closing a group or panel must wait for the matching local save even when another tab currently has identical edits. Test a deferred edit in the surviving copy, a failed write and a fresh reopen before the edit delay expires. | TabCloseReview, TabWrites and CollectionsBloc | M |
-
 ### M7 — Quiet workspaces and idle efficiency
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -62,6 +40,8 @@ and pointer, in translated layouts and with reduced motion.
 | Q95 | Closing or covering Settings during a workspace picker or inspection must retire prompts, notices and any pending switch before the first write. | WorkspaceSettingsTile, dialog lifecycle | M |
 | Q97 | Recheck the displayed workspace and branch before running queued actions. On resume inspect local status before polling, especially during a suspended rebase or after an external switch. | GitSyncBloc, branch polling | M |
 | Q118 | Check why Matrix still schedules 399–778 visible frames for the same 20-second interval at rest. Compare delivered frame timestamps against actual changes on a real display. Avoid early wakeups without skipping a painted step or delaying the first pointer response. | AmbientMotion ticker, performance harness | M |
+| Q142 | An edit during an automatic Git reload or connected boot must be recoverable even if the app exits before the disk scan finishes. Persist the pause as soon as an edit arrives. A normal reload must still work. Cover slow reads, failures, reconnects and a fresh profile restart. | WorkspaceSyncListener, BranchSyncListener, WorkspaceSyncService | M |
+| Q145 | If the branch changes while STASHES is open, a pending POP should not apply a stash to the new branch. Invalidate the action when Getman detects a different target or an active rebase. Allow a new, deliberate POP on the selected branch. | StashListDialog, GitSyncBloc | M |
 
 ### M8 — Receiving and revisiting a response
 
@@ -74,6 +54,9 @@ and pointer, in translated layouts and with reduced motion.
 | Q38 | Measure unnecessary formatting, indexing and chunk generation while switching Tree, Pretty and Show full or editing a search. Preserve viewport and intentional Copy and Save semantics, avoid a shared cache of private bodies and retain split-view behavior. | ResponseBodyView, LargeResponseTextView, worker | L |
 | Q40 | Keep verbatim text in RAW copy and save, including CRLF and mixed endings. Do not split UTF-16 pairs or a CRLF at the preview limit. A preference limited to large bodies must leave a small-response selection intact. | ResponseBodyView and large response text | M |
 | Q108 | A history entry may retain only a size notice. Do not offer to copy, save or compare this label as a received body. Keep status and headers usable and avoid inviting another POST. | ResponseBodyView, ResponseBodyControls, history | M |
+| Q143 | A PDF preview must release its native document on replacement, failure or dismissal, including while the first page loads. Do not show errors or an obsolete page from a previous visit to the same bytes. Exercise RAW, repeat sends, and native teardown. | PdfResponseView and response media integration | M |
+| Q144 | A playing preview should pause when its tab or response pane is hidden and stay paused on return. Keep playback available while visible in a split, and preserve position where the player stays mounted. Cover delayed play, repeated hides and focus changes outside Getman. | MediaResponseView, TabContentStack and response media integration | M |
+| Q146 | A URL edit after Send must not reinterpret the previous response, change its suggested file type or hide the right Copy action. Retain the original classification and extension for preview, history and saving with no extra stored or resolved URL. | ResponseReader, response body, ResponseMediaPanel | M |
 
 ### M9 — Act only on the request the user chose
 

@@ -312,6 +312,8 @@ void main() {
     });
   });
 
+  group('destinations', () => _destinationTests(() => repo, build));
+
   group('move safety', () {
     test(
       'rejects moving a node into its own descendant (no orphaning)',
@@ -947,30 +949,6 @@ void main() {
       );
     });
 
-    test(
-      'MoveNode falls back to the root when the destination folder vanished',
-      () async {
-        final bloc = build();
-        addTearDown(bloc.close);
-        await seed(bloc, [
-          folder('A', 'A', children: [leaf('R', 'R')]),
-        ]);
-
-        // Destination deleted since the event was built (e.g. a concurrent
-        // git reload) — the node must land at the root, never be dropped.
-        bloc.add(const MoveNode('R', 'ghost'));
-        await bloc.stream.first;
-
-        expect(
-          bloc.state.collections.map((n) => n.id),
-          contains('R'),
-          reason: 'R should sit at the root, not vanish',
-        );
-        final a = CollectionsTreeHelper.findNode(bloc.state.collections, 'A')!;
-        expect(a.children, isEmpty);
-      },
-    );
-
     test('AddFolder with a stale parentId falls back to the root', () async {
       final bloc = build();
       addTearDown(bloc.close);
@@ -1186,6 +1164,117 @@ void main() {
         example('ex-201'),
       ]);
     });
+  });
+}
+
+void _destinationTests(
+  MockCollectionsRepository Function() repository,
+  CollectionsBloc Function() build,
+) {
+  const request = CollectionNodeEntity(
+    id: 'R',
+    name: 'Request',
+    isFolder: false,
+    config: HttpRequestConfigEntity(id: 'R'),
+  );
+  const source = CollectionNodeEntity(id: 'A', name: 'A', children: [request]);
+  const holder = CollectionNodeEntity(
+    id: 'H',
+    name: 'Holder',
+    children: [source],
+  );
+  // Legacy moves could attach folders under a request. Such rows are
+  // present in storage but unreachable from the visible tree.
+  const leaf = CollectionNodeEntity(
+    id: 'leaf',
+    name: 'Not a folder',
+    isFolder: false,
+    config: HttpRequestConfigEntity(id: 'leaf'),
+    children: [CollectionNodeEntity(id: 'hidden', name: 'Hidden')],
+  );
+
+  late CollectionsBloc bloc;
+  setUp(() {
+    bloc = build();
+    addTearDown(bloc.close);
+  });
+
+  for (final destination in ['ghost', 'leaf', 'hidden', 'A']) {
+    test(
+      'MoveNode leaves the original parent intact for $destination',
+      () async {
+        bloc.add(const ReplaceCollections([source, leaf]));
+        await bloc.flushPendingSaves();
+        final before = bloc.state;
+        final repo = repository();
+        clearInteractions(repo);
+        bloc.add(MoveNode('R', destination));
+        await bloc.flushPendingSaves();
+        expect(bloc.state, same(before));
+        expect(
+          CollectionsTreeHelper.parentIdOf(bloc.state.collections, 'R'),
+          'A',
+        );
+        verifyNever(() => repo.saveCollections(any()));
+      },
+    );
+  }
+
+  test(
+    'MoveNode keeps a subtree when a queued reload removes its target',
+    () async {
+      const destination = CollectionNodeEntity(id: 'B', name: 'B');
+      bloc.add(const ReplaceCollections([holder, destination]));
+      await bloc.stream.first;
+      bloc
+        ..add(const ReplaceCollections([holder]))
+        ..add(const MoveNode('A', 'B'));
+      await bloc.flushPendingSaves();
+      expect(bloc.state.collections, [holder]);
+    },
+  );
+
+  test(
+    'creation still saves at root if the former folder is a request',
+    () async {
+      bloc
+        ..add(const ReplaceCollections([leaf]))
+        ..add(const AddFolder('New folder', parentId: 'leaf', id: 'new'))
+        ..add(
+          const SaveRequestToCollection(
+            'New request',
+            HttpRequestConfigEntity(id: 'new-request'),
+            parentId: 'leaf',
+            id: 'saved',
+          ),
+        );
+      await bloc.flushPendingSaves();
+      final tree = bloc.state.collections;
+      expect(tree.map((n) => n.id), unorderedEquals(['new', 'saved', 'leaf']));
+      expect(CollectionsTreeHelper.findNode(tree, 'leaf'), leaf);
+    },
+  );
+
+  test('restore skips a destination below a request', () async {
+    const root = CollectionNodeEntity(
+      id: 'root',
+      name: 'Root',
+      children: [leaf],
+    );
+    bloc
+      ..add(const ReplaceCollections([root]))
+      ..add(
+        const RestoreNodeSubtree(
+          node: request,
+          ancestorIds: ['root', 'leaf', 'hidden'],
+          siblingIndex: 0,
+        ),
+      );
+    await bloc.flushPendingSaves();
+    expect(
+      CollectionsTreeHelper.parentIdOf(bloc.state.collections, 'R'),
+      'root',
+    );
   });
 }
 

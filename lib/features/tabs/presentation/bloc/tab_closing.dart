@@ -29,11 +29,15 @@ extension _TabClosing on TabsBloc {
 
   Future<void> _onRemoveTab(RemoveTab event, Emitter<TabsState> emit) async {
     final detached = _detachTab(event.tabId);
-    if (detached == null) return;
+    if (detached == null || !event.matches(detached.source.id, detached.tab)) {
+      event.accepted?.complete(false);
+      return;
+    }
     _requests.cancelAndFinish(event.tabId);
     final updated = detached.source;
     _pushClosedTab(detached.tab, updated.id, detached.index);
     emit(state.withPanel(updated));
+    event.accepted?.complete(true);
     await _writes.deleteTabs([event.tabId]);
     await _writes.putLivePanel(updated);
   }
@@ -45,6 +49,8 @@ extension _TabClosing on TabsBloc {
     if (state.panels.isEmpty) return;
     final panel = _activePanel;
     final ids = event.targets(panel.tabs);
+    // An edit or move may already be queued ahead of the confirmed event.
+    if (event.approval?.matches(panel, targets: ids) == false) return;
     if (ids.isEmpty &&
         (event is! CloseOtherTabs || panel.tabs.byId(event.tabId) == null)) {
       return;
@@ -61,6 +67,8 @@ extension _TabClosing on TabsBloc {
     final ids = {
       for (final tab in panel.tabs)
         if (!tab.isPinned &&
+            (event.approvedConfigs == null ||
+                event.approvedConfigs![tab.tabId] == tab.config) &&
             !_dirtyChecker(tab: tab, savedConfigs: event.savedConfigs))
           tab.tabId,
     };
@@ -74,9 +82,11 @@ extension _TabClosing on TabsBloc {
     CloseRelatedTabs? anchor,
   }) async {
     final kept = <HttpRequestTabEntity>[];
-    for (final (index, tab) in panel.tabs.indexed) {
+    for (final tab in panel.tabs) {
       if (ids.contains(tab.tabId)) {
-        _pushClosedTab(tab, panel.id, index);
+        // Reopen unwinds the removals in reverse. At this point only the
+        // surviving tabs to the left still precede this one.
+        _pushClosedTab(tab, panel.id, kept.length);
         _requests.cancelAndFinish(tab.tabId);
       } else {
         kept.add(tab);
@@ -103,7 +113,7 @@ extension _TabClosing on TabsBloc {
   /// Pop the reopen stack: restore into the original panel if it still
   /// exists, else the active panel; clamp the stored index; make it the
   /// active tab AND activate the owning panel (a reopen the user can't see
-  /// isn't a reopen). Linked-node dedup mirrors _onAddTab. Empty stack is a
+  /// isn't a reopen). Only reuse a matching draft. An empty stack is a
   /// bloc no-op — the dispatcher (MainScreen action / menu enablement)
   /// handles the "Nothing to reopen" surface; no Flutter imports here.
   Future<void> _onReopenClosedTab(

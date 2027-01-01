@@ -7,7 +7,6 @@ import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
@@ -24,6 +23,8 @@ import 'package:getman/features/tabs/presentation/widgets/response/large_respons
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../../../../../support/saved_collections_bloc.dart';
+
 // Lightweight fake blocs that only expose `state` (same pattern as
 // response_body_view_lazy_tree_test.dart).
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
@@ -31,14 +32,6 @@ class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
 
   @override
   bool get canReopenClosedTab => false;
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
-
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -82,7 +75,7 @@ Future<void> _pump(WidgetTester tester, {required String body}) async {
           create: (_) => _FakeTabsBloc(TabsState(tabs: [tab])),
         ),
         BlocProvider<CollectionsBloc>(
-          create: (_) => _FakeCollectionsBloc(CollectionsState()),
+          create: (_) => SavedCollectionsBloc(CollectionsState()),
         ),
         BlocProvider<HistoryBloc>(
           create: (_) => _FakeHistoryBloc(const HistoryState()),

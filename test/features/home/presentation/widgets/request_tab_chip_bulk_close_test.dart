@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -73,6 +74,7 @@ void main() {
     when(() => tabsRepo.deleteTabs(any())).thenAnswer((_) async {});
     when(() => tabsRepo.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
+    when(() => tabsRepo.putPanels(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
     when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
     when(() => collectionsRepo.getCollections())
@@ -159,6 +161,124 @@ void main() {
       await tester.pumpAndSettle();
       return (tabsBloc, collectionsBloc);
     }
+
+    Future<(TabsBloc, CollectionsBloc)> openCloseOthers(
+      WidgetTester tester,
+    ) async {
+      final result = await pumpTwoTabs(tester, _linkedTab(), _emptyTab());
+      await openContextMenu(tester, title: 'NEW REQUEST');
+      await tester.tap(find.text('CLOSE OTHERS').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('UNSAVED CHANGES'), findsOneWidget);
+      return result;
+    }
+
+    for (final change in ['edit', 'addition', 'panel move']) {
+      testWidgets('close others keeps all tabs after a concurrent $change', (
+        tester,
+      ) async {
+        final (tabs, _) = await openCloseOthers(tester);
+        switch (change) {
+          case 'edit':
+            tabs.add(
+              UpdateTab(
+                _linkedTab().copyWith(
+                  config: _linkedTab().config.copyWith(body: 'New draft'),
+                ),
+              ),
+            );
+          case 'addition':
+            tabs.add(
+              const AddTab(
+                config: HttpRequestConfigEntity(id: 'new', body: 'New draft'),
+              ),
+            );
+          case 'panel move':
+            tabs.add(const MoveTabToNewPanel('tab2'));
+            await tester.idle();
+            tabs
+              ..add(SetActivePanel(tabs.state.panels.last.id))
+              ..add(
+                const AddTab(
+                  config: HttpRequestConfigEntity(
+                    id: 'other',
+                    body: 'New draft',
+                  ),
+                ),
+              );
+        }
+        await tester.idle();
+        await tester.pump();
+        final before = tabs.state;
+        await tester.tap(find.text('CLOSE ANYWAY').hitTestable());
+        await tester.pumpAndSettle();
+        expect(tabs.state, before);
+        expect(tabs.canReopenClosedTab, isFalse);
+        verifyNever(() => tabsRepo.deleteTabs(any()));
+        expect(
+          find.text('Tabs changed. Review before closing.'),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('an edit queued in the confirmation callback stays open', (
+      tester,
+    ) async {
+      final (tabs, _) = await openCloseOthers(tester);
+      final confirm = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'CLOSE ANYWAY'),
+      );
+      // No frame or microtask separates the edit from its confirmation.
+      tabs.add(
+        UpdateTab(
+          _linkedTab().copyWith(
+            config: _linkedTab().config.copyWith(body: 'Last keystroke'),
+          ),
+        ),
+      );
+      confirm.onPressed!();
+      await tester.pumpAndSettle();
+      expect(tabs.state.tabs.byId('tab1')?.config.body, 'Last keystroke');
+      expect(tabs.canReopenClosedTab, isFalse);
+      verifyNever(() => tabsRepo.deleteTabs(any()));
+    });
+
+    testWidgets('cancelling an outdated confirmation stays quiet', (
+      tester,
+    ) async {
+      final (tabs, _) = await openCloseOthers(tester);
+      tabs.add(const AddTab());
+      await tester.pump();
+      await tester.tap(find.text('CANCEL').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tabs.state.tabs, hasLength(3));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('a completed response and a legitimate save still close', (
+      tester,
+    ) async {
+      final (tabs, collections) = await openCloseOthers(tester);
+      const response = HttpResponseEntity(
+        statusCode: 200,
+        body: 'Received',
+        headers: {},
+        durationMs: 5,
+      );
+      tabs.add(UpdateTab(_linkedTab().copyWith(response: response)));
+      collections.add(
+        SaveRequestToCollection('GetUsers', _linkedTab().config, id: 'node1'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CLOSE ANYWAY').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tabs.state.tabs, [_emptyTab()]);
+      expect(find.byType(SnackBar), findsNothing);
+      tabs.add(const ReopenClosedTab());
+      await tester.idle();
+      expect(tabs.state.activeTab?.response, response);
+    });
 
     testWidgets(
       'CLOSE OTHERS with a dirty affected tab shows a confirm dialog; '
@@ -314,6 +434,58 @@ void main() {
       collectionName: id,
       collectionNodeId: 'missing_$id',
     );
+
+    testWidgets('a reorder cannot replace a reviewed left target', (
+      tester,
+    ) async {
+      final mid = cleanTab('mid');
+      final tabs = await pumpStrip(
+        tester,
+        [dirtyTab('left'), mid, dirtyTab('right')],
+        mid,
+        1,
+      );
+      await openContextMenu(tester, title: 'NEW REQUEST');
+      await tester.tap(find.text('CLOSE TO THE LEFT').hitTestable());
+      await tester.pumpAndSettle();
+      tabs
+        ..add(const ReorderTabs(0, 2))
+        ..add(const ReorderTabs(1, 0));
+      await tester.pump();
+      await tester.tap(find.text('CLOSE ANYWAY').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tabs.state.tabs.map((t) => t.tabId), ['right', 'mid', 'left']);
+      expect(tabs.canReopenClosedTab, isFalse);
+    });
+
+    testWidgets('edits outside the close range and a new selection survive', (
+      tester,
+    ) async {
+      final mid = cleanTab('mid');
+      final right = dirtyTab('right');
+      final tabs = await pumpStrip(
+        tester,
+        [dirtyTab('left'), mid, right],
+        mid,
+        1,
+      );
+      await openContextMenu(tester, title: 'NEW REQUEST');
+      await tester.tap(find.text('CLOSE TO THE LEFT').hitTestable());
+      await tester.pumpAndSettle();
+      tabs
+        ..add(const ActivateTab('right'))
+        ..add(
+          UpdateTab(
+            right.copyWith(config: right.config.copyWith(body: 'Keep')),
+          ),
+        );
+      await tester.pump();
+      await tester.tap(find.text('CLOSE ANYWAY').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tabs.state.tabs.map((t) => t.tabId), ['mid', 'right']);
+      expect(tabs.state.activeTab?.config.body, 'Keep');
+      expect(find.byType(SnackBar), findsNothing);
+    });
 
     testWidgets('CLOSE TO THE LEFT with clean targets dispatches immediately', (
       tester,

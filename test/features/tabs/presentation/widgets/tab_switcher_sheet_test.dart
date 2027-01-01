@@ -14,6 +14,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_state.
 import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -167,7 +168,10 @@ void main() {
       verifyNever(() => bloc.add(any()));
       await tester.tap(find.text('CLOSE').hitTestable());
       await tester.pump();
-      verify(() => bloc.add(const RemovePanel('p2'))).called(1);
+      final reviewed = _twoPanelState().panels.byId('p2')!;
+      verify(
+        () => bloc.add(RemovePanel('p2', approval: TabClosePlan(reviewed))),
+      ).called(1);
       verifyNever(() => bloc.add(const SetActivePanel('p2')));
       await tester.pumpAndSettle();
       expect(
@@ -601,7 +605,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        verify(() => bloc.add(const RemoveTab('t1'))).called(1);
+        verify(
+          () => bloc.add(RemoveTab('t1', approvedConfig: _tab('t1').config)),
+        ).called(1);
       },
     );
 
@@ -618,7 +624,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      verifyNever(() => bloc.add(const RemoveTab('t1')));
+      verifyNever(() => bloc.add(any(that: isA<RemoveTab>())));
     });
 
     testWidgets('dragging the row handle dispatches ReorderTabs', (

@@ -8,10 +8,12 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
 import 'package:getman/core/network/http_response.dart';
@@ -22,12 +24,16 @@ import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
 import 'package:getman/core/utils/json_utils.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
+import 'package:getman/features/collections/domain/repositories/collections_repository.dart';
+import 'package:getman/features/collections/domain/usecases/collections_usecases.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
+import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
@@ -42,6 +48,7 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/screens/request_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
@@ -61,6 +68,31 @@ class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
 class MockSettingsBloc extends Mock implements SettingsBloc;
 
 class MockCollectionsBloc extends Mock implements CollectionsBloc;
+
+class _TreeStore implements CollectionsRepository {
+  new([this.disk = const []]);
+  List<CollectionNodeEntity> disk;
+  bool loseReply = false;
+
+  @override
+  Future<List<CollectionNodeEntity>> getCollections() async => disk;
+
+  @override
+  Future<void> saveCollections(List<CollectionNodeEntity> collections) async {
+    disk = collections;
+    if (loseReply) throw const PersistenceFailure('lost reply');
+  }
+
+  Future<CollectionsBloc> load() async {
+    final collections = CollectionsBloc(
+      getCollectionsUseCase: GetCollectionsUseCase(this),
+      saveCollectionsUseCase: SaveCollectionsUseCase(this),
+    )..add(const LoadCollections());
+    addTearDown(collections.close);
+    await collections.stream.firstWhere((s) => !s.isLoading);
+    return collections;
+  }
+}
 
 class MockRealtimeBloc extends Mock implements RealtimeBloc;
 
@@ -82,8 +114,9 @@ class _FakeRealtimeEvent extends Fake implements RealtimeEvent;
 Future<TabsBloc> _loadedBloc(
   MockTabsRepository repository,
   MockSendRequestUseCase useCase,
-  HttpRequestTabEntity tab,
-) async {
+  HttpRequestTabEntity tab, {
+  bool secondPanel = false,
+}) async {
   when(() => repository.getPanels()).thenAnswer(
     (_) async => [
       PanelEntity(
@@ -92,6 +125,8 @@ Future<TabsBloc> _loadedBloc(
         tabs: [tab],
         activeTabId: tab.tabId,
       ),
+      if (secondPanel)
+        const PanelEntity(id: 'p2', name: 'Panel 2', tabs: [], activeTabId: ''),
     ],
   );
   when(() => repository.getActivePanelId()).thenAnswer((_) async => 'p1');
@@ -139,7 +174,7 @@ Future<void> _pump(
   required String tabId,
   MockSettingsBloc? settings,
   MockEnvironmentsBloc? environments,
-  MockCollectionsBloc? collections,
+  CollectionsBloc? collections,
   MockRealtimeBloc? realtime,
   bool settle = true,
 }) async {
@@ -153,6 +188,9 @@ Future<void> _pump(
           home: Scaffold(
             body: MultiBlocProvider(
               providers: [
+                RepositoryProvider<TabDirtyChecker>.value(
+                  value: const TabDirtyChecker(),
+                ),
                 BlocProvider<TabsBloc>.value(value: tabsBloc),
                 BlocProvider<SettingsBloc>.value(
                   value: settings ?? _settingsBloc(),
@@ -813,6 +851,14 @@ void main() {
   );
 
   group('SaveRequestIntent', () {
+    Future<void> reviewAndSave(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('REVIEW & SAVE…').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SAVE').hitTestable());
+      await tester.pumpAndSettle();
+    }
+
     testWidgets(
       'unlinked tab opens the save dialog and links the tab on confirm',
       (tester) async {
@@ -935,8 +981,180 @@ void main() {
       },
     );
 
+    for (final panelReview in [false, true]) {
+      final origin = panelReview ? 'panel review' : 'request editor';
+      testWidgets('Esc in $origin keeps the link for Undo and Save', (
+        tester,
+      ) async {
+        const item = CollectionNodeEntity(
+          id: 'request',
+          name: 'Customer',
+          isFolder: false,
+          config: HttpRequestConfigEntity(id: 'config', url: 'https://old.dev'),
+        );
+        const folder = CollectionNodeEntity(
+          id: 'folder',
+          name: 'Sales',
+          children: [item],
+        );
+        const tab = HttpRequestTabEntity(
+          tabId: 'editor',
+          config: HttpRequestConfigEntity(id: 'config', url: 'https://new.dev'),
+          collectionNodeId: 'request',
+          collectionName: 'Customer',
+        );
+        final tabs = await _loadedBloc(
+          repository,
+          sendRequestUseCase,
+          tab,
+          secondPanel: panelReview,
+        );
+        addTearDown(tabs.close);
+        final storage = _TreeStore(const [folder]);
+        final collections = await storage.load();
+        await _pump(
+          tester,
+          tabsBloc: tabs,
+          tabId: tab.tabId,
+          collections: collections,
+        );
+        BuildContext editor() =>
+            tester.element(find.byKey(const ValueKey('url_field')));
+        deleteNodeWithUndo(editor(), item);
+        await tester.pumpAndSettle();
+        expect(collections.state.configById, isEmpty);
+        expect(find.text('UNDO').hitTestable(), findsOneWidget);
+        Future<void>? closing;
+        if (panelReview) {
+          closing = closePanelWithSavePrompt(editor(), 'p1');
+          await reviewAndSave(tester);
+        } else {
+          Actions.invoke(editor(), const SaveRequestIntent());
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(NamePromptDialog), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await closing;
+        expect(find.byType(NamePromptDialog), findsNothing);
+        expect(tabs.state.activeTab, tab);
+        expect(tabs.state.panels, hasLength(panelReview ? 2 : 1));
+        expect(collections.state.configById, isEmpty);
+        await tester.tap(find.text('UNDO').hitTestable());
+        await tester.idle();
+        await tester.pump();
+        expect(collections.state.collections, [folder]);
+        Actions.invoke(editor(), const SaveRequestIntent());
+        await tester.pump();
+        expect(find.byType(NamePromptDialog), findsNothing);
+        final expected = folder.copyWith(
+          children: [item.copyWith(config: tab.config)],
+        );
+        expect(collections.state.collections, [expected]);
+        // An unacknowledged write must leave this update retryable in place.
+        storage.loseReply = true;
+        await expectLater(
+          collections.flushPendingSaves(),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        expect(collections.state.saveFailed, isTrue);
+        expect(storage.disk, [expected]);
+        storage.loseReply = false;
+        Actions.invoke(editor(), const SaveRequestIntent());
+        await collections.flushPendingSaves();
+        await tester.pumpAndSettle();
+        expect(collections.state.saveFailed, isFalse);
+        expect(storage.disk, [expected]);
+        expect(tabs.state.activeTab, tab);
+        expect(find.byType(NamePromptDialog), findsNothing);
+      });
+    }
+
     testWidgets(
-      'a stale link (node deleted while open) is cleared and the dialog opens',
+      'a lost save reply keeps the panel until a confirmed retry and reopen',
+      (tester) async {
+        const tab = HttpRequestTabEntity(
+          tabId: 'editor',
+          config: HttpRequestConfigEntity(id: 'config', url: 'https://new.dev'),
+          collectionNodeId: 'deleted',
+          collectionName: 'Old name',
+        );
+        final tabs = await _loadedBloc(
+          repository,
+          sendRequestUseCase,
+          tab,
+          secondPanel: true,
+        );
+        addTearDown(tabs.close);
+        final storage = _TreeStore();
+        final collections = await storage.load();
+        await _pump(
+          tester,
+          tabsBloc: tabs,
+          tabId: tab.tabId,
+          collections: collections,
+        );
+        BuildContext editor() =>
+            tester.element(find.byKey(const ValueKey('url_field')));
+        final closing = closePanelWithSavePrompt(editor(), 'p1');
+        await reviewAndSave(tester);
+        expect(tabs.state.activeTab, tab);
+        await tester.enterText(
+          find.byKey(const ValueKey('name_prompt_field')),
+          'New name',
+        );
+        storage.loseReply = true;
+        await tester.tap(find.text('SAVE').hitTestable());
+        await tester.pumpAndSettle();
+        await closing;
+        // The disk may already contain the new link. No reply still means
+        // the only confirmed draft must stay available in its original tab.
+        expect(tabs.state.panels, hasLength(2));
+        expect(tabs.state.activeTab!.tabId, tab.tabId);
+        expect(tabs.canReopenClosedTab, isFalse);
+        expect(collections.state.saveFailed, isTrue);
+        await expectLater(
+          collections.flushPendingSaves(),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        final node = storage.disk.single;
+        expect(node.name, 'New name');
+        expect(node.id, isNot('deleted'));
+        expect(node.config!.id, isNot(tab.config.id));
+        expect(node.config!.withId(tab.config.id), tab.config);
+        final linked = tab.copyWith(
+          config: node.config,
+          collectionNodeId: node.id,
+          collectionName: node.name,
+        );
+        expect(tabs.state.activeTab, linked);
+        expect(collections.unconfirmedRequestIds, contains(node.id));
+        storage.loseReply = false;
+        Actions.invoke(editor(), const SaveRequestIntent());
+        await collections.flushPendingSaves();
+        await tester.pumpAndSettle();
+        expect(find.byType(NamePromptDialog), findsNothing);
+        expect(collections.state.saveFailed, isFalse);
+        expect(storage.disk, [node]);
+        expect(collections.unconfirmedRequestIds, isEmpty);
+        expect(tabs.state.activeTab, linked);
+
+        final retry = closePanelWithSavePrompt(editor(), 'p1');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('CLOSE').hitTestable());
+        await tester.pumpAndSettle();
+        await retry;
+        expect(tabs.state.panels.single.id, 'p2');
+        tabs.add(const ReopenClosedTab());
+        await tester.idle();
+        await tester.pump();
+        expect(tabs.state.activeTab, linked);
+        expect(storage.disk, [node]);
+      },
+    );
+
+    testWidgets(
+      'a deleted request is relinked only after confirming a new name',
       (tester) async {
         const tab = HttpRequestTabEntity(
           tabId: 'rv-stale',
@@ -961,11 +1179,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Falls back to save-as-new, dropping the dangling link.
         expect(find.text('SAVE TO COLLECTION'), findsOneWidget);
-        final cleared = tabsBloc.state.tabs.byId('rv-stale')!;
-        expect(cleared.collectionNodeId, isNull);
-        expect(cleared.collectionName, isNull);
+        expect(tabsBloc.state.activeTab, tab);
 
         await tester.tap(
           find.descendant(
@@ -974,7 +1189,39 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(tabsBloc.state.activeTab, tab);
+        verifyNever(() => collections.add(any()));
 
+        Actions.invoke(
+          tester.element(find.byKey(const ValueKey('url_field'))),
+          const SaveRequestIntent(),
+        );
+        await tester.pumpAndSettle();
+        final edited = tab.copyWith(
+          config: tab.config.copyWith(url: 'https://latest.dev'),
+        );
+        tabsBloc.add(UpdateTab(edited));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('name_prompt_field')),
+          'New name',
+        );
+        await tester.tap(find.text('SAVE').hitTestable());
+        await tester.pumpAndSettle();
+        final saved =
+            verify(
+                  () => collections.add(
+                    captureAny(that: isA<SaveRequestToCollection>()),
+                  ),
+                ).captured.single
+                as SaveRequestToCollection;
+        expect(saved.id, isNotNull);
+        expect(saved.id, isNot(tab.collectionNodeId));
+        expect(saved.config.id, isNot(edited.config.id));
+        expect(saved.config.withId(edited.config.id), edited.config);
+        expect(tabsBloc.state.activeTab!.collectionNodeId, saved.id);
+        expect(tabsBloc.state.activeTab!.collectionName, 'New name');
+        expect(tabsBloc.state.activeTab!.config, saved.config);
         await tester.pump(const Duration(seconds: 11));
       },
     );

@@ -58,13 +58,22 @@ Future<void> resizeWindow(
   Size size, {
   bool settle = false,
 }) async {
+  // AppKit can wait for a frame at the new size inside setContentSize.
+  // A pump after the channel returns is too late. Let the engine commit
+  // while AppKit is waiting, then give frame control back to the test.
+  final binding = $.tester.binding;
+  final live = binding is LiveTestWidgetsFlutterBinding ? binding : null;
+  final original = live?.framePolicy;
   try {
+    live?.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
     await _testWindowChannel.invokeMethod<void>('setContentSize', {
       'width': size.width,
       'height': size.height,
     });
   } on MissingPluginException {
     return;
+  } finally {
+    if (original != null) live!.framePolicy = original;
   }
   // The native resize lands asynchronously as a view-metrics change; pump until
   // the logical width matches (or give up after ~1s and let the test fail).

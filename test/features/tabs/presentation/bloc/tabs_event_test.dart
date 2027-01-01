@@ -2,10 +2,14 @@
 // equal, and each constructor field participates in Equatable props (a
 // differing value per field must break equality). Guards against the
 // "field added but forgotten in props" regression class.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 
 void main() {
@@ -128,6 +132,39 @@ void main() {
         isNot(const ReorderTabs(1, 2)),
       );
     });
+  });
+
+  test('PrepareTabSave compares the target, review and callback', () {
+    final result = Completer<HttpRequestConfigEntity?>();
+    final plan = TabClosePlan(
+      const PanelEntity(
+        id: 'p',
+        name: 'Panel',
+        tabs: [tabA],
+        activeTabId: 'tab-a',
+      ),
+    );
+    PrepareTabSave link({
+      String tabId = 'tab-a',
+      String? previousNodeId,
+      String nodeId = 'new',
+      String name = 'Copy',
+      Completer<HttpRequestConfigEntity?>? linked,
+      TabClosePlan? approval,
+    }) => PrepareTabSave(
+      tabId: tabId,
+      previousNodeId: previousNodeId,
+      newLink: (nodeId: nodeId, name: name),
+      ready: linked ?? result,
+      approval: approval,
+    );
+    expect(link(), link());
+    expect(link(), isNot(link(tabId: 'tab-b')));
+    expect(link(), isNot(link(previousNodeId: 'old')));
+    expect(link(), isNot(link(nodeId: 'other')));
+    expect(link(), isNot(link(name: 'Renamed')));
+    expect(link(), isNot(link(linked: Completer<HttpRequestConfigEntity?>())));
+    expect(link(), isNot(link(approval: plan)));
   });
 
   group('UpdateTab', () {

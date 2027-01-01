@@ -13,7 +13,6 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
@@ -43,6 +42,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:re_editor/re_editor.dart';
 
+import '../../../../support/saved_collections_bloc.dart';
+
 class _Trust implements ScriptTrustRepository {
   final approved = <RequestScripts>[];
   @override
@@ -52,6 +53,14 @@ class _Trust implements ScriptTrustRepository {
   Future<void> trust(String configId, RequestScripts scripts) async {
     approved.add(scripts);
   }
+}
+
+class _CopyTrust extends _Trust {
+  final check = Completer<bool>();
+
+  @override
+  Future<bool> isTrusted(String configId, RequestScripts scripts) =>
+      configId == 't1' ? Future.syncValue(true) : check.future;
 }
 
 class _DelayedTrust extends _Trust {
@@ -83,15 +92,6 @@ class _MockDeleteEnvironmentUseCase extends Mock
 class _FakeConfig extends Fake implements HttpRequestConfigEntity;
 
 class _FakePanel extends Fake implements PanelEntity;
-
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new([List<CollectionNodeEntity> tree = const []])
-    : super(CollectionsState(collections: tree));
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
 
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
@@ -197,7 +197,8 @@ void main() {
                 create: (_) => _environmentsBloc(),
               ),
               BlocProvider<CollectionsBloc>(
-                create: (_) => _FakeCollectionsBloc(tree),
+                create: (_) =>
+                    SavedCollectionsBloc(CollectionsState(collections: tree)),
               ),
               BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
             ],
@@ -313,6 +314,71 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('RULES'), findsNothing);
+  });
+
+  testWidgets('an offstage copy rechecks trust even for unchanged source', (
+    tester,
+  ) async {
+    final bloc = await _loadedBloc(repository, sendUseCase);
+    addTearDown(bloc.close);
+    final trust = _CopyTrust();
+    final index = RequestSectionIndex();
+    addTearDown(index.dispose);
+    final visible = ValueNotifier<bool>(true);
+    addTearDown(visible.dispose);
+
+    final tab = bloc.state.tabs.byId('t1')!;
+    const scripts = RequestScripts(preRequest: 'const count = 1;');
+    bloc.add(
+      UpdateTab(
+        tab.copyWith(
+          collectionNodeId: 'deleted',
+          config: tab.config.copyWith(scripts: scripts),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpWidget(
+      host(
+        bloc: bloc,
+        sectionIndex: index,
+        child: RepositoryProvider<ScriptTrustRepository>.value(
+          value: trust,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            child: const ScriptsTabView(tabId: 't1'),
+            builder: (_, shown, child) => Offstage(
+              offstage: !shown,
+              child: TickerMode(enabled: shown, child: child!),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('TRUST SCRIPTS'), findsNothing);
+
+    visible.value = false;
+    await tester.pump();
+    final linked = Completer<HttpRequestConfigEntity?>();
+    bloc.add(
+      PrepareTabSave(
+        tabId: 't1',
+        previousNodeId: 'deleted',
+        newLink: (nodeId: 'new', name: 'Copy'),
+        ready: linked,
+      ),
+    );
+    await tester.pump();
+    expect((await linked.future)!.scripts, scripts);
+    visible.value = true;
+    await tester.pump();
+    expect(find.text('TRUST SCRIPTS').hitTestable(), findsOneWidget);
+    trust.check.complete(false);
+    await tester.pump();
+    expect(find.text('TRUST SCRIPTS').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(bloc.close);
   });
 
   testWidgets('offstage script sources sync; selection is inert', (

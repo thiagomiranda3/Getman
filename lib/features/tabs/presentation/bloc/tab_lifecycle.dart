@@ -4,19 +4,23 @@ part of 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 extension _TabLifecycle on TabsBloc {
   PanelEntity? _linkedPanel(
     String? nodeId, {
-    HttpRequestConfigEntity? matching,
+    required HttpRequestConfigEntity? matching,
+    bool allowEdited = false,
   }) {
     if (nodeId == null) return null;
+    PanelEntity? edited;
     for (final panel in state.panels) {
-      final existing = panel.tabs.firstWhereOrNull(
-        (t) => t.collectionNodeId == nodeId,
-      );
-      if (existing != null &&
-          (matching == null || matching == existing.config)) {
-        return panel.copyWith(activeTabId: existing.tabId);
+      for (final tab in panel.tabs) {
+        if (tab.collectionNodeId != nodeId) continue;
+        if (matching == null || matching == tab.config) {
+          return panel.copyWith(activeTabId: tab.tabId);
+        }
+        // Opening a collection keeps an existing edit if it is the only
+        // version. Reopening a closed draft needs an exact match instead.
+        if (allowEdited) edited ??= panel.copyWith(activeTabId: tab.tabId);
       }
     }
-    return null;
+    return edited;
   }
 
   Future<void> _activateLinked(
@@ -30,7 +34,11 @@ extension _TabLifecycle on TabsBloc {
 
   Future<void> _onAddTab(AddTab event, Emitter<TabsState> emit) async {
     if (state.panels.isEmpty) return;
-    final existing = _linkedPanel(event.collectionNodeId);
+    final existing = _linkedPanel(
+      event.collectionNodeId,
+      matching: event.config,
+      allowEdited: true,
+    );
     if (existing != null) return await _activateLinked(existing, emit);
 
     final newTab = HttpRequestTabEntity(

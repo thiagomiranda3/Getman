@@ -99,6 +99,12 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   Library commands use `compute` for HAR and HTTP imports and Postman export.
   After asynchronous conversions, `guard()` rechecks the session before
   opening a tab or returning the result.
+  When closing a linked tab, confirm any unacknowledged local request
+  write first. Check the live panel, link, revision and configuration again
+  in `RemoveTab`. A changed target stays open. Recheck the session after
+  each wait. `getman_tab` can report a pending discard dialog. A successful
+  close reports the accepted removal from TabsBloc. Subsequent persistence
+  of the tab list uses the standard recovery path.
 - `agent_window.dart` renders the Flutter RepaintBoundary to a PNG MCP
   image and routes pointer, focus and text events inside the app. It
   excludes the session management dialog and does not synthesize OS events.
@@ -107,6 +113,10 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
 - The boot test runs the HTTP MCP client against an isolated app profile,
   sends a real request to an ephemeral loopback fixture and exercises live
   collections, panel, tab, environment, screenshot and input commands.
+
+A collection move waits for the decision in CollectionsBloc. If the tree
+changes after preliminary validation, report the refused move to the caller.
+See [collection mutations](collections.md#pure-tree-mutations).
 
 ### Pairing, events and semantic controls
 

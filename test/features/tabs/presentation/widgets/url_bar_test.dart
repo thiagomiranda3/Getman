@@ -1679,7 +1679,20 @@ void _actionsAndPasteTests() {
     final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
     addTearDown(bloc.close);
 
-    await _pump(tester, bloc, 'tt1');
+    final collections = _defaultCollectionsBloc();
+    when(() => collections.state).thenReturn(
+      CollectionsState(
+        collections: const [
+          CollectionNodeEntity(
+            id: 'node-1',
+            name: 'Linked',
+            isFolder: false,
+            config: HttpRequestConfigEntity(id: 'tt1', url: 'https://x.dev'),
+          ),
+        ],
+      ),
+    );
+    await _pump(tester, bloc, 'tt1', collectionsBloc: collections);
     // Reset within the body: the testWidgets invariant check runs before
     // addTearDown, and it forbids a leaked foundation debug override.
     debugDefaultTargetPlatformOverride = null;
@@ -1700,6 +1713,77 @@ void _actionsAndPasteTests() {
 
     await tester.pump(const Duration(seconds: 11));
   });
+
+  for (final narrow in [false, true]) {
+    testWidgets('Save reflects deletion and Undo, narrow=$narrow', (
+      tester,
+    ) async {
+      const config = HttpRequestConfigEntity(id: 'url', url: 'https://x.dev');
+      const tab = HttpRequestTabEntity(
+        tabId: 'link',
+        collectionNodeId: 'request',
+        config: config,
+      );
+      const linked = CollectionNodeEntity(
+        id: 'request',
+        name: 'Linked',
+        isFolder: false,
+        config: config,
+      );
+      final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+      addTearDown(bloc.close);
+      final collections = _defaultCollectionsBloc();
+      final changes = StreamController<CollectionsState>.broadcast();
+      addTearDown(changes.close);
+      var state = CollectionsState(collections: const [linked]);
+      when(() => collections.state).thenAnswer((_) => state);
+      when(() => collections.stream).thenAnswer((_) => changes.stream);
+      await _pump(
+        tester,
+        bloc,
+        tab.tabId,
+        collectionsBloc: collections,
+        width: narrow ? 450 : null,
+      );
+      Future<void> expectSave({required bool update}) async {
+        if (narrow) {
+          await tester.tap(find.byTooltip('More actions'));
+          await tester.pumpAndSettle();
+          expect(
+            find
+                .text(update ? 'UPDATE REQUEST' : 'SAVE TO COLLECTION')
+                .hitTestable(),
+            findsOneWidget,
+          );
+          await tester.tapAt(const Offset(1, 1));
+          await tester.pumpAndSettle();
+        } else {
+          final button = tester.widget<IconButton>(
+            find.byKey(const ValueKey('save_request_button')),
+          );
+          expect(
+            (button.icon as Icon).icon,
+            update ? Icons.save_outlined : Icons.save_as_outlined,
+          );
+          expect(
+            button.tooltip,
+            startsWith(update ? 'Update Request' : 'Save to Collection'),
+          );
+        }
+      }
+
+      await expectSave(update: true);
+      changes.add(state = CollectionsState());
+      await tester.idle();
+      await tester.pump();
+      await expectSave(update: false);
+      changes.add(state = CollectionsState(collections: const [linked]));
+      await tester.idle();
+      await tester.pump();
+      await expectSave(update: true);
+      expect(bloc.state.activeTab, tab);
+    });
+  }
 
   testWidgets(
     'save tooltip spells Ctrl on non-macOS and unlinked face persists',

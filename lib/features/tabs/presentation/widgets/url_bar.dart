@@ -9,6 +9,7 @@ import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/mcp/presentation/widgets/mcp_connect_button.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -204,9 +205,16 @@ class _SaveActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final saved = context.select<TabsBloc, bool>(
-      (b) => b.state.tabs.byId(tabId)?.collectionNodeId != null,
+    final nodeId = context.select<TabsBloc, String?>(
+      (b) => b.state.tabs.byId(tabId)?.collectionNodeId,
     );
+    // A deleted target can return through Undo. Reflect the action Save
+    // will take without clearing the editor's recoverable link.
+    final saved =
+        nodeId != null &&
+        context.select<CollectionsBloc, bool>(
+          (b) => b.state.configById.containsKey(nodeId),
+        );
     final vertical = context.select<SettingsBloc, bool>(
       (b) => b.state.settings.isVerticalLayout,
     );

@@ -148,6 +148,30 @@ void main() {
         .whereType<File>()
         .where((file) => file.path.endsWith('.mp4'));
     expect(previews.single.readAsBytesSync(), bytes);
+
+    // Leave the video mounted while AppKit changes the render target size.
+    // Cross the narrow breakpoint and then return to exactly the prior size.
+    final binding = IntegrationTestWidgetsFlutterBinding.instance;
+    final policy = binding.framePolicy;
+    for (final size in const [
+      Size(860, 900),
+      Size(660, 900),
+      Size(460, 860),
+      Size(660, 900),
+      kE2eWindowSize,
+    ]) {
+      await resizeWindow($, size);
+      expect(binding.framePolicy, policy);
+    }
+    await $(video).waitUntilVisible();
+    await $(const ValueKey('media_toggle_RAW'))
+        .tap(settlePolicy: SettlePolicy.noSettle);
+    final cache = Directory('${profile.path}/getman_media');
+    for (var i = 0; i < 120 && cache.listSync().isNotEmpty; i++) {
+      await $.tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(video, findsNothing);
+    expect(cache.listSync(), isEmpty);
   });
 }
 

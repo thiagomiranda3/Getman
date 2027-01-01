@@ -69,6 +69,7 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
   RequestSectionIndex? _sectionIndex;
   ScriptSnippet? _preSnippet;
   ScriptSnippet? _postSnippet;
+  String? _sourceId;
   RequestScripts? _sourceSnapshot;
   final _pendingLocalSaves = <RequestScripts>{};
   ({String configId, RequestScripts scripts, Future<bool> approval})?
@@ -116,6 +117,14 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
   void _sync() {
     final tab = _tab;
     if (tab == null) return;
+    if (_sourceId != tab.config.id) {
+      // The copied request has its own trust record, even when every line
+      // of source is identical. Show review while the new check is pending.
+      _sourceId = tab.config.id;
+      _trusted = false;
+      _lastAuthored = null;
+      _pendingLocalSaves.clear();
+    }
     final incoming = tab.config.scripts;
     // Older BLoC echoes must not replace the newer text of rapid local edits.
     if (_pendingLocalSaves.remove(incoming) && incoming != _sourceSnapshot) {
@@ -221,18 +230,20 @@ class _ScriptsTabViewState extends State<ScriptsTabView>
     super.dispose();
   }
 
+  bool _scriptsChanged(TabsState before, TabsState after) {
+    final original = before.tabs.byId(widget.tabId)?.config;
+    final current = after.tabs.byId(widget.tabId)?.config;
+    return original?.id != current?.id || original?.scripts != current?.scripts;
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final folders = watchTabFolders(context, widget.tabId);
     return BlocConsumer<TabsBloc, TabsState>(
-      listenWhen: (a, b) =>
-          a.tabs.byId(widget.tabId)?.config.scripts !=
-          b.tabs.byId(widget.tabId)?.config.scripts,
+      listenWhen: _scriptsChanged,
       listener: (_, state) => _sync(),
-      buildWhen: (a, b) =>
-          a.tabs.byId(widget.tabId)?.config.scripts !=
-          b.tabs.byId(widget.tabId)?.config.scripts,
+      buildWhen: _scriptsChanged,
       builder: (context, state) {
         final scripts =
             state.tabs.byId(widget.tabId)?.config.scripts ??

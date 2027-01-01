@@ -11,6 +11,7 @@ import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -177,6 +178,26 @@ void main() {
   group('RemovePanel', () {
     late TabsBloc prebuilt;
     setUp(() async => prebuilt = await buildLoadedBloc());
+
+    test(
+      'a queued edit invalidates the dialog approval before removal',
+      () async {
+        addTearDown(prebuilt.close);
+        final reviewed = prebuilt.state.panels.single;
+        final before = reviewed.tabs.single;
+        final config = before.config.copyWith(body: 'Last keystroke');
+        prebuilt
+          ..add(const AddPanel())
+          ..add(UpdateTab(before.copyWith(config: config)))
+          ..add(RemovePanel(reviewed.id, approval: TabClosePlan(reviewed)));
+        await prebuilt.flushPendingSaves();
+        expect(prebuilt.state.panels, hasLength(2));
+        expect(prebuilt.state.findTab(before.tabId)?.config, config);
+        expect(prebuilt.canReopenClosedTab, isFalse);
+        verifyNever(() => repository.deletePanels(any()));
+        verifyNever(() => repository.deleteTabs(any()));
+      },
+    );
 
     blocTest<TabsBloc, TabsState>(
       'is rejected when only one panel remains',

@@ -3,6 +3,8 @@
 // plus move/import/replace-whole-tree and RestoreNodeSubtree/RestoreExample
 // (the undo side of DeleteNode/DeleteExample). Identity-addressed by node id
 // (id/nodeId), not position.
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/folder_defaults.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -53,7 +55,7 @@ class AddFolder extends CollectionsEvent {
 }
 
 class SaveRequestToCollection extends CollectionsEvent {
-  const new(this.name, this.config, {this.parentId, this.id});
+  const new(this.name, this.config, {this.parentId, this.id, this.accepted});
   final String name;
   final HttpRequestConfigEntity config;
   final String? parentId;
@@ -65,16 +67,27 @@ class SaveRequestToCollection extends CollectionsEvent {
   /// `AddEnvironment` carries a caller-built entity).
   final String? id;
 
+  /// Panel review waits for the in-memory tree before closing its editor.
+  final Completer<bool>? accepted;
+
   @override
-  List<Object?> get props => [name, config, parentId, id];
+  List<Object?> get props => [name, config, parentId, id, accepted];
 }
 
 class UpdateNodeRequest extends CollectionsEvent {
-  const new(this.id, this.config);
+  const new(this.id, this.config, {this.expectedConfig, this.accepted});
   final String id;
   final HttpRequestConfigEntity config;
+
+  /// The saved request at the start of a user action. Changes to its name
+  /// or location do not change the version the user intended to replace.
+  final HttpRequestConfigEntity? expectedConfig;
+
+  /// A pending reload can remove the destination before this event runs.
+  final Completer<bool>? accepted;
+
   @override
-  List<Object?> get props => [id, config];
+  List<Object?> get props => [id, config, expectedConfig, accepted];
 }
 
 class DeleteNode extends CollectionsEvent {
@@ -147,11 +160,16 @@ class RenameExample extends CollectionsEvent {
 }
 
 class MoveNode extends CollectionsEvent {
-  const new(this.nodeId, this.newParentId);
+  const new(this.nodeId, this.newParentId, {this.accepted});
   final String nodeId;
   final String? newParentId;
+
+  /// Optional result for a picker that may outlive the destination.
+  /// Reports whether the in-memory tree accepted the move.
+  final Completer<bool>? accepted;
+
   @override
-  List<Object?> get props => [nodeId, newParentId];
+  List<Object?> get props => [nodeId, newParentId, accepted];
 }
 
 class ImportCollections extends CollectionsEvent {

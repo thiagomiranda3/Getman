@@ -49,11 +49,66 @@ attempt that just stopped. A late cancellation cannot relabel a completed send.
 
 ## Closing, saving, and reverting tabs
 
-- **Closed-tab reopen stack**: `relatedTabIds` in `tab_close_plan.dart` defines the targets of close-left, close-right and close-others for both the menu confirmation and the bloc. `TabsBloc` keeps an in-memory LIFO `_closedTabs` (max 10, never persisted — lost on quit by design; session restore already covers app-restart continuity, this covers the in-session "oops"). `RemoveTab` / `CloseOtherTabs` / `CloseTabsToTheRight` / `CloseTabsToTheLeft` / `CloseSavedTabs` all push onto it with the tab's owning panel + strip index. `ReopenClosedTab` (Cmd/Ctrl+Shift+T) pops the stack, re-inserts at the clamped index, and activates both the tab and its owning panel — a reopen the user can't see isn't a reopen. If the closed tab was collection-linked and a tab for that node already exists somewhere, reopen activates the existing tab instead of duplicating it (mirrors `_onAddTab`'s dedup). `TabsBloc.canReopenClosedTab` (a plain getter, not a mutation) gates the tab-chip menu entry and drives `MainScreen`'s "Nothing to reopen" snackbar when the stack is empty.
-- **CLOSE SAVED TABS** (tab-chip context menu): `CloseSavedTabs(panelId, savedConfigs)` bulk-closes every non-dirty tab of one panel in a single pass — dirty tabs are left untouched — pushing each closed tab onto the same reopen stack. `savedConfigs` is `CollectionsBloc.state.configById`, read at the widget layer (the bloc never reaches across features).
-- **Save all** (Cmd/Ctrl+Alt+S): `save_all_coordinator.dart`'s `saveAllTabs` is a widget-layer coordinator, not a `TabsBloc` event — saving writes to `CollectionsBloc`, which `TabsBloc` must not reach (same boundary as `panel_close_coordinator.dart`). The pure `planSaveAllTabs` walks every panel's tabs via `TabDirtyChecker`: dirty + linked to a still-existing node → save; dirty + unlinked (or linked to a since-deleted node) → skipped (a bulk action must never open a name prompt); clean → ignored. One `UpdateNodeRequest` per save, then a single snackbar ("Saved N requests · M unlinked tabs skipped").
+- **Closed-tab reopen stack**: `relatedTabIds` in `tab_close_plan.dart` defines the targets of close-left, close-right and close-others for both the menu confirmation and the bloc. `TabsBloc` keeps an in-memory LIFO `_closedTabs` (max 10, never persisted — lost on quit by design; session restore already covers app-restart continuity, this covers the in-session "oops"). `RemoveTab` / `CloseOtherTabs` / `CloseTabsToTheRight` / `CloseTabsToTheLeft` / `CloseSavedTabs` all push onto it with the tab's owning panel + strip index. `ReopenClosedTab` (Cmd/Ctrl+Shift+T) pops the stack, re-inserts at the clamped index, and activates both the tab and its owning panel — a reopen the user can't see isn't a reopen. If any open tab has both the same collection node and the same configuration, reopen activates that copy. A different draft of the node stays separate. Opening from the tree still matches just the node. `TabsBloc.canReopenClosedTab` (a plain getter, not a mutation) gates the tab-chip menu entry and drives `MainScreen`'s "Nothing to reopen" snackbar when the stack is empty.
+- **CLOSE SAVED TABS** takes an approved snapshot of eligible requests
+  in the chosen panel. Wait for relevant local writes before closing.
+  Keep pins, failed saves and new or changed tabs. Preserve a newly
+  focused tab if focus changed during the wait. Closed tabs go onto the
+  same reopen stack.
+- **Save all** (`Cmd/Ctrl+Alt+S`). `planSaveAllTabs` in
+  `save_all_coordinator.dart` groups linked requests across panels by node
+  ID, including clean tabs. Save a changed version once when the copies
+  agree. If they differ, skip the group and direct the user to individual
+  Save. A dirty tab without a current link counts as skipped. Bulk save
+  never opens a name prompt. `PrepareSaveAll` takes the snapshot after
+  queued input events. Wait for acceptance, then for local persistence of
+  those IDs. Count only matching requests. Repeats can save newer drafts
+  without replaying an identical pending batch.
 - **Revert changes** (`revert_tab_button.dart`, beside the URL bar's save button): visible only when the tab is dirty AND linked to a node whose saved config still exists — that saved config is the revert baseline, the same predicate `TabDirtyChecker` uses. Confirms via `ConfirmDialog`, then `RevertTab(tabId, savedConfig)` swaps `tab.config` back to the saved baseline while leaving the response and time-travel timeline untouched.
 - **Open-tabs dropdown** (desktop/tablet only; `open_tabs_dropdown.dart` + the pure `open_tab_groups.dart`): a list-icon button at the right end of the tab strip opens an anchored, searchable overlay listing every open tab grouped by panel (method badge + title + dirty star). `filterOpenTabGroups` is widget-free — matches tab title, HTTP method, or URL, case-insensitively — so grouping/filtering is unit-testable. Clicking a row or submitting the first search match dispatches one `ActivateTab(tabId)`. It resolves the current owning panel in the bloc. An empty result leaves the field focused. Follows `panel_selector.dart`'s manually-managed `OverlayEntry` pattern (an anchored dropdown hosting a focused `TextField` can't ride `PopupMenuButton`); compact-phone uses `TabSwitcherSheet` instead. `TabMenuAnchor` bounds both dropdowns to the available viewport, preserving their trailing inset on resize. Each overlay owns a focus scope and handles Escape.
+
+### A review belongs to the requests shown
+
+`tab_close_review.dart` tracks pending edits against the live collection
+index. A group or panel confirmation must still cover the same targets.
+`TabClosePlan` rechecks their request configurations when TabsBloc processes
+the event. A response arriving during review does not invalidate it. Skip
+tabs that are already saved. New pending edits interrupt the close.
+
+`save_request_coordinator.dart` serves both RequestView and panel review.
+Keep a deleted node's ID through a cancelled name prompt. Undo or restoring
+from Trash can make the link valid again. Only a confirmed new save replaces
+it. The URL bar selects the presence of that ID in the collection index.
+
+Save captures the version of the linked request at the start of the
+action. `TabCloseReview` remembers destinations across its prompts.
+`UpdateNodeRequest.expectedConfig` checks the destination again in the
+collection queue. An identical write can reuse a pending save. A changed
+target keeps the draft open, including after a delayed shortcut. Moving
+or renaming the target and receiving another response do not change the
+request content.
+
+`PrepareTabSave` resolves the latest configuration by tab ID at dispatch.
+A reviewed close also checks the approved panel and tab versions. A copy
+of a deleted request receives both a new node ID and a new configuration ID.
+Its revision trail and script approvals stay separate when the original is
+restored. Closing a tab or panel that depends on a pending save waits
+for `CollectionsBloc.confirmRequestSaves`. A matching in-memory version
+alone cannot retire a persisted draft. This includes a matching tab
+outside the close group whose latest edit may still be waiting for the
+tab write timer. Failure keeps the editor open.
+Use Retry or an explicit discard. The final remove event revalidates the
+approved configuration, including input queued in the same event turn.
+These checks wait for local writes only. Git mirroring runs separately.
+
+Record the number of surviving tabs to the left at each removal. Reopening
+unwinds the stack in reverse order. When closing a whole panel the same rule
+gives position zero for each removed tab. On reopen, search all copies
+of the linked node for a matching configuration. Activate that tab even
+when a different draft appeared earlier. Reinsert a distinct draft if
+none of the open copies match. Opening from the tree or palette also
+prefers a matching version across panels, but falls back to an edited
+tab instead of opening a duplicate.
 
 ## Pinned tabs and split view
 
@@ -469,6 +524,26 @@ from manual ones. Escape clears a focused tree filter. The large text viewer
 rescans an active query against the replacement body, keeping the match
 ordinal where possible. Both text finders leave the send shortcut to the
 parent and use Enter or Shift+Enter for navigation.
+
+### Temporary audio and video previews
+
+Hive omits media bytes. Native playback needs a file. `MediaResponseView`
+owns a load number, checks it after the write and again after opening,
+and waits for player disposal before deleting a preview. A stale failure
+does not cover a newer player, even after a return to the same byte buffer.
+
+`media_temp_file_io.dart` reserves a unique name with exclusive creation.
+The player holds a lock on a separate marker until disposal, so another
+instance can sweep orphaned files without opening a busy decoder's file.
+Avoid opening markers for this process, even from a different isolate.
+On POSIX, closing another descriptor can release a process lock. A reused
+process ID can delay collection. If locking is unavailable, show the
+binary save card before writing any media bytes.
+
+Sweep on first use and at the next write after 24 hours. Old timestamped
+files without a lock and orphan markers without a file get 24 hours of
+grace. Skip unknown names, links and unrecognized media without markers.
+There is no background timer. Manual saves outside the cache are independent.
 
 ### Find-everywhere, word wrap, media actions, bug reports (C1–C5)
 

@@ -513,6 +513,13 @@ void main() {
       }
 
       testWidgets('dirty linked tab saves without a banner', (tester) async {
+        when(() => tabsBloc.add(any(that: isA<PrepareTabSave>())))
+            .thenAnswer((call) {
+              final event = call.positionalArguments.single as PrepareTabSave;
+              expect(event.tabId, 'ms-tab-1');
+              expect(event.previousNodeId, 'node-1');
+              event.ready.complete(dirtyConfig);
+            });
         stubTab(
           const HttpRequestTabEntity(
             tabId: 'ms-tab-1',
@@ -532,11 +539,18 @@ void main() {
           const SaveRequestIntent(),
         );
         await tester.pump();
-        verify(
-          () => collectionsBloc.add(
-            const UpdateNodeRequest('node-1', dirtyConfig),
-          ),
-        ).called(1);
+        final update =
+            verify(
+                  () => collectionsBloc.add(
+                    captureAny(that: isA<UpdateNodeRequest>()),
+                  ),
+                ).captured.single
+                as UpdateNodeRequest;
+        expect(update.id, 'node-1');
+        expect(update.config, dirtyConfig);
+        expect(update.expectedConfig, savedConfig);
+        update.accepted!.complete(true);
+        await tester.pump();
         expect(find.byType(SnackBar), findsNothing);
       });
 

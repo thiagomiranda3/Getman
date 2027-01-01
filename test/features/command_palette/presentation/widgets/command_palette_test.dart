@@ -140,13 +140,11 @@ void main() {
     verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
   });
 
-  testWidgets('a stale background search cannot replace a newer action query', (
-    tester,
-  ) async {
+  void seedHistory(int count) {
     when(() => history.state).thenReturn(
       HistoryState(
         history: [
-          for (var i = 0; i < 2100; i++)
+          for (var i = 0; i < count; i++)
             HttpRequestConfigEntity(
               id: 'h$i',
               url: 'https://test.dev/needle/$i',
@@ -154,6 +152,99 @@ void main() {
         ],
       ),
     );
+  }
+
+  Future<void> waitForResult(WidgetTester tester, String label) async {
+    final row = find.text(label).hitTestable();
+    for (var i = 0; i < 100 && row.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(row, findsOneWidget);
+  }
+
+  testWidgets('whitespace keeps the unchanged results clickable', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), ' ');
+    await tester.pump();
+    await tester.tap(find.text('Login'));
+    verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+  });
+
+  testWidgets('filtering a manually scrolled list reveals the first match '
+      'before Enter opens it', (tester) async {
+    seedHistory(30);
+    await pump(tester);
+    final top = find.byKey(const ValueKey('palette_result_0'));
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(top.hitTestable(), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'needle');
+    await tester.pump();
+    const first = 'https://test.dev/needle/0';
+    expect(top.hitTestable(), findsOneWidget);
+    expect(find.text(first).hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    final added =
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(added.config?.url, first);
+  });
+
+  testWidgets('a stale result cannot run or cancel a pending large search', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), 'needle');
+    await tester.pump();
+    await tester.tap(find.text('Login'));
+    verifyNever(() => tabs.add(any()));
+
+    await tester.pump(const Duration(milliseconds: 41));
+    const first = 'https://test.dev/needle/0';
+    await waitForResult(tester, first);
+    await tester.tap(find.text(first));
+    final added =
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(added.config?.url, first);
+  });
+
+  testWidgets('Enter during a large search submits only the new match', (
+    tester,
+  ) async {
+    seedHistory(2100);
+    await pump(tester);
+    await tester.enterText(find.byType(TextField), 'needle/2048');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    const first = 'https://test.dev/needle/2048';
+    await waitForResult(tester, first);
+    final added =
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(added.config?.url, first);
+  });
+
+  testWidgets('releasing an old result after a new filter leaves both '
+      'commands untouched', (tester) async {
+    await pump(tester);
+    final press = await tester.startGesture(
+      tester.getCenter(find.text('Login')),
+    );
+    await tester.enterText(find.byType(TextField), '>new tab');
+    await tester.pump();
+    expect(find.text('New tab').hitTestable(), findsOneWidget);
+    await press.up();
+    verifyNever(() => tabs.add(any()));
+  });
+
+  testWidgets('a stale background search cannot replace a newer action query', (
+    tester,
+  ) async {
+    seedHistory(2100);
     await pump(tester);
     final field = find.byType(TextField);
     await tester.enterText(field, 'needle');
@@ -168,13 +259,10 @@ void main() {
     expect(find.byIcon(Icons.add).hitTestable(), findsOneWidget);
     await tester.enterText(field, 'login');
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    for (var i = 0; i < 100 && find.text('Login').evaluate().isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
-    verify(() => tabs.add(any(that: isA<AddTab>()))).called(1);
+    await waitForResult(tester, 'Login');
+    final added =
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+    expect(added.collectionNodeId, 'r1');
     await tester.pumpAndSettle();
   });
 

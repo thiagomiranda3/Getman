@@ -3,6 +3,8 @@
 // in any single field makes the events unequal) — guarding against a field
 // silently dropping out of props.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -68,6 +70,18 @@ void main() {
       expect(
         base,
         isNot(
+          SaveRequestToCollection(
+            'Login',
+            config,
+            parentId: 'p',
+            id: 'i',
+            accepted: Completer<bool>(),
+          ),
+        ),
+      );
+      expect(
+        base,
+        isNot(
           const SaveRequestToCollection('X', config, parentId: 'p', id: 'i'),
         ),
       );
@@ -119,6 +133,16 @@ void main() {
       const base = UpdateNodeRequest('n1', config);
       expect(base, isNot(const UpdateNodeRequest('n2', config)));
       expect(base, isNot(const UpdateNodeRequest('n1', otherConfig)));
+      expect(
+        base,
+        isNot(
+          const UpdateNodeRequest('n1', config, expectedConfig: otherConfig),
+        ),
+      );
+      expect(
+        base,
+        isNot(UpdateNodeRequest('n1', config, accepted: Completer<bool>())),
+      );
     });
   });
 
@@ -226,6 +250,10 @@ void main() {
       expect(const MoveNode('n', 'p'), const MoveNode('n', 'p'));
       expect(const MoveNode('n', 'p'), isNot(const MoveNode('m', 'p')));
       expect(const MoveNode('n', 'p'), isNot(const MoveNode('n', null)));
+      expect(
+        const MoveNode('n', 'p'),
+        isNot(MoveNode('n', 'p', accepted: Completer<bool>())),
+      );
     });
   });
 

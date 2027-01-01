@@ -113,15 +113,15 @@ class _RequestTabChipState extends State<RequestTabChip>
       }
     }
     if (tabs.isClosed) return;
-    // Never discard edits that arrived after the user agreed to close.
-    if (tabs.state.findTab(id)?.config != original.config) {
-      if (mounted) {
-        _isClosing = false;
-        _sizeController.value = 1;
-      }
-      return;
+    // Check the approved version in event order, even with motion disabled.
+    final accepted = Completer<bool>();
+    tabs.add(
+      RemoveTab(id, approvedConfig: original.config, accepted: accepted),
+    );
+    if (!await accepted.future && mounted) {
+      _isClosing = false;
+      _sizeController.value = 1;
     }
-    tabs.add(RemoveTab(id));
   }
 
   KeyEventResult _dismissTooltip(KeyEvent event) {

@@ -1,7 +1,7 @@
 // HttpResponseEntity: the response half of a request/response pair
-// (statusCode/body/headers/durationMs), plus optional in-memory-only
-// bodyBytes for non-textual (media/binary) responses — never persisted to
-// Hive, so it is null on a restored tab or an older history entry.
+// (statusCode/body/headers/durationMs), plus optional bodyBytes for
+// non-textual responses. Hive omits these bytes. Native media players
+// use separate temporary files. See media_temp_file_io.dart.
 
 import 'dart:typed_data';
 
@@ -28,9 +28,8 @@ class HttpResponseEntity extends Equatable {
   /// end of body. Empty for responses without instrumentation.
   final List<int> timingUs;
 
-  /// Raw bytes for a non-textual (media/binary) response. Held **in memory
-  /// only** — never persisted to Hive — so it is null on a restored tab or an
-  /// older time-travel history entry. Null for textual responses.
+  /// Raw bytes for a non-textual (media/binary) response. Null for text,
+  /// restored tabs and history entries whose buffers have been discarded.
   final Uint8List? bodyBytes;
 
   /// Returns a copy with [body] replaced, keeping status/headers/duration —

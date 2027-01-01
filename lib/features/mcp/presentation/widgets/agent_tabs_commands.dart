@@ -1,4 +1,5 @@
-// Live tab operations and request lifecycle.
+// Live tab operations and request lifecycle. Closing a linked editor needs
+// the local save and the original tab ownership, even after a dialog.
 part of 'package:getman/features/mcp/presentation/widgets/agent_desktop.dart';
 
 extension _TabsCommands on _Editor {
@@ -7,7 +8,7 @@ extension _TabsCommands on _Editor {
     final id = t.tabId;
     switch (action) {
       case 'close':
-        return _closeTab(t);
+        return await _closeTab(t);
       case 'duplicate':
         return await _open(requestOnly(t.config).withId(_Editor.uuid.v4()));
       case 'pin':
@@ -76,12 +77,43 @@ extension _TabsCommands on _Editor {
     return _Editor.ok;
   }
 
-  AgentJson _closeTab(HttpRequestTabEntity t) {
+  Future<AgentJson> _closeTab(HttpRequestTabEntity t) async {
     final id = t.tabId;
-    if (ctx.read<TabDirtyChecker>()(
-      tab: t,
-      savedConfigs: collections.state.configById,
-    )) {
+    final panelId = tabs.state.panels
+        .firstWhere((p) => p.tabs.byId(id) != null)
+        .id;
+    final nodeId = t.collectionNodeId;
+    final pending =
+        nodeId != null && collections.unconfirmedRequestIds.contains(nodeId);
+    final dirty =
+        ctx.read<TabDirtyChecker>()(
+          tab: t,
+          savedConfigs: collections.state.configById,
+        ) ||
+        pending && collections.state.saveFailed;
+    final accepted = dirty ? null : Completer<bool>();
+    final remove = RemoveTab(
+      id,
+      approvedConfig: t.config,
+      approvedOwner: (
+        panelId: panelId,
+        nodeId: nodeId,
+        revision: t.requestRevision,
+      ),
+      accepted: accepted,
+    );
+    bool sameWorkspace() =>
+        !tabs.isClosed &&
+        !collections.isClosed &&
+        identical(ctx.read<TabsBloc>(), tabs) &&
+        identical(ctx.read<CollectionsBloc>(), collections);
+
+    bool current() {
+      final live = tabs.state.panels.byId(panelId)?.tabs.byId(id);
+      return live != null && remove.matches(panelId, live) && sameWorkspace();
+    }
+
+    if (accepted == null) {
       final s = ctx.l10n;
       unawaited(
         ConfirmDialog.show(
@@ -90,15 +122,28 @@ extension _TabsCommands on _Editor {
           message: s.closeWarning,
           confirmLabel: s.closeAnyway,
           onConfirm: () {
-            if (active() && workspace.lookup(id)?.config == t.config) {
-              tabs.add(RemoveTab(id));
-            }
+            if (active() && ctx.mounted && current()) tabs.add(remove);
           },
         ),
       );
       return _Editor.prompt;
     }
-    tabs.add(RemoveTab(id));
+    if (pending) {
+      final saved = await collections.confirmRequestSaves({nodeId});
+      guard();
+      if (!current() || collections.state.configById[nodeId] != t.config) {
+        throw const FormatException('Request changed');
+      }
+      if (!saved) {
+        throw const FormatException('Request not saved. Retry in Getman.');
+      }
+    }
+    tabs.add(remove);
+    final removed = await accepted.future;
+    guard();
+    if (!removed || !sameWorkspace() || workspace.lookup(id) != null) {
+      throw const FormatException('Request changed');
+    }
     return _Editor.ok;
   }
 

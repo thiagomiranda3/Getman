@@ -96,7 +96,17 @@ tablet and desktop sizes out of the user's saved window position.
 `bootGetman` also installs `useTestProfilePaths` before initializing
 services. The Hive directory override alone cannot intercept a media
 preview's `getTemporaryDirectory()`. The native playback flow checks the
-location and exact bytes of its temporary fixture before teardown.
+location and exact bytes of its temporary fixture, crosses the phone
+breakpoints and returns to desktop, then switches to RAW and checks
+that the file and its lock are gone.
+
+`resizeWindow` allows live frames only while waiting for AppKit's
+`setContentSize` call and restores the original policy in `finally`.
+AppKit can wait for the new surface during that call. Waiting to pump
+until it returns stalled each resize for about a second in the debug
+runner. After MP4 playback the raster thread sometimes crashed while
+growing back from 460 to 660 points. Keep the repeated dimensions in the
+test. The underlying engine cause is unconfirmed.
 
 Flows that read or write clipboard text must install `TestClipboard` before
 booting Getman. It scopes the text to the current test, records writes and

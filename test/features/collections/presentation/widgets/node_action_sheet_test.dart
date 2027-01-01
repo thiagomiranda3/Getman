@@ -29,6 +29,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../support/test_file_picker.dart';
@@ -59,11 +60,13 @@ Future<CollectionsBloc> openSheet(
   WidgetTester tester,
   CollectionNodeEntity node, {
   required MockCollectionsRepository repo,
+  Size viewport = const Size(1400, 2000),
+  Locale? locale,
 }) async {
-  // Use a desktop-width viewport (>900 logical px) so isDialogFullscreen
+  // The default viewport is desktop width (>900 px) so isDialogFullscreen
   // returns false (dialogs use showDialog, not full-screen page routes).
   // Height of 2000px so the modal sheet has room for all folder actions.
-  tester.view.physicalSize = const Size(1400, 2000);
+  tester.view.physicalSize = viewport;
   tester.view.devicePixelRatio = 1.0;
   tester.view.viewPadding = FakeViewPadding.zero;
   addTearDown(tester.view.resetPhysicalSize);
@@ -109,6 +112,9 @@ Future<CollectionsBloc> openSheet(
         BlocProvider<TabsBloc>.value(value: tabs),
       ],
       child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: brutalistTheme(Brightness.light),
         home: Scaffold(
           body: BlocProvider.value(
@@ -458,6 +464,113 @@ void main() {
   });
 
   group('move + export actions', () {
+    for (final (change, locale, message) in const [
+      ('removed', Locale('en'), 'Collection changed. Nothing was moved.'),
+      ('request', Locale('pt'), 'A coleção mudou. Nenhum item foi movido.'),
+      (
+        'descendant',
+        Locale('es'),
+        'La colección cambió. No se movió ningún elemento.',
+      ),
+    ]) {
+      testWidgets('a stale move target ($change) keeps the subtree in place', (
+        tester,
+      ) async {
+        const source = CollectionNodeEntity(
+          id: 'from',
+          name: 'Original',
+          children: [_leafNode],
+        );
+        const destination = CollectionNodeEntity(
+          id: 'dest',
+          name: 'Destination',
+        );
+        const holder = CollectionNodeEntity(
+          id: 'holder',
+          name: 'Holder',
+          children: [source],
+        );
+        final bloc = await openSheet(
+          tester,
+          source,
+          repo: repo,
+          viewport: const Size(390, 932),
+          locale: locale,
+        );
+        addTearDown(bloc.close);
+        bloc.add(const ReplaceCollections([holder, destination]));
+        await tester.pump();
+        final move = find.text(lookupAppLocalizations(locale).moveTo);
+        await tester.ensureVisible(move);
+        await tester.tap(move.hitTestable());
+        await tester.pumpAndSettle();
+        final target = find.text('Destination').hitTestable();
+        expect(target, findsOneWidget);
+
+        final tree = [
+          if (change == 'descendant')
+            holder.copyWith(
+              children: [
+                source.copyWith(children: [_leafNode, destination]),
+              ],
+            )
+          else
+            holder,
+          if (change == 'request')
+            destination.copyWith(
+              isFolder: false,
+              config: const HttpRequestConfigEntity(id: 'dest'),
+            ),
+        ];
+        bloc.add(ReplaceCollections(tree));
+        await tester.pump();
+        final before = bloc.state.collections;
+        await tester.tap(target);
+        await tester.pump();
+        expect(bloc.state.collections, same(before));
+        expect(
+          CollectionsTreeHelper.parentIdOf(bloc.state.collections, 'from'),
+          'holder',
+        );
+        expect(
+          CollectionsTreeHelper.parentIdOf(bloc.state.collections, 'r1'),
+          'from',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(message).hitTestable(), findsOneWidget);
+      });
+    }
+
+    testWidgets('a long destination stays tappable after a valid reload', (
+      tester,
+    ) async {
+      final destination = CollectionNodeEntity(
+        id: 'dest',
+        name: 'Shipments and delivery updates ' * 3,
+      );
+      final bloc = await openSheet(
+        tester,
+        _leafNode,
+        repo: repo,
+        viewport: const Size(360, 860),
+      );
+      addTearDown(bloc.close);
+      bloc.add(ReplaceCollections([_leafNode, destination]));
+      await tester.pump();
+      await tester.ensureVisible(find.text('MOVE TO...'));
+      await tester.tap(find.text('MOVE TO...').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final latest = _leafNode.copyWith(name: 'Latest');
+      bloc.add(ReplaceCollections([latest, destination]));
+      await tester.pump();
+      await tester.tap(find.text(destination.name).hitTestable());
+      await tester.pump();
+      expect(bloc.state.collections.single.children, [latest]);
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
     testWidgets(
       'picking a folder in the move sheet moves the node into that folder',
       (tester) async {

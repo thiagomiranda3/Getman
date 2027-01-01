@@ -8,7 +8,6 @@ import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
@@ -27,19 +26,13 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 
+import '../../../../../support/saved_collections_bloc.dart';
+
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
   new(super._state);
 
   @override
   bool get canReopenClosedTab => false;
-
-  @override
-  Future<void> flushPendingSaves() async {}
-}
-
-class _FakeCollectionsBloc extends Bloc<CollectionsEvent, CollectionsState>
-    implements CollectionsBloc {
-  new(super._state);
 
   @override
   Future<void> flushPendingSaves() async {}
@@ -99,7 +92,7 @@ Future<void> _pump(
         ),
         BlocProvider<CollectionsBloc>(
           create: (_) =>
-              _FakeCollectionsBloc(CollectionsState(collections: collections)),
+              SavedCollectionsBloc(CollectionsState(collections: collections)),
         ),
         BlocProvider<HistoryBloc>(
           create: (_) => _FakeHistoryBloc(const HistoryState()),
