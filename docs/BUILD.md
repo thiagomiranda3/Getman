@@ -164,8 +164,10 @@ fvm flutter build macos --release
   and `getman-v0.0.0-dev-macos-x86_64.dmg` under `build/macos/installers/`.
   Each `ditto --arch` copy keeps the original signature for that architecture.
   The script checks all Mach-O files (including nested helpers), verifies the
-  signatures and checks the ULMO (LZMA) disk images. The source app stays
-  universal for local use and the separate Sparkle workflow.
+  signatures and checks the ULMO (LZMA) disk images. Only transient
+  `hdiutil` lock errors during creation or verification get two retries,
+  after one and two seconds. A checksum error stops packaging immediately.
+  The source app stays universal for local use and the Sparkle workflow.
 - For a local ZIP archive that preserves symlinks, run
   ```sh
   ditto -c -k --sequesterRsrc --keepParent \
