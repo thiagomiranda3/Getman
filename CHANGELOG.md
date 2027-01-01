@@ -5,6 +5,17 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.0] - 2027-01-01
+
+### Fixed
+
+- Clicking outside **FOLDER DEFAULTS**, **VARIABLES** or **EDIT DESCRIPTION**,
+  using Back or pressing **Esc** asks before discarding a changed draft.
+  **KEEP EDITING** has focus. Unchanged dialogs and an explicit **CANCEL**
+  close directly.
+- Saving a different folder setting keeps the original line endings of
+  an unchanged script.
+
 ## [1.39.0] - 2027-01-01
 
 ### Changed

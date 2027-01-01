@@ -245,7 +245,10 @@ tree. It clamps the initial position after resizing or list changes.
 An outer transparent `Scaffold` presents the route's feedback above the
 drawer and keyboard. The inner scaffold owns the drawer. A full-screen
 `ConfirmDialog` has a separate messenger so the workspace cannot put an
-action on top of a confirmation.
+action on top of a confirmation. Dialogs with an unsaved collection
+draft can opt in to `DraftExitGuard`. Their compact and full-screen
+barriers must follow the same pop request. Direct dismissal remains
+available for explicit Cancel or a successful save.
 
 The `SideMenu` header and footer sit outside its tab view. The footer
 invokes `CommandPaletteIntent` after closing the drawer. Collection

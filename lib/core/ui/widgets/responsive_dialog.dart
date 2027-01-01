@@ -23,8 +23,10 @@ bool dismissCurrentDialog<T extends Object>(BuildContext context, [T? result]) {
 /// barrier to show validation and Undo. The full-screen dialog already has
 /// one. Place this inside the state that owns the draft and tab controller.
 class DialogFeedbackSurface extends StatelessWidget {
-  const new({required this.child, super.key});
+  const new({required this.child, this.respectPopScope = false, super.key});
   final Widget child;
+  // Use ModalBarrier's native maybePop when a draft guards implicit exits.
+  final bool respectPopScope;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +35,11 @@ class DialogFeedbackSurface extends StatelessWidget {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          ModalBarrier(onDismiss: () => dismissCurrentDialog(context)),
+          ModalBarrier(
+            onDismiss: respectPopScope
+                ? null
+                : () => dismissCurrentDialog(context),
+          ),
           child,
         ],
       ),

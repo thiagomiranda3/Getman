@@ -264,6 +264,15 @@ Authorization. The header page stays alive while the user checks Auth or
 scripts. A remounted page reads the latest draft. Undo is local to the
 open dialog. Cancel leaves the tree untouched.
 
+`DraftExitGuard` checks local values only on an outside click, Back
+or Escape in Folder defaults, Variables or Edit description. Compare
+ordered pairs, including partial input, and secret flags. Ignore blank
+spare rows. Preserve the original script bytes when the editor's LF
+projection is unchanged, even with mixed CRLF and CR endings.
+A change opens a single confirmation with Keep editing focused. Explicit
+Cancel and completed saves dismiss the current route directly. Inner
+Find and input method composition handle Escape first.
+
 ## Import confirmation and recovery
 
 Use `importCollectionsWithFeedback` in `collection_import.dart` for

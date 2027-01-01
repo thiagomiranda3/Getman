@@ -45,16 +45,17 @@ Future<_Collections> _open(
   Size size = _wide,
   bool keyboard = false,
   Locale locale = const Locale('en'),
+  FolderDefaults source = _source,
 }) async {
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = size;
   addTearDown(tester.view.reset);
   final bloc = _Collections();
-  const node = CollectionNodeEntity(
+  final node = CollectionNodeEntity(
     id: 'folder',
     name: 'Sample',
-    folderDefaults: _source,
+    folderDefaults: source,
   );
   await tester.pumpWidget(
     MaterialApp(
@@ -119,6 +120,26 @@ FolderDefaults _saved(_Collections bloc) {
 }
 
 void main() {
+  for (final mixed in [english.preRequest, english.postResponse]) {
+    testWidgets('header edits preserve both script originals, mixed $mixed', (
+      tester,
+    ) async {
+      const crlf = '// start\r\n// end\r\n';
+      const mixedLines = '// start\r// next\n// end\r\n';
+      final source = _source.copyWith(
+        preRequest: mixed == english.preRequest ? mixedLines : crlf,
+        postResponse: mixed == english.postResponse ? mixedLines : crlf,
+      );
+      final bloc = await _open(tester, source: source);
+      await _section(tester, english.headers);
+      await tester.enterText(_header('val', 0), 'edited');
+      await tester.pump();
+      await tester.tap(find.text(english.save).hitTestable());
+      await tester.pumpAndSettle();
+      expect(_saved(bloc), source.copyWith(headers: {'X': 'edited'}));
+    });
+  }
+
   for (final size in [const Size(960, 540), const Size(390, 590)]) {
     testWidgets(
       'a keyboard-only folder visit keeps focus on this route $size',
@@ -406,7 +427,7 @@ void main() {
     },
   );
 
-  testWidgets('the desktop barrier dismisses the draft silently', (
+  testWidgets('the desktop barrier dismisses an untouched draft silently', (
     tester,
   ) async {
     final bloc = await _open(tester);

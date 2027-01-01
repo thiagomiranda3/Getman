@@ -27,12 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M24 — Protect unsaved dialog edits
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
-
 ### M26 — Keep unfinished work through interruptions
 
 | ID | Work and acceptance check | Main seam | Effort |

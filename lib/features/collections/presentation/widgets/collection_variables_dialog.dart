@@ -4,13 +4,14 @@
 // secret flags for removed keys are pruned before dispatch.
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
+import 'package:getman/core/ui/widgets/draft_exit_guard.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
-import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -43,21 +44,32 @@ class CollectionVariablesDialog extends StatefulWidget {
       _CollectionVariablesDialogState();
 }
 
+typedef _VariableRows = List<(String, String)>;
+
 class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
   // Reparent the existing content when the dialog switches between a
   // full-screen page and a card. The child owns local drafts and Undo.
   final GlobalKey _content = GlobalKey();
-  late Map<String, String> _variables;
-  late Set<String> _secretKeys;
+  // The saved map cannot represent a value typed before its name.
+  // Keep raw rows until Save, just like the folder header editor.
+  late final _VariableRows _initial = [
+    for (final e in widget.node.variables.entries) (e.key, e.value),
+  ];
+  late _VariableRows _rows = _initial;
+  late Set<String> _secretKeys = widget.node.secretKeys;
   bool _hasConflict = false;
   bool _saving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _variables = Map<String, String>.from(widget.node.variables);
-    _secretKeys = Set<String>.from(widget.node.secretKeys);
-  }
+  bool _hasChanges() =>
+      _hasConflict ||
+      !const SetEquality<String>().equals(
+        widget.node.secretKeys,
+        _secretKeys,
+      ) ||
+      !const IterableEquality<(String, String)>().equals(
+        _rows.where((row) => row != ('', '')),
+        _initial.where((row) => row != ('', '')),
+      );
 
   Future<void> _save() async {
     if (!mounted ||
@@ -70,12 +82,16 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
     if (widget.origin.current()) {
       _saving = true;
       final accepted = Completer<bool>();
+      final variables = {
+        for (final (key, value) in _rows)
+          if (key.trim().isNotEmpty) key.trim(): value,
+      };
       bloc.add(
         UpdateNodeVariables(
           widget.node.id,
-          _variables,
+          variables,
           // Never persist secret flags for variables that no longer exist.
-          _secretKeys.intersection(_variables.keys.toSet()),
+          _secretKeys.intersection(variables.keys.toSet()),
           canApply: widget.origin.current,
           expectedVariables: widget.node.variables,
           expectedSecretKeys: widget.node.secretKeys,
@@ -107,23 +123,20 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
           constraints: BoxConstraints(
             maxHeight: context.appLayout.settingsDialogHeight,
           ),
-          child: KeyValueListEditor<Map<String, String>>(
+          child: KeyValueListEditor<_VariableRows>(
             shrinkWrap: true,
-            items: _variables,
+            items: _rows,
             fieldPrefix: 'collection_var',
-            decode: (variables) => [
-              for (final e in variables.entries) (e.key, e.value),
-            ],
-            encode: (rows) => {
-              for (final (key, value) in rows)
-                if (key.trim().isNotEmpty) key.trim(): value,
-            },
-            equals: stringMapEquality.equals,
+            decode: (rows) => rows,
+            encode: (rows) => rows.lastOrNull == ('', '')
+                ? rows.sublist(0, rows.length - 1)
+                : rows,
+            equals: const ListEquality<(String, String)>().equals,
             secretKeys: _secretKeys,
             onVariableConflictChanged: (conflict) =>
                 setState(() => _hasConflict = conflict),
-            onVariablesChanged: (variables, secrets) => setState(() {
-              _variables = variables;
+            onVariablesChanged: (rows, secrets) => setState(() {
+              _rows = rows;
               _secretKeys = secrets;
             }),
           ),
@@ -140,6 +153,9 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
         ),
       ],
     );
-    return DialogFeedbackSurface(child: dialog);
+    return DraftExitGuard(
+      hasChanges: _hasChanges,
+      child: DialogFeedbackSurface(respectPopScope: true, child: dialog),
+    );
   }
 }

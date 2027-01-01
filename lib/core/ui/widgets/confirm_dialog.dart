@@ -3,13 +3,11 @@
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart'
-    show NamePromptDialog;
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// A yes/no confirmation for irreversible actions (delete, clear). Mirrors
-/// [NamePromptDialog]'s contract: the confirm button closes the dialog first,
+/// `NamePromptDialog`'s contract: the confirm button closes the dialog first,
 /// then runs [onConfirm], so the caller can safely fire navigation or bloc
 /// events without a deactivated context. Destructive confirms are tinted with
 /// the theme's error color.
