@@ -78,13 +78,9 @@ Iterable<String> requestStrings(
     yield c.body;
   }
   if (!active || c.bodyType == BodyType.graphql) yield c.graphqlVariables;
-  if (!active ||
-      c.bodyType == BodyType.multipart ||
-      c.bodyType == BodyType.urlencoded) {
-    for (final f in c.formFields) {
-      yield f.name;
-      yield f.value;
-    }
+  for (final f in active ? c.activeFormFields : c.formFields) {
+    yield f.name;
+    if (!active || !f.isFile) yield f.value;
   }
   if (!active) {
     for (final p in c.disabledParams) {

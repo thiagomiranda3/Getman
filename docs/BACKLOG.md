@@ -27,21 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M12 — Preserve the edit inside each field
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q60 | Completing a variable in the middle of an existing token should replace that token once and keep the surrounding path, separators and neighboring tokens intact. Honor selected text for the explicit completion shortcut. | VariableAutocompleteQuery, VariableAutocomplete and request fields | M |
-| Q61 | Check that returning from a dialog or tab switch preserves the actual caret and forward or reversed selection in Auth, Params, Headers and form values. Keep intentional Select all and the next real edit predictable. | VariableTextField, KeyValueEditorRow, FormDataEditor and editor focus | M |
-| Q62 | A multipart file switched to Form must never look like a field that will be transmitted. Show the correct rows and preserve files when switching back, including edits, saves, repeated names, deletion and Undo. | BodyTabView, FormDataEditor, serialization and Form fields | M |
-| Q63 | Reach the body type and bulk key/value controls with the keyboard, show the current focus and allow deliberate Enter and Space activation. Preserve editing, Tab order and reduced motion, with pointer parity. | BodyTabView, BulkModeToggle and theme interactions | M |
-| Q67 | File selection cannot attach to a revised request, a different body type, a removed row or a different tab after the picker returns. Preserve the current choice on cancellation and provide a private recovery message on picker failure. Check binary and multipart. | BodyTabView, FormDataEditor and file picker | M |
-| Q69 | Keep warnings, unresolved variables, prompt collection and text exports aligned with the active form editor. Hidden file names must not trigger input requests or appear as empty text fields in URL-encoded exports. Preserve the full request for saving and future multipart edits. | HttpRequestConfigEntity, RequestValidation, UnresolvedVariableCollector and request files | M |
-| Q106 | Measure and bound the browser cost of learning field names in large JSON bodies, including an active dictionary during typing. Preserve exact usage counts across interruptions and tab switches. | BodyCodeEditor, JSON field extractor | M |
-| Q116 | Profile the first paste with thousands of new JSON names through actual dictionary ranking and local persistence. If it stalls, keep the 2,000-name cap, exact ordering and shutdown flush while bounding the work. | BodyFieldDictionaryCubit, dictionary store | M |
-| Q177 | Measure first paint and repeated edits of a long JavaScript line in request and folder scripts. Bound highlighting only where it stalls the editor. Retain text, valid emoji, Undo, caret and short-line coloring on VM and Chrome. | ScriptsTabView, folder defaults and code highlighting | M |
-| Q186 | Restoring a large marker-free document in the browser can start a 15-second worker timeout for unresolved names. Measure repeated URL or variable edits with unchanged bodies. Avoid redundant scans while preserving warnings, order, responsiveness, stale-result protection and real worker fallback. | UnresolvedVarsChip, UnresolvedVariableCollector | M |
-
 ### M13 — Keep the sidebar useful at every width
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -157,6 +142,30 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q184 | Measure visible idle work for periodic ambient scenes beyond Matrix. If the current idle timer preserves phase, input latency, target frame rate and reduced motion, use it to avoid redundant refreshes. Check inactive, hidden and resumed views. | AmbientMotion and theme motion tests | M |
+
+### M29 — Keep inactive editors quiet
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q188 | Measure retained work after reading several large responses and switching across tabs and panels. Look for invisible animation, duplicated listeners, decoded previews or controllers that outlive their views. Keep active reading position and current response intact. | RequestView, response viewers, tab cache and media lifecycle | M |
+
+### M30 — Smooth editing of large documents
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q189 | Measure a real edit and selection changes in a large multiline or minified request. Reduce synchronous copies or whole-document work on the editor path when justified. Keep exact text, caret, Find, save, send and Undo behavior. | JSON and request editors, controller synchronization, line preparation | M |
+
+### M31 — Make brief feedback trustworthy
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q190 | Stress quick sequences of single-item deletions, delayed saves, overlapping notices, keyboard navigation and dismissal. Check that a useful Undo or retry stays reachable, acts on the right item once and is never invoked in a different workspace. | Shared notices, Undo actions and save recovery | M |
+
+### M32 — Keep response formatting bounded
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q191 | Measure pretty-printing of deep or wide responses and the behavior of a worker fallback. Avoid avoidable allocations and stalls while retaining the complete source, correct copy and readable RAW view. | Response formatting, document worker and viewer fallback | M |
 
 ## ✨ Delight & Differentiation
 

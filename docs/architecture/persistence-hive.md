@@ -149,6 +149,14 @@ increments, and recover the queue after failures. Failed writes leave the last
 successful in-memory snapshot available; the Cubit logs the failure without
 interrupting editing.
 
+For a large paste, apply increments to existing entries first. Sort
+incoming candidates in batches of up to 2,000 and merge each with the
+running top 2,000. Yield to the browser between slices. Compare the
+survivors with the box and group changed counts into one `putAll` and
+evictions into one `deleteAll`. Skip empty operations. The two writes
+are separate. Reconcile on the next update after a failed write or after
+opening a box with excess entries, even if no new name survives.
+
 ## SettingsModel fields (typeId 0)
 
 `SettingsModel` is a single record (box `settings`, key `'current'`, loaded before `runApp`). Its `@HiveField` map:

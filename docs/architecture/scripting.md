@@ -117,6 +117,12 @@ Worker and WASM relative to the test wrapper URL; no guest engine is mocked.
 
 ## Request workflow and public API
 
+Both request and folder stages use `createScriptCodeController`.
+Past 2,048 UTF-16 units on one line, return the base span before running
+the JavaScript highlighter. Editor layout and JSON have separate bounds.
+Keep the full text, selections and Undo history. See the single-line edit
+measurements in [PERFORMANCE.md](../PERFORMANCE.md).
+
 `ExecuteRequestUseCase` creates an `_Execution` per call. It owns that run's
 variable overlay, secret values, request patch and response. The execution
 checks trust before running enabled hooks and verifies that the run is

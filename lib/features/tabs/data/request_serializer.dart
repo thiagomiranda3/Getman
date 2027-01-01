@@ -96,8 +96,8 @@ class RequestSerializer {
         // `{tag: [a, b]}` as `tag=a&tag=b`. A plain Map<String, String> would
         // silently drop all but the last duplicate.
         final fields = <String, List<String>>{};
-        for (final f in config.formFields) {
-          if (f.isFile || f.name.isEmpty) continue;
+        for (final f in config.activeFormFields) {
+          if (f.name.isEmpty) continue;
           fields.putIfAbsent(r(f.name), () => <String>[]).add(r(f.value));
         }
         return fields;
@@ -105,7 +105,7 @@ class RequestSerializer {
         // Dio adds it with the boundary.
         BodyTypeUtils.applyContentType(headers, BodyType.multipart);
         final form = FormData();
-        for (final f in config.formFields) {
+        for (final f in config.activeFormFields) {
           if (f.name.isEmpty) continue;
           final name = r(f.name);
           if (f.isFile) {

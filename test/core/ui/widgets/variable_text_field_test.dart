@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,66 @@ void main() {
   const ctx = LayeredVariableContext(
     environmentVariables: {'host': 'example.com', 'token': 'abc'},
     environmentName: 'Staging',
+  );
+
+  testWidgets(
+    'first focus follows the platform and a later tap moves the saved caret',
+    (tester) async {
+      final controller = VariableHighlightController(text: 'sample item');
+      final focus = FocusNode();
+      final sibling = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focus.dispose);
+      addTearDown(sibling.dispose);
+      await tester.pumpWidget(
+        _host(
+          Column(
+            children: [
+              VariableTextField(
+                variables: ctx,
+                controller: controller,
+                focusNode: focus,
+                onChanged: (_) {},
+              ),
+              TextField(focusNode: sibling),
+            ],
+          ),
+        ),
+      );
+      final touch =
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS;
+      focus.requestFocus();
+      await tester.pump();
+      expect(
+        controller.selection.baseOffset,
+        touch && !kIsWeb ? controller.text.length : 0,
+      );
+      expect(controller.selection.extentOffset, controller.text.length);
+      const saved = TextSelection(baseOffset: 4, extentOffset: 2);
+      controller.selection = saved;
+      sibling.requestFocus();
+      await tester.pump();
+      focus.requestFocus();
+      await tester.pump();
+      expect(controller.selection, saved);
+      sibling.requestFocus();
+      await tester.pump();
+      final input = tester.state<EditableTextState>(
+        find.byType(EditableText).first,
+      );
+      final render = input.renderEditable;
+      final start = render.getLocalRectForCaret(const TextPosition(offset: 0));
+      await tester.tapAt(
+        render.localToGlobal(start.center),
+        kind: touch ? PointerDeviceKind.touch : PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(focus.hasFocus, isTrue);
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.extentOffset, 0);
+    },
+    variant: TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
   );
 
   testWidgets(

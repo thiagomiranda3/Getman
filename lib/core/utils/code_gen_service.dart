@@ -142,7 +142,7 @@ class CodeGenService {
 
     // Resolve form-field names + values (binary file paths stay local).
     final formFields = [
-      for (final f in config.formFields)
+      for (final f in config.activeFormFields)
         f.copyWith(name: resolve(f.name), value: resolve(f.value)),
     ];
 

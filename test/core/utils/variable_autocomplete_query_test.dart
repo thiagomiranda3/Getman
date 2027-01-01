@@ -25,6 +25,24 @@ void main() {
       expect(q.hasClosingBraces, isTrue);
     });
 
+    test('paired name ends at its own closing braces, even with a suffix', () {
+      const text = '{{ba se@1}}/{{token}}';
+      final query = detectActiveVariableQuery(text, 4)!;
+      expect(query.query, 'ba');
+      expect(query.replaceStart, 2);
+      expect(query.replaceEnd, text.indexOf('}}'));
+      expect(query.hasClosingBraces, isTrue);
+    });
+
+    test('an unfinished name never consumes following literals or tokens', () {
+      for (final tail in ['se', '/users', '?q={{id}}', '&b=x', '#tab', '}']) {
+        final query = detectActiveVariableQuery('{{ba$tail', 4)!;
+        expect(query.query, 'ba');
+        expect(query.replaceEnd, 4, reason: tail);
+        expect(query.hasClosingBraces, isFalse);
+      }
+    });
+
     test('caret after a closed token => no active query', () {
       expect(detectActiveVariableQuery('{{ab}}', 6), isNull);
     });

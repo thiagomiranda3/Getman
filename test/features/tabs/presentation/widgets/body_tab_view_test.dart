@@ -3,6 +3,8 @@
 // the BINARY file picker (mocked platform channel), and the RAW beautify
 // button (both format and no-op outcomes).
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/navigation/intents.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -31,6 +34,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/body_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart';
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
+import 'package:getman/main.dart' show buildAppShortcuts;
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -120,8 +124,10 @@ Future<TabsBloc> _loadedBloc(
 Future<CodeLineEditingController> _pump(
   WidgetTester tester,
   TabsBloc bloc,
-  String tabId,
-) async {
+  String tabId, {
+  bool reduced = false,
+  Widget Function(Widget)? frame,
+}) async {
   final controller = CodeLineEditingController();
   final variablesController = CodeLineEditingController();
   addTearDown(variablesController.dispose);
@@ -134,9 +140,14 @@ Future<CodeLineEditingController> _pump(
   addTearDown(environmentsBloc.close);
   final collectionsBloc = _collectionsBloc();
   addTearDown(collectionsBloc.close);
+  final body = BodyTabView(
+    tabId: tabId,
+    controller: controller,
+    variablesController: variablesController,
+  );
   await tester.pumpWidget(
     MaterialApp(
-      theme: brutalistTheme(Brightness.light),
+      theme: brutalistTheme(Brightness.light, reduceEffects: reduced),
       home: Scaffold(
         body: MultiBlocProvider(
           providers: [
@@ -145,17 +156,89 @@ Future<CodeLineEditingController> _pump(
             BlocProvider<EnvironmentsBloc>.value(value: environmentsBloc),
             BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
           ],
-          child: BodyTabView(
-            tabId: tabId,
-            controller: controller,
-            variablesController: variablesController,
-          ),
+          child: frame?.call(body) ?? body,
         ),
       ),
     ),
   );
   await tester.pumpAndSettle();
   return controller;
+}
+
+Future<void> _checkBodyShortcuts(
+  WidgetTester tester,
+  TabsBloc bloc, {
+  required bool useMeta,
+}) async {
+  var sends = 0;
+  final visible = ValueNotifier(true);
+  addTearDown(visible.dispose);
+  final controller = await _pump(
+    tester,
+    bloc,
+    't',
+    frame: (body) => Shortcuts(
+      shortcuts: buildAppShortcuts(useMeta: useMeta),
+      child: Actions(
+        actions: {
+          SendRequestIntent: CallbackAction<SendRequestIntent>(
+            onInvoke: (_) => sends++,
+          ),
+        },
+        child: ValueListenableBuilder(
+          valueListenable: visible,
+          child: body,
+          builder: (_, active, child) => Offstage(
+            offstage: !active,
+            child: ExcludeFocus(
+              excluding: !active,
+              child: TickerMode(enabled: active, child: child!),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  addTearDown(controller.dispose);
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.pump();
+  expect(tester.getSemantics(find.text('RAW')), isSemantics(isFocused: true));
+  final modifier = useMeta
+      ? LogicalKeyboardKey.metaLeft
+      : LogicalKeyboardKey.controlLeft;
+  await tester.sendKeyDownEvent(modifier);
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.sendKeyUpEvent(modifier);
+  await tester.pump();
+  expect(sends, 1);
+  expect(bloc.state.tabs.single.config.bodyType, BodyType.none);
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pump();
+  expect(sends, 1);
+  final raw = bloc.state.tabs.single;
+  expect(raw.config.bodyType, BodyType.raw);
+
+  visible.value = false;
+  await tester.pump();
+  bloc.add(
+    UpdateTab(
+      raw.copyWith(config: raw.config.withBodyType(BodyType.urlencoded)),
+    ),
+  );
+  await tester.pump();
+  visible.value = true;
+  await tester.pump();
+  expect(
+    tester.getSemantics(find.text('FORM').hitTestable()),
+    isSemantics(isSelected: true),
+  );
+  expect(
+    tester.getSemantics(find.text('RAW')),
+    isSemantics(isSelected: false, isFocused: false),
+  );
+  await tester.pump(const Duration(seconds: 11));
 }
 
 void main() {
@@ -237,6 +320,157 @@ void main() {
     expect(find.text('RAW'), findsOneWidget);
     expect(find.byType(CodeEditor), findsOneWidget);
     expect(find.byType(FormDataEditor), findsNothing);
+  });
+
+  for (final meta in [false, true]) {
+    testWidgets(
+      'body keyboard preserves Send and offstage updates, meta=$meta',
+      (tester) async {
+        final bloc = await _loadedBloc(
+          repository,
+          sendRequestUseCase,
+          tab(BodyType.none),
+        );
+        addTearDown(bloc.close);
+        await _checkBodyShortcuts(tester, bloc, useMeta: meta);
+      },
+    );
+  }
+
+  for (final reduced in [false, true]) {
+    testWidgets('body keyboard reveals wrapped choices, reduced=$reduced', (
+      tester,
+    ) async {
+      final bloc = await _loadedBloc(
+        repository,
+        sendRequestUseCase,
+        tab(BodyType.none),
+      );
+      addTearDown(bloc.close);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final controller = await _pump(
+        tester,
+        bloc,
+        't',
+        reduced: reduced,
+        frame: (child) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 284,
+            height: 66,
+            child: SingleChildScrollView(
+              controller: scroll,
+              child: SizedBox(height: 540, child: child),
+            ),
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+      Finder chip(String id) => find.byKey(ValueKey('bodytype_$id'));
+      expect(chip('GRAPHQL').hitTestable(), findsNothing);
+      final viewport = tester.getRect(find.byType(SingleChildScrollView));
+      void expectVisible(Finder target) {
+        expect(target.hitTestable(), findsOneWidget);
+        final rect = tester.getRect(target);
+        expect(rect.top, greaterThanOrEqualTo(viewport.top));
+        expect(rect.bottom, lessThanOrEqualTo(viewport.bottom));
+      }
+
+      final focusRing = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.position == DecorationPosition.foreground &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).border != null,
+      );
+      const choices = ['NONE', 'RAW', 'FORM', 'MULTIPART', 'BINARY', 'GRAPHQL'];
+      for (final id in choices) {
+        final target = chip(id);
+        final size = tester.getSize(target);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expectVisible(target);
+        expect(tester.getSize(target), size);
+        expect(focusRing, findsOneWidget);
+        expect(
+          find.descendant(of: target, matching: focusRing),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(target),
+          isSemantics(
+            isButton: true,
+            hasTapAction: true,
+            isFocused: true,
+            hasSelectedState: true,
+            isSelected: id == 'NONE',
+            isInMutuallyExclusiveGroup: true,
+          ),
+          reason: id,
+        );
+        if (id == 'NONE') expect(scroll.offset, 0);
+      }
+      expect(scroll.offset, greaterThan(0));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      for (final id in choices.reversed.skip(1)) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expectVisible(chip(id));
+        expect(tester.getSemantics(chip(id)), isSemantics(isFocused: true));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(bloc.state.tabs.single.config.bodyType, BodyType.none);
+      verifyZeroInteractions(sendRequestUseCase);
+    });
+  }
+
+  testWidgets('body keyboard selects only the focused type and keeps drafts', (
+    tester,
+  ) async {
+    const config = HttpRequestConfigEntity(
+      id: 't',
+      bodyType: BodyType.none,
+      body: '{"draft":true}',
+      formFields: [MultipartFieldEntity(name: 'field', value: '{{draft}}')],
+      headers: {'Content-Type': 'application/custom'},
+    );
+    final bloc = await _loadedBloc(
+      repository,
+      sendRequestUseCase,
+      const HttpRequestTabEntity(tabId: 't', config: config),
+    );
+    addTearDown(bloc.close);
+    final controller = await _pump(tester, bloc, 't');
+    addTearDown(controller.dispose);
+
+    for (final (label, key, type) in [
+      ('NONE', LogicalKeyboardKey.enter, BodyType.none),
+      ('RAW', LogicalKeyboardKey.space, BodyType.raw),
+      ('FORM', LogicalKeyboardKey.numpadEnter, BodyType.urlencoded),
+      ('MULTIPART', LogicalKeyboardKey.enter, BodyType.multipart),
+      ('BINARY', LogicalKeyboardKey.space, BodyType.binary),
+      ('GRAPHQL', LogicalKeyboardKey.enter, BodyType.graphql),
+    ]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final chip = find.byKey(ValueKey('bodytype_$label'));
+      final rect = tester.getRect(chip);
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      expect(bloc.state.tabs.single.config, config.withBodyType(type));
+      expect(tester.getRect(chip), rect);
+      expect(
+        tester.getSemantics(chip),
+        isSemantics(isFocused: true, isSelected: true),
+      );
+      final selected = find.byWidgetPredicate(
+        (w) => w is Text && w.style?.decoration == TextDecoration.underline,
+      );
+      expect(find.descendant(of: chip, matching: selected), findsOneWidget);
+    }
+    verifyZeroInteractions(sendRequestUseCase);
+    await tester.pump(const Duration(seconds: 11));
   });
 
   testWidgets('raw JSON syntax advisory follows enabled Content-Type', (
@@ -382,6 +616,123 @@ void main() {
     await tester.pump(const Duration(seconds: 11));
   });
 
+  group('Active form rows', () {
+    const first = MultipartFieldEntity(name: 'tag', value: 'first');
+    const upload = MultipartFieldEntity(
+      name: 'photo',
+      isFile: true,
+      filePath: '/tmp/example.png',
+      contentType: 'image/png',
+    );
+    const second = MultipartFieldEntity(name: 'tag', value: 'second');
+
+    Future<TabsBloc> showForm(WidgetTester tester, {bool form = false}) async {
+      final bloc = await _loadedBloc(
+        repository,
+        sendRequestUseCase,
+        tab(
+          form ? BodyType.urlencoded : BodyType.multipart,
+          fields: const [first, upload, second],
+        ),
+      );
+      addTearDown(bloc.close);
+      final editor = await _pump(tester, bloc, 't');
+      addTearDown(editor.dispose);
+      return bloc;
+    }
+
+    testWidgets('switching to Form hides files without losing their place', (
+      tester,
+    ) async {
+      final bloc = await showForm(tester);
+      expect(find.text('example.png').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('FORM'));
+      await tester.pumpAndSettle();
+      expect(find.text('example.png'), findsNothing);
+      expect(find.text('photo'), findsNothing);
+      expect(find.byIcon(Icons.upload_file), findsNothing);
+      expect(find.byType(TextField), findsNWidgets(6));
+      await tester.enterText(find.byType(TextField).at(3), 'edited');
+      await tester.pumpAndSettle();
+      final expected = [first, upload, second.copyWith(value: 'edited')];
+      expect(bloc.state.activeTab!.config.formFields, expected);
+      await tester.pump(const Duration(seconds: 11));
+      final saved =
+          verify(() => repository.putTab(captureAny())).captured.last
+              as HttpRequestTabEntity;
+      expect(saved.config.bodyType, BodyType.urlencoded);
+      expect(saved.config.formFields, expected);
+      await tester.tap(find.text('MULTIPART'));
+      await tester.pumpAndSettle();
+      expect(find.text('example.png').hitTestable(), findsOneWidget);
+      expect(find.text('edited').hitTestable(), findsOneWidget);
+      expect(bloc.state.activeTab!.config.formFields, expected);
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets(
+      'a reopened Form deletes and undoes the chosen duplicate only',
+      (tester) async {
+        final bloc = await showForm(tester, form: true);
+        await tester.tap(find.byIcon(Icons.delete_outline).at(1));
+        await tester.pumpAndSettle();
+        expect(bloc.state.activeTab!.config.formFields, const [first, upload]);
+        await tester.enterText(find.byType(TextField).at(1), 'newer');
+        await tester.pump();
+        await tester.tap(find.text('UNDO').hitTestable());
+        await tester.pumpAndSettle();
+        expect(bloc.state.activeTab!.config.formFields, [
+          first.copyWith(value: 'newer'),
+          upload,
+          second,
+        ]);
+        expect(find.text('photo'), findsNothing);
+        expect(find.text('second'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+
+    testWidgets('Undo on an attachment restores its metadata and position', (
+      tester,
+    ) async {
+      final bloc = await showForm(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).at(1));
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.config.formFields, const [first, second]);
+      await tester.tap(find.text('UNDO').hitTestable());
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.config.formFields, const [
+        first,
+        upload,
+        second,
+      ]);
+      expect(find.text('example.png'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('Form always has a text entry after an unfinished file', (
+      tester,
+    ) async {
+      final bloc = await showForm(tester);
+      await tester.tap(find.byIcon(Icons.attach_file).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('FORM'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNWidgets(6));
+      expect(find.text('CHOOSE FILE'), findsNothing);
+      await tester.enterText(find.byType(TextField).at(4), 'extra');
+      await tester.pump();
+      expect(bloc.state.activeTab!.config.formFields, const [
+        first,
+        upload,
+        second,
+        MultipartFieldEntity(name: 'extra'),
+      ]);
+      expect(find.byType(TextField), findsNWidgets(8));
+      await tester.pump(const Duration(seconds: 11));
+    });
+  });
+
   testWidgets('multipart shows the file-toggle affordance', (tester) async {
     final bloc = await _loadedBloc(
       repository,
@@ -508,6 +859,20 @@ void main() {
     expect(find.byType(CodeEditor), findsNothing);
     expect(find.byType(FormDataEditor), findsNothing);
   });
+
+  const attachment = MultipartFieldEntity(
+    name: 'photo',
+    isFile: true,
+    filePath: '/old/picture.jpg',
+  );
+  _filePickerTests(
+    attachment,
+    (type) => _loadedBloc(
+      repository,
+      sendRequestUseCase,
+      tab(type, bodyFilePath: '/old/photo.bin', fields: const [attachment]),
+    ),
+  );
 
   group('BINARY body picker', () {
     testWidgets('with no file selected shows the CHOOSE FILE prompt', (
@@ -816,5 +1181,170 @@ void main() {
     // Row position + the untouched Accept row survive every switch.
     expect(headers().keys.toList(), ['Content-Type', 'Accept']);
     await tester.pump(const Duration(seconds: 11)); // flush debounced save
+  });
+}
+
+void _filePickerTests(
+  MultipartFieldEntity attachment,
+  Future<TabsBloc> Function(BodyType) load,
+) {
+  group('File picker ownership', () {
+    const replacement = [
+      {'name': 'new.jpg', 'path': '/private/new.jpg', 'size': 0},
+    ];
+    const channel = MethodChannel('miguelruivo.flutter.plugins.filepicker');
+
+    Future<TabsBloc> start(
+      WidgetTester tester,
+      BodyType type,
+      Future<Object?> Function() pick,
+    ) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (_) => pick(),
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final bloc = await load(type);
+      addTearDown(bloc.close);
+      final editor = await _pump(tester, bloc, 't');
+      addTearDown(editor.dispose);
+      await tester.tap(
+        find.text(type == BodyType.binary ? 'CHANGE FILE' : 'picture.jpg'),
+      );
+      await tester.pump();
+      return bloc;
+    }
+
+    for (final type in [BodyType.binary, BodyType.multipart]) {
+      for (final change in ['switch', 'edit']) {
+        testWidgets(
+          'late $type selection after $change leaves the draft alone',
+          (tester) async {
+            final response = Completer<Object?>();
+            final bloc = await start(tester, type, () => response.future);
+            if (change == 'edit') {
+              final current = bloc.state.activeTab!;
+              bloc.add(
+                UpdateTab(
+                  current.copyWith(
+                    config: current.config.copyWith(
+                      url: 'https://edited.invalid',
+                    ),
+                  ),
+                ),
+              );
+            } else {
+              bloc
+                ..add(const AddTab())
+                ..add(const ActivateTab('t'));
+            }
+            await tester.pumpAndSettle();
+            final current = bloc.state.activeTab!.config;
+            expect(bloc.state.activeTab!.tabId, 't');
+            response.complete(replacement);
+            await tester.pumpAndSettle();
+            expect(bloc.state.activeTab!.config, current);
+            expect(find.text('new.jpg'), findsNothing);
+            await tester.pump(const Duration(seconds: 11));
+          },
+        );
+      }
+
+      testWidgets('repeated $type clicks open one picker per draft', (
+        tester,
+      ) async {
+        final response = Completer<Object?>();
+        var attempts = 0;
+        await start(tester, type, () {
+          attempts++;
+          return response.future;
+        });
+        await tester.tap(
+          find.text(type == BodyType.binary ? 'CHANGE FILE' : 'picture.jpg'),
+        );
+        await tester.pump();
+        response.complete(replacement);
+        await tester.pumpAndSettle();
+        expect(attempts, 1);
+        expect(find.text('new.jpg'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 11));
+      });
+
+      testWidgets('a failed $type picker preserves the choice and can retry', (
+        tester,
+      ) async {
+        var attempts = 0;
+        final bloc = await start(tester, type, () async {
+          if (++attempts == 1) {
+            throw PlatformException(
+              code: 'unavailable',
+              message: '/private/path.txt',
+            );
+          }
+          return replacement;
+        });
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('Could not select a file. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('/private'), findsNothing);
+        expect(bloc.state.activeTab!.config.bodyFilePath, '/old/photo.bin');
+        expect(bloc.state.activeTab!.config.formFields.single, attachment);
+        await tester.tap(
+          find.text(type == BodyType.binary ? 'CHANGE FILE' : 'picture.jpg'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('new.jpg'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+
+    testWidgets(
+      'removing a row discards picker errors and leaves Undo available',
+      (tester) async {
+        final response = Completer<Object?>();
+        final bloc = await start(
+          tester,
+          BodyType.multipart,
+          () => response.future,
+        );
+        await tester.tap(find.byIcon(Icons.delete_outline).first);
+        await tester.pumpAndSettle();
+        response.completeError(PlatformException(code: 'unavailable'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Could not select a file. Try again.'), findsNothing);
+        expect(bloc.state.activeTab!.config.formFields, isEmpty);
+        await tester.tap(find.text('UNDO'));
+        await tester.pumpAndSettle();
+        expect(bloc.state.activeTab!.config.formFields.single, attachment);
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+
+    testWidgets('a late file cannot change a hidden multipart field', (
+      tester,
+    ) async {
+      final response = Completer<Object?>();
+      final bloc = await start(
+        tester,
+        BodyType.multipart,
+        () => response.future,
+      );
+      await tester.tap(find.text('FORM'));
+      await tester.pumpAndSettle();
+      response.complete(replacement);
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.config.formFields.single, attachment);
+      expect(bloc.state.activeTab!.config.bodyType, BodyType.urlencoded);
+      await tester.pump(const Duration(seconds: 11));
+    });
   });
 }

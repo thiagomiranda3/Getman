@@ -246,10 +246,10 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | OAuth 2.0, client credentials, PKCE and refresh | `lib/core/domain/entities/oauth2_config.dart`, `lib/features/tabs/domain/usecases/acquire_oauth2_token.dart`, `lib/features/tabs/data/repositories/oauth2_repository_impl.dart`, `lib/core/network/oauth_callback_io.dart` |
 | Auth (bearer/basic/api-key/OAuth 2.0) | `lib/core/domain/entities/auth_config.dart`, `lib/core/domain/auth_application.dart`, `lib/features/tabs/presentation/widgets/auth_tab_view.dart` |
 | Auto-update | `lib/features/updates/presentation/update_gate.dart`, `lib/features/updates/presentation/update_decision.dart` |
-| Autocomplete (`{{var}}`) | `lib/core/ui/widgets/variable_autocomplete.dart`, `lib/core/utils/variable_suggestions.dart`, `lib/features/tabs/presentation/widgets/body_code_editor.dart` (request-body caret menu) |
+| Autocomplete (`{{var}}`) | `lib/core/utils/variable_autocomplete_query.dart`, `lib/core/ui/widgets/variable_autocomplete.dart`, `lib/core/utils/variable_suggestions.dart`, `lib/features/tabs/presentation/widgets/body_code_editor.dart` (request-body caret menu) |
 | Autocomplete (learned JSON property names) | `lib/features/tabs/presentation/widgets/body_code_editor.dart`, `lib/features/tabs/domain/logic/body_completion.dart`, `lib/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart`, `lib/features/tabs/data/repositories/body_field_dictionary_repository_impl.dart` |
 | Beautify / prettify JSON | `lib/core/utils/json_utils.dart` |
-| Body types (raw/urlencoded/multipart/binary/graphql) | `lib/core/domain/entities/body_type.dart`, `lib/features/tabs/presentation/widgets/body_tab_view.dart` |
+| Body types (raw/urlencoded/multipart/binary/graphql) | `lib/features/tabs/presentation/widgets/request_mode_button.dart`, `lib/core/domain/entities/body_type.dart`, `lib/features/tabs/presentation/widgets/body_tab_view.dart` |
 | Keep running on close (`--keep-running`) and startup timing | `macos/Runner/MainFlutterWindow.swift`, `windows/runner/flutter_window.cpp`, `linux/runner/my_application.cc` |
 | Boot / dependency injection | `lib/main.dart`, `lib/core/di/injection_container.dart` |
 | Bug report (COPY AS BUG REPORT) | `lib/core/utils/bug_report_composer.dart`, `lib/features/tabs/presentation/widgets/response/response_body_controls.dart` |
@@ -300,7 +300,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Error model (Failure/Exception) | `lib/core/error/failures.dart`, `lib/core/error/exceptions.dart`, `lib/core/error/guard.dart` |
 | Examples (saved) | `lib/features/collections/domain/entities/saved_example_entity.dart`, `lib/features/collections/presentation/widgets/example_row.dart` |
 | Find in response (find-everywhere) | `lib/features/tabs/presentation/widgets/find_bar.dart`, `lib/core/utils/plain_text_find.dart`, `lib/features/tabs/presentation/widgets/response/large_body_find_view.dart`, `lib/features/tabs/presentation/widgets/response/json_tree_filter.dart`, `lib/features/tabs/presentation/widgets/response/response_row_filter_bar.dart` |
-| Form data / multipart | `lib/features/tabs/presentation/widgets/form_data_editor.dart`, `lib/core/domain/entities/multipart_field_entity.dart` |
+| Form data / multipart | `lib/features/tabs/presentation/widgets/request_file_picker.dart`, `lib/features/tabs/presentation/widgets/form_data_editor.dart`, `lib/core/domain/entities/multipart_field_entity.dart` |
 | Fuzzy matching | `lib/core/utils/fuzzy_matcher.dart` |
 | Git — branches / stash / sync | `lib/core/git/git_service.dart`, `lib/features/collections/data/services/git_branch_service.dart` |
 | Git — conflicts | `lib/features/collections/data/services/git_conflict_service.dart`, `lib/features/collections/domain/logic/three_way_merge.dart` |

@@ -5,6 +5,34 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.0] - 2027-01-01
+
+### Changed
+
+- A JavaScript line longer than 2,048 UTF-16 units stays editable
+  without syntax coloring. Shorter lines keep their highlighting.
+- Large JSON pastes give the browser time to handle input while Getman
+  learns field names. Changing one count updates just that record.
+- Tab through the body types, **Bulk edit** and **Edit as rows**. A visible
+  outline marks keyboard focus. Enter or Space activates a choice once.
+- Switching from Multipart to Form keeps attachments for the return trip.
+  Form shows text rows only. Deleting a field offers Undo for five seconds.
+
+### Fixed
+
+- Editing an address or changing environments rechecks unresolved names
+  without repeatedly scanning an unchanged large request body. Restoring
+  a medium-sized document with no variables in the browser skips an
+  unnecessary background check.
+- Completing a variable inside an existing name keeps its braces and the
+  rest of the URL. Returning from a dialog or another tab preserves the
+  selection in request fields.
+- A delayed file selection can no longer replace an attachment after an
+  edit, deletion or tab switch. Cancellation keeps the original choice.
+- Form warnings, variable prompts and exports now follow the visible rows.
+  MCP suggestions wait for the end of a variable name when accepting one
+  in the middle would leave part of the old name behind.
+
 ## [1.27.0] - 2027-01-01
 
 ### Changed

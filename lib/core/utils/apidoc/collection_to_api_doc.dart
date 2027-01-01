@@ -250,7 +250,7 @@ class CollectionToApiDoc {
   static ApiBody _formBody(HttpRequestConfigEntity config, String contentType) {
     final props = <String, JsonSchema>{};
     final example = <String, dynamic>{};
-    for (final f in config.formFields) {
+    for (final f in config.activeFormFields) {
       if (f.isFile) {
         props[f.name] = const JsonSchema(type: 'string', format: 'binary');
       } else {

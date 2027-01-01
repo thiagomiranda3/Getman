@@ -26,20 +26,9 @@ class UnresolvedVariableCollector {
   /// Body types whose `body` text field can carry `{{var}}` tokens: raw (any
   /// text/JSON) and graphql (query text; `graphqlVariables` is scanned
   /// separately). Urlencoded/multipart don't use `body` at all — their
-  /// variable-bearing text lives in `formFields` (see [_scansFormFields]
-  /// below). Binary's `bodyFilePath` is a file path, never resolved, and
-  /// stays out of scope entirely.
+  /// text lives in the active form rows. File paths are never resolved.
   static bool _scansBody(BodyType type) =>
       type == BodyType.raw || type == BodyType.graphql;
-
-  /// Body types whose `formFields` rows can carry `{{var}}` tokens in their
-  /// name and/or value — the serializer resolves both at send time
-  /// (`RequestSerializer.buildBody`), so a chip that skipped them would miss
-  /// a request shipping a literal unresolved `{{var}}`. File rows always
-  /// have an empty `value` (see `FormDataEditor`), so scanning them is a
-  /// no-op for that half; their `name` is still resolved for multipart.
-  static bool _scansFormFields(BodyType type) =>
-      type == BodyType.urlencoded || type == BodyType.multipart;
 
   static const int _threshold = 64 * 1024;
 
@@ -53,17 +42,19 @@ class UnresolvedVariableCollector {
   static Future<List<String>> collectLarge({
     required HttpRequestConfigEntity config,
     required Map<String, String> variables,
+    VariableWarningDocuments? documents,
   }) async {
+    final cache = (documents ?? VariableWarningDocuments())..retain(config);
     final body = _scansBody(config.bodyType) ? config.body : '';
     final graphql = config.bodyType == BodyType.graphql
         ? config.graphqlVariables
         : '';
-    final compact = body.length < _threshold
-        ? body
-        : await processDocument<String>(DocumentTask.variableTokens, body);
-    final fields = graphql.length < _threshold
-        ? graphql
-        : await processDocument<String>(DocumentTask.variableTokens, graphql);
+    // Snapshot both slots before awaiting. A newer edit may replace a slot
+    // while the query is in flight, including an A → B → A transition.
+    final query = cache._body;
+    final arguments = cache._arguments;
+    final compact = query == null ? body : await query.read();
+    final fields = arguments == null ? graphql : await arguments.read();
     if (compact == null || fields == null) {
       return await compute(_scan, (
         config,
@@ -93,8 +84,10 @@ class UnresolvedVariableCollector {
       ...config.enabledHeaders.values,
       if (_scansBody(config.bodyType)) config.body,
       if (config.bodyType == BodyType.graphql) config.graphqlVariables,
-      if (_scansFormFields(config.bodyType))
-        for (final field in config.formFields) ...[field.name, field.value],
+      for (final field in config.activeFormFields) ...[
+        field.name,
+        if (!field.isFile) field.value,
+      ],
       ...config.auth.values,
     ];
 
@@ -118,5 +111,69 @@ class UnresolvedVariableCollector {
       }
     }
     return unresolved;
+  }
+}
+
+/// Only the two live documents of a single editor. Never cache the names
+/// that are unresolved, as URL, headers and environment can change separately.
+class VariableWarningDocuments {
+  new({Future<String?> Function(String)? extract})
+    : _extract = extract ?? _tokens;
+
+  final Future<String?> Function(String) _extract;
+  String? _request;
+  _VariableDocument? _body;
+  _VariableDocument? _arguments;
+
+  // On web even a token-free body would start a Worker and a timeout.
+  // Bound the synchronous check. Repeated single braces can be expensive.
+  static const int _preflightLimit = 128 * 1024;
+  static Future<String?> _tokens(String source) {
+    if (kIsWeb && source.length <= _preflightLimit && !source.contains('{{')) {
+      return Future.syncValue('');
+    }
+    return processDocument<String>(DocumentTask.variableTokens, source);
+  }
+
+  /// Drop stale inputs immediately, even while a new scan is debounced.
+  /// Constructing a slot does not inspect the text or start work.
+  void retain(HttpRequestConfigEntity config) {
+    final same = _request == config.id;
+    _request = config.id;
+    _VariableDocument? keep(_VariableDocument? previous, String source) {
+      if (source.length < UnresolvedVariableCollector._threshold) return null;
+      if (same && identical(previous?.source, source)) return previous;
+      return _VariableDocument(source, _extract);
+    }
+
+    _body = UnresolvedVariableCollector._scansBody(config.bodyType)
+        ? keep(_body, config.body)
+        : null;
+    _arguments = config.bodyType == BodyType.graphql
+        ? keep(_arguments, config.graphqlVariables)
+        : null;
+  }
+}
+
+class _VariableDocument {
+  new(this.source, this._extract);
+
+  final String source;
+  final Future<String?> Function(String) _extract;
+  Future<String?>? _tokens;
+
+  Future<String?> read() => _tokens ??= _load();
+
+  Future<String?> _load() async {
+    var reusable = false;
+    try {
+      // A synchronous startup error must also clear the pending slot after
+      // read() assigns it, just like a later error or a null fallback.
+      final result = await Future.sync(() => _extract(source));
+      reusable = result != null;
+      return result;
+    } finally {
+      if (!reusable) _tokens = null;
+    }
   }
 }

@@ -547,6 +547,8 @@
   "noBody": "ESTA REQUISIÇÃO NÃO TEM CORPO",
   "binaryNative": "Corpos binários requerem o aplicativo para computador ou celular.",
   "noFile": "NENHUM ARQUIVO SELECIONADO",
+  "formFieldDeleted": "Campo do formulário excluído",
+  "fileSelectionFailed": "Não foi possível selecionar o arquivo. Tente novamente.",
   "chooseFile": "ESCOLHER ARQUIVO",
   "changeFile": "TROCAR ARQUIVO",
   "editRows": "Editar em linhas",

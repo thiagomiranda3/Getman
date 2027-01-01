@@ -3,6 +3,7 @@
 // Used by ParamsTabView and HeadersTabView.
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_mode_button.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Small header above the params/headers editor body offering the row⇄bulk
@@ -25,7 +26,7 @@ class BulkModeToggle extends StatelessWidget {
 
     return Align(
       alignment: Alignment.centerRight,
-      child: context.appDecoration.wrapInteractive(
+      child: RequestModeButton(
         onTap: onToggle,
         child: Padding(
           padding: EdgeInsets.symmetric(
@@ -34,6 +35,7 @@ class BulkModeToggle extends StatelessWidget {
           ),
           child: Tooltip(
             message: label,
+            excludeFromSemantics: true,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -43,12 +45,14 @@ class BulkModeToggle extends StatelessWidget {
                   color: theme.colorScheme.secondary,
                 ),
                 SizedBox(width: layout.tabSpacing),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeNormal,
-                    fontWeight: typography.titleWeight,
-                    color: theme.colorScheme.onSurface,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: layout.fontSizeNormal,
+                      fontWeight: typography.titleWeight,
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ],

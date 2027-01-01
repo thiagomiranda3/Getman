@@ -547,6 +547,8 @@
   "noBody": "ESTA SOLICITUD NO TIENE CUERPO",
   "binaryNative": "Los cuerpos binarios requieren la aplicación de escritorio o móvil.",
   "noFile": "NINGÚN ARCHIVO SELECCIONADO",
+  "formFieldDeleted": "Campo del formulario eliminado",
+  "fileSelectionFailed": "No se pudo seleccionar el archivo. Inténtalo de nuevo.",
   "chooseFile": "ELEGIR ARCHIVO",
   "changeFile": "CAMBIAR ARCHIVO",
   "editRows": "Editar como filas",

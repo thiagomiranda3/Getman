@@ -2,7 +2,8 @@
 // (VariableHighlightController), `{{`-triggered autocomplete
 // (VariableAutocomplete), and a hover-resolution popover
 // (VariableHoverPopover) behind one widget — the controller is caller-owned
-// so its echo-suppression survives the BLoC round-trip.
+// so its echo-suppression survives the BLoC round-trip. Plain row names
+// and variable-aware values share the same requestTextField focus behavior.
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_autocomplete.dart';
@@ -11,6 +12,34 @@ import 'package:getman/core/ui/widgets/variable_hover_popover.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
+
+/// Keep native first-focus behavior until the controller has a selection.
+/// Re-evaluate on focus changes only. A restored desktop focus must not turn
+/// a caret or selected range into Select All after a dialog or tab switch.
+Widget requestTextField({
+  required TextEditingController controller,
+  required FocusNode focusNode,
+  required ValueChanged<String> onChanged,
+  Key? key,
+  InputDecoration? decoration,
+  TextStyle? style,
+  bool obscureText = false,
+}) => ListenableBuilder(
+  listenable: focusNode,
+  builder: (context, _) => TextField(
+    key: key,
+    contextMenuBuilder: toolboxTextMenu,
+    controller: controller,
+    focusNode: focusNode,
+    selectAllOnFocus: controller.selection.isValid ? false : null,
+    decoration: decoration,
+    style: style,
+    obscureText: obscureText,
+    autocorrect: false,
+    enableSuggestions: false,
+    onChanged: onChanged,
+  ),
+);
 
 /// A [TextField] that highlights `{{var}}` tokens, offers a `{{`-triggered
 /// autocomplete overlay, and shows a hover popover resolving each token —
@@ -89,16 +118,13 @@ class _VariableTextFieldState extends State<VariableTextField> {
       ..onVariableEnter = _showPopover
       ..onVariableExit = _hover.scheduleHide;
 
-    final field = TextField(
-      contextMenuBuilder: toolboxTextMenu,
+    final field = requestTextField(
       key: widget.fieldKey,
       controller: widget.controller,
       focusNode: widget.focusNode,
       decoration: widget.decoration,
       style: widget.style,
       obscureText: widget.obscureText,
-      autocorrect: false,
-      enableSuggestions: false,
       onChanged: widget.onChanged,
     );
 

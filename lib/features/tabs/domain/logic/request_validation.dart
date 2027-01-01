@@ -236,9 +236,9 @@ class _Check {
         }
       case BodyType.multipart:
       case BodyType.urlencoded:
-        for (final (i, f) in request.formFields.indexed) {
+        for (final (i, f) in request.activeFormFields.indexed) {
           _inspect(f.name, CheckField.form, i + 1);
-          _inspect(f.value, CheckField.form, i + 1);
+          if (!f.isFile) _inspect(f.value, CheckField.form, i + 1);
           if (request.bodyType == BodyType.multipart &&
               f.isFile &&
               (f.filePath ?? '').isEmpty) {

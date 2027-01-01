@@ -58,6 +58,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
   HttpRequestConfigEntity? _scheduledConfig;
   LayeredVariableContext? _scheduledContext;
 
+  final _documents = VariableWarningDocuments();
   int _generation = 0;
   List<String> _displayed = const [];
 
@@ -77,6 +78,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
     final isFirstSchedule = _scheduledConfig == null;
     _scheduledConfig = config;
     _scheduledContext = varsContext;
+    _documents.retain(config);
     final generation = ++_generation;
     final large = UnresolvedVariableCollector.needsWorker(config);
     if (isFirstSchedule && !large) {
@@ -89,6 +91,7 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
     Future<void> refresh() async {
       final result = large
           ? await UnresolvedVariableCollector.collectLarge(
+              documents: _documents,
               config: config,
               variables: varsContext.allVariables,
             )

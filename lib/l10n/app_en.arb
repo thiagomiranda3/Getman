@@ -547,6 +547,8 @@
   "noBody": "THIS REQUEST HAS NO BODY",
   "binaryNative": "Binary bodies need the desktop or mobile app.",
   "noFile": "NO FILE SELECTED",
+  "formFieldDeleted": "Form field deleted",
+  "fileSelectionFailed": "Could not select a file. Try again.",
   "chooseFile": "CHOOSE FILE",
   "changeFile": "CHANGE FILE",
   "editRows": "Edit as rows",
