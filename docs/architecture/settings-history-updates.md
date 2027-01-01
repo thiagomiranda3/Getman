@@ -45,8 +45,10 @@ the system language at launch.
 
 **SETTINGS → WORKSPACE → Workspace backup** exports portable settings,
 collections, environments, history, open panels and tabs, cookies and the
-body field dictionary. The UI flushes pending editor, collection, settings
-and environment saves before the worker takes the snapshot. Local script approvals, Git bookmarks,
+body field dictionary. The UI flushes pending editor, collection, settings,
+environment, snippet and tab group saves before the worker takes the
+snapshot. Recheck group and snippet edits that arrived while another
+save was pending. Local script approvals, Git bookmarks,
 workspace and mTLS configuration stay out. Reconnect external files after
 restoring. A verified restore can be cancelled until the next launch.
 

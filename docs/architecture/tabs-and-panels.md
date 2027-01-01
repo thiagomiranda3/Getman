@@ -858,6 +858,13 @@ visibility of inactive chips only. Keep strip positions intact for drag
 and keyboard shortcuts. Snippets are named body, GraphQL, header or
 script templates. Header merges compare keys case-insensitively.
 
+Treat an unread editor library as unavailable. Offer Retry in the current
+library dialog and the workspace. Snippet edits compare the original name
+and contents with the current record before saving. A conflict keeps the
+draft and offers a new name. Protect held gestures across replacements and
+tie Undo to the latest deletion. The snackbar owns the removed contents.
+See [editor library persistence](persistence-hive.md#editor-library).
+
 The timeline interleaves checkpoints and automatic snapshots with recent
 response events. Selecting a send uses ViewResponseHistoryEntry. Partial
 restore and Playground merge share changedParts and mergeRequest. Query

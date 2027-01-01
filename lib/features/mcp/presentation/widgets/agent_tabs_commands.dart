@@ -56,6 +56,9 @@ extension _TabsCommands on _Editor {
         }
         tabs.add(SetSplitView(id));
       case 'group':
+        if (library.state.loadFailed) {
+          throw const FormatException('Tab groups unavailable');
+        }
         final group =
             args.string('name') ??
             (throw const FormatException('Missing name'));

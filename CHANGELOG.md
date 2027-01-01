@@ -5,6 +5,21 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.4] - 2027-01-01
+
+### Fixed
+
+- A failed library read no longer allows the next tab group or snippet
+  change to overwrite the saved library. Choose **Retry** while keeping
+  the rest of the workspace open.
+- A failed save keeps the latest group and snippet edits available.
+  Quitting, updating and creating a backup wait for those edits.
+  A late error from an older save no longer reports a newer save as lost.
+- **Edit snippet** keeps your draft if someone updated the saved text
+  while you were typing. Save it under another name to keep both.
+  **UNDO** stays in **Snippet library** and protects a newer snippet
+  with the same name.
+
 ## [1.30.3] - 2027-01-01
 
 ### Fixed

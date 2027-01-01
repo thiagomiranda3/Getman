@@ -18,6 +18,7 @@ import 'package:getman/features/settings/domain/repositories/storage_inspector.d
 import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/widgets/storage_inspector_dialog.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -53,13 +54,21 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
     if (!mounted || password == null) return;
     final settings = context.read<SettingsBloc>();
     final environments = context.read<EnvironmentsBloc>();
+    final library = context.read<EditorLibraryCubit?>();
+    final before = library?.state.data;
     await Future.wait([
       context.read<TabsBloc>().flushPendingSaves(),
       context.read<CollectionsBloc>().flushPendingSaves(),
       settings.flushPendingSaves(),
       environments.flushPendingSaves(),
+      if (library != null) library.flushPendingSaves(),
     ]);
     if (!mounted) return;
+    // A group change may have arrived while a different editor was saving.
+    if (library != null && !identical(before, library.state.data)) {
+      await library.flushPendingSaves();
+      if (!mounted) return;
+    }
     final bytes = await backups.export(settings.state.settings, password);
     if (!mounted) return;
     await saveBytesFileWithFeedback(

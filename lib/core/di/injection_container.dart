@@ -190,11 +190,14 @@ Future<void> initServices(SettingsEntity initialSettings) async {
 }
 
 Future<void> _registerEditorLibrary(StorageConnection storage) async {
-  const emptyLibrary = EditorLibrary();
   final library = BackgroundEditorLibrary(storage);
-  final initialLibrary = await library.load().catchError(
-    (Object _) => emptyLibrary,
-  );
+  EditorLibrary? initialLibrary;
+  try {
+    initialLibrary = await library.load();
+  } on Object {
+    // Keep unrelated editors available. Only a successful read permits
+    // replacing this record, including when a profile has no library yet.
+  }
   sl
     ..registerSingleton<EditorLibraryRepository>(library)
     ..registerFactory(() => EditorLibraryCubit(sl(), initialLibrary));

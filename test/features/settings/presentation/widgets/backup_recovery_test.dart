@@ -21,11 +21,15 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/backup_settings_tile.dart';
+import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
+import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../../support/memory_editor_library.dart';
 
 class _Backup extends Mock implements BackupRepository;
 class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc;
@@ -62,7 +66,10 @@ void main() {
     when(environments.flushPendingSaves).thenAnswer((_) async {});
   });
 
-  Future<void> export(WidgetTester tester) async {
+  Future<void> export(
+    WidgetTester tester, {
+    EditorLibraryCubit? library,
+  }) async {
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
@@ -70,6 +77,8 @@ void main() {
           BlocProvider<CollectionsBloc>.value(value: collections),
           BlocProvider<SettingsBloc>.value(value: settings),
           BlocProvider<EnvironmentsBloc>.value(value: environments),
+          if (library != null)
+            BlocProvider<EditorLibraryCubit>.value(value: library),
         ],
         child: RepositoryProvider<BackupRepository>.value(
           value: backup,
@@ -93,6 +102,48 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, english.exportBackup));
     await tester.pump();
   }
+
+  testWidgets('a snippet failure prevents an out-of-date export', (
+    tester,
+  ) async {
+    final repo = MemoryEditorLibrary()
+      ..beforeSave = (_) => throw StateError('/unavailable');
+    final library = EditorLibraryCubit(repo, const EditorLibrary());
+    addTearDown(library.close);
+    library.snippet('sample', (kind: SnippetKind.body, text: 'draft'));
+    await export(tester, library: library);
+    await tester.pumpAndSettle();
+    verifyNever(() => backup.export(any(), any()));
+    expect(find.text(english.backupError).hitTestable(), findsOneWidget);
+    expect(find.textContaining('/unavailable'), findsNothing);
+    expect(library.state.saveFailed, isTrue);
+  });
+
+  testWidgets('export waits for a late change while settings are saving', (
+    tester,
+  ) async {
+    final store = MemoryEditorLibrary();
+    final library = EditorLibraryCubit(store, const EditorLibrary());
+    addTearDown(library.close);
+    final preference = Completer<void>();
+    final gate = Completer<void>();
+    final bytes = Completer<Uint8List>();
+    when(settings.flushPendingSaves).thenAnswer((_) => preference.future);
+    when(() => backup.export(any(), any())).thenAnswer((_) => bytes.future);
+    await export(tester, library: library);
+    store.beforeSave = (_) => gate.future;
+    library.group('id', 'G', 1);
+    preference.complete();
+    await tester.pump();
+    verifyNever(() => backup.export(any(), any()));
+    gate.complete();
+    await tester.pump();
+    expect(store.stored.groups, {'id': 'G'});
+    verify(() => backup.export(any(), any())).called(1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    bytes.complete(Uint8List(0));
+    await tester.pump();
+  });
 
   testWidgets('a failed environment save prevents a stale backup', (
     tester,
