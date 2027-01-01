@@ -50,6 +50,12 @@ concurrent builds, tests or benchmarks. Reserve the foreground for these
 windows. The separate background memory mode can tolerate other activity.
 Report it since system pressure may affect resident memory.
 
+The release and scripting runners share the macOS integration runner’s
+lock. Each sample starts only when no other Getman instance is open.
+The runner checks again after cleaning up its own process group. If a
+different Getman starts during a measurement the run stops and leaves
+that instance alone.
+
 ## Interactive desktop sessions
 
 Use the release executable built above. The first run activates and resizes

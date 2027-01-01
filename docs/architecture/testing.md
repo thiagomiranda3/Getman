@@ -93,6 +93,26 @@ a test session before AppKit starts. The resize channel also detaches frame
 autosaving when a single test runs directly. This keeps synthetic phone,
 tablet and desktop sizes out of the user's saved window position.
 
+The macOS integration and release measurement runners share a per-user
+desktop lock across checkouts. They check the process list before and
+after each session. A pre-existing Getman process blocks the launch.
+Never use a matching process name to choose what to terminate.
+
+`owned_process` starts an isolated session. Stop and verify its process
+group even if the launcher has already exited. This covers normal return,
+errors, timeouts, interrupt, hangup and termination. The integration
+watchdog hosts the fixture on a loopback port for its own lifetime.
+The release runners hold the lock outside the launch timer.
+
+Flutter starts the macOS executable and later runs `open <bundle>` to
+bring it forward. A late open can launch another copy through Launch
+Services outside the owned group. Only the macOS test command adds
+`integration_test/support/macos_test_bin` to PATH. Its `open` skips that
+exact bundle. The test window already activates itself on its first
+resize. Recheck these assumptions when changing the SDK or app name.
+Run `python3 -B -m unittest discover -s integration_test/support` for
+the process and fixture tests. They do not launch a graphical app.
+
 `bootGetman` also installs `useTestProfilePaths` before initializing
 services. The Hive directory override alone cannot intercept a media
 preview's `getTemporaryDirectory()`. The native playback flow checks the

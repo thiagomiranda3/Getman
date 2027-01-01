@@ -27,12 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M11 — End each macOS test session cleanly
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q187 | Check for Getman instances in the Dock after desktop tests and measurements. Avoid launching a second app during activation. Reap only this run’s processes on success, failure, cancellation or timeout. Block a new run when a previous test app is still alive. | macOS integration runner, watchdog and performance launcher | M |
-
 ### M12 — Preserve the edit inside each field
 
 | ID | Work and acceptance check | Main seam | Effort |

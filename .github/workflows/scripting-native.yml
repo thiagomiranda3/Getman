@@ -71,6 +71,9 @@ jobs:
       - run: fvm flutter pub get
       - run: cargo test --locked --manifest-path native/getman_core/Cargo.toml
       - run: fvm flutter test --no-pub test/core/processing/engine_test.dart
+      - name: Verify macOS test process isolation without opening a window
+        if: runner.os == 'macOS'
+        run: python3 -B -m unittest discover -s integration_test/support -p 'test_desktop_session.py'
       - name: Verify macOS Intel linker inputs
         if: runner.os == 'macOS'
         run: python3 macos/Flutter/link_media_kit_intel_test.py

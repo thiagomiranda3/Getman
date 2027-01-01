@@ -17,6 +17,7 @@ import time
 from session_metrics import interval, process_snapshot
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripting' / 'performance'))
+from desktop_session import exclusive_getman, owned_process
 from foreground import activate_pid
 from runner import Fixture, app_metadata
 
@@ -132,6 +133,7 @@ def main():
             json.dump(result, temp, indent=2)
         os.replace(temp.name, output)
 
+    @exclusive_getman()
     def launch(mode, executable=None, **variables):
         executable = executable or args.executable
         record = {'mode': mode, 'executable': executable, 'variables': variables, 'reports': []}
@@ -144,9 +146,8 @@ def main():
         launch_epoch_us = time.time_ns() // 1000
         start = time.perf_counter_ns()
         with (logs / f'{len(result["runs"])}-{mode}.log').open('wb') as log:
-            proc = subprocess.Popen([executable], env=env, stdout=log, stderr=log)
-            server.app_pid = proc.pid
-            try:
+            with owned_process([executable], env=env, stdout=log, stderr=log) as proc:
+                server.app_pid = proc.pid
                 last_sample = None
                 deadline = time.monotonic() + 120
                 while True:
@@ -197,10 +198,6 @@ def main():
                 record['complete'] = True
                 checkpoint()
                 return record
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait()
     try:
         for count in args.counts:
             if args.runs == 0 and args.skip_workloads and not (

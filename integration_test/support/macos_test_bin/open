@@ -1,0 +1,10 @@
+#!/bin/bash
+# Flutter starts the executable, then asks Launch Services to open the
+# bundle after attaching. If the test already ended, that opens another
+# instance. The debug harness activates its own window on the first resize.
+if [[ "$#" == 1 && "${GETMAN_TEST_WINDOW:-}" == 1 && -n "${GETMAN_TEST_APP:-}" ]]; then
+  if [[ "$1" == "$GETMAN_TEST_APP" || "$1" -ef "$GETMAN_TEST_APP" ]]; then
+    exit 0
+  fi
+fi
+exec /usr/bin/open "$@"

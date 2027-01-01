@@ -35,6 +35,12 @@ Flutter's live frame waits otherwise stop progressing. This visibility observer
 is removed before test cleanup, and native reactivation exists only in debug
 builds. Keep the test window available while running graphical tests.
 
+Run one graphical test or benchmark at a time. The runners stop before
+launching if another Getman process is open. The watchdog manages the
+fixture server, starts Flutter in a private process group and checks
+for leftovers after exit. Cancelling a run only stops that group.
+Use the shell entry points here for these safeguards.
+
 Run a single flow while developing it (rebuilds, but isolates one flow):
 
 ```bash

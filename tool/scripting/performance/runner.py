@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 
+from desktop_session import exclusive_getman, owned_process
 from foreground import activate_pid
 
 
@@ -138,6 +139,7 @@ def app_metadata(executable):
             'executable_sha256': hashlib.sha256(Path(executable).read_bytes()).hexdigest()}
 
 
+@exclusive_getman()
 def sample(server, executable, mode, log_path):
     server.token = secrets.token_hex(16)
     server.received = 0
@@ -146,8 +148,7 @@ def sample(server, executable, mode, log_path):
                GETMAN_BENCH_TOKEN=server.token, GETMAN_BENCH_MODE=mode)
     started = time.perf_counter_ns()
     with open(log_path, 'wb') as log:
-        process = subprocess.Popen([executable], env=env, stdout=log, stderr=subprocess.STDOUT)
-        try:
+        with owned_process([executable], env=env, stdout=log, stderr=subprocess.STDOUT) as process:
             stamp, first = server.reports.get(timeout=90)
             if first.get('event') != 'first_frame':
                 raise ValueError(f'Expected first frame, got {first}')
@@ -162,10 +163,6 @@ def sample(server, executable, mode, log_path):
             validate_report(report, mode, server.received)
             return {**report, 'foreground_activation_confirmed': True, 'dart_main_to_first_raster_us': first['elapsed_us'],
                     'host_launch_to_first_frame_report_us': (stamp-started)//1000}
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
 
 
 def main():
