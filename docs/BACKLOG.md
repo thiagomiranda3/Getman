@@ -44,6 +44,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q101 | Keep Find usable at narrow widths and larger text sizes, even with long result counts. Label previous, next and close controls for keyboard and screen reader users in all languages. | CodeFindPanel, LargeBodyFindView | M |
 | Q104 | Large JSON suggestions can run synchronously during browser input. Let the browser paint and process newer edits, keep replacement offsets exact, and stop obsolete work. Verify browser and desktop on large single and multi-line bodies. | BodyCodeEditor, body_completion.dart | M |
 | Q105 | Search and format actions in Chrome can finish after editor disposal. Reproduce the stream and timer failures, prevent late effects, and verify real browser cleanup when changing or closing a tab. | re_editor integration and browser worker | M |
+| Q122 | A hovered variable card must never outlive its field, tab or token, or reveal a previous value after the context changes. Reproduce with a synthetic secret, direct switch, edit, overlay, resize and resume. Preserve normal hover travel and selection. | VariableHoverController, UrlField, VariableTextField | M |
 
 ### M5 — Recovery outside the request editor
 
@@ -83,6 +84,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q56 | The Matrix release painted at 20 Hz but scheduled 1,159 frames in 20 idle seconds. Try reducing idle scheduling while preserving exact animation steps, touch, parallax, reduced motion and foreground behavior. Ship only if native measurements justify it. | AmbientMotion, frame scheduling, session benchmark | M |
 | Q95 | Closing or covering Settings during a workspace picker or inspection must retire prompts, notices and any pending switch before the first write. | WorkspaceSettingsTile, dialog lifecycle | M |
 | Q97 | Recheck the displayed workspace and branch before running queued actions. On resume inspect local status before polling, especially during a suspended rebase or after an external switch. | GitSyncBloc, branch polling | M |
+| Q118 | Check why Matrix still schedules 399–778 visible frames for the same 20-second interval at rest. Compare delivered frame timestamps against actual changes on a real display. Avoid early wakeups without skipping a painted step or delaying the first pointer response. | AmbientMotion ticker, performance harness | M |
 
 ### M8 — Receiving and revisiting a response
 
@@ -119,6 +121,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q51 | A choice in the palette must run at most once, including fast Enter, numpad, pointer and overlapping search completion. Do not accept a command while Enter finishes composing input. Keep intentional arrow-key repeat. | CommandPalette shortcuts and dismissal | M |
 | Q52 | Measure large local collection and command searches. Target proven stalls, repeated work and lost keystrokes without changing matches, order, expansion or retaining old documents. Check realistic short and large workspaces, repeated typing and late results. | CollectionFilter, CollectionsList, CommandCatalog, FuzzyMatcher | L |
 | Q112 | If a history result has been replaced before activation, keep the command palette open with its query, refresh the options, and wait for a deliberate choice. Verify mouse and keyboard on a real route. | CommandPalette, CommandCatalog | M |
+| Q114 | When a palette result targets a deleted request, closed tab or missing environment, refresh just on use. Keep the current query and keyboard focus. A second event in the same frame must not run the replacement, even during async ranking. | CommandCatalog, CommandPalette | M |
 
 ### M11 — Keep live sessions attached to their tabs
 
@@ -131,6 +134,10 @@ and pointer, in translated layouts and with reduced motion.
 | Q58 | When changing MCP tools during a call, never put the previous result or error under the new tool. Preserve genuine results and concurrent tabs. Show a failed call where the user is working and prevent duplicate activation. | McpBloc, McpPanel and tool selection | M |
 | Q59 | Keep unsent text and selection across panel switches and editor eviction while the same session stays live. Retain separate raw MCP drafts per tool, never resolved values. Forget them on close, protocol change or a different session. Keep them out of storage. | RealtimePanel, McpPanel and session-bound draft lifetime | M |
 | Q103 | An MCP close request must not discard the only saved draft while a matching local collection edit is still optimistic. Recheck the tab and its ownership after waiting for persistence. | AgentTabsCommands, CollectionsBloc | M |
+| Q115 | A socket object can exist before the handshake succeeds. Keep reconnect cancellable, preserve the previous unsent draft through a failed handshake and block Send until the matching connection is actually ready. Test slow success, error, cancellation and late completion. | RealtimeBloc, realtime service and WebSocket composer | M |
+| Q117 | A long list of MCP tools in a short panel must keep arguments, CALL and results reachable. Test a narrow split, large text, keyboard and selection of a later tool after resize, preserving drafts and focus. | McpPanel, ToolDetail | M |
+| Q119 | Check for keyboard traps in editable code surfaces. Provide a consistent way to leave in either direction while preserving indentation, completion acceptance, active Find, input method composition, and the editor selection. Keep plain Tab working in read-only text. | JsonCodeEditor, scripts, conflict editor, BodyCodeEditor | M |
+| Q121 | Holding Enter, numpad Enter or Space, or releasing the pointer after a connection changes state, must never turn one connect or disconnect into a second action. Exercise WebSocket, SSE and MCP across connecting, ready and closed with one deliberate tap and accessibility activation preserved. | Realtime and MCP connection controls | M |
 
 ### M12 — Preserve the edit inside each field
 
@@ -143,6 +150,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q67 | File selection cannot attach to a revised request, a different body type, a removed row or a different tab after the picker returns. Preserve the current choice on cancellation and provide a private recovery message on picker failure. Check binary and multipart. | BodyTabView, FormDataEditor and file picker | M |
 | Q69 | Keep warnings, unresolved variables, prompt collection and text exports aligned with the active form editor. Hidden file names must not trigger input requests or appear as empty text fields in URL-encoded exports. Preserve the full request for saving and future multipart edits. | HttpRequestConfigEntity, RequestValidation, UnresolvedVariableCollector and request files | M |
 | Q106 | Measure and bound the browser cost of learning field names in large JSON bodies, including an active dictionary during typing. Preserve exact usage counts across interruptions and tab switches. | BodyCodeEditor, JSON field extractor | M |
+| Q116 | Profile the first paste with thousands of new JSON names through actual dictionary ranking and local persistence. If it stalls, keep the 2,000-name cap, exact ordering and shutdown flush while bounding the work. | BodyFieldDictionaryCubit, dictionary store | M |
 
 ### M13 — Keep the sidebar useful at every width
 
@@ -188,6 +196,19 @@ and pointer, in translated layouts and with reduced motion.
 | Q85 | A folder default or variable with a duplicate name can overwrite a previous row before the user sees a validation error. Evaluate trimmed and case-insensitive header names and distinguish real duplicated keys from temporary blank rows. Keep the draft editable and protect existing entries. | FolderDefaultsDialog and shared key/value validation | M |
 | Q88 | When Undo restores a row in Bulk, preserve partial lines, local spacing, caret, selection and IME state during a simple insertion. Still accept genuinely replaced data and keep the documented Bulk grammar. | BulkKvEditor | M |
 | Q92 | An environment edit can cross the phone breakpoint during a rename or with Undo pending. Preserve the selected draft, selection, masked state and usable feedback when resizing. Hide a local action when its editor goes away, without losing newer notices. Verify small screens and text scaling. | EnvironmentsDialog, EnvironmentEditor, local action ownership | M |
+
+### M18 — A keyboard path through the editors
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q120 | Exercise keyboard-only editing, navigation and dismissal in a real request, scripts and a dialog. Verify the new focus is visible in short viewports, stays on the current route, skips hidden panes, and never activates a control, changes text or sends. Keep the shortcuts guide accurate. | Focus traversal, keyboard help, integration tests | M |
+| Q123 | Verify editor context menus survive a real pointer press, a painted frame and release. Select All and selection tools must act once on their original text, while Escape, focus loss and an outside click still dismiss safely. | ToolboxCodeMenu, CodeEditorTapRegion | M |
+
+### M19 — Dismiss obsolete overlays
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q124 | Keep the selected variable or history entry visible before acceptance, including wrapping past the first item, filtering while scrolled, large type and fields near the bottom of the viewport. Preserve mouse access and never send on acceptance. | VariableAutocomplete, UrlField, KeyValueListEditor | M |
 
 ## 🪶 Lightweight & Privacy
 
