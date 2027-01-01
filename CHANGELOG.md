@@ -5,6 +5,20 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.0] - 2027-01-01
+
+### Fixed
+
+- Pressing Escape in Find returns to the code editor. A dialog around
+  the editor stays open. While composing text, the input method gets
+  Escape first.
+- In a split request, Tab moves across the section tabs before visiting
+  body types or script controls. The editor keeps your caret when you
+  move back to a control.
+- Right-click actions in code editors work even when you pause before
+  releasing the mouse. Press Escape to dismiss the menu and keep your
+  selection. Replacing the document cancels a pending menu click.
+
 ## [1.34.1] - 2027-01-01
 
 - On macOS, Getman follows a moved workspace folder when the system

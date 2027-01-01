@@ -2,6 +2,7 @@
 // before dismissing the toolbar. Never pull content out of an obscured field.
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/domain/developer_tool.dart';
@@ -81,16 +82,15 @@ Widget toolboxTextMenu(BuildContext context, EditableTextState editable) =>
     );
 
 class ToolboxCodeMenu implements SelectionToolbarController {
-  new(CodeLineEditingController controller, {required this.readOnly})
-    : _menu = _menus[controller] ??= ContextMenuController();
+  new(this._owner, {required this.readOnly});
   // JsonCodeEditor rebuilds on selection changes. Keep the active menu
   // attached to the editor controller across those rebuilds.
   static final _menus = Expando<ContextMenuController>();
   final bool readOnly;
-  final ContextMenuController _menu;
+  final CodeLineEditingController _owner;
 
   @override
-  void hide(BuildContext context) => _menu.remove();
+  void hide(BuildContext context) => _menus[_owner]?.remove();
 
   @override
   void show({
@@ -103,14 +103,41 @@ class ToolboxCodeMenu implements SelectionToolbarController {
   }) {
     final original = controller.value;
     final text = controller.selectedText;
-    void dismiss() => _menu.remove();
+    late final ContextMenuController menu;
+    // A detached desktop editor does not receive the usual focus callback.
+    void checkOwner() {
+      if (!context.mounted) menu.remove();
+    }
+
+    // Let Escape close the menu before re_editor cancels the selection.
+    KeyEventResult onKey(KeyEvent event) {
+      if (event is! KeyDownEvent ||
+          event.logicalKey != LogicalKeyboardKey.escape ||
+          !menu.isShown ||
+          !context.mounted) {
+        return KeyEventResult.ignored;
+      }
+      menu.remove();
+      return KeyEventResult.handled;
+    }
+
+    final manager = FocusManager.instance;
+    menu = ContextMenuController(
+      onRemove: () {
+        manager
+          ..removeEarlyKeyEventHandler(onKey)
+          ..removeListener(checkOwner);
+        _menus[_owner] = null;
+      },
+    );
+
     ContextMenuButtonItem action(
       ContextMenuButtonType type,
       VoidCallback callback,
     ) => ContextMenuButtonItem(
       type: type,
       onPressed: () {
-        dismiss();
+        menu.remove();
         // The menu can stay mounted from press to release while the
         // selection changes. Never redirect a clipboard gesture.
         if (type == ContextMenuButtonType.selectAll ||
@@ -119,6 +146,16 @@ class ToolboxCodeMenu implements SelectionToolbarController {
         }
       },
     );
+
+    // Escape or another click can remove this menu between down and up,
+    // before the overlay leaves the tree. Ignore a late release.
+    ContextMenuButtonItem whileShown(ContextMenuButtonItem item) =>
+        item.copyWith(
+          onPressed: () {
+            if (menu.isShown && context.mounted) item.onPressed?.call();
+          },
+        );
+
     final items = [
       if (text.isNotEmpty) ...[
         if (!readOnly) action(ContextMenuButtonType.cut, controller.cut),
@@ -126,14 +163,25 @@ class ToolboxCodeMenu implements SelectionToolbarController {
       ],
       if (!readOnly) action(ContextMenuButtonType.paste, controller.paste),
       action(ContextMenuButtonType.selectAll, controller.selectAll),
-      ...selectionTools(context, text, anchors, dismiss),
+      ...selectionTools(context, text, anchors, menu.remove),
     ];
-    _menu.show(
+    menu.show(
       context: context,
-      contextMenuBuilder: (_) => AdaptiveTextSelectionToolbar.buttonItems(
-        anchors: anchors,
-        buttonItems: items,
+      // The editor otherwise unfocuses on pointer down and removes the
+      // overlay before an ordinary mouse release can activate the button.
+      contextMenuBuilder: (_) => TapRegion(
+        onTapOutside: (_) => menu.remove(),
+        child: CodeEditorTapRegion(
+          child: AdaptiveTextSelectionToolbar.buttonItems(
+            anchors: anchors,
+            buttonItems: items.map(whileShown).toList(),
+          ),
+        ),
       ),
     );
+    _menus[_owner] = menu;
+    manager
+      ..addEarlyKeyEventHandler(onKey)
+      ..addListener(checkOwner);
   }
 }

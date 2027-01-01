@@ -543,6 +543,7 @@ void _mockPackageInfo() {
 
 void main() {
   _mockPackageInfo();
+  _keyboardRouteTests();
   group('MainScreen full boot', () {
     group('Palette ownership', () {
       testWidgets('a closed tab refreshes the list without losing the query', (
@@ -3696,4 +3697,139 @@ void _windowTests() {
     expect(button.hitTestable(), findsOneWidget);
     expect(find.byKey(ValueKey('tab_$target')).hitTestable(), findsOneWidget);
   });
+}
+
+// The full app has two different request shells. Walk the real Focus tree
+// in each one, including a wrapped body selector and nested script tabs.
+void _keyboardRouteTests() {
+  for (final size in [const Size(1060, 610), const Size(390, 680)]) {
+    testWidgets('keyboard path through body and scripts at $size', (
+      tester,
+    ) async {
+      final execute = _RecordSends();
+      await _bootGetman(tester, window: size, execute: execute);
+      final tabs = di.sl<TabsBloc>();
+      final original = tabs.state.activeTab!;
+      final compact = size.width < 500;
+      const f6 = LogicalKeyboardKey.f6;
+
+      Future<void> move({
+        LogicalKeyboardKey key = LogicalKeyboardKey.tab,
+        bool back = false,
+      }) async {
+        const shift = LogicalKeyboardKey.shiftLeft;
+        if (back) await tester.sendKeyDownEvent(shift);
+        await tester.sendKeyEvent(key);
+        if (back) await tester.sendKeyUpEvent(shift);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
+      }
+
+      Finder section(String name) => find.widgetWithText(Tab, name);
+      bool hasFocus(Finder child) =>
+          Focus.of(tester.element(child)).hasPrimaryFocus;
+      bool inEditor() =>
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<CodeEditor>() !=
+          null;
+
+      Future<void> sections({String? select}) async {
+        // The shortcut map is initialized once per process, even as
+        // desktop variants change the target platform for later widgets.
+        final binding =
+            appShortcuts.entries
+                    .singleWhere((entry) => entry.value is FocusUrlIntent)
+                    .key
+                as SingleActivator;
+        final mod = binding.meta
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        await tester.sendKeyDownEvent(mod);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+        await tester.sendKeyUpEvent(mod);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final url = find.byKey(const ValueKey('url_field'));
+        final field = tester.widget<TextField>(url);
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+        final first = section('PARAMS');
+        for (var i = 0; i < 12 && !hasFocus(first); i++) {
+          await move();
+        }
+        for (final label in [
+          'PARAMS',
+          'AUTH',
+          'HEADERS',
+          'BODY',
+          'SCRIPTS',
+          if (compact) 'RESPONSE',
+        ]) {
+          if (label != 'PARAMS') await move();
+          final item = section(label);
+          expect(hasFocus(item), isTrue, reason: 'Expected tab $label');
+          expect(
+            item.hitTestable(),
+            findsOneWidget,
+            reason: 'Hidden tab $label',
+          );
+          if (label == select) {
+            await move(key: LogicalKeyboardKey.enter);
+            await _pumpBounded(tester);
+            return;
+          }
+        }
+      }
+
+      await sections(select: 'BODY');
+      await sections();
+      for (final id in [
+        'NONE',
+        'RAW',
+        'FORM',
+        'MULTIPART',
+        'BINARY',
+        'GRAPHQL',
+      ]) {
+        await move();
+        final choice = find.byKey(ValueKey('bodytype_$id'));
+        expect(choice.hitTestable(), findsOneWidget);
+        final label = find.descendant(of: choice, matching: find.byType(Text));
+        expect(hasFocus(label), isTrue, reason: 'Expected $id');
+      }
+      await move();
+      expect(inEditor(), isTrue);
+      final editor = tester.widget<CodeEditor>(
+        find.byType(CodeEditor).hitTestable(),
+      );
+      final selection = editor.controller!.selection;
+      await move(key: f6);
+      expect(inEditor(), isFalse);
+      await move(back: true);
+      expect(inEditor(), isTrue);
+      await move(key: f6, back: true);
+      expect(hasFocus(find.text('GRAPHQL').hitTestable()), isTrue);
+      expect(editor.controller!.selection, selection);
+
+      await sections(select: 'SCRIPTS');
+      await sections();
+      for (final name in ['PRE-REQUEST', 'POST-RESPONSE']) {
+        await move();
+        expect(hasFocus(section(name)), isTrue, reason: 'Expected $name');
+      }
+      for (var i = 0; i < 8 && !inEditor(); i++) {
+        await move();
+      }
+      expect(inEditor(), isTrue);
+      await move(key: f6, back: true);
+      expect(hasFocus(find.text('HELP').hitTestable()), isTrue);
+      await move();
+      expect(inEditor(), isTrue);
+      await move(key: f6);
+      expect(inEditor(), isFalse);
+      expect(tabs.state.activeTab!.config, original.config);
+      expect(tabs.state.activeTab!.tabId, original.tabId);
+      expect(execute.sent, isEmpty);
+    }, variant: TargetPlatformVariant.desktop());
+  }
 }
