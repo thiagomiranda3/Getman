@@ -319,7 +319,15 @@ void main() {
     expect(find.text('204'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('history_delete_phone')));
     await tester.pump();
-    verify(() => historyBloc.add(const DeleteHistoryEntry('phone'))).called(1);
+    final event =
+        verify(
+              () =>
+                  historyBloc.add(captureAny(that: isA<DeleteHistoryEntry>())),
+            ).captured.single
+            as DeleteHistoryEntry;
+    expect(event.id, 'phone');
+    event.completion!.complete(HistoryResult.saved);
+    await tester.pump();
     verifyNever(() => tabsBloc.add(any()));
   });
 
@@ -426,7 +434,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('history_delete_del-1')));
     await tester.pumpAndSettle();
 
-    verify(() => historyBloc.add(const DeleteHistoryEntry('del-1'))).called(1);
+    final deletion =
+        verify(
+              () =>
+                  historyBloc.add(captureAny(that: isA<DeleteHistoryEntry>())),
+            ).captured.single
+            as DeleteHistoryEntry;
+    expect(deletion.id, 'del-1');
+    expect(find.text('UNDO'), findsNothing);
+    deletion.completion!.complete(HistoryResult.saved);
+    await tester.pumpAndSettle();
 
     // UNDO snackbar restores the captured record.
     expect(find.text('UNDO'), findsOneWidget);
@@ -435,10 +452,10 @@ void main() {
     final restored = verify(
       () => historyBloc.add(captureAny(that: isA<RestoreHistoryEntries>())),
     ).captured;
-    expect(
-      (restored.single as RestoreHistoryEntries).entries.single.id,
-      'del-1',
-    );
+    final undo = restored.single as RestoreHistoryEntries;
+    expect(undo.entries.single.id, 'del-1');
+    undo.completion!.complete(HistoryResult.saved);
+    await tester.pump();
   });
 
   testWidgets(
@@ -462,14 +479,25 @@ void main() {
       when(() => historyBloc.state).thenReturn(HistoryState(history: [c2, c1]));
       await tester.tap(find.text('CLEAR'));
       await tester.pumpAndSettle();
-      verify(() => historyBloc.add(const ClearHistory())).called(1);
+      final clear =
+          verify(() => historyBloc.add(captureAny(that: isA<ClearHistory>())))
+                  .captured
+                  .single
+              as ClearHistory;
+      expect(clear.ids, {c1.id, c2.id});
+      expect(find.text('UNDO'), findsNothing);
+      clear.completion!.complete(HistoryResult.saved);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('UNDO'));
       await tester.pump();
       final restored = verify(
         () => historyBloc.add(captureAny(that: isA<RestoreHistoryEntries>())),
       ).captured;
-      expect((restored.single as RestoreHistoryEntries).entries, [c2, c1]);
+      final undo = restored.single as RestoreHistoryEntries;
+      expect(undo.entries, [c2, c1]);
+      undo.completion!.complete(HistoryResult.saved);
+      await tester.pump();
     },
   );
 }

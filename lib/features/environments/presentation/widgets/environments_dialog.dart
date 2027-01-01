@@ -1,13 +1,12 @@
 // Manage-environments dialog: list + detail editor side-by-side (wide) or a
 // two-page list/detail flow (narrow), plus Postman import/export.
 //
-// Gotchas: deleting the ACTIVE environment dispatches
-// UpdateActiveEnvironmentId(null) on SettingsBloc right after the delete --
-// this dialog holds both blocs, so it is the coordinator (bloc-to-bloc
-// coupling is deliberately avoided). AddEnvironment's entity is built here
+// The shared delete action coordinates both blocs. SettingsBloc clears the
+// active environment only if it still matches, and Undo honors later choices.
+// AddEnvironment's entity is built here
 // so its id is known before the bloc processes the event.
 //
-// The delete-UNDO snackbar (_deleteEnvironment) is shown via a
+// The delete-UNDO snackbar (deleteEnvironmentWithUndo) is shown via a
 // ScaffoldMessenger hosted INSIDE this dialog's own widget tree (see
 // build() below), never the base page's. This dialog stays open (modal)
 // after a delete, and its modal barrier sits on top of the Overlay entry
@@ -32,8 +31,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
-import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/json_file_io.dart';
@@ -42,10 +39,11 @@ import 'package:getman/features/environments/domain/entities/environment_entity.
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
+import 'package:getman/features/environments/presentation/widgets/delete_environment_with_undo.dart';
 import 'package:getman/features/environments/presentation/widgets/environment_editor.dart';
 import 'package:getman/features/environments/presentation/widgets/environment_list_tile.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
-import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class EnvironmentsDialog extends StatefulWidget {
@@ -77,8 +75,8 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
   Widget build(BuildContext context) {
     // Dialog-local ScaffoldMessenger -- see the file header for why this
     // exists. `Builder` re-derives `context` below the messenger so every
-    // descendant (including `_deleteEnvironment`'s `ScaffoldMessenger.of`
-    // lookup) resolves THIS messenger, not the base page's.
+    // descendant, including deleteEnvironmentWithUndo, resolves the
+    // dialog's own messenger.
     return ScaffoldMessenger(
       child: Builder(
         builder: (context) => BlocBuilder<EnvironmentsBloc, EnvironmentsState>(
@@ -131,36 +129,43 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
       content: SizedBox(
         width: layout.dialogWidth * 2.2,
         height: 420,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Column(
           children: [
-            SizedBox(
-              width: 220,
-              child: _listPane(
-                context,
-                environments,
-                onItemTap: (env) => setState(() => _selectedId = env.id),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 220,
+                    child: _listPane(
+                      context,
+                      environments,
+                      onItemTap: (env) => setState(() => _selectedId = env.id),
+                    ),
+                  ),
+                  SizedBox(width: layout.sectionSpacing),
+                  Expanded(
+                    child: selected == null
+                        ? Center(
+                            child: Text(
+                              context.l10n.selectEnvironment,
+                              style: TextStyle(
+                                fontSize: layout.fontSizeNormal,
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.6,
+                                ),
+                              ),
+                            ),
+                          )
+                        : EnvironmentEditor(
+                            key: ValueKey(selected.id),
+                            environment: selected,
+                          ),
+                  ),
+                ],
               ),
             ),
-            SizedBox(width: layout.sectionSpacing),
-            Expanded(
-              child: selected == null
-                  ? Center(
-                      child: Text(
-                        context.l10n.selectEnvironment,
-                        style: TextStyle(
-                          fontSize: layout.fontSizeNormal,
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
-                          ),
-                        ),
-                      ),
-                    )
-                  : EnvironmentEditor(
-                      key: ValueKey(selected.id),
-                      environment: selected,
-                    ),
-            ),
+            const SaveFailureNotice(preferencesOnly: true),
           ],
         ),
       ),
@@ -191,6 +196,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
       },
       child: Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
+        bottomNavigationBar: const SaveFailureNotice(preferencesOnly: true),
         appBar: AppBar(
           leading: IconButton(
             icon: Icon(showDetail ? Icons.arrow_back : Icons.close),
@@ -310,7 +316,8 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
                           environment: env,
                           isSelected: isSelected,
                           onTap: () => onItemTap(env),
-                          onDelete: () => _deleteEnvironment(context, env),
+                          onDelete: () =>
+                              deleteEnvironmentWithUndo(context, env),
                           onExport: () => _exportEnvironment(context, env),
                         );
                       },
@@ -336,48 +343,6 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           final environment = EnvironmentEntity(name: name);
           bloc.add(AddEnvironment(environment));
           setState(() => _selectedId = environment.id);
-        },
-      ),
-    );
-  }
-
-  /// Environments keep the ConfirmDialog (bulk destruction of a variable set)
-  /// and gain a 5s UNDO snackbar after (A1). The captured entity is complete
-  /// (variables + secretKeys), so AddEnvironment IS the restore — the bloc's
-  /// name-sorted insert puts it back in place. If the deleted environment was
-  /// active, UNDO also re-activates it.
-  void _deleteEnvironment(BuildContext context, EnvironmentEntity env) {
-    final envsBloc = context.read<EnvironmentsBloc>();
-    final settingsBloc = context.read<SettingsBloc>();
-    final messenger = ScaffoldMessenger.of(context);
-    final strings = context.l10n;
-    unawaited(
-      ConfirmDialog.show(
-        context,
-        title: context.l10n.deleteEnvQuestion,
-        message: context.l10n.deleteEnvWarning(env.name),
-        onConfirm: () {
-          final wasActive =
-              settingsBloc.state.settings.activeEnvironmentId == env.id;
-          envsBloc.add(DeleteEnvironment(env.id));
-          if (wasActive) {
-            settingsBloc.add(const UpdateActiveEnvironmentId(null));
-          }
-          if (_selectedId == env.id) {
-            setState(() => _selectedId = null);
-          }
-          showAppSnackBarVia(
-            messenger,
-            strings.deletedNamed(env.name),
-            actionLabel: strings.undo,
-            duration: const Duration(seconds: 5),
-            onAction: () {
-              envsBloc.add(AddEnvironment(env));
-              if (wasActive) {
-                settingsBloc.add(UpdateActiveEnvironmentId(env.id));
-              }
-            },
-          );
         },
       ),
     );

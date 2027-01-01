@@ -6,7 +6,10 @@
 // case-INsensitively (a case-insensitive filesystem silently redirects a
 // write into an existing case-mismatched entry, so a literal-case compare
 // would delete just-written data) and, inside an orphaned folder, deleting
-// only getman-owned entries so hand-placed files survive. read() throws when
+// only getman-owned entries so hand-placed files survive. A read-only
+// pass checks all folders the mirror will write or remove before the first
+// mutation. A nested workspace must not become an ordinary folder even if
+// an earlier export left a .folder.json there. read() throws when
 // the root is missing (an unmounted drive must never look like an empty
 // workspace) and re-mints duplicated/empty node ids. dart:io is safe here —
 // this is the _io.dart half of the io/stub pair selected by
@@ -26,6 +29,10 @@ WorkspaceCollectionsDataSource createWorkspaceDataSource() =>
 
 class _BackgroundWorkspaceDataSource implements WorkspaceCollectionsDataSource {
   @override
+  Future<void> checkExport(String root, List<CollectionNodeEntity> forest) =>
+      Isolate.run(() => _IoWorkspaceDataSource().checkExport(root, forest));
+
+  @override
   Future<void> write(String root, List<CollectionNodeEntity> forest) =>
       Isolate.run(() => _IoWorkspaceDataSource().write(root, forest));
 
@@ -42,10 +49,75 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
 
   static const JsonEncoder _enc = JsonEncoder.withIndent('  ');
 
+  // ---- workspace boundaries ----
+
+  static FileSystemEntityType _type(String path) =>
+      FileSystemEntity.typeSync(path, followLinks: false);
+
+  static void _checkChild(String path) {
+    if (_type(path) == FileSystemEntityType.link ||
+        _type('$path/$_metaDir') == FileSystemEntityType.link ||
+        _type('$path/$_metaDir/$_manifest') != FileSystemEntityType.notFound) {
+      throw const WorkspaceOverlap();
+    }
+  }
+
+  @override
+  Future<void> checkExport(
+    String root,
+    List<CollectionNodeEntity> forest,
+  ) async {
+    if (_type('$root/$_metaDir') == FileSystemEntityType.link ||
+        _type('$root/$_folderMeta') != FileSystemEntityType.notFound) {
+      throw const WorkspaceOverlap();
+    }
+    _checkDestinations(root, forest);
+  }
+
+  /// Run in the worker isolate. Walk only planned destinations and folders
+  /// the cleanup pass would remove. Other projects in the same parent have
+  /// no bearing on this export. Check slugs through the filesystem itself
+  /// so a case-insensitive alias receives the same protection.
+  void _checkDestinations(
+    String path,
+    List<CollectionNodeEntity> nodes, {
+    bool owned = true,
+  }) {
+    final directory = Directory(path);
+    if (!directory.existsSync()) return;
+    final expected = <String>{};
+    for (final (slug, node) in _assignSlugs(nodes)) {
+      if (!node.isFolder) continue;
+      expected.add(slug.toLowerCase());
+      final child = '$path/$slug';
+      _checkChild(child);
+      final hasMarker = File('$child/$_folderMeta').existsSync();
+      if (!owned && hasMarker) throw const WorkspaceOverlap();
+      _checkDestinations(child, node.children, owned: hasMarker);
+    }
+    for (final entity in directory.listSync(followLinks: false)) {
+      final name = _basename(entity.path);
+      if (!owned && entity is File && name.endsWith(_reqExt)) {
+        // Without a marker these files weren't visible during import.
+        throw const WorkspaceOverlap();
+      }
+      if (entity is! Directory ||
+          name.toLowerCase() == _metaDir ||
+          expected.contains(name.toLowerCase()) ||
+          !File('${entity.path}/$_folderMeta').existsSync()) {
+        continue;
+      }
+      if (!owned) throw const WorkspaceOverlap();
+      _checkChild(entity.path);
+      _checkDestinations(entity.path, const []);
+    }
+  }
+
   // ---- write ----
 
   @override
   Future<void> write(String root, List<CollectionNodeEntity> forest) async {
+    await checkExport(root, forest);
     await Directory(root).create(recursive: true);
     final rootOrder = await _writeNodes(root, forest);
     await Directory('$root/$_metaDir').create(recursive: true);
@@ -72,6 +144,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
       if (node.isFolder) {
         expectedDir.add(slug);
         final childDir = '$dirPath/$slug';
+        _checkChild(childDir);
         final childOrder = await _writeNodes(childDir, node.children);
         await _writeJson(
           '$childDir/$_folderMeta',
@@ -139,6 +212,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
   /// hand-placed files (README, notes.md, …) and every directory still
   /// holding one are left in place.
   Future<void> _deleteGetmanOwned(Directory dir) async {
+    _checkChild(dir.path);
     final entries = await dir.list(followLinks: false).toList();
     for (final entry in entries) {
       final name = _basename(entry.path);
@@ -247,6 +321,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
       } else if (entity is Directory && name != _metaDir) {
         final metaFile = File('${entity.path}/$_folderMeta');
         if (metaFile.existsSync()) {
+          _checkChild(entity.path);
           final meta = (jsonDecode(await metaFile.readAsString()) as Map)
               .cast<String, dynamic>();
           final childOrder = WorkspaceCollectionSerializer.childOrder(meta);

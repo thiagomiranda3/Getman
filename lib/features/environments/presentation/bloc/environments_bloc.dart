@@ -1,174 +1,304 @@
-// Environment editing and optional committed-storage observation. Script and
-// legacy variable writes use repository patches; editor changes carry their
-// base snapshot. Cancels the external-change subscription on close.
-
+// Environment editing and recovery. A committed snapshot can refresh script
+// variables without discarding pending local fields. Failed reads keep the
+// last usable snapshot and are retried independently of keyed writes.
 import 'dart:async';
-import 'dart:developer';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
+import 'package:getman/features/environments/domain/logic/environment_edit.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
+import 'package:getman/features/environments/presentation/bloc/environment_writes.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
+
+class _SaveCheckpoint extends EnvironmentsEvent {
+  const new([this.ready]);
+  final Completer<void>? ready;
+  @override
+  List<Object?> get props => [ready];
+}
+
+class _WatchInterrupted extends EnvironmentsEvent {
+  const new(this.generation);
+  final int generation;
+  @override
+  List<Object?> get props => [generation];
+}
 
 class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
   new({
     required this._getEnvironmentsUseCase,
-    required this._saveEnvironmentsUseCase,
-    required this._putEnvironmentUseCase,
-    required this._deleteEnvironmentUseCase,
-    WatchEnvironmentsUseCase? watchEnvironmentsUseCase,
+    required SaveEnvironmentsUseCase saveEnvironmentsUseCase,
+    required PutEnvironmentUseCase putEnvironmentUseCase,
+    required DeleteEnvironmentUseCase deleteEnvironmentUseCase,
+    this._watchEnvironmentsUseCase,
     List<EnvironmentEntity> initialEnvironments = const [],
   }) : super(EnvironmentsState(environments: initialEnvironments)) {
-    on<LoadEnvironments>(_onLoad);
-    on<AddEnvironment>(_onAdd);
-    on<UpdateEnvironment>(_onUpdate);
-    on<MergeEnvironmentVariables>(_onMergeVariables);
-    on<DeleteEnvironment>(_onDelete);
-    on<ImportEnvironments>(_onImport);
-    on<EnvironmentsChanged>((event, emit) {
-      emit(state.copyWith(environments: event.environments));
-    });
-    _subscription = watchEnvironmentsUseCase?.call().listen(
-      (environments) {
-        if (!isClosed) add(EnvironmentsChanged(environments));
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        log(
-          'Environment watch failed',
-          name: 'EnvironmentsBloc',
-          error: error,
-          stackTrace: stackTrace,
-        );
+    _writes = EnvironmentWrites(
+      put: putEnvironmentUseCase,
+      delete: deleteEnvironmentUseCase,
+      save: saveEnvironmentsUseCase,
+      onStatusChanged: () {
+        if (!isClosed) add(const _SaveCheckpoint());
       },
     );
-  }
-  StreamSubscription<List<EnvironmentEntity>>? _subscription;
-
-  @override
-  Future<void> close() async {
-    await _subscription?.cancel();
-    return await super.close();
+    on<_SaveCheckpoint>((event, emit) {
+      if (_writes.hasFailedSnapshot) {
+        final rows = _keyed(state.environments);
+        _writes.overlay(rows, replayFailed: true);
+        emit(
+          state.copyWith(
+            environments: _sorted(rows),
+            saveFailed: _writes.failed,
+          ),
+        );
+      } else if (state.saveFailed != _writes.failed) {
+        emit(state.copyWith(saveFailed: _writes.failed));
+      }
+      event.ready?.complete();
+    });
+    on<LoadEnvironments>((_, emit) {
+      return _loading ??= _load(emit).whenComplete(() => _loading = null);
+    });
+    on<AddEnvironment>((e, emit) {
+      final id = e.environment.id;
+      if (e.restoring && _find(id) != null) return;
+      _set(emit, id, e.environment, restoring: e.restoring);
+    });
+    on<UpdateEnvironment>(_onUpdate);
+    on<MergeEnvironmentVariables>(_onMergeVariables);
+    on<DeleteEnvironment>((e, emit) {
+      if (_find(e.id) == null) return;
+      _set(emit, e.id, null, undo: e.undo);
+    });
+    on<ImportEnvironments>(_onImport);
+    on<EnvironmentsChanged>((event, emit) {
+      _snapshot++;
+      _watchFailed = false;
+      _showSnapshot(emit, _keyed(event.environments));
+    });
+    on<_WatchInterrupted>((event, emit) {
+      if (_generation != event.generation) return;
+      _watchFailed = true;
+      emit(state.copyWith(loadFailed: true));
+    });
+    _subscribe();
   }
 
   final GetEnvironmentsUseCase _getEnvironmentsUseCase;
-  final SaveEnvironmentsUseCase _saveEnvironmentsUseCase;
-  final PutEnvironmentUseCase _putEnvironmentUseCase;
-  final DeleteEnvironmentUseCase _deleteEnvironmentUseCase;
+  final WatchEnvironmentsUseCase? _watchEnvironmentsUseCase;
+  late final EnvironmentWrites _writes;
+  StreamSubscription<List<EnvironmentEntity>>? _subscription;
+  int _generation = 0;
+  int _snapshot = 0;
+  bool _watchFailed = false;
+  bool _closing = false;
+  Future<void>? _loading;
+  Set<String>? _editedDuringRead;
 
-  Future<void> _onLoad(
-    LoadEnvironments event,
-    Emitter<EnvironmentsState> emit,
-  ) async {
-    emit(state.copyWith(isLoading: true));
+  void _subscribe() {
+    final watch = _watchEnvironmentsUseCase;
+    if (watch == null || _closing) return;
+    final generation = ++_generation;
+    void interrupted() {
+      if (!_closing && generation == _generation) {
+        add(_WatchInterrupted(generation));
+      }
+    }
+
     try {
-      final environments = await _getEnvironmentsUseCase();
-      emit(state.copyWith(environments: environments, isLoading: false));
-    } on PersistenceFailure catch (f) {
-      log('LoadEnvironments failed: ${f.message}', name: 'EnvironmentsBloc');
-      emit(state.copyWith(isLoading: false));
+      _subscription = watch().listen(
+        (environments) {
+          if (!_closing && generation == _generation) {
+            add(EnvironmentsChanged(environments));
+          }
+        },
+        onError: (Object _) => interrupted(),
+        onDone: interrupted,
+      );
+    } on Object {
+      interrupted();
     }
   }
 
-  // Add/Update persist only the touched environment (single keyed put); delete
-  // is a single keyed delete. UI state is emitted first so it never blocks.
-  // Both re-sort the in-session list case-insensitively by name so a
-  // newly-added or renamed environment lands exactly where it will sit after
-  // a restart (`EnvironmentsLocalDataSourceImpl.getEnvironments` sorts the
-  // same way on read) — keys are UUIDs, so Hive's own key order carries no
-  // display meaning.
-  Future<void> _onAdd(
-    AddEnvironment event,
+  Future<void> _load(Emitter<EnvironmentsState> emit) async {
+    final version = _snapshot;
+    final touched = _editedDuringRead = {..._writes.pendingIds};
+    emit(state.copyWith(isLoading: true));
+    try {
+      if (_watchFailed) {
+        _generation++;
+        await _subscription?.cancel();
+        _watchFailed = false;
+        _subscribe();
+      }
+      final rows = _keyed(await _getEnvironmentsUseCase());
+      if (emit.isDone) return;
+      // A watch notification supersedes a read started before it. Likewise,
+      // an older read must not roll back a completed edit or delete.
+      if (version == _snapshot) {
+        // Overlay still-pending edits against storage below. Only successful
+        // writes since the read started can supply newer committed rows.
+        touched
+          ..removeAll(_writes.pendingIds)
+          ..forEach(rows.remove);
+        for (final row in state.environments) {
+          if (touched.contains(row.id)) rows[row.id] = row;
+        }
+        _showSnapshot(emit, rows);
+      } else {
+        emit(state.copyWith(isLoading: false));
+      }
+    } on Object {
+      if (!emit.isDone) {
+        emit(
+          state.copyWith(
+            isLoading: false,
+            loadFailed: version == _snapshot || _watchFailed,
+          ),
+        );
+      }
+    } finally {
+      _editedDuringRead = null;
+    }
+  }
+
+  void _showSnapshot(
     Emitter<EnvironmentsState> emit,
-  ) async {
+    Map<String, EnvironmentEntity> rows,
+  ) {
+    _writes.overlay(rows);
     emit(
       state.copyWith(
-        environments: _sortedByName([...state.environments, event.environment]),
+        environments: _sorted(rows),
+        isLoading: false,
+        loadFailed: _watchFailed,
+        saveFailed: _writes.failed,
       ),
     );
-    await _persist(() => _putEnvironmentUseCase(event.environment));
   }
 
-  Future<void> _onUpdate(
-    UpdateEnvironment event,
-    Emitter<EnvironmentsState> emit,
-  ) async {
-    final index = state.environments.indexWhere(
-      (e) => e.id == event.environment.id,
-    );
-    if (index == -1) return;
-    final next = [...state.environments];
-    next[index] = event.environment;
-    emit(state.copyWith(environments: _sortedByName(next)));
-    await _persist(
-      () => _putEnvironmentUseCase(event.environment, previous: event.previous),
-    );
+  void _onUpdate(UpdateEnvironment event, Emitter<EnvironmentsState> emit) {
+    final value = event.environment;
+    final current = _find(value.id);
+    if (current == null) return;
+    final previous = event.previous;
+    if (previous == null || identical(previous, current)) {
+      _set(emit, value.id, value, replace: previous == null);
+      return;
+    }
+    try {
+      final merged = mergeEnvironmentEdit(
+        current: current,
+        previous: previous,
+        environment: value,
+      );
+      _set(emit, value.id, merged);
+    } on PersistenceFailure {
+      // A stale draft cannot override a newer secret destination.
+      emit(state.copyWith(loadFailed: true));
+    }
   }
 
-  /// Optimistically updates the UI, then merges only captured keys through
-  /// the repository queue; persistence never uses this UI snapshot.
-  Future<void> _onMergeVariables(
+  void _onMergeVariables(
     MergeEnvironmentVariables event,
     Emitter<EnvironmentsState> emit,
-  ) async {
-    if (event.variables.isEmpty) return;
-    final index = state.environments.indexWhere(
-      (e) => e.id == event.environmentId,
-    );
-    if (index == -1) return;
-    final current = state.environments[index];
+  ) {
+    final current = _find(event.environmentId);
+    if (current == null ||
+        event.variables.isEmpty ||
+        event.variables.keys.any(current.restricted.containsKey)) {
+      return;
+    }
     final merged = current.copyWith(
       variables: {...current.variables, ...event.variables},
     );
-    final next = [...state.environments];
-    next[index] = merged;
-    emit(state.copyWith(environments: next));
-    await _persist(
-      () => _putEnvironmentUseCase.mergeVariables(
-        event.environmentId,
-        event.variables,
-      ),
-    );
+    _set(emit, current.id, merged, patch: event.variables);
   }
 
-  Future<void> _onDelete(
-    DeleteEnvironment event,
+  void _set(
     Emitter<EnvironmentsState> emit,
-  ) async {
-    emit(
-      state.copyWith(
-        environments: state.environments
-            .where((e) => e.id != event.id)
-            .toList(),
-      ),
+    String id,
+    EnvironmentEntity? value, {
+    bool replace = false,
+    bool restoring = false,
+    EnvironmentUndo? undo,
+    Map<String, String>? patch,
+  }) {
+    final rows = _keyed(state.environments);
+    _editedDuringRead?.add(id);
+    final next = _writes.edit(
+      id,
+      rows[id],
+      value,
+      replace: replace,
+      restoring: restoring,
+      undo: undo,
+      patch: patch,
     );
-    await _persist(() => _deleteEnvironmentUseCase(event.id));
+    if (next == null) {
+      rows.remove(id);
+    } else {
+      rows[id] = next;
+    }
+    emit(state.copyWith(environments: _sorted(rows)));
   }
 
-  Future<void> _onImport(
-    ImportEnvironments event,
-    Emitter<EnvironmentsState> emit,
-  ) async {
+  void _onImport(ImportEnvironments event, Emitter<EnvironmentsState> emit) {
     if (event.environments.isEmpty) return;
-    final next = _sortedByName([...state.environments, ...event.environments]);
-    emit(state.copyWith(environments: next));
-    // Admit only incoming records; the repository reads the live list inside
-    // the shared mutation queue, preserving concurrent script captures.
-    await _persist(() => _saveEnvironmentsUseCase.import(event.environments));
+    final rows = _keyed(state.environments);
+    final incoming = _keyed(event.environments);
+    _editedDuringRead?.addAll(incoming.keys);
+    _writes.import(rows, incoming);
+    emit(state.copyWith(environments: _sorted(rows..addAll(incoming))));
   }
 
-  Future<void> _persist(Future<void> Function() write) async {
-    try {
-      await write();
-    } on PersistenceFailure catch (f) {
-      log('Environments save failed: ${f.message}', name: 'EnvironmentsBloc');
+  EnvironmentEntity? _find(String id) =>
+      state.environments.firstWhereOrNull((e) => e.id == id);
+
+  static Map<String, EnvironmentEntity> _keyed(List<EnvironmentEntity> rows) =>
+      {for (final row in rows) row.id: row};
+
+  static List<EnvironmentEntity> _sorted(Map<String, EnvironmentEntity> rows) =>
+      rows.values.toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  Future<void> _checkpoint() async {
+    if (isClosed) return;
+    final ready = Completer<void>();
+    add(_SaveCheckpoint(ready));
+    await ready.future;
+  }
+
+  /// Read a failed source again, then drain the latest writes, including
+  /// edits that arrived while a different save was in progress.
+  // Persistence boundary for hide, exit, backup, recovery and update.
+  // ignore: avoid_public_bloc_methods
+  Future<void> flushPendingSaves() async {
+    await _checkpoint();
+    if (state.loadFailed && _loading == null && !isClosed) {
+      add(const LoadEnvironments());
+      await _checkpoint();
+    }
+    await _loading;
+    _writes.retry();
+    do {
+      await _writes.drain();
+      await _checkpoint();
+    } while (_writes.writing);
+    if (state.loadFailed || _writes.failed) {
+      throw const PersistenceFailure('Environments unavailable');
     }
   }
 
-  static List<EnvironmentEntity> _sortedByName(
-    List<EnvironmentEntity> environments,
-  ) =>
-      [...environments]
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  @override
+  Future<void> close() async {
+    _closing = true;
+    await _subscription?.cancel();
+    await super.close();
+    _writes.retry();
+    await _writes.drain();
+  }
 }

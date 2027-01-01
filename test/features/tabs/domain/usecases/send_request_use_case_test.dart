@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -52,21 +53,21 @@ void main() {
     useCase = SendRequestUseCase(
       tabsRepository: repository,
       addToHistoryUseCase: addToHistory,
-      getSettingsUseCase: getSettings,
+      getSettingsUseCase: getSettings.call,
     );
     when(() => getSettings.call())
         .thenAnswer((_) async => const SettingsEntity());
     when(() => addToHistory.call(any(), any())).thenAnswer((_) async {});
   });
 
-  void stubSendSuccess() {
+  void stubSendSuccess([HttpResponseEntity received = response]) {
     when(
       () => repository.sendRequest(
         any(),
         envVars: any(named: 'envVars'),
         cancelHandle: any(named: 'cancelHandle'),
       ),
-    ).thenAnswer((_) async => response);
+    ).thenAnswer((_) async => received);
   }
 
   test(
@@ -81,7 +82,7 @@ void main() {
       useCase = SendRequestUseCase(
         tabsRepository: repository,
         addToHistoryUseCase: addToHistory,
-        getSettingsUseCase: getSettings,
+        getSettingsUseCase: getSettings.call,
         prompt: (name, host) async {
           prompts.add('$name@$host');
           return '54321';
@@ -122,7 +123,7 @@ void main() {
     useCase = SendRequestUseCase(
       tabsRepository: repository,
       addToHistoryUseCase: addToHistory,
-      getSettingsUseCase: getSettings,
+      getSettingsUseCase: getSettings.call,
       prompt: (_, _) async => null,
     );
     await expectLater(
@@ -414,7 +415,67 @@ void main() {
     expect(result, response);
   });
 
+  test('a send excluded from history skips the preference lookup', () async {
+    stubSendSuccess();
+    expect(
+      await useCase(config: config, canRecordHistory: () => false),
+      response,
+    );
+    verifyNever(() => getSettings.call());
+    verifyNever(() => addToHistory.call(any(), any()));
+  });
+
+  test('a failed initial permission lookup cannot enable recording '
+      'the response', () async {
+    stubSendSuccess();
+    var reads = 0;
+    when(() => getSettings.call()).thenAnswer((_) async {
+      if (++reads == 1) throw const PersistenceFailure('Unavailable');
+      return const SettingsEntity(saveResponseInHistory: true);
+    });
+    expect(await useCase(config: config), response);
+    final saved =
+        verify(() => addToHistory.call(captureAny(), any())).captured.single
+            as HttpRequestConfigEntity;
+    expect(saved.url, config.url);
+    expect(saved.responseBody, isNull);
+    expect(saved.statusCode, isNull);
+  });
+
   group('response body cap (6c)', () {
+    for (final media in [true, false]) {
+      test('large opt-out keeps metadata and exactly-at-limit text, '
+          'media=$media', () async {
+        final received = media
+            ? HttpResponseEntity(
+                statusCode: 201,
+                body: 'binary',
+                bodyBytes: Uint8List(8),
+                headers: const {'content-type': 'image/png'},
+                durationMs: 10,
+              )
+            : response.copyWithBody('x' * kLargeResponseViewerChars);
+        stubSendSuccess(received);
+        when(() => getSettings.call()).thenAnswer(
+          (_) async => const SettingsEntity(
+            saveResponseInHistory: true,
+            saveLargeResponsesInHistory: false,
+          ),
+        );
+        expect(await useCase(config: config), same(received));
+        final saved =
+            verify(() => addToHistory.call(captureAny(), any())).captured.single
+                as HttpRequestConfigEntity;
+        expect(
+          saved.responseBody,
+          media ? kHistoryBodyNotKeptPlaceholder : received.body,
+        );
+        expect(saved.responseHeaders, received.headers);
+        expect(saved.statusCode, received.statusCode);
+        expect(saved.durationMs, received.durationMs);
+      });
+    }
+
     test('response body within limit is stored verbatim', () async {
       const smallBody = '{"ok":true}';
       when(
@@ -478,7 +539,9 @@ void main() {
       stubSendSuccess();
       final settingsPending = Completer<SettingsEntity>();
       final settingsStarted = Completer<void>();
+      var reads = 0;
       when(() => getSettings.call()).thenAnswer((_) {
+        if (++reads == 1) return Future.syncValue(const SettingsEntity());
         settingsStarted.complete();
         return settingsPending.future;
       });

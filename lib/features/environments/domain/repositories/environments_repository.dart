@@ -18,14 +18,20 @@ abstract class EnvironmentsRepository {
   Future<void> putEnvironment(EnvironmentEntity environment);
 
   /// Merges only editor fields changed from [previous] into the live record.
-  /// A deleted environment is never recreated by a delayed editor update.
+  /// [retrying] is the failed draft, if any, before the latest edit. Preserve
+  /// newer captures over those failed values, then apply any fresh edit.
+  /// [recoverAddition] is reserved for unconfirmed new rows. A delayed
+  /// editor update must never recreate a deleted environment.
   Future<void> updateEnvironment(
     EnvironmentEntity environment, {
     required EnvironmentEntity previous,
+    EnvironmentEntity? retrying,
+    bool recoverAddition = false,
   });
 
-  /// Deletes one environment by id.
-  Future<void> deleteEnvironment(String id);
+  /// Returns the row removed in the mutation queue, including any earlier
+  /// script captures which have yet to reach the editor's watch.
+  Future<EnvironmentEntity?> deleteEnvironment(String id);
 
   /// Adds or replaces incoming records against live data in the write queue.
   Future<void> importEnvironments(List<EnvironmentEntity> environments);

@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
@@ -99,6 +100,44 @@ Future<void> _open(
 void main() {
   setUpAll(() {
     registerFallbackValue(const SettingsEntity());
+  });
+
+  testWidgets('a settings failure can be retried from the narrow dialog', (
+    tester,
+  ) async {
+    final (bloc, save) = _blocWithMock();
+    addTearDown(bloc.close);
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    const locale = Locale('pt');
+    final strings = lookupAppLocalizations(locale);
+    await _open(
+      tester,
+      bloc,
+      locale: locale,
+      textScaler: const TextScaler.linear(1.5),
+    );
+    expect(find.text(strings.persistenceRetry), findsNothing);
+    when(() => save(any()))
+        .thenThrow(const PersistenceFailure('/private/user'));
+    bloc.add(const UpdateHistoryLimit(123));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text(strings.persistenceSettings).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.textContaining('/private/user'), findsNothing);
+    expect(find.text(strings.close).hitTestable(), findsOneWidget);
+    when(() => save(any())).thenAnswer((_) async {});
+    await tester.tap(find.text(strings.persistenceRetry));
+    await tester.pumpAndSettle();
+    expect(bloc.state.saveFailed, isFalse);
+    expect(bloc.state.settings.historyLimit, 123);
+    expect(find.text(strings.persistenceRetry), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   for (final tab in SettingsTab.values) {

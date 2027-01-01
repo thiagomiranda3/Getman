@@ -90,6 +90,7 @@ void main() {
     when(() => tabsRepo.deleteTabs(any())).thenAnswer((_) async {});
     when(() => tabsRepo.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => tabsRepo.putPanel(any())).thenAnswer((_) async {});
+    when(() => tabsRepo.putPanels(any())).thenAnswer((_) async {});
     when(() => tabsRepo.deletePanels(any())).thenAnswer((_) async {});
     when(() => tabsRepo.savePanelMeta(any(), any())).thenAnswer((_) async {});
     when(() => collectionsRepo.getCollections())
@@ -503,6 +504,7 @@ void main() {
 
       expect(tabsBloc.state.panels, hasLength(3));
       final newPanel = tabsBloc.state.panels.last;
+      verify(() => tabsRepo.putPanels(any())).called(1);
       expect(newPanel.tabs.single.tabId, tab1.tabId);
 
       await tester.pump(const Duration(seconds: 11));

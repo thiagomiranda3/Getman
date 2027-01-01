@@ -1,9 +1,9 @@
 // Side-menu HISTORY tab: a debounced search field over HistoryBloc's
 // newest-first list (filter by URL/method/status code) with day-group
 // headers (TODAY / YESTERDAY / 'MON, JUL 20' / EARLIER via
-// groupHistoryByDay), row deletion (immediate with 5 s UNDO),
-// and a clear-history toolbar button (ConfirmDialog, then UNDO
-// snackbar restoring the captured list) — the A1 undo patterns. Tapping an
+// groupHistoryByDay), immediate row deletion and confirmed bulk clear.
+// Undo is offered after storage acknowledges a change. Interrupted reads
+// retain the search and last usable snapshot with a Retry action. Tapping an
 // entry opens it as a new (unlinked) tab via AddTab with the stored,
 // templated config under a FRESH config id (withId — local script approvals are
 // keyed by config id, so two opens of the same entry must never alias each
@@ -57,25 +57,9 @@ class _HistoryListState extends State<HistoryList> {
     super.dispose();
   }
 
-  /// A1 single-item pattern: instant delete, then a 5 s UNDO snackbar that
-  /// restores the captured record.
-  void _deleteEntry(BuildContext context, HttpRequestConfigEntity config) {
-    final bloc = context.read<HistoryBloc>()
-      ..add(DeleteHistoryEntry(config.id));
-    showAppSnackBar(
-      context,
-      context.l10n.entryDeleted,
-      actionLabel: context.l10n.undo,
-      duration: const Duration(seconds: 5),
-      onAction: () => bloc.add(RestoreHistoryEntries([config])),
-    );
-  }
-
-  /// A1 bulk pattern: ConfirmDialog first, then clear + a 5 s UNDO snackbar
-  /// restoring the full captured list.
   void _confirmClearAll(BuildContext context) {
     final bloc = context.read<HistoryBloc>();
-    if (bloc.state.history.isEmpty) return;
+    if (bloc.state.history.isEmpty || bloc.state.watchFailed) return;
     unawaited(
       ConfirmDialog.show(
         context,
@@ -83,21 +67,13 @@ class _HistoryListState extends State<HistoryList> {
         message: context.l10n.clearHistoryQuestion,
         confirmLabel: context.l10n.clear,
         onConfirm: () {
-          if (!context.mounted || bloc.isClosed || bloc.state.history.isEmpty) {
-            return;
-          }
-          // Include requests that finished while the dialog was open.
-          final captured = List<HttpRequestConfigEntity>.of(bloc.state.history);
-          bloc.add(const ClearHistory());
-          // ConfirmDialog pops itself before onConfirm runs, so this context
-          // (the HistoryList's) is still mounted.
-          showAppSnackBar(
-            context,
-            context.l10n.historyCleared,
-            actionLabel: context.l10n.undo,
-            duration: const Duration(seconds: 5),
-            onAction: () => bloc.add(RestoreHistoryEntries(captured)),
-          );
+          if (!context.mounted || bloc.isClosed) return;
+          // Include entries received during the dialog, but never clear
+          // later sends that the user could not undo.
+          final current = bloc.state;
+          if (current.watchFailed || current.history.isEmpty) return;
+          final captured = List<HttpRequestConfigEntity>.of(current.history);
+          unawaited(_HistoryActions(context).remove(captured, all: true));
         },
       ),
     );
@@ -110,7 +86,8 @@ class _HistoryListState extends State<HistoryList> {
     return BlocBuilder<HistoryBloc, HistoryState>(
       buildWhen: (before, after) =>
           before.history != after.history ||
-          before.isLoading != after.isLoading,
+          before.isLoading != after.isLoading ||
+          before.watchFailed != after.watchFailed,
       builder: (context, state) {
         return Column(
           children: [
@@ -138,7 +115,7 @@ class _HistoryListState extends State<HistoryList> {
                               .colorScheme
                               .onSurface,
                         ),
-                        onPressed: state.history.isEmpty
+                        onPressed: state.history.isEmpty || state.watchFailed
                             ? null
                             : () => _confirmClearAll(context),
                         child: Icon(
@@ -151,26 +128,41 @@ class _HistoryListState extends State<HistoryList> {
                 ],
               ),
             ),
-            Expanded(
-              child: state.isLoading && state.history.isEmpty
-                  ? const Center(child: CircularProgressIndicator())
-                  : ValueListenableBuilder<String>(
-                      valueListenable: _query,
-                      builder: (context, query, _) =>
-                          _buildList(context, state.history, query),
-                    ),
-            ),
+            Expanded(child: _buildBody(context, state)),
           ],
         );
       },
     );
   }
 
-  Widget _buildList(
-    BuildContext context,
-    List<HttpRequestConfigEntity> history,
-    String rawQuery,
-  ) {
+  Widget _buildBody(BuildContext context, HistoryState state) {
+    if (state.history.isEmpty && state.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (state.history.isEmpty && state.watchFailed) {
+      return const Center(child: _HistoryRetry());
+    }
+    return LayoutBuilder(
+      builder: (context, bounds) => Column(
+        children: [
+          if (state.watchFailed)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: bounds.maxHeight / 2),
+              child: _HistoryRetry(busy: state.isLoading),
+            ),
+          Expanded(
+            child: ValueListenableBuilder<String>(
+              valueListenable: _query,
+              builder: (context, query, _) => _buildList(context, state, query),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList(BuildContext context, HistoryState state, String rawQuery) {
+    final history = state.history;
     final items = filterHistory(history, rawQuery);
 
     if (items.isEmpty) {
@@ -224,7 +216,11 @@ class _HistoryListState extends State<HistoryList> {
             );
             Scaffold.maybeOf(context)?.closeDrawer();
           },
-          onDelete: () => _deleteEntry(context, config),
+          onDelete: state.watchFailed
+              ? null
+              : () => unawaited(
+                  _HistoryActions(context).remove([config], all: false),
+                ),
         ),
       },
     );
@@ -237,6 +233,99 @@ class _HistoryListState extends State<HistoryList> {
     title: context.l10n.noRequests,
     hint: context.l10n.historyHint,
   );
+}
+
+class _HistoryRetry extends StatelessWidget {
+  const new({this.busy = false});
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    return SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: layout.controlSpacing),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: layout.tabSpacing,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              context.l10n.historyWatchFailed,
+              textAlign: TextAlign.center,
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('history_retry'),
+            onPressed: busy
+                ? null
+                : () => context.read<HistoryBloc>().add(const RetryHistory()),
+            child: Text(context.l10n.persistenceRetry),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The request can finish after the sidebar has closed. Keep the messenger,
+// localized labels and bloc, never the originating row's BuildContext.
+class _HistoryActions {
+  new(BuildContext context)
+    : _bloc = context.read<HistoryBloc>(),
+      _messenger = ScaffoldMessenger.of(context),
+      _strings = context.l10n;
+
+  final HistoryBloc _bloc;
+  final ScaffoldMessengerState _messenger;
+  final AppLocalizations _strings;
+
+  Future<void> remove(
+    List<HttpRequestConfigEntity> entries, {
+    required bool all,
+  }) async {
+    final result = Completer<HistoryResult>();
+    _bloc.add(
+      all
+          ? ClearHistory(
+              ids: {for (final row in entries) row.id},
+              completion: result,
+            )
+          : DeleteHistoryEntry(entries.single.id, completion: result),
+    );
+    final status = await result.future;
+    if (_bloc.isClosed || status == HistoryResult.skipped) return;
+    if (status == HistoryResult.failed) {
+      showAppSnackBarVia(
+        _messenger,
+        all ? _strings.historyClearFailed : _strings.historyDeleteFailed,
+      );
+      return;
+    }
+    showAppSnackBarVia(
+      _messenger,
+      all ? _strings.historyCleared : _strings.entryDeleted,
+      actionLabel: _strings.undo,
+      duration: const Duration(seconds: 5),
+      onAction: () => unawaited(_restore(entries)),
+    );
+  }
+
+  Future<void> _restore(List<HttpRequestConfigEntity> entries) async {
+    if (_bloc.isClosed) return;
+    final result = Completer<HistoryResult>();
+    _bloc.add(RestoreHistoryEntries(entries, completion: result));
+    final status = await result.future;
+    if (_bloc.isClosed || status != HistoryResult.failed) return;
+    showAppSnackBarVia(
+      _messenger,
+      _strings.historyRestoreFailed,
+      actionLabel: _strings.persistenceRetry,
+      duration: const Duration(seconds: 5),
+      onAction: () => unawaited(_restore(entries)),
+    );
+  }
 }
 
 /// Sealed union for the flattened, lazily-built list: a day header or an
@@ -293,7 +382,7 @@ class _HistoryItemWidget extends StatefulWidget {
   });
   final HttpRequestConfigEntity config;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   State<_HistoryItemWidget> createState() => _HistoryItemWidgetState();
@@ -312,7 +401,9 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
 
     // The ListTile is built once here and passed as the stable child of
     // HoverHighlight, so hovering rebuilds only this row, not siblings.
-    final showDelete = context.useDrawerNav || _hovered || _focused;
+    final showDelete =
+        widget.onDelete != null &&
+        (context.useDrawerNav || _hovered || _focused);
     return Focus(
       canRequestFocus: false,
       onFocusChange: (focused) => setState(() => _focused = focused),

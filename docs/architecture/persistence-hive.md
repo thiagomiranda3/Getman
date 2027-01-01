@@ -144,7 +144,7 @@ interrupting editing.
 - **`maxRedirects`** at `HiveField(18)` (default `5`) — see docs/architecture/network-and-cookies.md for the manual redirect loop that enforces it.
 - **`clientCertPath` / `clientKeyPath` / `clientCertPassphrase`** at `HiveField(19/20/21)` (nullable; mTLS). Plain-string data — never a `dart:io` `SecurityContext`.
 - **`responseHistoryLimit`** at `HiveField(23)` (default `5`; `0` disables time-travel, clamped `0..50`).
-- **`saveLargeResponsesInHistory`** at `HiveField(24)` (default `true`; when `false`, *superseded* history entries over `kLargeResponseViewerChars` are downgraded to metadata-only). Both response-history fields are carried on the `SendRequest` event (computed at dispatch from `SettingsBloc`, like `envVars`) — the bloc holds no settings reference. The downgrade happens in `recordResponse` in `response_history.dart` (newest entry always keeps its full body); the unconditional 1 MiB `kMaxPersistedResponseBodyChars` cap is applied separately in `HiveTabsPersistence._toPersistableModel`.
+- **`saveLargeResponsesInHistory`** at `HiveField(24)` (default `true`; when `false`, side-menu history captures and *superseded* tab entries over `kLargeResponseViewerChars` are downgraded to metadata-only). Both response-history fields are carried on the `SendRequest` event (computed at dispatch from `SettingsBloc`, like `envVars`) — the bloc holds no settings reference. The downgrade happens in `recordResponse` in `response_history.dart` (newest entry always keeps its full body); the unconditional 1 MiB `kMaxPersistedResponseBodyChars` cap is applied separately in `HiveTabsPersistence._toPersistableModel`.
 - **`checkForUpdatesOnStartup`** at `HiveField(25)` (default `true`; toggled via `UpdateCheckForUpdatesOnStartup`).
 - **`skippedUpdateVersion`** at `HiveField(26)` (nullable; set via `SetSkippedUpdateVersion` when the user picks "Skip this version"). A still-newer release prompts again because `shouldPromptForUpdate` only suppresses the exact skipped version — the stored value is never cleared.
 - **`gitUserName`** at `HiveField(28)` and **`gitUserEmail`** at `HiveField(29)` — the git commit identity, used inline (`git -c user.name=…`) by the git-sync feature, never written to the user's global git config.
@@ -171,12 +171,28 @@ fvm dart run build_runner build
 
 | Feature | When it writes |
 |---|---|
-| Settings | immediately on every `Update*` |
+| Settings | Immediate, serial writes. Coalesce changes during a save and retry the latest unconfirmed record. |
 | Collections | Debounced 2 s for ordinary edits. Import, replacement, trash operations and workspace pause changes flush immediately. Closing, hiding, backups and installer handoff drain pending saves. |
 | History | via Hive `Box.watch()`; writes on each `add/delete/clear` |
 | Tabs | Edit debounce of 10 s, immediate structural writes. Explicit flush on backup, hide, exit, update and close. |
-| Environments | immediately after every mutation (single keyed put/delete per environment; batch import saves the list) |
+| Environments | Queue edits by ID immediately. Retain failed edits in memory and reconcile on retry with the latest stored values. |
 | JSON field dictionary | positive key-count additions after the body editor’s 200 ms debounce; repository writes immediately and serializes increments across editors (independent of the tabs’ 10 s save) |
+
+### Interrupted panel moves
+
+`TabWrites` groups the panels connected by a move. Retry reads their live
+membership, including subsequent moves and closes. Unrelated groups can
+still persist independently. The worker and local adapter both call
+`putPanels`. A first batch writes the destination before removing the old
+link. Overlapping moves retain temporary references until every destination
+exists. A second batch removes any temporary links.
+
+At load, `TabsBloc` gives the first reference in saved panel order ownership
+of each tab. It schedules a write of each repaired panel through the normal
+retry queue so a later move cannot revive an old duplicate link. An
+interrupted write can leave the tab in its prior panel. Loading does not
+attach orphaned records because a deliberate close can leave such a record.
+The format and Hive field numbers are unchanged.
 
 ## Local script trust
 

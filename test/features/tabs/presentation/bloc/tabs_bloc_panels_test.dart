@@ -8,6 +8,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
@@ -74,6 +75,7 @@ void main() {
     when(() => repository.getPanels()).thenAnswer((_) async => <PanelEntity>[]);
     when(() => repository.getActivePanelId()).thenAnswer((_) async => null);
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
+    when(() => repository.putPanels(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
     return TabsBloc(
@@ -347,6 +349,38 @@ void main() {
   });
 
   group('MoveTabToNewPanel', () {
+    test('a late success cannot clear a newer move failure', () async {
+      final bloc = await buildLoadedBloc();
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+      final first = Completer<void>();
+      final batches = <List<PanelEntity>>[];
+      when(() => repository.putPanels(any())).thenAnswer((call) async {
+        batches.add(call.positionalArguments.single as List<PanelEntity>);
+        if (batches.length == 1) {
+          await first.future;
+        } else if (batches.length == 2) {
+          throw const PersistenceFailure('synthetic');
+        }
+      });
+      final id = bloc.state.tabs.single.tabId;
+      bloc.add(MoveTabToNewPanel(id, name: 'Middle'));
+      await bloc.stream.firstWhere((s) => s.panels.length == 2);
+      bloc.add(MoveTabToNewPanel(id, name: 'Latest'));
+      await bloc.stream.firstWhere((s) => s.saveFailed);
+      first.complete();
+      await pumpEventQueue();
+      expect(bloc.state.saveFailed, isTrue);
+
+      await bloc.flushPendingSaves();
+      await pumpEventQueue();
+      expect(bloc.state.saveFailed, isFalse);
+      expect(batches, hasLength(3));
+      expect(batches.last.first.name, 'Latest');
+      expect(batches.last.first.tabs.single.tabId, id);
+      expect(batches.last.skip(1).expand((p) => p.tabs), isEmpty);
+    });
+
     test('creates a panel containing only the moved tab', () async {
       final bloc = await buildLoadedBloc();
       addTearDown(bloc.close);

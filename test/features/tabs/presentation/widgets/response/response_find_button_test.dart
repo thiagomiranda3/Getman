@@ -52,6 +52,9 @@ class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
   new(super._state);
+
+  @override
+  Future<void> flushPendingSaves() async {}
 }
 
 const _tabId = 'tab-find-button';

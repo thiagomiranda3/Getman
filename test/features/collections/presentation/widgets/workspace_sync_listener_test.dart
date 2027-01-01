@@ -14,6 +14,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -36,8 +37,11 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../../support/test_file_picker.dart';
 
 class MockCollectionsRepository extends Mock implements CollectionsRepository;
 
@@ -59,6 +63,7 @@ class MockWorkspaceDataSource extends Mock
 class MockSaveSettingsUseCase extends Mock implements SaveSettingsUseCase;
 
 void main() {
+  installTestFilePicker();
   const root = '/ws';
 
   // Disk (what git left in the workspace while the app was closed).
@@ -148,16 +153,15 @@ void main() {
   }) {
     return MaterialApp(
       theme: brutalistTheme(Brightness.light),
-      home: Scaffold(
-        body: RepositoryProvider<WorkspaceSyncService>.value(
-          value: sync,
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider.value(value: collectionsBloc),
-              BlocProvider.value(value: settingsBloc),
-            ],
-            child: WorkspaceSyncListener(child: child),
-          ),
+      home: Scaffold(body: child),
+      builder: (_, navigator) => RepositoryProvider<WorkspaceSyncService>.value(
+        value: sync,
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: collectionsBloc),
+            BlocProvider.value(value: settingsBloc),
+          ],
+          child: WorkspaceSyncListener(child: navigator!),
         ),
       ),
     );
@@ -242,10 +246,7 @@ void main() {
     expect(written, isEmpty);
   });
 
-  testWidgets('a failed mirror survives restart until a confirmed reload', (
-    tester,
-  ) async {
-    final library = _LocalLibrary();
+  void persistTree() {
     var stored = diskForest;
     when(collectionsRepo.getCollections).thenAnswer((_) async => stored);
     when(() => collectionsRepo.saveCollections(any())).thenAnswer((call) async {
@@ -253,35 +254,261 @@ void main() {
         call.positionalArguments.single as List<CollectionNodeEntity>,
       );
     });
-    when(() => ds.write(any(), any())).thenThrow(Exception('offline'));
+  }
 
-    Future<(CollectionsBloc, WorkspaceSyncService, SettingsBloc)>
-    start() async {
-      final bloc = CollectionsBloc(
-        getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
-        saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
-        library: library,
+  Future<(CollectionsBloc, WorkspaceSyncService, SettingsBloc)> start(
+    WidgetTester tester,
+    _LocalLibrary library,
+  ) async {
+    final bloc = CollectionsBloc(
+      getCollectionsUseCase: GetCollectionsUseCase(collectionsRepo),
+      saveCollectionsUseCase: SaveCollectionsUseCase(collectionsRepo),
+      library: library,
+    );
+    final sync = WorkspaceSyncService(
+      ds,
+      debounce: const Duration(milliseconds: 1),
+    );
+    final settings = buildSettingsBloc(
+      const SettingsEntity(workspacePath: root),
+    );
+    addTearDown(bloc.close);
+    addTearDown(settings.close);
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(
+      host(bloc, settings, sync, child: const WorkspaceSettingsTile()),
+    );
+    bloc.add(const LoadCollections());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    return (bloc, sync, settings);
+  }
+
+  Future<NavigatorState> reloadFromSettings(
+    WidgetTester tester,
+    Completer<List<CollectionNodeEntity>> pending, {
+    String? picked,
+  }) async {
+    if (picked != null) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('miguelruivo.flutter.plugins.filepicker'),
+        (call) async => call.method == 'dir' ? picked : null,
       );
-      final sync = WorkspaceSyncService(
-        ds,
-        debounce: const Duration(milliseconds: 1),
-      );
-      final settings = buildSettingsBloc(
-        const SettingsEntity(workspacePath: root),
-      );
-      addTearDown(bloc.close);
-      addTearDown(settings.close);
-      addTearDown(sync.dispose);
-      await tester.pumpWidget(
-        host(bloc, settings, sync, child: const WorkspaceSettingsTile()),
-      );
-      bloc.add(const LoadCollections());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 10));
-      return (bloc, sync, settings);
     }
+    when(() => ds.read(picked ?? root)).thenAnswer((_) => pending.future);
+    unawaited(
+      SettingsDialog.show(
+        tester.element(find.byType(WorkspaceSettingsTile)),
+        initialTab: SettingsTab.workspace,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find
+        .text(picked == null ? english.reloadDisk : english.chooseFolder)
+        .hitTestable();
+    await tester.tap(button);
+    await tester.pump();
+    return Navigator.of(tester.element(button));
+  }
 
-    final (first, original, _) = await start();
+  for (final fail in [false, true]) {
+    for (final picked in [null, root, '/different']) {
+      final action = picked == null ? 'reload' : 'choose $picked';
+      testWidgets('closing Settings during $action preserves the local edit '
+          'through restart, read fails=$fail', (tester) async {
+        final library = _LocalLibrary();
+        persistTree();
+        final (first, original, _) = await start(tester, library);
+        final pending = Completer<List<CollectionNodeEntity>>();
+        final navigator = await reloadFromSettings(
+          tester,
+          pending,
+          picked: picked,
+        );
+        expect(original.isMirroringSuspended, isTrue);
+        navigator.pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsDialog), findsNothing);
+        first.add(const AddFolder('Local only'));
+        await tester.pump();
+        await first.flushPendingSaves();
+        // Quitting before a stalled read returns must be safe, too.
+        expect((await library.load()).workspacePaused, isTrue);
+        if (fail) {
+          pending.completeError(const FormatException('unavailable'));
+        } else {
+          pending.complete(diskForest);
+        }
+        await tester.pumpAndSettle();
+        await first.flushPendingSaves();
+        expect(original.isMirroringSuspended, isFalse);
+        expect(
+          first.state.collections.map((n) => n.name),
+          contains('Local only'),
+        );
+        expect(find.byType(SnackBar), findsNothing);
+        expect(written, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        clearInteractions(ds);
+
+        final (next, sync, _) = await start(tester, library);
+        expect(
+          next.state.collections.map((n) => n.name),
+          contains('Local only'),
+        );
+        expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+        expect((await library.load()).workspacePaused, isTrue);
+        verifyNever(() => ds.read(any()));
+        verifyNever(() => ds.write(any(), any()));
+      });
+    }
+    for (final interruption in ['pop', 'cover', 'return', 'reconnect']) {
+      testWidgets('a retired reload cannot apply or announce its result '
+          'after $interruption, read fails=$fail', (tester) async {
+        persistTree();
+        final (bloc, sync, settings) = await start(tester, _LocalLibrary());
+        final before = bloc.state.collections;
+        final pending = Completer<List<CollectionNodeEntity>>();
+        final navigator = await reloadFromSettings(tester, pending);
+        expect(sync.isMirroringSuspended, isTrue);
+        switch (interruption) {
+          case 'pop':
+            navigator.pop(); // The Settings route remains mounted for now.
+          case 'cover':
+          case 'return':
+            unawaited(
+              showDialog<void>(
+                context: tester.element(find.byType(SettingsDialog)),
+                builder: (_) => const AlertDialog(title: Text('Another task')),
+              ),
+            );
+            await tester.pumpAndSettle();
+            if (interruption == 'return') {
+              navigator.pop();
+              await tester.pumpAndSettle();
+            }
+          case 'reconnect':
+            settings.add(const UpdateWorkspacePath('/other'));
+            await tester.pump();
+            settings.add(const UpdateWorkspacePath(root));
+            await tester.pump();
+        }
+        if (fail) {
+          pending.completeError(const FormatException('unavailable'));
+        } else {
+          pending.complete([pulledByGit]);
+        }
+        await tester.pumpAndSettle();
+        expect(bloc.state.collections, same(before));
+        expect(find.byType(SnackBar, skipOffstage: false), findsNothing);
+        expect(sync.isMirroringSuspended, isFalse);
+        expect(sync.issue.value, isNull);
+        if (interruption == 'reconnect') {
+          expect(sync.isReloadBlocked(root), isFalse);
+        }
+        expect(written, isEmpty);
+      });
+    }
+  }
+
+  testWidgets('returning to compact Settings keeps both versions until '
+      'a fresh confirmation', (tester) async {
+    tester.view.physicalSize = const Size(500, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    persistTree();
+    final library = _LocalLibrary();
+    final (bloc, sync, _) = await start(tester, library);
+    final pending = Completer<List<CollectionNodeEntity>>();
+    final navigator = await reloadFromSettings(tester, pending);
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.byType(SettingsDialog)),
+        builder: (_) => const AlertDialog(title: Text('Another task')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    bloc.add(const AddFolder('Local only'));
+    await tester.pump();
+    navigator.pop();
+    await tester.pumpAndSettle();
+    pending.complete([pulledByGit]);
+    await tester.pumpAndSettle();
+    expect(sync.isPaused(root), isTrue);
+    expect(find.byType(SnackBar, skipOffstage: false), findsNothing);
+    final reload = find.text(english.reloadDisk).hitTestable();
+    await tester.tap(reload);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.cancel).hitTestable());
+    await tester.pumpAndSettle();
+    expect((await library.load()).workspacePaused, isTrue);
+    expect(bloc.state.collections.map((n) => n.name), contains('Local only'));
+    await tester.tap(reload);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.importAction).hitTestable());
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, [pulledByGit]);
+    expect(sync.issue.value, isNull);
+    expect((await library.load()).workspacePaused, isFalse);
+    expect(written, isEmpty);
+  });
+
+  testWidgets('a retired read cannot release a previous reload block', (
+    tester,
+  ) async {
+    persistTree();
+    final (bloc, sync, _) = await start(tester, _LocalLibrary());
+    final before = bloc.state.collections;
+    when(() => ds.read(root)).thenThrow(const FormatException('unavailable'));
+    await expectLater(sync.read(root), throwsFormatException);
+    final pending = Completer<List<CollectionNodeEntity>>();
+    final navigator = await reloadFromSettings(tester, pending);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    pending.complete([pulledByGit]);
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, same(before));
+    expect(sync.isReloadBlocked(root), isTrue);
+
+    await tester.tap(find.text(english.reloadDisk).hitTestable());
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, [pulledByGit]);
+    expect(sync.isReloadBlocked(root), isFalse);
+    expect(written, isEmpty);
+  });
+
+  testWidgets('a reload already applied finishes quietly after dismissal', (
+    tester,
+  ) async {
+    persistTree();
+    final (bloc, sync, _) = await start(tester, _LocalLibrary());
+    final saved = Completer<void>();
+    when(() => collectionsRepo.saveCollections(any()))
+        .thenAnswer((_) => saved.future);
+    final pending = Completer<List<CollectionNodeEntity>>();
+    final navigator = await reloadFromSettings(tester, pending);
+    pending.complete([pulledByGit]);
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, [pulledByGit]);
+    expect(sync.isMirroringSuspended, isTrue);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(bloc.state.collections, [pulledByGit]);
+    expect(sync.isMirroringSuspended, isFalse);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(written, isEmpty);
+  });
+
+  testWidgets('a failed mirror survives restart until a confirmed reload', (
+    tester,
+  ) async {
+    final library = _LocalLibrary();
+    persistTree();
+    when(() => ds.write(any(), any())).thenThrow(Exception('offline'));
+    final (first, original, _) = await start(tester, library);
     first.add(const AddFolder('Local only'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 10));
@@ -292,7 +519,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     clearInteractions(ds);
 
-    final (next, sync, settings) = await start();
+    final (next, sync, settings) = await start(tester, library);
     expect(settings.state.settings.workspacePath, root);
     expect(next.state.collections.map((e) => e.name), contains('Local only'));
     expect(sync.issue.value, WorkspaceMirrorIssue.reload);

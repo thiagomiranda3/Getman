@@ -14,6 +14,12 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
 
 class _Mirror implements WorkspaceCollectionsDataSource {
+  @override
+  Future<void> checkExport(
+    String root,
+    List<CollectionNodeEntity> forest,
+  ) async {}
+
   List<CollectionNodeEntity> stored = [];
   @override
   Future<void> write(String root, List<CollectionNodeEntity> forest) async {

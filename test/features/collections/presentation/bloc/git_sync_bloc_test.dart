@@ -19,13 +19,14 @@ void main() {
   late Completer<void> fetchGate;
   late Completer<BranchStatus> statusGate;
 
+  const selected = StashInfo(index: 0, oid: 'a', message: 'wip');
   const status = BranchStatus(
     isRepo: true,
     current: 'main',
     branches: ['main', 'feat/x'],
     ahead: 2,
     hasRemote: true,
-    stashes: [StashInfo(index: 0, message: 'wip')],
+    stashes: [selected],
   );
 
   // The workspace mirror could not be flushed to disk: every working-tree op
@@ -34,6 +35,8 @@ void main() {
     'Could not write the workspace to disk — aborting so git does not run '
     'over a stale tree. Check the workspace folder is writable.',
   );
+
+  setUpAll(() => registerFallbackValue(selected));
 
   setUp(() {
     service = _MockService();
@@ -492,12 +495,15 @@ void main() {
     },
   );
 
+  _testStashSelection(root, status);
+
   blocTest<GitSyncBloc, GitSyncState>(
     'PopStash pops and bumps reloadToken',
     build: () => GitSyncBloc(service: service),
-    act: (b) => b.add(const PopStash(root, 1)),
+    seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
+    act: (b) => b.add(const PopStash(root, selected)),
     verify: (b) {
-      verify(() => service.popStash(root, 1)).called(1);
+      verify(() => service.popStash(root, selected)).called(1);
       expect(b.state.status, GitSyncStatus.ready);
       expect(b.state.reloadToken, 1);
     },
@@ -509,7 +515,8 @@ void main() {
       when(() => service.popStash(root, any())).thenThrow(flushFailure());
       return GitSyncBloc(service: service);
     },
-    act: (b) => b.add(const PopStash(root, 0)),
+    seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
+    act: (b) => b.add(const PopStash(root, selected)),
     verify: (b) {
       expect(b.state.status, GitSyncStatus.error);
       expect(b.state.errorMessage, contains('writable'));
@@ -520,9 +527,10 @@ void main() {
   blocTest<GitSyncBloc, GitSyncState>(
     'DropStash drops without bumping reloadToken',
     build: () => GitSyncBloc(service: service),
-    act: (b) => b.add(const DropStash(root, 0)),
+    seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
+    act: (b) => b.add(const DropStash(root, selected)),
     verify: (b) {
-      verify(() => service.dropStash(root, 0)).called(1);
+      verify(() => service.dropStash(root, selected)).called(1);
       expect(b.state.status, GitSyncStatus.ready);
       expect(b.state.reloadToken, 0);
     },
@@ -535,7 +543,8 @@ void main() {
           .thenThrow(GitException('no stash entries'));
       return GitSyncBloc(service: service);
     },
-    act: (b) => b.add(const DropStash(root, 3)),
+    seed: () => const GitSyncState(status: GitSyncStatus.ready, branch: status),
+    act: (b) => b.add(const DropStash(root, selected)),
     verify: (b) {
       expect(b.state.status, GitSyncStatus.error);
       expect(b.state.errorMessage, contains('no stash entries'));
@@ -685,4 +694,56 @@ void main() {
       );
     });
   });
+}
+
+void _testStashSelection(String root, BranchStatus status) {
+  final selected = status.stashes.single;
+  const replacement = StashInfo(index: 0, oid: 'b', message: 'wip');
+  const replaced = BranchStatus(
+    isRepo: true,
+    current: 'main',
+    stashes: [replacement],
+  );
+
+  for (final action in [PopStash(root, selected), DropStash(root, selected)]) {
+    late _MockService service;
+    blocTest<GitSyncBloc, GitSyncState>(
+      '${action.runtimeType} declines a replacement with the same subject',
+      build: () {
+        service = _MockService();
+        return GitSyncBloc(service: service);
+      },
+      seed: () =>
+          const GitSyncState(status: GitSyncStatus.ready, branch: replaced),
+      act: (b) => b.add(action),
+      verify: (b) {
+        verifyNever(() => service.popStash(root, any()));
+        verifyNever(() => service.dropStash(root, any()));
+        expect(b.state.reloadToken, 0);
+        expect(b.state.status, GitSyncStatus.stashChanged);
+        expect(b.state.branch.stashes, [replacement]);
+      },
+    );
+
+    blocTest<GitSyncBloc, GitSyncState>(
+      '${action.runtimeType} refreshes after a late mismatch without a reload',
+      build: () {
+        service = _MockService();
+        when(() => service.status(root)).thenAnswer((_) async => replaced);
+        when(() => service.popStash(root, selected))
+            .thenThrow(StashChangedException());
+        when(() => service.dropStash(root, selected))
+            .thenThrow(StashChangedException());
+        return GitSyncBloc(service: service);
+      },
+      seed: () => GitSyncState(status: GitSyncStatus.ready, branch: status),
+      act: (b) => b.add(action),
+      verify: (b) {
+        expect(b.state.status, GitSyncStatus.stashChanged);
+        expect(b.state.branch, replaced);
+        expect(b.state.reloadToken, 0);
+        expect(b.state.errorMessage, isNull);
+      },
+    );
+  }
 }

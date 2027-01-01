@@ -333,15 +333,22 @@ class _IoGitService implements GitService {
 
   @override
   Future<List<StashEntry>> stashList(String root) async {
-    final r = await _run(root, ['stash', 'list', '--format=%gs']);
-    final lines = (r.stdout as String)
-        .split('\n')
-        .where((l) => l.trim().isNotEmpty)
-        .toList();
-    return [
-      for (var i = 0; i < lines.length; i++)
-        StashEntry(index: i, message: lines[i].trim()),
-    ];
+    final r = await _run(root, ['stash', 'list', '--format=%H%x09%gs']);
+    final entries = <StashEntry>[];
+    for (final line in const LineSplitter().convert(r.stdout as String)) {
+      // Even a blank subject occupies an index. Never skip a malformed row
+      // and silently renumber all the entries that follow it.
+      final separator = line.indexOf('\t');
+      if (separator <= 0) throw GitException('Unreadable stash list.');
+      entries.add(
+        StashEntry(
+          index: entries.length,
+          oid: line.substring(0, separator),
+          message: line.substring(separator + 1).trim(),
+        ),
+      );
+    }
+    return entries;
   }
 
   @override
@@ -350,13 +357,34 @@ class _IoGitService implements GitService {
   }
 
   @override
-  Future<void> stashPop(String root, int index) async {
-    await _run(root, ['stash', 'pop', 'stash@{$index}']);
-  }
+  Future<void> stashPop(
+    String root,
+    int index, {
+    required String expectedOid,
+  }) => _mutateStash(root, 'pop', index, expectedOid);
 
   @override
-  Future<void> stashDrop(String root, int index) async {
-    await _run(root, ['stash', 'drop', 'stash@{$index}']);
+  Future<void> stashDrop(
+    String root,
+    int index, {
+    required String expectedOid,
+  }) => _mutateStash(root, 'drop', index, expectedOid);
+
+  // Run after all queueing and mirror writes. Git's pop/drop only take a
+  // position, so keep this last check adjacent to the mutation. A separate
+  // process could still write between the two CLI commands.
+  Future<void> _mutateStash(
+    String root,
+    String operation,
+    int index,
+    String expectedOid,
+  ) async {
+    final entries = await stashList(root);
+    final selected = entries.where((s) => s.oid == expectedOid).singleOrNull;
+    if (selected?.index != index) {
+      throw StashChangedException();
+    }
+    await _run(root, ['stash', operation, 'stash@{$index}']);
   }
 
   @override

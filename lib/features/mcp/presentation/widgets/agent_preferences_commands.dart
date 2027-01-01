@@ -51,35 +51,11 @@ extension _PreferencesCommands on _Editor {
           ),
         );
       case 'delete':
-        final s = ctx.l10n;
-        final messenger = ScaffoldMessenger.of(ctx);
-        unawaited(
-          ConfirmDialog.show(
-            ctx,
-            title: s.deleteEnvQuestion,
-            message: s.deleteEnvWarning(env.name),
-            onConfirm: () {
-              if (!active() || !envs.state.environments.contains(env)) return;
-              final wasActive =
-                  settings.state.settings.activeEnvironmentId == id;
-              envs.add(DeleteEnvironment(env.id));
-              if (wasActive) {
-                settings.add(const UpdateActiveEnvironmentId(null));
-              }
-              showAppSnackBarVia(
-                messenger,
-                s.deletedNamed(env.name),
-                actionLabel: s.undo,
-                duration: const Duration(seconds: 5),
-                onAction: () {
-                  envs.add(AddEnvironment(env));
-                  if (wasActive) {
-                    settings.add(UpdateActiveEnvironmentId(env.id));
-                  }
-                },
-              );
-            },
-          ),
+        deleteEnvironmentWithUndo(
+          ctx,
+          env,
+          // Desktop approval is bound to this session and snapshot.
+          canDelete: () => active() && envs.state.environments.contains(env),
         );
         return _Editor.prompt;
     }

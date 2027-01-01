@@ -28,7 +28,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
 
 /// Public recovery state deliberately omits paths, request data and errors.
-enum WorkspaceMirrorIssue { write, credentials, reload }
+enum WorkspaceMirrorIssue { write, credentials, reload, overlap }
 
 /// Coordinates the one-directional, in-session mirror of collections to disk.
 ///
@@ -65,6 +65,9 @@ class WorkspaceSyncService {
   String? _failedRoot;
   int _connection = 0;
 
+  /// A pending reload expires even after a quick A → B → A switch.
+  int get connection => _connection;
+
   /// Sticky until the next successful write or an explicit folder change.
   ValueListenable<WorkspaceMirrorIssue?> get issue => _issue;
 
@@ -97,7 +100,24 @@ class WorkspaceSyncService {
   }
 
   void acceptReload(String root) {
+    _reloadBlockedRoots.remove(root);
     if (isPaused(root)) _report(root, null);
+  }
+
+  /// Reject an unsafe first export before changing the connected folder.
+  /// The data source checks again for changes at the time of each write.
+  Future<WorkspaceMirrorIssue?> exportIssue(
+    String root,
+    List<CollectionNodeEntity> forest,
+  ) async {
+    try {
+      await dataSource.checkExport(root, forest);
+      return null;
+    } on WorkspaceOverlap {
+      return WorkspaceMirrorIssue.overlap;
+    } on Object {
+      return WorkspaceMirrorIssue.write;
+    }
   }
 
   /// A user retry always uses the current tree of the still-connected
@@ -105,7 +125,8 @@ class WorkspaceSyncService {
   void retryMirror(String? root, List<CollectionNodeEntity> forest) {
     if (root == null ||
         root != _failedRoot ||
-        _issue.value != WorkspaceMirrorIssue.write ||
+        (_issue.value != WorkspaceMirrorIssue.write &&
+            _issue.value != WorkspaceMirrorIssue.overlap) ||
         isMirroringSuspended ||
         isReloadBlocked(root)) {
       return;
@@ -126,10 +147,12 @@ class WorkspaceSyncService {
   /// scope still holds.
   int _suspendCount = 0;
 
-  // A mirror notification while Git rewrites the tree represents a local
-  // edit. During an ordinary disk import the same notification is the
-  // import's own echo. Track only the former, scoped to this connection.
+  // A notification during a Git rewrite or a manual folder read means a
+  // local edit. Once import starts, ignore its own notification.
   (String, int)? _gitChange;
+  // Choosing another folder also suspends the active folder's writes.
+  // A local edit must protect the current connection in either case.
+  int? _manualReadConnection;
 
   /// Whether mirroring is currently gated off. See [suspendMirroring].
   bool get isMirroringSuspended => _suspendCount > 0;
@@ -139,19 +162,36 @@ class WorkspaceSyncService {
   /// `.req.json`), so mirroring to it is blocked: the next debounced mirror
   /// would write the stale in-memory forest over the files git just changed —
   /// silently reverting (and deleting) teammates' pulled work. Cleared by the
-  /// first successful [read] of that root.
+  /// first successful [read] or a verified [acceptReload] of that root.
   final Set<String> _reloadBlockedRoots = {};
 
   /// Whether mirroring to [root] is blocked by a failed reload. See
   /// [_reloadBlockedRoots].
   bool isReloadBlocked(String root) => _reloadBlockedRoots.contains(root);
 
+  /// Before the import is dispatched every collection notification is a
+  /// local edit. Persist the pause even if this read outlives the app.
+  Future<List<CollectionNodeEntity>> readForReload(String root) async {
+    assert(isMirroringSuspended, 'Suspend mirroring before a manual reload.');
+    _manualReadConnection = _connection;
+    try {
+      return await read(root);
+    } finally {
+      _manualReadConnection = null;
+    }
+  }
+
   Future<List<CollectionNodeEntity>> read(String root) async {
+    final connection = _connection;
     try {
       final forest = await dataSource.read(root);
-      _reloadBlockedRoots.remove(root);
+      // The owner of a manual reload can still retire before applying it.
+      if (connection == _connection && _manualReadConnection != connection) {
+        _reloadBlockedRoots.remove(root);
+      }
       return forest;
     } on Object {
+      if (connection != _connection) rethrow;
       _reloadBlockedRoots.add(root);
       if (_failedRoot == root || _pendingRoot == root) {
         _report(root, WorkspaceMirrorIssue.reload);
@@ -244,7 +284,8 @@ class WorkspaceSyncService {
   /// about to be (or has just been) invalidated by git, so it is dropped
   /// rather than deferred.
   void scheduleMirror(String root, List<CollectionNodeEntity> forest) {
-    if (_gitChange == (root, _connection)) {
+    if (_gitChange == (root, _connection) ||
+        _manualReadConnection == _connection) {
       pauseWorkspace(root);
       return;
     }
@@ -365,6 +406,9 @@ class WorkspaceSyncService {
       _report(root, null);
       _quietedRoots.remove(root);
       if (!_mirrored.isClosed) _mirrored.add(root);
+    } on WorkspaceOverlap {
+      if (connection != _connection || isPaused(root)) return;
+      _report(root, WorkspaceMirrorIssue.overlap);
     } on Object {
       if (connection != _connection || isPaused(root)) return;
       _report(root, WorkspaceMirrorIssue.write);

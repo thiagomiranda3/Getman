@@ -7,6 +7,7 @@ import 'package:getman/core/error/guard.dart';
 import 'package:getman/features/environments/data/datasources/environments_local_data_source.dart';
 import 'package:getman/features/environments/data/models/environment_model.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
+import 'package:getman/features/environments/domain/logic/environment_edit.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
 import 'package:getman/features/scripting/domain/entities/script_patch.dart';
 
@@ -24,12 +25,17 @@ class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
   @override
   Stream<List<EnvironmentEntity>> watchEnvironments() => localDataSource
       .watchChanges()
-      .asyncMap((_) => getEnvironments())
+      .asyncMap((_) async {
+        // Hive notifies before its write future completes and can roll back.
+        // Only publish data once admitted writes have been acknowledged.
+        await _writes;
+        return await getEnvironments();
+      })
       .distinct(const ListEquality<EnvironmentEntity>().equals);
 
   Future<void> _writes = Future<void>.value();
 
-  Future<void> _mutate(Future<void> Function() operation) {
+  Future<T> _mutate<T>(Future<T> Function() operation) {
     final result = _writes.then((_) => guardPersistence(operation));
     // An unsuccessful write must fail its caller without poisoning the queue.
     _writes = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -75,80 +81,41 @@ class EnvironmentsRepositoryImpl implements EnvironmentsRepository {
   Future<void> updateEnvironment(
     EnvironmentEntity environment, {
     required EnvironmentEntity previous,
+    EnvironmentEntity? retrying,
+    bool recoverAddition = false,
   }) => _mutate(() async {
     final current = (await localDataSource.getEnvironments())
         .firstWhereOrNull((item) => item.id == environment.id)
         ?.toEntity();
+    // A retried insertion might already have succeeded despite a lost
+    // reply. Only insert if still absent. Otherwise keep newer captures
+    // and apply changes since the original insertion.
+    if (current == null && recoverAddition && retrying != null) {
+      await localDataSource.putEnvironment(
+        EnvironmentModel.fromEntity(environment),
+      );
+      return;
+    }
     if (current == null) {
       throw const PersistenceFailure('Environment no longer exists');
     }
-    final variables = {...current.variables};
-    for (final key in previous.variables.keys) {
-      if (!environment.variables.containsKey(key)) variables.remove(key);
-    }
-    for (final entry in environment.variables.entries) {
-      if (!previous.variables.containsKey(entry.key) ||
-          previous.variables[entry.key] != entry.value) {
-        variables[entry.key] = entry.value;
-      }
-    }
-    final reordered = !const ListEquality<String>().equals(
-      previous.variables.keys.toList(),
-      environment.variables.keys.toList(),
+    final edited = mergeEnvironmentEdit(
+      current: current,
+      previous: previous,
+      environment: environment,
+      retrying: retrying,
     );
-    final ordered = reordered
-        ? <String, String>{
-            for (final key in environment.variables.keys)
-              if (variables.containsKey(key)) key: variables[key]!,
-            for (final entry in variables.entries)
-              if (!environment.variables.containsKey(entry.key))
-                entry.key: entry.value,
-          }
-        : variables;
-    final restricted = {...current.restricted};
-    for (final key in {
-      ...previous.restricted.keys,
-      ...environment.restricted.keys,
-    }) {
-      if (environment.restricted[key] == previous.restricted[key]) continue;
-      if (current.restricted[key] != previous.restricted[key] &&
-          current.restricted[key] != environment.restricted[key]) {
-        throw const PersistenceFailure(
-          'Secret destinations changed during editing',
-        );
-      }
-      final value = environment.restricted[key];
-      if (value == null) {
-        restricted.remove(key);
-      } else {
-        restricted[key] = value;
-      }
-    }
-    if (ordered.keys.any(restricted.containsKey)) {
-      throw const PersistenceFailure(
-        'Name already used by a restricted secret',
-      );
-    }
-    final secrets = {...current.secretKeys}
-      ..removeAll(previous.secretKeys.difference(environment.secretKeys))
-      ..addAll(environment.secretEditsSince(previous));
-    await localDataSource.putEnvironment(
-      EnvironmentModel.fromEntity(
-        current.copyWith(
-          name: previous.name == environment.name
-              ? current.name
-              : environment.name,
-          variables: ordered,
-          restricted: restricted,
-          secretKeys: secrets.intersection(ordered.keys.toSet()),
-        ),
-      ),
-    );
+    if (edited == current) return;
+    await localDataSource.putEnvironment(EnvironmentModel.fromEntity(edited));
   });
 
   @override
-  Future<void> deleteEnvironment(String id) => _mutate(() async {
+  Future<EnvironmentEntity?> deleteEnvironment(String id) => _mutate(() async {
+    final removed = (await localDataSource.getEnvironments())
+        .firstWhereOrNull((item) => item.id == id)
+        ?.toEntity();
     await localDataSource.deleteEnvironment(id);
+    return removed;
   });
 
   @override

@@ -1,6 +1,8 @@
 // Equality/props tests for every HistoryBloc event: equal instances compare
 // equal, and each constructor field participates in Equatable props.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
@@ -8,6 +10,24 @@ import 'package:getman/features/history/presentation/bloc/history_event.dart';
 void main() {
   const a = HttpRequestConfigEntity(id: 'a');
   const b = HttpRequestConfigEntity(id: 'b');
+
+  test('clear scopes and pending acknowledgements are distinct', () {
+    final done = Completer<HistoryResult>();
+    expect(
+      const ClearHistory(ids: {'a'}),
+      isNot(const ClearHistory(ids: {'b'})),
+    );
+    expect(
+      DeleteHistoryEntry('a', completion: done),
+      isNot(const DeleteHistoryEntry('a')),
+    );
+    expect(ClearHistory(completion: done), isNot(const ClearHistory()));
+    expect(
+      RestoreHistoryEntries(const [a], completion: done),
+      isNot(const RestoreHistoryEntries([a])),
+    );
+    expect(const RetryHistory(), const RetryHistory());
+  });
 
   group('HistoryUpdated', () {
     test('equal instances compare equal', () {

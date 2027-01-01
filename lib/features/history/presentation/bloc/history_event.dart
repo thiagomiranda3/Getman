@@ -1,8 +1,6 @@
-// HistoryBloc events. HistoryUpdated is internal-only — dispatched by the
-// bloc's own watchHistory() subscription. The D3 management events
-// (DeleteHistoryEntry / ClearHistory / RestoreHistoryEntries) ARE dispatched
-// from the UI (history_list.dart): the per-row hover delete, the CLEAR ALL
-// toolbar button, and the UNDO snackbar action respectively.
+// The history watch starts automatically. Mutations accept an optional
+// completion so a caller can offer Undo only after storage acknowledges it.
+import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -13,7 +11,7 @@ abstract class HistoryEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Internal: dispatched by the bloc's own `watchHistory()` subscription.
+/// Supplied by the repository subscription, newest first.
 class HistoryUpdated extends HistoryEvent {
   const new(this.history);
   final List<HttpRequestConfigEntity> history;
@@ -21,29 +19,39 @@ class HistoryUpdated extends HistoryEvent {
   List<Object?> get props => [history];
 }
 
-/// Deletes one history entry by its config [id] (instant, no dialog — A1
-/// single-item pattern); the UI pairs it with a 5 s UNDO snackbar that
-/// dispatches [RestoreHistoryEntries].
-class DeleteHistoryEntry extends HistoryEvent {
-  const new(this.id);
-  final String id;
-  @override
-  List<Object?> get props => [id];
-}
-
-/// Clears the entire history. The UI confirms first (ConfirmDialog — A1 bulk
-/// pattern) and then offers UNDO restoring the captured list via
-/// [RestoreHistoryEntries].
-class ClearHistory extends HistoryEvent {
+class RetryHistory extends HistoryEvent {
   const new();
 }
 
-/// Re-inserts previously deleted history snapshots (the UNDO action).
-/// Signature duplicates already back in the box are skipped by the data
-/// source; display position is recovered via sentAt ordering.
-class RestoreHistoryEntries extends HistoryEvent {
-  const new(this.entries);
+enum HistoryResult { saved, failed, skipped }
+
+sealed class HistoryChange extends HistoryEvent {
+  const new({this.completion});
+  final Completer<HistoryResult>? completion;
+
+  @override
+  List<Object?> get props => [?completion];
+}
+
+class DeleteHistoryEntry extends HistoryChange {
+  const new(this.id, {super.completion});
+  final String id;
+  @override
+  List<Object?> get props => [id, ...super.props];
+}
+
+/// Scope a bulk deletion to the IDs captured when the user confirmed.
+class ClearHistory extends HistoryChange {
+  const new({this.ids, super.completion});
+  final Set<String>? ids;
+  @override
+  List<Object?> get props => [?ids, ...super.props];
+}
+
+/// Undo. The repository skips signatures already re-sent and orders by sentAt.
+class RestoreHistoryEntries extends HistoryChange {
+  const new(this.entries, {super.completion});
   final List<HttpRequestConfigEntity> entries;
   @override
-  List<Object?> get props => [entries];
+  List<Object?> get props => [entries, ...super.props];
 }

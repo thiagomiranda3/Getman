@@ -18,6 +18,7 @@ abstract class TabsLocalDataSource {
   Future<List<PanelModel>> getPanels();
   Future<String?> getActivePanelId();
   Future<void> putPanel(PanelModel panel);
+  Future<void> putPanels(List<PanelModel> panels);
   Future<void> deletePanels(Iterable<String> panelIds);
   Future<void> savePanelMeta(List<String> panelOrder, String activePanelId);
 }
@@ -141,9 +142,37 @@ class TabsLocalDataSourceImpl implements TabsLocalDataSource {
   }
 
   @override
-  Future<void> putPanel(PanelModel panel) async {
+  Future<void> putPanel(PanelModel panel) => putPanels([panel]);
+
+  @override
+  Future<void> putPanels(List<PanelModel> panels) async {
     try {
-      await _panelsBox().put(panel.id, panel);
+      final box = _panelsBox();
+      final writes = {for (final panel in panels) panel.id: panel};
+      // putAll rolls back a rejected batch. A process interrupted mid-append
+      // can still leave complete earlier frames on disk, so destinations
+      // precede sources. Opposing moves in one retry may form a cycle.
+      final finish = <String, PanelModel>{};
+      if (panels.length > 1) {
+        final later = <String>{};
+        for (final panel in panels.reversed) {
+          final old = box.get(panel.id);
+          final keep = old?.orderedTabIds.where(later.contains).toList();
+          if (keep != null && keep.isNotEmpty) {
+            // Retain outgoing ids until their later destinations are durable.
+            writes[panel.id] = PanelModel(
+              id: panel.id,
+              name: panel.name,
+              activeTabId: panel.activeTabId,
+              orderedTabIds: [...panel.orderedTabIds, ...keep],
+            );
+            finish[panel.id] = panel;
+          }
+          later.addAll(panel.orderedTabIds);
+        }
+      }
+      await box.putAll(writes);
+      if (finish.isNotEmpty) await box.putAll(finish);
     } catch (e) {
       throw PersistenceException('Failed to save panel', cause: e);
     }

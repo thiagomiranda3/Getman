@@ -28,16 +28,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M5 — Recovery outside the request editor
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q15 | Make a failed preference or environment change recoverable, including a failure followed by another edit or script update. Keep successful changes quiet. Prevent raw storage details in notices. | SettingsBloc, EnvironmentsBloc, ExitFlushGuard | L |
-| Q16 | Reconcile history after failed delete, clear, restore or watch. Preserve newer entries. Never claim a change was saved after failure. Retain the previous result when replacing an entry fails. | HistoryBloc and history list | M |
-| Q17 | Recover an interrupted tab move even if only one panel write succeeds. After reopening the workspace, keep each tab reachable from exactly one panel. Verify both failure orders, retry, an entirely new panel and exit with a storage failure. Repaired ownership must survive a later move and another abrupt exit. | Tab moves, queued writes and panel loading | L |
-| Q28 | When Undo follows a confirmed deletion, restore the latest environment including script changes made while the question was open. A removed environment must stay removed. | EnvironmentsDialog, EnvironmentWrites | M |
-| Q33 | Honor the current response history preference and limit even while a settings write is queued or failed. A locally disabled response must never be retained by a stale disk value, including a change during a send. | SettingsBloc, SendRequestUseCase, DI | M |
-
 ### M6 — Predictable saves and workspace choices
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -54,6 +44,8 @@ and pointer, in translated layouts and with reduced motion.
 | Q94 | Save all may report success before a queued edit is accepted or durable. Count accepted requests only, handle vanished targets, show failures and keep retry useful. | SaveAllCoordinator, CollectionsBloc | M |
 | Q100 | Save during closing should wait for a local write before retiring the only persisted tab copy. Leave a failed or edited request open. Verify recovery in a fresh store and Retry. | SaveRequestCoordinator, panel close, CollectionsBloc | M |
 | Q102 | Regular Close and Close saved tabs must not mistake an in-memory update for a saved copy. Preserve the existing quick close and recovery behavior for unrelated drafts and previews. | Tab close actions, CollectionsBloc | M |
+| Q134 | Investigate the intermittent macOS raster crash during real window resizes after MP4 playback. Reproduce with isolated synthetic media, separate debug harness timing from product behavior, and rerun the exact desktop → phone → desktop sequence. Preserve the real breakpoints. | Native integration harness and media preview | M |
+| Q139 | Simultaneous audio or video previews must keep distinct files even in one millisecond. Opening a second app instance must leave live files alone. Release the player before removing its file and clean abandoned previews safely. | MediaResponseView and media temp storage | M |
 
 ### M7 — Quiet workspaces and idle efficiency
 
@@ -93,6 +85,9 @@ and pointer, in translated layouts and with reduced motion.
 | Q68 | JSON syntax hints on web must identify the bad source position as on desktop, including Unicode, templates and escaping. Chrome currently points to the end of the body when no decoder offset is supplied. Keep valid requests on the original path. | JsonBodyValidation, preflight and body hints | M |
 | Q110 | Keep the original input owner while preparing a request with a prompt. Do not open a modal over a field where the user has already started a new task. Preserve ordinary sends. | RequestPreflight, RequestInput | M |
 | Q111 | A late Smart Paste or preflight warning must not interrupt a Ctrl+Tab preview or survive over the next tab. Preserve focus, drafts and deliberate foreground actions. | QuickSwitcher, SmartPaste, request dispatch | M |
+| Q131 | A delayed clipboard result must not open Smart Paste on top of a different editor that has taken focus. Preserve text, selection and new focus, keeping the explicit Send interaction intact. | URL field and SmartPasteAction | S |
+| Q133 | When a prompt is interrupted, keep its no-send explanation visible in the originating tab even in a unified panel with no prior response or an older response selected. Preserve the section, timeline and deliberate cancellation behavior. | UnifiedRequestPanel and response origin | M |
+| Q140 | Check how a real browser paste reaches Smart Paste. Preserve explicit review for structured headers and JSON without reading the clipboard outside a user gesture. Cover IME input, URL selection, regular pasting and a stale focus. | UrlField, Smart Paste and browser tests | M |
 
 ### M10 — Trustworthy command and collection navigation
 

@@ -37,12 +37,14 @@ HttpRequestTabEntity recordResponse(
   );
 }
 
+// Media may carry a large buffer alongside a short text placeholder.
+bool isLargeHistoryResponse(HttpResponseEntity response) =>
+    response.body.length > kLargeResponseViewerChars ||
+    response.bodyBytes != null;
+
 ResponseHistoryEntry _withoutLargeBody(ResponseHistoryEntry entry) {
   final response = entry.response;
-  if (response.body.length <= kLargeResponseViewerChars &&
-      response.bodyBytes == null) {
-    return entry;
-  }
+  if (!isLargeHistoryResponse(response)) return entry;
   return entry.copyWith(
     response: response.copyWithBody(
       kHistoryBodyNotKeptPlaceholder,

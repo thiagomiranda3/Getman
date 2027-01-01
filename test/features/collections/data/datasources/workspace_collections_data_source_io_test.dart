@@ -155,6 +155,145 @@ void main() {
     },
   );
 
+  group('independent workspace boundaries', () {
+    const old = CollectionNodeEntity(
+      id: 'first',
+      name: 'Existing',
+      isFolder: false,
+      config: HttpRequestConfigEntity(id: 'existing'),
+    );
+    const fresh = CollectionNodeEntity(
+      id: 'second',
+      name: 'Another',
+      isFolder: false,
+      config: HttpRequestConfigEntity(id: 'another'),
+    );
+    const api = CollectionNodeEntity(id: 'api', name: 'API', children: [fresh]);
+
+    Map<String, List<int>> snapshot() => {
+      for (final file in tmp.listSync(recursive: true).whereType<File>())
+        file.path.substring(tmp.path.length): file.readAsBytesSync(),
+    };
+
+    test('a first export cannot take over a child workspace', () async {
+      final child = '${tmp.path}/api';
+      await ds.write(child, [old]);
+      final before = snapshot();
+      expect(await ds.read(tmp.path), isEmpty);
+      Object? failure;
+      try {
+        await ds.write(tmp.path, [fresh, api]);
+      } on Object catch (error) {
+        failure = error;
+      }
+      expect(snapshot(), before);
+      expect(failure, isA<WorkspaceOverlap>());
+      expect(await ds.read(child), [old]);
+    });
+
+    test(
+      'check the full destination before connecting or replacing a sibling',
+      () async {
+        final child = '${tmp.path}/team/api';
+        await ds.write(child, [old]);
+        final before = snapshot();
+        const tree = [
+          fresh,
+          CollectionNodeEntity(id: 'team', name: 'Team', children: [api]),
+        ];
+        await expectLater(
+          ds.checkExport(tmp.path, tree),
+          throwsA(isA<WorkspaceOverlap>()),
+        );
+        await expectLater(
+          ds.write(tmp.path, tree),
+          throwsA(isA<WorkspaceOverlap>()),
+        );
+        expect(snapshot(), before);
+      },
+    );
+
+    test(
+      'a later write rechecks the destination after a safe preview',
+      () async {
+        await ds.write(tmp.path, [old]);
+        await ds.checkExport(tmp.path, [fresh, api]);
+        await ds.write('${tmp.path}/api', [old]);
+        final before = snapshot();
+        await expectLater(
+          ds.write(tmp.path, [fresh, api]),
+          throwsA(isA<WorkspaceOverlap>()),
+        );
+        expect(snapshot(), before);
+      },
+    );
+
+    test('another workspace with a different name stays independent', () async {
+      final child = '${tmp.path}/other';
+      await ds.write(child, [old]);
+      final before = snapshot();
+      await ds.checkExport(tmp.path, [api]);
+      await ds.write(tmp.path, [api]);
+      expect(await ds.read(tmp.path), [api]);
+      await ds.write(tmp.path, []);
+      expect(await ds.read(child), [old]);
+      final after = snapshot();
+      for (final entry in before.entries) {
+        expect(after[entry.key], entry.value);
+      }
+    });
+
+    test(
+      'cleanup leaves a nested workspace with a leftover folder marker alone',
+      () async {
+        final child = '${tmp.path}/team/api';
+        await ds.write(tmp.path, const [
+          CollectionNodeEntity(id: 'team', name: 'Team', children: [api]),
+        ]);
+        // A second workspace was initialized over an existing Getman folder
+        // by an older build. The marker is no longer proof of ownership.
+        final other = '${tmp.path}/independent';
+        await ds.write(other, [old]);
+        for (final entry in Directory(other).listSync()) {
+          final name = entry.path.split(Platform.pathSeparator).last;
+          await entry.rename('$child/$name');
+        }
+        final before = snapshot();
+        await expectLater(
+          ds.write(tmp.path, [fresh]),
+          throwsA(isA<WorkspaceOverlap>()),
+        );
+        expect(snapshot(), before);
+      },
+    );
+
+    test('a directory alias cannot silently become an owned folder', () async {
+      final other = '${tmp.path}/independent';
+      await ds.write(other, [old]);
+      await Link('${tmp.path}/api').create(other);
+      final before = snapshot();
+      await expectLater(
+        ds.write(tmp.path, [api]),
+        throwsA(isA<WorkspaceOverlap>()),
+      );
+      expect(snapshot(), before);
+    }, skip: Platform.isWindows);
+
+    test(
+      'do not claim request files from a directory missing both markers',
+      () async {
+        Directory('${tmp.path}/api').createSync();
+        File('${tmp.path}/api/old.req.json').writeAsStringSync('untracked');
+        final before = snapshot();
+        await expectLater(
+          ds.write(tmp.path, [api]),
+          throwsA(isA<WorkspaceOverlap>()),
+        );
+        expect(snapshot(), before);
+      },
+    );
+  });
+
   test('reconcile deletes orphaned request files on the next write', () async {
     await ds.write(tmp.path, const [
       CollectionNodeEntity(

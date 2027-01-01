@@ -5,7 +5,7 @@
 ## Settings
 
 - Settings are loaded synchronously at boot (`settingsBox.get('current')`) and injected as `initialSettings`. There is **no `LoadSettings` event** — do not add one unless you also change boot.
-- Every `Update*` event both saves and emits in the handler — settings persist immediately. Ordinary collection edits have their own debounce.
+- `SettingsBloc` emits changes immediately. It serializes writes of the full settings record. A newer edit supersedes a pending snapshot. Only the final result sets `saveFailed`. `flushPendingSaves` includes same-turn updates and retries the latest record. The recovery notice in Settings and the shell shares that path.
 - `SettingsBloc` has one handler per `Update*` event and holds no cross-feature references (e.g. the response-history limits ride on the `SendRequest` event, computed at dispatch — see docs/architecture/tabs-and-panels.md).
 - `settings_dialog.dart` hosts the five tabs in `settings_tabs.dart`, `settings_network_tab.dart` and `settings_shortcuts_tab.dart`. Each `SettingsNumberField` in `settings_controls.dart` tracks its own value and commits on focus loss, submission or dismissal. It restores the effective value even if clamping produces no state change. `network_settings_listener.dart` applies network changes to the live client.
 - The SHORTCUTS tab and the Cmd/Ctrl+/ cheat-sheet dialog (`ShortcutsHelpDialog`, docs/architecture/app-shell.md) render from one shared `ShortcutReferenceTable` (`lib/core/ui/widgets/shortcut_reference_table.dart`) over `shortcutCatalog()` (`lib/core/navigation/shortcut_catalog.dart`) — the single source of truth for shortcut **labels** (title/description/key caps), so the two surfaces can never drift apart. The **bindings** themselves still live in `main.dart`'s `buildAppShortcuts`; adding a shortcut means updating both. `useMetaShortcuts` (also in `shortcut_catalog.dart`) is the one macOS-vs-everything-else predicate every platform-aware surface — including the E2 tooltip hints on SEND/save/beautify/env-selector/new-tab/new-panel — reads; never re-derive it from `Theme.of(context).platform`.
@@ -45,8 +45,8 @@ the system language at launch.
 
 **SETTINGS → WORKSPACE → Workspace backup** exports portable settings,
 collections, environments, history, open panels and tabs, cookies and the
-body field dictionary. The UI flushes pending editor and collection saves
-before the worker takes the snapshot. Local script approvals, Git bookmarks,
+body field dictionary. The UI flushes pending editor, collection, settings
+and environment saves before the worker takes the snapshot. Local script approvals, Git bookmarks,
 workspace and mTLS configuration stay out. Reconnect external files after
 restoring. A verified restore can be cancelled until the next launch.
 
@@ -65,17 +65,47 @@ demand for allowlisted query parameters and headers on the same endpoint.
 It uses the existing history without a separate cache. Clearing history
 therefore removes those suggestions.
 
+History capture follows the live settings record even when a preferences
+write is pending or failed. DI passes a session reader into
+`SendRequestUseCase`. Snapshot the capture flags before script trust checks,
+then intersect them with the choices at recording time. Switching capture
+on mid-send only affects future sends. Switching it off suppresses all
+response fields, including any copied from an older history request. Keep
+the global request count limit from the time of the write. A late reply
+must not trim other rows against a lower limit that is no longer in effect.
+
+`SAVE LARGE RESPONSES IN HISTORY` also governs side-menu captures. With
+that option off, bodies over 524,288 code units or with media bytes use
+the omitted-body placeholder. Keep HTTP metadata only when capture itself is
+enabled. The absolute persistence cap still applies. For the separate tab
+timeline see [Response time-travel](tabs-and-panels.md#response-time-travel).
+
 All data-source mutations (send, delete, clear, undo) are serialized as complete
 read/modify/write operations. A failed operation still reports its persistence
 error, but the queue recovers and invalidates the signature index. Reads wait for
-queued writes, so they never snapshot the intermediate delete-before-add state.
+queued writes and observe a complete mutation.
 
 - `HistoryList` filters the newest-first snapshot via `filterHistory`. Each term must match the URL, method or status. Display timestamps use local time and the platform clock preference. The bulk undo snapshot is taken when confirming so it includes entries received while the dialog was open.
-- History **appends** happen only inside `SendRequestUseCase`; since D3 (qol-wave-2) the UI also manages entries: `HistoryBloc` handles `DeleteHistoryEntry(id)` / `ClearHistory` (both optimistic emits — the debounced watch emission confirms) and `RestoreHistoryEntries(entries)` (the UNDO path — no optimistic emit; the repository's sentAt ordering places restored entries). The internal `HistoryUpdated` event still mirrors `watchHistory()` (subscribed on construction; the data source uses `Hive.Box.watch()`).
+- `HistoryBloc` overlays pending deletion IDs on its newest snapshot. The
+  clear action captures the IDs at confirmation. The data source removes
+  only those entries. On failure, the BLoC releases that overlay. New
+  requests and other successful removals survive. `HistoryChange.completion`
+  delivers the result to the initiating UI. Show Undo after a successful
+  removal. A failed restore retains the entries for an explicit retry.
+- The watch revision invalidates superseded reads. A read error or closed
+  stream leaves the last list and filter visible. `RetryHistory` replaces
+  the subscription and reloads. Use localized messages for all failures.
 - Each record carries a `DateTime? sentAt` (`HiveField(18)`, stamped by `HistoryRepositoryImpl.addToHistory`, excluded from the dedup signature). Reads stable-sort newest-first by `sentAt` (legacy `null` entries last); the HISTORY tab groups rows via `groupHistoryByDay` (`lib/features/history/domain/logic/history_day_grouper.dart`) under TODAY / YESTERDAY / `'MON, JUL 20'` / EARLIER headers.
-- **Dedup** in `HistoryLocalDataSourceImpl.addToHistory` is by request signature: `method + url + body` **plus the body-shape fields** `bodyType`, `graphqlVariables`, `bodyFilePath`, and `formFields` (so two GraphQL sends differing only in variables, or two different file uploads, are distinct history entries). Headers differences do not dedupe.
-- **Trim** uses a `while` loop so lowering `historyLimit` actually shrinks the box.
-- Ordering: the data source returns `box.values` in insertion order; the repository reverses so the UI gets newest-first.
+- The signature includes method, URL, body, body type, GraphQL variables,
+  file path, form fields and scripts. Header-only differences reuse a row.
+  A repeat send puts a fresh record at the same key in one write. Keep the
+  older result if that write fails. A failure during a subsequent trim may
+  leave the new result in place.
+- An ordered set tracks logical send order once it diverges from box order.
+  Rebuild it from timestamps after a restore or reopening, with box order as
+  the tie-breaker for equal timestamps. Read in reverse logical order before
+  the stable timestamp sort. On the next send, remove all surplus keys in
+  one batch, including after a large reduction of the history limit.
 
 ## Auto-update (GitHub-release)
 

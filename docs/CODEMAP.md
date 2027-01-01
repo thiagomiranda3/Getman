@@ -294,7 +294,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Dirty tracking | `lib/features/home/domain/usecases/tab_dirty_checker.dart` |
 | Drag-and-drop (tree/tabs) | `lib/features/collections/presentation/widgets/node_drag_data.dart`, `lib/features/collections/presentation/widgets/collection_node_row.dart`, `lib/features/tabs/presentation/widgets/tab_drag_data.dart` |
 | Dynamic variables (`{{$guid}}`…) | `lib/core/utils/environment_resolver.dart` |
-| Environments | `lib/features/environments/presentation/bloc/environments_bloc.dart`, `lib/core/utils/environment_resolver.dart` |
+| Environments | `lib/features/environments/presentation/bloc/environments_bloc.dart`, `lib/features/environments/presentation/bloc/environment_writes.dart`, `lib/features/environments/domain/logic/environment_edit.dart`, `lib/core/utils/environment_resolver.dart` |
 | Error model (Failure/Exception) | `lib/core/error/failures.dart`, `lib/core/error/exceptions.dart`, `lib/core/error/guard.dart` |
 | Examples (saved) | `lib/features/collections/domain/entities/saved_example_entity.dart`, `lib/features/collections/presentation/widgets/example_row.dart` |
 | Find in response (find-everywhere) | `lib/features/tabs/presentation/widgets/find_bar.dart`, `lib/core/utils/plain_text_find.dart`, `lib/features/tabs/presentation/widgets/response/large_body_find_view.dart`, `lib/features/tabs/presentation/widgets/response/json_tree_filter.dart`, `lib/features/tabs/presentation/widgets/response/response_row_filter_bar.dart` |
@@ -305,7 +305,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Git — pull requests | `lib/core/git/gh_service.dart`, `lib/features/collections/data/services/gh_pull_request_service.dart`, `lib/features/collections/presentation/widgets/pull_requests_dialog.dart` |
 | Git — review changes | `lib/features/collections/data/services/workspace_review_service.dart`, `lib/features/collections/presentation/widgets/review_changes_dialog.dart` |
 | GraphQL | `lib/core/domain/entities/body_type.dart`, `lib/features/tabs/data/request_serializer.dart`, `lib/features/tabs/presentation/widgets/body_tab_view.dart` |
-| History + dedup | `lib/features/history/data/datasources/history_local_data_source.dart` |
+| History + dedup and recovery | `lib/features/history/data/datasources/history_local_data_source.dart`, `lib/features/history/presentation/bloc/history_bloc.dart` |
 | Response comparison picker, status badges and scrollable diff | `lib/core/ui/widgets/compare_target_picker.dart`, `comparison_status_badge.dart`, `response_diff_view.dart` |
 | Sidebar search, clear and Escape | `lib/core/ui/widgets/sidebar_search_field.dart`, `lib/features/history/domain/logic/history_search.dart`, `lib/features/collections/presentation/widgets/collection_filter.dart` |
 | History day grouping (TODAY/YESTERDAY headers) | `lib/features/history/domain/logic/history_day_grouper.dart`, `lib/features/history/presentation/widgets/history_list.dart` |

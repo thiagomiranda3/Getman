@@ -61,6 +61,9 @@ class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
     implements SettingsBloc {
   new(super._state);
 
+  @override
+  Future<void> flushPendingSaves() async {}
+
   void push(SettingsState next) => emit(next);
 }
 

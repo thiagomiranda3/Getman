@@ -5,6 +5,7 @@
 
 import 'package:equatable/equatable.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
+import 'package:getman/features/environments/presentation/bloc/environment_writes.dart';
 
 abstract class EnvironmentsEvent extends Equatable {
   const new();
@@ -20,10 +21,12 @@ class LoadEnvironments extends EnvironmentsEvent {
 /// the new environment's id up front — bloc state updates are asynchronous,
 /// so an id generated inside the handler would be unknowable at the call site.
 class AddEnvironment extends EnvironmentsEvent {
-  const new(this.environment);
+  const new(this.environment, {this.restoring = false});
   final EnvironmentEntity environment;
+  // Undo cannot overwrite a replacement with the same ID.
+  final bool restoring;
   @override
-  List<Object?> get props => [environment];
+  List<Object?> get props => [environment, restoring];
 }
 
 class UpdateEnvironment extends EnvironmentsEvent {
@@ -48,10 +51,11 @@ class MergeEnvironmentVariables extends EnvironmentsEvent {
 }
 
 class DeleteEnvironment extends EnvironmentsEvent {
-  const new(this.id);
+  const new(this.id, {this.undo});
   final String id;
+  final EnvironmentUndo? undo;
   @override
-  List<Object?> get props => [id];
+  List<Object?> get props => [id, undo];
 }
 
 class ImportEnvironments extends EnvironmentsEvent {

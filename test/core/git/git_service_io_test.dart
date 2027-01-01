@@ -162,7 +162,12 @@ void main() {
     expect(stashes.single.index, 0);
     expect(stashes.single.message, contains('wip'));
 
-    await git.stashPop(tmp.path, 0);
+    final head = await Process.run('git', [
+      'rev-parse',
+      'stash@{0}',
+    ], workingDirectory: tmp.path);
+    expect(stashes.single.oid, (head.stdout as String).trim());
+    await git.stashPop(tmp.path, 0, expectedOid: stashes.single.oid);
     expect(File('${tmp.path}/a.req.json').readAsStringSync(), '{"x":2}');
     expect(await git.stashList(tmp.path), isEmpty);
   });
@@ -185,11 +190,83 @@ void main() {
     File('${tmp.path}/a.req.json').writeAsStringSync('{"x":3}');
     await git.stashPush(tmp.path, 'wip');
 
-    await git.stashDrop(tmp.path, 0);
+    final selected = (await git.stashList(tmp.path)).single;
+    await git.stashDrop(tmp.path, 0, expectedOid: selected.oid);
 
     expect(await git.stashList(tmp.path), isEmpty);
     expect(File('${tmp.path}/a.req.json').readAsStringSync(), '{"x":1}');
   });
+
+  for (final pop in [false, true]) {
+    test('stash${pop ? 'Pop' : 'Drop'} refuses a reused index with the same '
+        'message until the user picks from a fresh list', () async {
+      if (!await gitPresent()) return;
+      await seedCommit();
+      final file = File('${tmp.path}/a.req.json')..writeAsStringSync('{"x":2}');
+      await git.stashPush(tmp.path, 'same');
+      final selected = (await git.stashList(tmp.path)).single;
+      file.writeAsStringSync('{"x":3}');
+      await git.stashPush(tmp.path, 'same');
+      final before = await git.stashList(tmp.path);
+      expect(before.map((s) => s.message), [
+        selected.message,
+        selected.message,
+      ]);
+
+      Future<void> run(StashEntry target) => pop
+          ? git.stashPop(tmp.path, target.index, expectedOid: target.oid)
+          : git.stashDrop(tmp.path, target.index, expectedOid: target.oid);
+
+      expect(before.first.oid, isNot(selected.oid));
+      expect(before.last.oid, selected.oid);
+      await expectLater(run(selected), throwsA(isA<StashChangedException>()));
+      expect(file.readAsStringSync(), '{"x":1}');
+      final refreshed = await git.stashList(tmp.path);
+      expect(refreshed.map((s) => s.oid), before.map((s) => s.oid));
+      await run(refreshed.last);
+      expect(file.readAsStringSync(), pop ? '{"x":2}' : '{"x":1}');
+      expect((await git.stashList(tmp.path)).single.oid, before.first.oid);
+      await expectLater(
+        run(refreshed.last),
+        throwsA(isA<StashChangedException>()),
+      );
+      expect((await git.stashList(tmp.path)).single.oid, before.first.oid);
+    });
+  }
+
+  test(
+    'stashDrop refuses an ambiguous OID even if the index matches',
+    () async {
+      if (!await gitPresent()) return;
+      await seedCommit();
+      final file = File('${tmp.path}/a.req.json')..writeAsStringSync('{"x":2}');
+      await git.stashPush(tmp.path, 'first');
+      final stale = (await git.stashList(tmp.path)).single;
+      file.writeAsStringSync('{"x":3}');
+      await git.stashPush(tmp.path, 'second');
+      final store = await Process.run('git', [
+        'stash',
+        'store',
+        '-m',
+        'again',
+        stale.oid,
+      ], workingDirectory: tmp.path);
+      expect(store.exitCode, 0);
+      final entries = await git.stashList(tmp.path);
+      expect(entries, hasLength(3));
+      expect(entries.first.oid, stale.oid);
+      expect(entries.last.oid, stale.oid);
+      await expectLater(
+        git.stashDrop(tmp.path, stale.index, expectedOid: stale.oid),
+        throwsA(isA<StashChangedException>()),
+      );
+      expect(
+        (await git.stashList(tmp.path)).map((s) => s.oid),
+        entries.map((s) => s.oid),
+      );
+      expect(file.readAsStringSync(), '{"x":1}');
+    },
+  );
 
   test('init creates the directory and a fresh repository', () async {
     if (!await gitPresent()) return;

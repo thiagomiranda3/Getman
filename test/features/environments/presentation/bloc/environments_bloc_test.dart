@@ -24,7 +24,7 @@ void main() {
     mockRepository = MockEnvironmentsRepository();
     when(() => mockRepository.putEnvironment(any())).thenAnswer((_) async {});
     when(() => mockRepository.deleteEnvironment(any()))
-        .thenAnswer((_) async {});
+        .thenAnswer((_) async => null);
     when(() => mockRepository.saveEnvironments(any())).thenAnswer((_) async {});
     when(() => mockRepository.importEnvironments(any()))
         .thenAnswer((_) async {});

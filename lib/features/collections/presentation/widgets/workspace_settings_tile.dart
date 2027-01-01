@@ -101,11 +101,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
                       onPressed: () => _choose(context),
                       child: Text(context.l10n.chooseFolder),
                     ),
-                    if (path != null)
-                      TextButton(
-                        onPressed: () => reload(context, path),
-                        child: Text(context.l10n.reloadDisk),
-                      ),
+                    if (path != null) WorkspaceReloadButton(path),
                     if (path != null)
                       TextButton(
                         onPressed: () => context.read<SettingsBloc>().add(
@@ -126,13 +122,14 @@ class WorkspaceSettingsTile extends StatelessWidget {
   static Future<bool> _saveLocal(
     CollectionsBloc collections,
     ScaffoldMessengerState messenger,
-    AppLocalizations strings,
-  ) async {
+    AppLocalizations strings, {
+    bool Function()? canReport,
+  }) async {
     try {
       await collections.flushPendingSaves();
       return true;
     } on PersistenceFailure {
-      if (messenger.mounted) {
+      if (messenger.mounted && canReport?.call() != false) {
         showAppSnackBarVia(messenger, strings.persistenceLocal);
       }
       return false;
@@ -149,16 +146,24 @@ class WorkspaceSettingsTile extends StatelessWidget {
     CollectionsBloc collections,
     SettingsBloc settings,
     ScaffoldMessengerState messenger,
-    AppLocalizations strings,
-  ) async {
+    AppLocalizations strings, {
+    bool Function()? canReport,
+    bool Function()? connected,
+  }) async {
     await Future<void>.delayed(Duration.zero);
     final applied = collections.state.collections;
-    final saved = await _saveLocal(collections, messenger, strings);
+    final saved = await _saveLocal(
+      collections,
+      messenger,
+      strings,
+      canReport: canReport,
+    );
+    if (connected?.call() == false) return false;
     if (!saved || !identical(applied, collections.state.collections)) {
       if (settings.state.settings.workspacePath == path) {
         sync.pauseWorkspace(path);
       }
-      if (saved && messenger.mounted) {
+      if (saved && messenger.mounted && canReport?.call() != false) {
         showAppSnackBarVia(messenger, strings.persistenceChanged);
       }
       return false;
@@ -212,12 +217,18 @@ class WorkspaceSettingsTile extends StatelessWidget {
       // arm a mirror write that races the directory walk (reachable when
       // re-picking the currently connected folder — mirrors only ever
       // target the connected root).
-      onDisk = await sync.withMirroringSuspended(() => sync.read(picked.path));
+      onDisk = await sync.withMirroringSuspended(
+        () => sync.readForReload(picked.path),
+      );
     } on Object catch (_) {
       // A failed read must never masquerade as an empty workspace — the
       // empty-folder branch would overwrite the folder's existing content
       // with the current collections.
-      showAppSnackBarVia(messenger, strings.folderFailed);
+      if (context.mounted &&
+          ModalRoute.isCurrentOf(context) != false &&
+          currentPath == settings.state.settings.workspacePath) {
+        showAppSnackBarVia(messenger, strings.folderFailed);
+      }
       return;
     }
     if (!context.mounted || _busy(context, sync)) return;
@@ -282,8 +293,20 @@ class WorkspaceSettingsTile extends StatelessWidget {
         ),
       );
     } else {
-      // Empty folder → export the current collections into it.
+      // A folder that looks empty can contain a separate workspace under
+      // one of our destination slugs. Leave the current connection intact.
       if (!isCurrent()) return;
+      final issue = await sync.exportIssue(picked.path, before);
+      if (!isCurrent()) return;
+      if (issue != null) {
+        showAppSnackBarVia(
+          messenger,
+          issue == WorkspaceMirrorIssue.overlap
+              ? strings.workspaceOverlap
+              : strings.folderFailed,
+        );
+        return;
+      }
       sync
         ..acceptReload(picked.path)
         ..scheduleMirror(picked.path, collections.state.collections);
@@ -296,11 +319,54 @@ class WorkspaceSettingsTile extends StatelessWidget {
       }
     }
   }
+}
 
-  /// Shared by Settings and the workspace pause notice. A paused folder
-  /// always requires explicit consent before replacing the local tree.
-  static Future<void> reload(BuildContext context, String path) async {
+/// Both Settings and the workspace pause notice own their reload for one
+/// uninterrupted visit. The confirmation itself may cover the button.
+class WorkspaceReloadButton extends StatefulWidget {
+  const new(this.path, {this.style, super.key});
+  final String path;
+  final ButtonStyle? style;
+
+  @override
+  State<WorkspaceReloadButton> createState() => _WorkspaceReloadButtonState();
+}
+
+enum _ReloadPhase { idle, pending, confirming, retired }
+
+class _WorkspaceReloadButtonState extends State<WorkspaceReloadButton> {
+  _ReloadPhase _phase = _ReloadPhase.idle;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_phase == _ReloadPhase.pending &&
+        ModalRoute.isCurrentOf(context) == false) {
+      _phase = _ReloadPhase.retired;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    style: widget.style,
+    onPressed: _phase == _ReloadPhase.idle ? _run : null,
+    child: Text(context.l10n.reloadDisk),
+  );
+
+  Future<void> _run() async {
+    if (_phase != _ReloadPhase.idle) return;
+    setState(() => _phase = _ReloadPhase.pending);
+    try {
+      await _reload(widget.path);
+    } finally {
+      if (mounted) setState(() => _phase = _ReloadPhase.idle);
+    }
+  }
+
+  Future<void> _reload(String path) async {
+    final owner = ModalRoute.of(context);
     final sync = context.read<WorkspaceSyncService>();
+    final connection = sync.connection;
     final collections = context.read<CollectionsBloc>();
     final messenger = ScaffoldMessenger.of(context);
     final strings = context.l10n;
@@ -308,11 +374,16 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final before = collections.state.collections;
     final paused = sync.isPaused(path);
 
+    bool connected() =>
+        sync.connection == connection &&
+        settings.state.settings.workspacePath == path;
+    bool active() =>
+        mounted &&
+        _phase == _ReloadPhase.pending &&
+        owner?.isCurrent != false &&
+        connected();
     bool available() {
-      if (_busy(context, sync) ||
-          settings.state.settings.workspacePath != path) {
-        return false;
-      }
+      if (!active() || WorkspaceSettingsTile._busy(context, sync)) return false;
       // A pause that appeared after the original click needs its own
       // review. A prior unpaused reload did not authorize replacing edits.
       if (!paused && sync.isPaused(path)) {
@@ -325,6 +396,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     if (!available()) return;
     if (paused) {
       var accepted = false;
+      _phase = _ReloadPhase.confirming;
       await ConfirmDialog.show(
         context,
         title: strings.importWorkspace,
@@ -332,18 +404,32 @@ class WorkspaceSettingsTile extends StatelessWidget {
         confirmLabel: strings.importAction,
         onConfirm: () => accepted = true,
       );
+      _phase = _ReloadPhase.pending;
       if (!accepted || !available()) return;
     }
     // Land any pending mirror write first, or abort: reading while a
     // debounced/in-flight write is still rewriting the tree would import a
     // mixed old/new forest — which the next mirror would then write back
     // over the user's newest edit.
-    if (!await sync.flushPending() && !(paused && sync.isPaused(path))) {
+    final flushed = await sync.flushPending();
+    if (!available()) return;
+    if (!flushed && !(paused && sync.isPaused(path))) {
       showAppSnackBarVia(messenger, strings.reloadWriteFailed);
       return;
     }
-    if (!await _saveLocal(collections, messenger, strings)) return;
+    if (!await WorkspaceSettingsTile._saveLocal(
+      collections,
+      messenger,
+      strings,
+      canReport: active,
+    )) {
+      return;
+    }
     if (!available()) return;
+    if (!identical(before, collections.state.collections)) {
+      showAppSnackBarVia(messenger, strings.persistenceChanged);
+      return;
+    }
     // The disk read + ReplaceCollections dispatch run with mirroring gated
     // off, same as BranchSyncListener's post-git reload: an edit landing
     // while `read` walks the workspace would arm a mirror of the pre-reload
@@ -354,27 +440,25 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final reloaded = await sync.withMirroringSuspended<int?>(() async {
       final List<CollectionNodeEntity> onDisk;
       try {
-        onDisk = await sync.read(path);
+        onDisk = await sync.readForReload(path);
       } on Object catch (_) {
         // A failed read (e.g. one malformed .req.json) must never masquerade
         // as an empty workspace: ReplaceCollections(const []) would wipe the
         // in-app tree, and the next mirror would delete the files on disk
         // too.
-        if (settings.state.settings.workspacePath == path &&
-            !identical(before, collections.state.collections)) {
+        if (connected() && !identical(before, collections.state.collections)) {
           sync.pauseWorkspace(path);
         }
-        showAppSnackBarVia(messenger, strings.reloadReadFailed);
+        if (active()) showAppSnackBarVia(messenger, strings.reloadReadFailed);
         return null;
       }
-      if (!context.mounted || settings.state.settings.workspacePath != path) {
-        return null;
-      }
+      if (!connected()) return null;
       if (!identical(before, collections.state.collections)) {
         sync.pauseWorkspace(path);
-        showAppSnackBarVia(messenger, strings.persistenceChanged);
+        if (active()) showAppSnackBarVia(messenger, strings.persistenceChanged);
         return null;
       }
+      if (!active()) return null;
       collections.add(
         ReplaceCollections(
           CollectionsTreeHelper.overlayLocalOnly(
@@ -383,17 +467,19 @@ class WorkspaceSettingsTile extends StatelessWidget {
           ),
         ),
       );
-      final saved = await _finishImport(
+      final saved = await WorkspaceSettingsTile._finishImport(
         path,
         sync,
         collections,
         settings,
         messenger,
         strings,
+        canReport: active,
+        connected: connected,
       );
       return saved ? onDisk.length : null;
     });
-    if (reloaded == null || !messenger.mounted) return;
+    if (reloaded == null || !active()) return;
     showAppSnackBarVia(messenger, strings.reloaded(reloaded));
   }
 }

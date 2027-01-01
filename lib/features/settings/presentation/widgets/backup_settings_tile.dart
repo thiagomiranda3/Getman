@@ -12,6 +12,7 @@ import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/ui/widgets/settings_section.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
@@ -50,12 +51,16 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
   Future<void> _export(BackupRepository backups) async {
     final password = await _password(create: true);
     if (!mounted || password == null) return;
-    final settings = context.read<SettingsBloc>().state.settings;
+    final settings = context.read<SettingsBloc>();
+    final environments = context.read<EnvironmentsBloc>();
     await Future.wait([
       context.read<TabsBloc>().flushPendingSaves(),
       context.read<CollectionsBloc>().flushPendingSaves(),
+      settings.flushPendingSaves(),
+      environments.flushPendingSaves(),
     ]);
-    final bytes = await backups.export(settings, password);
+    if (!mounted) return;
+    final bytes = await backups.export(settings.state.settings, password);
     if (!mounted) return;
     await saveBytesFileWithFeedback(
       context,

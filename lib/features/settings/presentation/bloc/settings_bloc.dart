@@ -1,6 +1,5 @@
-// SettingsBloc: one handler per Update* event, each clamping where needed
-// then saving + emitting synchronously (persistence failures are logged,
-// never block the UI update).
+// SettingsBloc emits edits immediately. Only one full-record write may run
+// at once. Edits during that write share a follow-up with the latest values.
 //
 // Gotchas: there is NO LoadSettings event -- settings load synchronously at
 // boot and are injected as initialSettings (don't add a load event without
@@ -8,7 +7,7 @@
 // passed explicitly rather than via a sentinel, so callers send the whole
 // current group with one field changed (null clears that one field).
 
-import 'dart:developer';
+import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/error/failures.dart';
@@ -21,11 +20,24 @@ import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 /// in `HistoryLocalDataSourceImpl.addToHistory` to drop the just-added entry.
 const int _historyLimitMin = 1;
 
+class _SaveCheckpoint extends SettingsEvent {
+  const new([this.ready]);
+  final Completer<void>? ready;
+  @override
+  List<Object?> get props => [ready];
+}
+
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   new({required this._saveSettingsUseCase, SettingsEntity? initialSettings})
     : super(
         SettingsState(settings: initialSettings ?? const SettingsEntity()),
       ) {
+    on<_SaveCheckpoint>((event, emit) {
+      if (state.saveFailed != _failed) {
+        emit(state.copyWith(saveFailed: _failed));
+      }
+      event.ready?.complete();
+    });
     on<UpdateDarkMode>(
       (e, emit) => _apply(emit, (s) => s.copyWith(isDarkMode: e.isDarkMode)),
     );
@@ -83,9 +95,21 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     on<UpdateThemeId>(
       (e, emit) => _apply(emit, (s) => s.copyWith(themeId: e.themeId)),
     );
-    on<UpdateActiveEnvironmentId>(
-      (e, emit) => _apply(emit, (s) => s.copyWith(activeEnvironmentId: e.id)),
-    );
+    on<UpdateActiveEnvironmentId>((event, emit) {
+      // Even choosing No environment again supersedes a pending Undo.
+      _clearedSelection = null;
+      _apply(emit, (s) => s.copyWith(activeEnvironmentId: event.id));
+    });
+    on<ClearDeletedEnvironmentSelection>((event, emit) {
+      if (state.settings.activeEnvironmentId != event.id) return;
+      _clearedSelection = event;
+      _apply(emit, (s) => s.copyWith(activeEnvironmentId: null));
+    });
+    on<RestoreEnvironmentSelection>((event, emit) {
+      if (_clearedSelection != event.deletion) return;
+      _clearedSelection = null;
+      _apply(emit, (s) => s.copyWith(activeEnvironmentId: event.deletion.id));
+    });
     on<UpdateConnectTimeout>(
       (e, emit) => _apply(
         emit,
@@ -185,6 +209,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     );
   }
   final SaveSettingsUseCase _saveSettingsUseCase;
+  ClearDeletedEnvironmentSelection? _clearedSelection;
 
   // 0 disables the timeout (Dio treats Duration.zero as no limit); never
   // negative.
@@ -199,19 +224,78 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   /// per-tab storage footprint.
   static int _clampHistoryDepth(int v) => v.clamp(0, 50);
 
-  Future<void> _apply(
+  Future<void>? _writing;
+  bool _pending = false;
+  bool _failed = false;
+
+  void _apply(
     Emitter<SettingsState> emit,
     SettingsEntity Function(SettingsEntity current) update,
-  ) async {
-    final next = update(state.settings);
-    // Emit optimistically — the UI must reflect the user's toggle even if the
-    // write fails. Persistence failures are best-effort; surface them via
-    // debugPrint so regressions show in console.
-    emit(state.copyWith(settings: next));
+  ) {
+    emit(state.copyWith(settings: update(state.settings)));
+    _pending = true;
+    _writeIfNeeded();
+  }
+
+  void _writeIfNeeded({bool retry = false}) {
+    if (_writing != null) return;
+    if (retry && _failed) _pending = true;
+    if (!_pending) return;
+    _pending = false;
+    _writing = _save().then((ok) {
+      _writing = null;
+      // A newer record contains every outstanding change. Publish only
+      // the final result, even when an earlier save threw synchronously.
+      if (_pending) {
+        _writeIfNeeded();
+      } else {
+        _report(!ok);
+      }
+    });
+  }
+
+  Future<bool> _save() async {
     try {
-      await _saveSettingsUseCase(next);
-    } on PersistenceFailure catch (f) {
-      log('Settings save failed: ${f.message}', name: 'SettingsBloc');
+      await _saveSettingsUseCase(state.settings);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  void _report(bool failed) {
+    if (_failed == failed) return;
+    _failed = failed;
+    if (!isClosed) add(const _SaveCheckpoint());
+  }
+
+  // Include edits already dispatched in the current event loop turn.
+  Future<void> _checkpoint() async {
+    if (isClosed) return;
+    final ready = Completer<void>();
+    add(_SaveCheckpoint(ready));
+    await ready.future;
+  }
+
+  /// Retry the current record once. Concurrent callers share the writer.
+  // Persistence boundary for hide, exit, backup, recovery and update.
+  // ignore: avoid_public_bloc_methods
+  Future<void> flushPendingSaves() async {
+    await _checkpoint();
+    _writeIfNeeded(retry: true);
+    do {
+      await _writing;
+      await _checkpoint();
+    } while (_writing != null);
+    if (_failed) throw const PersistenceFailure('Settings save failed');
+  }
+
+  @override
+  Future<void> close() async {
+    await super.close();
+    _writeIfNeeded(retry: true);
+    while (_writing != null) {
+      await _writing;
     }
   }
 }

@@ -172,6 +172,11 @@ class _Execution {
     useCase.registry.register(tabId, executionId);
     try {
       if (!current()) return const ExecuteRequestResult.cancelled();
+      // Capture consent before trust checks and pre-request hooks. The user
+      // may change settings while either is pending.
+      final permissions = recordHistory
+          ? useCase.sendRequest.historyPermissions()
+          : null;
       final scripts = config.scripts;
       final inherited = variables.folders.hooks.isNotEmpty;
       if (inherited || scripts.hasEnabledScripts) {
@@ -208,7 +213,7 @@ class _Execution {
         if (failure != null) return failure;
       }
       if (!current()) return const ExecuteRequestResult.cancelled();
-      response = await _send();
+      response = await _send(permissions);
       if (!current() || response == null) {
         return const ExecuteRequestResult.cancelled();
       }
@@ -223,12 +228,13 @@ class _Execution {
         onProgress?.call(result());
       }
       rethrow;
-    } on Object catch (error) {
+    } on Object {
       if (!current()) return const ExecuteRequestResult.cancelled();
       return result(
         ScriptError(
           kind: ScriptErrorKind.persistence,
-          message: 'Unable to commit script variables: $error',
+          // Storage failures can contain local paths and variable values.
+          message: 'Could not save script environment changes',
           phase: phase,
         ),
       );
@@ -407,12 +413,15 @@ class _Execution {
     );
   }
 
-  Future<HttpResponseEntity?> _send() async {
+  Future<HttpResponseEntity?> _send(
+    Future<HistoryPermissions>? permissions,
+  ) async {
     onPhase?.call(ScriptExecutionPhase.network);
     try {
       return await useCase.sendRequest(
         config: effective,
         historyConfig: config,
+        initialPermissions: permissions,
         canRecordHistory: () => recordHistory && current(),
         envVars: {...variables.collectionVariables, ...env, ...temporary},
         restricted: variables.restricted,

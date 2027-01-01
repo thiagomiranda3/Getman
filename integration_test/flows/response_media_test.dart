@@ -129,7 +129,8 @@ void main() {
   });
 
   patrolWidgetTest('MP4 playback delivers a frame to Flutter', ($) async {
-    await _preview($, 'video/mp4', 'silent.mp4', base64Decode(silentMp4));
+    final bytes = base64Decode(silentMp4);
+    final profile = await _preview($, 'video/mp4', 'silent.mp4', bytes);
     final video = find.byType(Video);
     await $(video).waitUntilVisible();
     final controller = $.tester.widget<Video>(video).controller;
@@ -142,10 +143,15 @@ void main() {
     expect(controller.id.value, isNotNull);
     expect(controller.rect.value?.size, const Size(64, 48));
     await controller.player.pause();
+    final previews = Directory('${profile.path}/getman_media')
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.mp4'));
+    expect(previews.single.readAsBytesSync(), bytes);
   });
 }
 
-Future<void> _preview(
+Future<Directory> _preview(
   PatrolTester $,
   String type,
   String name,
@@ -155,6 +161,7 @@ Future<void> _preview(
     responder: _bytesResponder(type, bytes),
   );
   addTearDown(server.close);
-  await bootGetman($);
+  final profile = await bootGetman($);
   await sendTo($, server.url('/$name'));
+  return profile;
 }

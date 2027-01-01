@@ -66,10 +66,16 @@ class AheadBehind {
   static const none = AheadBehind(ahead: 0, behind: 0);
 }
 
-/// One entry of `git stash list`. [index] is its position (`stash@{index}`).
+/// The requested stash is no longer unambiguously at the selected index.
+class StashChangedException extends GitException {
+  new() : super('Stash selection changed.');
+}
+
+/// [index] addresses a reflog position. Only [oid] identifies its contents.
 class StashEntry {
-  const new({required this.index, required this.message});
+  const new({required this.index, required this.oid, required this.message});
   final int index;
+  final String oid;
   final String message;
 }
 
@@ -170,8 +176,10 @@ abstract class GitService {
   /// stash-then-switch does not carry a new request onto the target branch.
   Future<void> stashPush(String root, String message);
 
-  Future<void> stashPop(String root, int index);
-  Future<void> stashDrop(String root, int index);
+  /// Both operations recheck [expectedOid] against the current reflog.
+  /// Throws [StashChangedException] if the original selection is stale.
+  Future<void> stashPop(String root, int index, {required String expectedOid});
+  Future<void> stashDrop(String root, int index, {required String expectedOid});
 
   /// Whether a rebase is currently paused (mid-conflict) on [root].
   Future<bool> isRebaseInProgress(String root);

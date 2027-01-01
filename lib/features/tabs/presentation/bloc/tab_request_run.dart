@@ -3,6 +3,7 @@
 // which may have moved to a different panel during the request.
 import 'dart:async';
 import 'dart:developer';
+import 'dart:math' show min;
 
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cancel_handle.dart';
@@ -18,6 +19,8 @@ import 'package:getman/features/tabs/presentation/bloc/request_manager.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:uuid/uuid.dart';
 
+typedef ReadTimelinePreferences = ({int limit, bool saveLarge}) Function();
+
 typedef TabEdit = HttpRequestTabEntity Function(HttpRequestTabEntity);
 
 class TabRequestRun {
@@ -28,7 +31,9 @@ class TabRequestRun {
     required this.apply,
     required this.send,
     required this.execute,
+    this.timelinePreferences,
   });
+  final ReadTimelinePreferences? timelinePreferences;
   final SendRequest event;
   final RequestManager requests;
   final bool Function() isDone;
@@ -120,13 +125,22 @@ class TabRequestRun {
   HttpRequestTabEntity _record(
     HttpRequestTabEntity live,
     HttpResponseEntity response,
-  ) => recordResponse(
-    live.copyWith(inspection: _handle.inspection),
-    response,
-    event.responseHistoryLimit,
-    saveLarge: event.saveLargeResponsesInHistory,
-    origin: _origin,
-  );
+  ) {
+    // A long send can outlive a settings change. Respect both the choices
+    // at dispatch and any tighter limits when the response is published.
+    final current = timelinePreferences?.call();
+    return recordResponse(
+      live.copyWith(inspection: _handle.inspection),
+      response,
+      min(
+        event.responseHistoryLimit,
+        current?.limit ?? event.responseHistoryLimit,
+      ),
+      saveLarge:
+          event.saveLargeResponsesInHistory && (current?.saveLarge ?? true),
+      origin: _origin,
+    );
+  }
 
   Future<bool> _runScripts(
     ExecuteRequestUseCase pipeline,

@@ -14,12 +14,12 @@ abstract class HistoryRepository {
   /// for every persisted record, so this deletes exactly one row.
   Future<void> deleteHistoryEntry(String id);
 
-  /// Removes the entire history (CLEAR ALL).
-  Future<void> clearHistory();
+  /// Removes only the rows known at confirmation. A null scope is reserved
+  /// for a full storage purge, including entries not yet delivered by watch.
+  Future<void> clearHistory({Set<String>? ids});
 
-  /// Re-inserts previously deleted snapshots (the UNDO path). Signature
-  /// duplicates are skipped; display position is recovered via sentAt
-  /// ordering, so append-at-tail storage is fine.
+  /// Re-inserts the newest-first snapshot captured for Undo. Signature
+  /// duplicates are skipped so a newer send always wins.
   Future<void> restoreHistoryEntries(List<HttpRequestConfigEntity> entries);
 
   /// Emits the full newest-first list on subscribe and after every change.

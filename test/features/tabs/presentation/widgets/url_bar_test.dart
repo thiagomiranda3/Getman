@@ -39,13 +39,18 @@ import 'package:getman/features/mcp/presentation/bloc/mcp_state.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
+import 'package:getman/features/scripting/domain/logic/script_cancellation.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
+import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -57,6 +62,34 @@ import 'package:mocktail/mocktail.dart';
 class MockTabsRepository extends Mock implements TabsRepository;
 
 class MockSendRequestUseCase extends Mock implements SendRequestUseCase;
+
+class _RecordSends extends Fake implements ExecuteRequestUseCase {
+  final sent = <HttpRequestConfigEntity>[];
+
+  @override
+  Future<ExecuteRequestResult> call({
+    required String executionId,
+    required String tabId,
+    required HttpRequestConfigEntity config,
+    required ScriptVariableSnapshot variables,
+    required ScriptCancellation cancellation,
+    NetworkCancelHandle? cancelHandle,
+    PromptInput? prompt,
+    bool recordHistory = true,
+    void Function(ScriptExecutionPhase phase)? onPhase,
+    void Function(ExecuteRequestResult result)? onProgress,
+  }) async {
+    sent.add(config);
+    return const ExecuteRequestResult(
+      response: HttpResponseEntity(
+        statusCode: 201,
+        body: 'created',
+        headers: {},
+        durationMs: 5,
+      ),
+    );
+  }
+}
 
 // Stub blocs — we only need state + stream (no dispatch needed from test code).
 class MockEnvironmentsBloc extends Mock implements EnvironmentsBloc;
@@ -91,8 +124,9 @@ class _FakeMcpEvent extends Fake implements McpEvent;
 Future<TabsBloc> _loadedBloc(
   MockTabsRepository repository,
   MockSendRequestUseCase useCase,
-  HttpRequestTabEntity tab,
-) async {
+  HttpRequestTabEntity tab, {
+  ExecuteRequestUseCase? execute,
+}) async {
   when(() => repository.getPanels()).thenAnswer(
     (_) async => [
       PanelEntity(
@@ -104,8 +138,11 @@ Future<TabsBloc> _loadedBloc(
     ],
   );
   when(() => repository.getActivePanelId()).thenAnswer((_) async => 'p1');
-  final bloc = TabsBloc(repository: repository, sendRequestUseCase: useCase)
-    ..add(const LoadTabs());
+  final bloc = TabsBloc(
+    repository: repository,
+    sendRequestUseCase: useCase,
+    executeRequestUseCase: execute,
+  )..add(const LoadTabs());
   await bloc.stream.firstWhere((s) => !s.isLoading && s.tabs.isNotEmpty);
   return bloc;
 }
@@ -336,6 +373,182 @@ void _pressOwnershipTests() {
     await tester.idle();
     await tester.pump();
   }
+
+  Future<void> beginDelayedPaste(
+    WidgetTester tester,
+    Finder field,
+    Future<String> read,
+  ) async {
+    var reads = 0;
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method != 'Clipboard.getData') return null;
+        reads++;
+        return {'text': await read};
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    if (kIsWeb) {
+      // Browsers own Ctrl/Cmd+V. Exercise the field's explicit Flutter paste
+      // action here and the browser's editing channel in 'platform paste'.
+      Actions.invoke(
+        tester.element(field),
+        const PasteTextIntent(SelectionChangedCause.toolbar),
+      );
+    } else {
+      final primary = useMetaShortcuts
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(primary);
+      try {
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      } finally {
+        await tester.sendKeyUpEvent(primary);
+      }
+    }
+    await tester.pump();
+    expect(reads, 1);
+  }
+
+  for (final change in [
+    'paste',
+    'platform paste',
+    'edit',
+    'edit and undo',
+    'body before repaint',
+  ]) {
+    testWidgets('held SEND cannot inherit a POST after $change', (
+      tester,
+    ) async {
+      final execute = _RecordSends();
+      final tabs = await _loadedBloc(
+        _repository,
+        _sendRequestUseCase,
+        tab,
+        execute: execute,
+      );
+      addTearDown(tabs.close);
+      await _pump(tester, tabs, tab.tabId);
+      final read = Completer<String>();
+      final mouse = change == 'paste' || change == 'platform paste';
+      final field = find.byKey(const ValueKey('url_field')).hitTestable();
+      if (mouse) {
+        await tester.tap(field);
+        await tester.pump();
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+      }
+      if (change == 'paste') {
+        await beginDelayedPaste(tester, field, read.future);
+      } else if (change == 'platform paste') {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: tab.config.url,
+            selection: TextSelection(
+              baseOffset: 0,
+              extentOffset: tab.config.url.length,
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+      const next = 'https://example.test/purchases';
+      const curl = 'curl -X POST $next';
+      final position = tester.getCenter(send);
+      final press = await tester.createGesture(
+        kind: mouse ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      );
+      if (mouse) await press.addPointer(location: position);
+      expect(tabs.state.activeTab!.requestRevision, tab.requestRevision);
+      expect(tabs.state.activeTab!.config.url, tab.config.url);
+      final target = tester.element(button);
+      final down = press.down(position);
+      if (change == 'platform paste') {
+        // The browser delivers pasted text as an editing update. Deliver it
+        // before the outside tap closes the URL field's input connection.
+        tester.testTextInput.enterText(curl);
+      }
+      await down;
+      if (change == 'paste') {
+        read.complete(curl);
+      } else if (change == 'body before repaint') {
+        tabs.add(EditTabText(tab.tabId, TabTextField.body, '{"new":true}'));
+      } else if (change == 'edit' || change == 'edit and undo') {
+        tabs.add(EditTabText(tab.tabId, TabTextField.url, next));
+        if (change == 'edit and undo') {
+          tabs.add(EditTabText(tab.tabId, TabTextField.url, tab.config.url));
+        }
+      }
+      if (change == 'body before repaint') {
+        await tester.idle();
+      } else {
+        await frame(tester);
+      }
+      final current = tabs.state.activeTab!;
+      expect(tester.element(button), same(target));
+      expect(current.requestRevision, greaterThan(tab.requestRevision));
+      expect(current.config.method, 'POST');
+      if (change == 'body before repaint') {
+        expect(current.config.body, '{"new":true}');
+      } else {
+        expect(
+          current.config.url,
+          change == 'edit and undo' ? tab.config.url : next,
+        );
+      }
+      await press.up();
+      if (mouse) await press.removePointer();
+      await frame(tester);
+      expect(execute.sent, isEmpty);
+      expect(tabs.state.activeTab!.executionId, isNull);
+
+      await tester.tap(send);
+      await frame(tester);
+      expect(execute.sent, [current.config]);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 11));
+    });
+  }
+
+  check('held CANCEL still stops the same run after a draft edit', (
+    tester,
+  ) async {
+    await tester.tap(send);
+    await frame(tester);
+    final press = await tester.startGesture(tester.getCenter(cancel));
+    bloc.add(EditTabText(tab.tabId, TabTextField.body, 'next draft'));
+    await frame(tester);
+    await press.up();
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isTrue);
+    expect(bloc.state.activeTab!.config.body, 'next draft');
+    expect(send, findsOneWidget);
+  });
+
+  check('an obsolete pointer leaves the focused button usable', (tester) async {
+    final focus = Focus.of(tester.element(send))..requestFocus();
+    await frame(tester);
+    final target = tester.widget<ElevatedButton>(button);
+    final press = await tester.startGesture(tester.getCenter(send));
+    bloc
+      ..add(EditTabText(tab.tabId, TabTextField.body, 'draft'))
+      ..add(EditTabText(tab.tabId, TabTextField.body, tab.config.body));
+    await frame(tester);
+    expect(tester.widget<ElevatedButton>(button), same(target));
+    expect(focus.hasPrimaryFocus, isTrue);
+    tester.semantics.tap(
+      find.semantics.byLabel(tester.element(send).l10n.send),
+    );
+    await frame(tester);
+    expect(calls, hasLength(1));
+    await press.up();
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isFalse);
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await frame(tester);
+    expect(calls.single.handle.isCancelled, isTrue);
+  });
 
   for (final width in [null, 450.0]) {
     check(

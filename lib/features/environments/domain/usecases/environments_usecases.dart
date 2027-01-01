@@ -28,15 +28,23 @@ class PutEnvironmentUseCase {
   Future<void> call(
     EnvironmentEntity environment, {
     EnvironmentEntity? previous,
+    EnvironmentEntity? retrying,
+    bool recoverAddition = false,
   }) => previous == null
       ? repository.putEnvironment(environment)
-      : repository.updateEnvironment(environment, previous: previous);
+      : repository.updateEnvironment(
+          environment,
+          previous: previous,
+          retrying: retrying,
+          recoverAddition: recoverAddition,
+        );
 }
 
 class DeleteEnvironmentUseCase {
   new(this.repository);
   final EnvironmentsRepository repository;
-  Future<void> call(String id) => repository.deleteEnvironment(id);
+  Future<EnvironmentEntity?> call(String id) =>
+      repository.deleteEnvironment(id);
 }
 
 /// Observes committed environments without coupling one BLoC to another.

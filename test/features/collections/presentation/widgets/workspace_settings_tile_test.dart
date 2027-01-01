@@ -51,6 +51,13 @@ class _FakeWorkspaceSyncService extends WorkspaceSyncService {
   final calls = <String>[];
   bool flushResult = true;
   Exception? readError;
+  WorkspaceMirrorIssue? exportError;
+
+  @override
+  Future<WorkspaceMirrorIssue?> exportIssue(
+    String root,
+    List<CollectionNodeEntity> forest,
+  ) async => exportError;
   List<CollectionNodeEntity> onDisk = const [];
   final scheduledMirrors = <(String, List<CollectionNodeEntity>)>[];
 
@@ -389,6 +396,20 @@ void main() {
   });
 
   group('CHOOSE FOLDER', () {
+    testWidgets('do not connect a folder overlapping another workspace', (
+      tester,
+    ) async {
+      mockDirectoryPicker(tester, '/another/private');
+      sync.exportError = WorkspaceMirrorIssue.overlap;
+      await pump(tester);
+      await tester.tap(find.text('CHOOSE FOLDER'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.workspaceOverlap), findsOneWidget);
+      expect(find.textContaining('/another/private'), findsNothing);
+      expect(sync.scheduledMirrors, isEmpty);
+      verifyNever(() => settingsBloc.add(any()));
+      verifyNever(() => collectionsBloc.add(any()));
+    });
     testWidgets(
       'a folder with content asks before importing, then replaces and '
       'connects',

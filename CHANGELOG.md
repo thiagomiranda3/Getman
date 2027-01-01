@@ -5,6 +5,37 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.0] - 2027-01-01
+
+### Changed
+
+- Keep the latest settings and environment edits available after a local
+  save fails. Retry from the warning. Backups, updates and quitting also
+  check pending edits. Retrying a save never runs a script again.
+- If the history stream stops, keep the current list and filter visible
+  while you reconnect. Failed removals and restores explain what to do.
+
+### Fixed
+
+- The history sidebar respects your current response settings even if a
+  preference could not be saved. Turning response capture off during a send
+  also applies to that send. Turning it on takes effect on the next send.
+- Undo restores the environment that was actually removed, including script
+  changes made during confirmation. It respects a later selection.
+- Clearing history keeps later sends. A failed replacement keeps the
+  previous record, and trimming accounts for the original send time of
+  restored entries.
+- Recover tabs after an interrupted move between panels. Each tab reopens
+  in one panel even when only part of a move reached storage.
+- If you edit or paste a different request while holding Send, releasing
+  the button no longer sends the changed request.
+- Keep local edits made during a workspace read, even when you close
+  Settings. Prevent a first export or later sync from overwriting a
+  separate workspace inside the selected folder.
+- Check that Pop and Drop still refer to the selected stash after a list
+  refresh. If the entry has changed, review the list and try again.
+  Both actions remain reachable in narrow windows with enlarged text.
+
 ## [1.20.0] - 2027-01-01
 
 ### Changed
@@ -12,9 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search long requests and responses while keeping the full match count.
   The editor highlights the visible matches. If more than 512 fit on the
   screen, it highlights just the current match. All results stay reachable.
-- You can keep typing in large JSON requests as suggestions and search
-  results update. Esc also dismisses a suggestion that is still loading.
-  Jumping to a result inside a folded block reveals that result.
+- Keep typing in large JSON requests while suggestions and search results
+  update. Jumping to a result inside a folded block reveals that result.
+
 - On narrow panes, Find moves the navigation buttons below the query if
   there is room. Screen readers can identify the controls and the current
   match count.

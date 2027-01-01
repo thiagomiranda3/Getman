@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/history/data/datasources/history_local_data_source.dart';
 import 'package:getman/features/history/data/models/request_config_model.dart';
@@ -15,13 +16,17 @@ class _FakeHistoryDataSource implements HistoryLocalDataSource {
   // ignore: close_sinks
   final StreamController<void> controller = StreamController<void>.broadcast();
   int reads = 0;
+  bool failWatch = false;
+  Completer<List<HttpRequestConfig>>? pendingRead;
   List<HttpRequestConfig> data = [];
   final List<HttpRequestConfig> added = [];
 
   @override
   Future<List<HttpRequestConfig>> getHistory() async {
     reads++;
-    return data;
+    final pending = pendingRead;
+    pendingRead = null;
+    return pending == null ? data : await pending.future;
   }
 
   @override
@@ -30,7 +35,10 @@ class _FakeHistoryDataSource implements HistoryLocalDataSource {
   }
 
   @override
-  Stream<void> watch() => controller.stream;
+  Stream<void> watch() {
+    if (failWatch) throw StateError('sensitive path');
+    return controller.stream;
+  }
 
   final List<String> deletedIds = [];
   bool cleared = false;
@@ -42,7 +50,7 @@ class _FakeHistoryDataSource implements HistoryLocalDataSource {
   }
 
   @override
-  Future<void> clearHistory() async {
+  Future<void> clearHistory({Set<String>? ids}) async {
     cleared = true;
   }
 
@@ -53,6 +61,60 @@ class _FakeHistoryDataSource implements HistoryLocalDataSource {
 }
 
 void main() {
+  test('failed watch setup reports a safe failure and permits retry', () async {
+    final ds = _FakeHistoryDataSource()..failWatch = true;
+    final repository = HistoryRepositoryImpl(ds);
+    await expectLater(
+      repository.watchHistory().first,
+      throwsA(isA<PersistenceFailure>()),
+    );
+    ds.failWatch = false;
+    expect(await repository.watchHistory().first, isEmpty);
+  });
+
+  test(
+    'stream errors are contained and the next snapshot can recover',
+    () async {
+      final ds = _FakeHistoryDataSource();
+      final repository = HistoryRepositoryImpl(ds);
+      final stream = repository.watchHistory();
+      final result = expectLater(
+        stream,
+        emitsInOrder([
+          isEmpty,
+          emitsError(isA<PersistenceFailure>()),
+          isNotEmpty,
+        ]),
+      );
+      await Future<void>.delayed(Duration.zero);
+      ds.data = [HttpRequestConfig(id: 'new')];
+      ds.controller
+        ..addError(StateError('sensitive path'))
+        ..add(null);
+      await result;
+    },
+  );
+
+  test('a delayed read cannot replace a more recent snapshot', () async {
+    final first = Completer<List<HttpRequestConfig>>();
+    final ds = _FakeHistoryDataSource()
+      ..pendingRead = first
+      ..data = [HttpRequestConfig(id: 'new')];
+    final history = HistoryRepositoryImpl(ds);
+    final ids = <String>[];
+    final ready = Completer<void>();
+    final sub = history.watchHistory().listen((snapshot) {
+      ids.add(snapshot.single.id);
+      if (!ready.isCompleted) ready.complete();
+    });
+    addTearDown(sub.cancel);
+    ds.controller.add(null);
+    await ready.future;
+    first.complete([HttpRequestConfig(id: 'old')]);
+    await Future<void>.delayed(Duration.zero);
+    expect(ids, ['new']);
+  });
+
   test(
     'watchHistory coalesces a burst of watch events into one re-read',
     () async {
@@ -169,6 +231,53 @@ void main() {
         await tempDir.delete(recursive: true);
       }
     });
+
+    test(
+      'a live watch observes one replacement and keeps the new row',
+      () async {
+        final history = HistoryRepositoryImpl(realDataSource);
+        const entry = HttpRequestConfigEntity(
+          id: 'tab',
+          url: 'https://same.test',
+        );
+        await history.addToHistory(entry, 5);
+        final events = StreamIterator(history.watchHistory());
+        addTearDown(events.cancel);
+        expect(await events.moveNext(), isTrue);
+        final previous = events.current.single;
+        final next = events.moveNext();
+        await history.addToHistory(
+          entry.copyWith(headers: const {'Accept': 'text/plain'}),
+          5,
+        );
+        expect(await next.timeout(const Duration(seconds: 5)), isTrue);
+        final current = events.current.single;
+        expect(current.id, isNot(previous.id));
+        expect(current.headers['Accept'], 'text/plain');
+        await history.clearHistory(ids: {previous.id});
+        expect((await history.watchHistory().first).single.id, current.id);
+      },
+    );
+
+    test(
+      'bulk undo keeps legacy and tied entries in their original order',
+      () async {
+        final history = HistoryRepositoryImpl(realDataSource);
+        final stamp = DateTime(2026, 2);
+        for (var i = 1; i <= 4; i++) {
+          await realDataSource.addToHistory(
+            HttpRequestConfig(id: 'row-$i', url: 'https://item-$i.test')
+              ..sentAt = i <= 2 ? null : stamp,
+            10,
+          );
+        }
+        final before = await history.watchHistory().first;
+        await history.clearHistory(ids: before.map((row) => row.id).toSet());
+        await history.restoreHistoryEntries(before);
+        final after = await history.watchHistory().first;
+        expect(after.map((row) => row.id), before.map((row) => row.id));
+      },
+    );
 
     test('two addToHistory calls from the SAME source id (a tab '
         'edited-and-resent — different urls) produce rows with DISTINCT '

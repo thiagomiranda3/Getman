@@ -3,6 +3,7 @@
 // ConflictsResolved (bumps reloadToken once the conflict resolver finishes
 // a rebase).
 import 'package:equatable/equatable.dart';
+import 'package:getman/features/collections/domain/entities/branch_status.dart';
 
 abstract class GitSyncEvent extends Equatable {
   const new();
@@ -72,19 +73,19 @@ class StashChanges extends GitSyncEvent {
 }
 
 class PopStash extends GitSyncEvent {
-  const new(this.root, this.index);
+  const new(this.root, this.stash);
   final String root;
-  final int index;
+  final StashInfo stash;
   @override
-  List<Object?> get props => [root, index];
+  List<Object?> get props => [root, stash];
 }
 
 class DropStash extends GitSyncEvent {
-  const new(this.root, this.index);
+  const new(this.root, this.stash);
   final String root;
-  final int index;
+  final StashInfo stash;
   @override
-  List<Object?> get props => [root, index];
+  List<Object?> get props => [root, stash];
 }
 
 /// `git fetch` — updates remote-tracking refs without touching the working

@@ -64,9 +64,17 @@ class _StubGitService implements GitService {
   @override
   Future<void> stashPush(String root, String message) async {}
   @override
-  Future<void> stashPop(String root, int index) async {}
+  Future<void> stashPop(
+    String root,
+    int index, {
+    required String expectedOid,
+  }) async {}
   @override
-  Future<void> stashDrop(String root, int index) async {}
+  Future<void> stashDrop(
+    String root,
+    int index, {
+    required String expectedOid,
+  }) async {}
   @override
   Future<bool> isRebaseInProgress(String root) async => false;
   @override

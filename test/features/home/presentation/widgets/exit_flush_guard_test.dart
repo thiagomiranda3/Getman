@@ -16,11 +16,16 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/environments/domain/entities/environment_entity.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
 import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_controls.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -40,11 +45,15 @@ class _DataSource extends Mock implements WorkspaceCollectionsDataSource;
 class _Settings extends MockBloc<SettingsEvent, SettingsState>
     implements SettingsBloc;
 
+class _Environments extends MockBloc<EnvironmentsEvent, EnvironmentsState>
+    implements EnvironmentsBloc;
+
 void main() {
   group('save recovery', () {
     late _Tabs tabs;
     late _Collections collections;
     late _Settings settings;
+    late _Environments environments;
     late _DataSource source;
     late WorkspaceSyncService workspace;
     late BuildContext page;
@@ -56,6 +65,7 @@ void main() {
       tabs = _Tabs();
       collections = _Collections();
       settings = _Settings();
+      environments = _Environments();
       source = _DataSource();
       workspace = WorkspaceSyncService(source);
       tabStates = StreamController<TabsState>.broadcast();
@@ -64,6 +74,10 @@ void main() {
       addTearDown(tabs.close);
       addTearDown(collections.close);
       addTearDown(settings.close);
+      addTearDown(environments.close);
+      when(() => environments.state).thenReturn(const EnvironmentsState());
+      when(environments.flushPendingSaves).thenAnswer((_) async {});
+      when(settings.flushPendingSaves).thenAnswer((_) async {});
       whenListen(tabs, tabStates.stream, initialState: const TabsState());
       when(() => collections.state).thenReturn(CollectionsState());
       when(() => settings.state).thenReturn(
@@ -83,6 +97,7 @@ void main() {
             BlocProvider<TabsBloc>.value(value: tabs),
             BlocProvider<CollectionsBloc>.value(value: collections),
             BlocProvider<SettingsBloc>.value(value: settings),
+            BlocProvider<EnvironmentsBloc>.value(value: environments),
           ],
           child: RepositoryProvider<WorkspaceSyncService>.value(
             value: workspace,
@@ -104,6 +119,228 @@ void main() {
         ),
       );
     }
+
+    testWidgets(
+      'installer waits for settings and environments before storage',
+      (tester) async {
+        final first = Completer<void>();
+        final second = Completer<void>();
+        var drained = 0;
+        when(settings.flushPendingSaves).thenAnswer((_) => first.future);
+        when(environments.flushPendingSaves).thenAnswer((_) => second.future);
+        drainWorker = () async => drained++;
+        await pump(tester);
+        final update = ExitFlushGuard.beforeUpdate(page);
+        await tester.pump();
+        expect(drained, 0);
+        first.complete();
+        await tester.pump();
+        expect(drained, 0);
+        second.complete();
+        await update;
+        expect(drained, 1);
+        expect(find.text(english.persistenceRetry), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a change during the worker drain requires fresh confirmations',
+      (tester) async {
+        var drains = 0;
+        drainWorker = () async {
+          if (++drains == 1) {
+            when(() => settings.state).thenReturn(
+              const SettingsState(settings: SettingsEntity(languageCode: 'pt')),
+            );
+          } else if (drains == 2) {
+            when(() => environments.state).thenReturn(
+              EnvironmentsState(
+                environments: [EnvironmentEntity(name: 'edited')],
+              ),
+            );
+          }
+        };
+        await pump(tester);
+        await ExitFlushGuard.beforeUpdate(page);
+        expect(drains, 3);
+        verify(settings.flushPendingSaves).called(3);
+        verify(environments.flushPendingSaves).called(3);
+      },
+    );
+
+    testWidgets(
+      'failed preferences block exit and handoff without leaking details',
+      (tester) async {
+        final changes = StreamController<SettingsState>.broadcast();
+        addTearDown(changes.close);
+        whenListen(
+          settings,
+          changes.stream,
+          initialState: const SettingsState(
+            settings: SettingsEntity(),
+            saveFailed: true,
+          ),
+        );
+        when(settings.flushPendingSaves).thenThrow(StateError('/private/user'));
+        await pump(tester);
+        expect(
+          find.text(english.persistenceSettings).hitTestable(),
+          findsOneWidget,
+        );
+        await expectLater(
+          ExitFlushGuard.beforeUpdate(page),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        final exit = tester.binding.handleRequestAppExit();
+        await tester.pumpAndSettle();
+        expect(find.text(english.persistenceExitLocal), findsOneWidget);
+        expect(find.textContaining('/private/user'), findsNothing);
+        await tester.tap(find.text(english.persistenceStay));
+        await tester.pumpAndSettle();
+        expect(await exit, AppExitResponse.cancel);
+        verify(environments.flushPendingSaves).called(2);
+        when(settings.flushPendingSaves).thenAnswer((_) async {
+          changes.add(SettingsState.initial());
+        });
+        await tester.tap(find.text(english.persistenceRetry));
+        await tester.pumpAndSettle();
+        expect(find.text(english.persistenceRetry), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        await ExitFlushGuard.beforeUpdate(page);
+      },
+    );
+
+    testWidgets(
+      'a failed read or environment save stays actionable until recovery',
+      (tester) async {
+        final stream = StreamController<EnvironmentsState>.broadcast();
+        addTearDown(stream.close);
+        whenListen(
+          environments,
+          stream.stream,
+          initialState: const EnvironmentsState(loadFailed: true),
+        );
+        when(environments.flushPendingSaves)
+            .thenThrow(const PersistenceFailure('/private/variable'));
+        await pump(tester);
+        expect(
+          find.text(english.persistenceEnvironmentRead).hitTestable(),
+          findsOneWidget,
+        );
+        await expectLater(
+          ExitFlushGuard.beforeUpdate(page),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        stream.add(const EnvironmentsState(saveFailed: true));
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text(english.persistenceEnvironments).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.textContaining('/private/variable'), findsNothing);
+        expect(find.text(english.persistenceRetry), findsOneWidget);
+        when(environments.flushPendingSaves).thenAnswer((_) async {
+          stream.add(const EnvironmentsState());
+        });
+        await tester.tap(find.text(english.persistenceRetry));
+        await tester.pumpAndSettle();
+        expect(find.text(english.persistenceRetry), findsNothing);
+        expect(
+          await tester.binding.handleRequestAppExit(),
+          AppExitResponse.exit,
+        );
+      },
+    );
+
+    testWidgets('a watch failure during the final flush stops the handoff', (
+      tester,
+    ) async {
+      drainWorker = () async {
+        when(() => environments.state)
+            .thenReturn(const EnvironmentsState(loadFailed: true));
+      };
+      await pump(tester);
+      await expectLater(
+        ExitFlushGuard.beforeUpdate(page),
+        throwsA(isA<PersistenceFailure>()),
+      );
+    });
+
+    testWidgets('a modal owns the recovery action and can close during retry', (
+      tester,
+    ) async {
+      final first = Completer<void>();
+      when(() => settings.state).thenReturn(
+        const SettingsState(settings: SettingsEntity(), saveFailed: true),
+      );
+      when(settings.flushPendingSaves).thenAnswer((_) => first.future);
+      await pump(tester);
+      final dialog = showDialog<void>(
+        context: page,
+        builder: (_) => const AlertDialog(
+          content: SaveFailureNotice(preferencesOnly: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(english.persistenceRetry), findsOneWidget);
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pump();
+      Navigator.pop(page);
+      await tester.pumpAndSettle();
+      await dialog;
+      first.complete();
+      await tester.pump();
+      expect(find.text(english.persistenceRetry).hitTestable(), findsOneWidget);
+      verify(settings.flushPendingSaves).called(1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'the focused numeric draft reaches the guard without losing selection',
+      (tester) async {
+        when(() => settings.isClosed).thenReturn(false);
+        await pump(tester);
+        final dialog = showDialog<void>(
+          context: page,
+          builder: (_) => AlertDialog(
+            content: SettingsNumberField(
+              read: (settings) => settings.historyLimit,
+              update: UpdateHistoryLimit.new,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        await tester.enterText(field, '27');
+        final editable = tester.widget<EditableText>(find.byType(EditableText));
+        const selection = TextSelection(baseOffset: 0, extentOffset: 1);
+        editable.controller.selection = selection;
+        verifyNever(() => settings.add(const UpdateHistoryLimit(27)));
+        await ExitFlushGuard.beforeUpdate(page);
+        expect(editable.focusNode.hasFocus, isTrue);
+        expect(editable.controller.selection, selection);
+        expect(editable.controller.text, '27');
+        verifyInOrder([
+          () => settings.add(const UpdateHistoryLimit(27)),
+          settings.flushPendingSaves,
+        ]);
+        await ExitFlushGuard.beforeUpdate(page);
+        verifyNever(() => settings.add(const UpdateHistoryLimit(27)));
+        await tester.enterText(field, '89');
+        expect(
+          await tester.binding.handleRequestAppExit(),
+          AppExitResponse.exit,
+        );
+        verify(() => settings.add(const UpdateHistoryLimit(89))).called(1);
+        await tester.enterText(field, '');
+        await ExitFlushGuard.beforeUpdate(page);
+        expect(editable.controller.text, isEmpty);
+        Navigator.pop(page);
+        await tester.pumpAndSettle();
+        await dialog;
+      },
+    );
 
     testWidgets('the initial tab read has one recovery action in the editor', (
       tester,
@@ -203,6 +440,24 @@ void main() {
         );
       },
     );
+
+    testWidgets('workspace overlap explains how to recover without a path', (
+      tester,
+    ) async {
+      await pump(tester);
+      when(() => source.write(any(), any()))
+          .thenThrow(const WorkspaceOverlap());
+      workspace.scheduleMirror('/private', const []);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.text(english.workspaceOverlap), findsOneWidget);
+      expect(find.textContaining('/private'), findsNothing);
+      when(() => source.write(any(), any())).thenAnswer((_) async {});
+      await tester.tap(find.text(english.persistenceRetry));
+      await tester.pumpAndSettle();
+      expect(find.text(english.workspaceOverlap), findsNothing);
+      verify(() => source.write('/private', any())).called(2);
+    });
 
     testWidgets('background workspace failure retries with current data only', (
       tester,

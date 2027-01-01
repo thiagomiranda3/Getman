@@ -93,6 +93,11 @@ a test session before AppKit starts. The resize channel also detaches frame
 autosaving when a single test runs directly. This keeps synthetic phone,
 tablet and desktop sizes out of the user's saved window position.
 
+`bootGetman` also installs `useTestProfilePaths` before initializing
+services. The Hive directory override alone cannot intercept a media
+preview's `getTemporaryDirectory()`. The native playback flow checks the
+location and exact bytes of its temporary fixture before teardown.
+
 Flows that read or write clipboard text must install `TestClipboard` before
 booting Getman. It scopes the text to the current test, records writes and
 forwards unrelated platform messages. Assert the displayed confirmation and
