@@ -42,6 +42,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q129 | A press on Send must not send a different draft if a paste or edit finishes before release. Check the exact revision at pointer down and release, without changing manual keyboard, screen reader or cancellation behavior. Include a real same-method POST on a mock executor. | HttpSendButton, URL and Smart Paste | M |
 | Q130 | A pending Pop or Drop must stay bound to that stash even if another stash appears at its index before confirmation or execution. Use its stable identity, fail closed on ambiguity and preserve both entries. Test duplicate subjects. | StashListDialog, GitSyncBloc and GitService | M |
 | Q132 | Choosing a parent directory must never overwrite or delete a nested, independent workspace with a matching folder name. Cover root detection, first export and later writes. Verify preservation byte for byte. | WorkspaceCollectionsDataSource and workspace settings | M |
+| Q135 | A slow Choose folder read must also protect a concurrent edit to the current workspace, including when the chosen path differs or Settings closes. Verify persistence after restart. | WorkspaceSettingsTile and WorkspaceSyncService | S |
 
 ### M6 — Predictable saves and workspace choices
 
@@ -59,6 +60,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q94 | Save all may report success before a queued edit is accepted or durable. Count accepted requests only, handle vanished targets, show failures and keep retry useful. | SaveAllCoordinator, CollectionsBloc | M |
 | Q100 | Save during closing should wait for a local write before retiring the only persisted tab copy. Leave a failed or edited request open. Verify recovery in a fresh store and Retry. | SaveRequestCoordinator, panel close, CollectionsBloc | M |
 | Q102 | Regular Close and Close saved tabs must not mistake an in-memory update for a saved copy. Preserve the existing quick close and recovery behavior for unrelated drafts and previews. | Tab close actions, CollectionsBloc | M |
+| Q134 | Investigate the intermittent macOS raster crash during real window resizes after MP4 playback. Reproduce with isolated synthetic media, separate debug harness timing from product behavior, and rerun the exact desktop → phone → desktop sequence. Preserve the real breakpoints. | Native integration harness and media preview | M |
 
 ### M7 — Quiet workspaces and idle efficiency
 
