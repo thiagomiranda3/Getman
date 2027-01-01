@@ -43,6 +43,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q146 | A URL edit after Send must not reinterpret the previous response, change its suggested file type or hide the right Copy action. Retain the original classification and extension for preview, history and saving with no extra stored or resolved URL. | ResponseReader, response body, ResponseMediaPanel | M |
 | Q154 | Distinguish an empty response, a body omitted from storage and a download stopped at the memory limit. A HEAD or 204 with media headers must not claim the file was lost. Give disabled controls the correct reason and never copy a storage marker as content. Keep actual text available even if it looks like a marker. | ResponseReader, response viewer, actions and size summary | M |
 | Q157 | A slow hide flush must never commit a partially typed history limit after the window returns. Preserve the field draft across passive hide and resume. Reproduce with a pending request, guard history from unwanted pruning, and retain deliberate blur, quit and update behavior. | ExitFlushGuard, SettingsNumberField and history | M |
+| Q162 | Bound the fallback cost of formatting a deeply nested JSON response. The worker can decline an input for depth or output size, while the fallback currently expands it without a limit. Preserve the original text and Undo, avoid allocating unbounded indentation and validate ordinary and large JSON across desktop and browser. | JsonUtils, DocumentTask.pretty, response and toolbox | M |
 
 ### M9 — Act only on the request the user chose
 
@@ -180,6 +181,7 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
 | Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
+| Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
 
 ## ✨ Delight & Differentiation
 
