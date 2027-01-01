@@ -42,7 +42,8 @@ class ParamsTabView extends StatelessWidget {
         // parked ones — together they capture any params change.
         final p = prev.tabs.byId(tabId)?.config;
         final n = next.tabs.byId(tabId)?.config;
-        return p?.url != n?.url ||
+        return p?.id != n?.id ||
+            p?.url != n?.url ||
             !_parkedListEquality.equals(p?.disabledParams, n?.disabledParams);
       },
       builder: (context, state) {
@@ -57,10 +58,19 @@ class ParamsTabView extends StatelessWidget {
         List<(String, String)> decode(List<ParamRow> rows) => [
           for (final r in rows) (r.key, r.value),
         ];
+        var previous = composed;
         List<ParamRow> encode(List<(String, String)> rows) {
           final result = ParamRowComposer.decompose(
             rows: rows,
-            parked: tab.config.disabledParams,
+            parked: [
+              for (final (i, row) in previous.indexed)
+                if (!row.enabled)
+                  ParkedParamEntity(
+                    key: row.key,
+                    value: row.value,
+                    rowIndex: i,
+                  ),
+            ],
           );
           return ParamRowComposer.compose(
             params: result.params,
@@ -69,9 +79,9 @@ class ParamsTabView extends StatelessWidget {
         }
 
         final bloc = context.read<TabsBloc>();
-        // Track consecutive text edits, including Undo before the next build.
-        var previous = composed;
+        // The next edit in this frame must see any earlier deletion too.
         return RequestRows<List<ParamRow>>(
+          key: ValueKey((tabId, tab.config.id)),
           tabId: tabId,
           header: false,
           items: composed,
@@ -86,6 +96,12 @@ class ParamsTabView extends StatelessWidget {
           onChanged: (rows) {
             bloc.add(EditTabParams(tabId, rows, previous: previous));
             previous = rows;
+          },
+          deleteRow: (index, _) {
+            if (index < 0 || index >= previous.length) return null;
+            final event = DeleteTabParam(tabId, tab.config.id, previous, index);
+            previous = [...previous]..removeAt(index);
+            return event;
           },
           onReorder: (from, to) {
             final move = ArrangeTabParam.move(tabId, previous, from, to);

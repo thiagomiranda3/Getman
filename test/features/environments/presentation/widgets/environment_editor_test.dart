@@ -6,12 +6,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/repositories/environments_repository.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
 import 'package:getman/features/environments/presentation/widgets/environment_editor.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -282,6 +284,226 @@ void main() {
       return writes;
     }
 
+    testWidgets('Undo restores the masked row and preserves a sibling edit', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      await tester.tap(find.byIcon(Icons.visibility));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments.single.variables.keys, ['HOST']);
+      final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect((bar.content as Text).data, isNot(contains(secret)));
+      expect((bar.content as Text).data, isNot(contains('TOKEN')));
+      await tester.enterText(field('val', 0), 'after');
+      await tester.pump();
+      await tester.tap(find.text('UNDO'));
+      await tester.pumpAndSettle();
+      expectMasked(tester, 0);
+      final latest = protectedWrites(bloc).last;
+      expect(latest.variables.keys, ['TOKEN', 'HOST']);
+      expect(latest.variables['HOST'], 'after');
+      expect(latest.secretKeys, {'TOKEN'});
+    });
+
+    testWidgets('Undo keeps a newly created variable with the same name', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+      await tester.enterText(field('key', 1), ' TOKEN ');
+      await tester.pump();
+      await tester.enterText(field('val', 1), 'replacement');
+      await tester.pump();
+      await tester.tap(find.text('UNDO'));
+      await tester.pumpAndSettle();
+      final latest = protectedWrites(bloc).last;
+      expect(latest.variables['TOKEN'], 'replacement');
+      expect(latest.secretKeys, isEmpty);
+      expect(field('key', 3), findsNothing);
+    });
+
+    testWidgets('changing environment makes a stale Undo harmless', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+      final undo = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
+      await _pump(
+        tester,
+        bloc: bloc,
+        environment: EnvironmentEntity(
+          name: 'Other',
+          variables: const {'HOST': 'other'},
+        ),
+      );
+      expect(find.text('UNDO'), findsNothing);
+      undo.onPressed();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(field('key', 0)).controller!.text,
+        'HOST',
+      );
+      expect(tester.widget<TextField>(field('key', 1)).controller!.text, '');
+      expect(protectedWrites(bloc), hasLength(1));
+    });
+
+    for (final newerAction in [false, true]) {
+      testWidgets('retiring local Undo keeps a newer notice ($newerAction)', (
+        tester,
+      ) async {
+        final bloc = await openEditor(tester);
+        await tester.tap(find.byIcon(Icons.delete_outline).first);
+        await tester.pumpAndSettle();
+        showAppSnackBar(
+          tester.element(field('key', 0)),
+          'A newer notice',
+          actionLabel: newerAction ? 'NEW ACTION' : null,
+          onAction: newerAction ? () {} : null,
+        );
+        await _pump(
+          tester,
+          bloc: bloc,
+          environment: EnvironmentEntity(
+            name: 'Other',
+            variables: const {'HOST': 'other'},
+          ),
+        );
+        expect(find.text('UNDO'), findsNothing);
+        expect(find.text('A newer notice'), findsOneWidget);
+        if (newerAction) expect(find.text('NEW ACTION'), findsOneWidget);
+      });
+    }
+
+    testWidgets('colliding names never replace a value during autosave', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final original = bloc.state.environments.single;
+      await tester.enterText(field('key', 1), ' TOKEN ');
+      await tester.pump();
+      await tester.enterText(field('val', 1), 'still editing');
+      await tester.pump();
+      expect(bloc.state.environments.single, original);
+      verifyNever(
+        () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
+      );
+      expect(find.textContaining('unique name'), findsWidgets);
+      expect(find.byType(SnackBar), findsNothing);
+      expectMasked(tester, 0);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.content_copy).first,
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(field('key', 1), ' host ');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('unique name'), findsNothing);
+      final latest = protectedWrites(bloc).single;
+      expect(latest.variables, {'TOKEN': secret, 'host': 'still editing'});
+      expect(latest.secretKeys, {'TOKEN'});
+    });
+
+    testWidgets('deleting the conflicting row and undoing keeps both drafts', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final original = bloc.state.environments.single;
+      await tester.enterText(field('key', 1), ' TOKEN ');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.delete_outline).at(1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('unique name'), findsNothing);
+      expect(bloc.state.environments.single.variables, {'TOKEN': secret});
+      await tester.tap(find.text('UNDO'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('unique name'), findsWidgets);
+      expect(bloc.state.environments.single.variables, {'TOKEN': secret});
+      await tester.enterText(field('key', 1), 'HOST');
+      await tester.pump();
+      expect(protectedWrites(bloc).last, original);
+      expectMasked(tester, 0);
+    });
+
+    for (final changed in [false, true]) {
+      testWidgets(
+        'a concurrent capture preserves an unfinished rename ($changed)',
+        (tester) async {
+          final bloc = await openEditor(tester);
+          final before = bloc.state.environments.single;
+          await tester.enterText(field('key', 0), ' HOST ');
+          await tester.pump();
+          final captured = before.copyWith(
+            variables: {
+              ...before.variables,
+              if (changed) 'HOST': 'fresher',
+              'captured': 'later',
+            },
+            secretKeys: {'TOKEN', 'captured'},
+          );
+          bloc.add(EnvironmentsChanged([captured]));
+          await tester.pump();
+          await _pump(tester, bloc: bloc, environment: captured);
+          expect(
+            tester.widget<TextField>(field('key', 0)).controller!.text,
+            ' HOST ',
+          );
+          expectMasked(tester, 0);
+          expect(find.textContaining('unique name'), findsWidgets);
+          await tester.enterText(field('key', 0), 'NEW');
+          await tester.pumpAndSettle();
+          final update = protectedWrites(bloc).single;
+          expect(update.variables, {
+            'NEW': secret,
+            'HOST': changed ? 'fresher' : 'example.invalid',
+            'captured': 'later',
+          });
+          expect(update.secretKeys, {'NEW', 'captured'});
+          expect(find.textContaining('unique name'), findsNothing);
+          expect(tester.widget<TextField>(field('val', 2)).obscureText, isTrue);
+        },
+      );
+    }
+
+    testWidgets('a name captured during a collision is not overwritten', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final before = bloc.state.environments.single;
+      await tester.enterText(field('key', 1), 'TOKEN');
+      await tester.pump();
+      final captured = before.copyWith(
+        variables: {...before.variables, 'NEW': 'latest'},
+        secretKeys: {'TOKEN', 'NEW'},
+      );
+      bloc.add(EnvironmentsChanged([captured]));
+      await tester.pump();
+      await _pump(tester, bloc: bloc, environment: captured);
+      await tester.enterText(field('key', 1), 'NEW');
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments.single.variables['NEW'], 'latest');
+      expect(bloc.state.environments.single.secretKeys.contains('NEW'), isTrue);
+      expect(
+        bloc.state.environments.single.variables['HOST'],
+        'example.invalid',
+      );
+      expect(find.textContaining('unique name'), findsWidgets);
+      await tester.enterText(field('key', 1), 'other');
+      await tester.pumpAndSettle();
+      expect(protectedWrites(bloc).single.variables, {
+        'TOKEN': secret,
+        'other': 'example.invalid',
+        'NEW': 'latest',
+      });
+      expectMasked(tester, 0);
+    });
+
     testWidgets('moves the flag and value in a single update', (tester) async {
       final bloc = await openEditor(tester);
       await tester.enterText(field('key', 0), '  ACCESS_TOKEN  ');
@@ -312,6 +534,10 @@ void main() {
         await tester.enterText(key, name);
         await tester.pump();
         expectMasked(tester, 0);
+        final current = bloc.state.environments.single;
+        expect(current.variables['TOKEN'], secret);
+        expect(current.secretKeys, {'TOKEN'});
+        expect(find.textContaining('unique name'), findsOneWidget);
       }
       await tester.enterText(key, 'SESSION');
       await tester.pump();
@@ -325,17 +551,6 @@ void main() {
       tester,
     ) async {
       final bloc = await openEditor(tester);
-      await editNamesBeforeFrame(tester, ['', 'A', 'AB', 'ABC']);
-      final updated = protectedWrites(bloc).last;
-      expect(updated.variables['ABC'], secret);
-      expect(updated.secretKeys, {'ABC'});
-      expectMasked(tester, 0);
-    });
-
-    testWidgets('retyping the original name uses the previous draft', (
-      tester,
-    ) async {
-      final bloc = await openEditor(tester);
       final original = bloc.state.environments.single;
       final bases = <EnvironmentEntity>[];
       when(
@@ -343,19 +558,148 @@ void main() {
       ).thenAnswer((invocation) async {
         bases.add(invocation.namedArguments[#previous]! as EnvironmentEntity);
       });
-
-      // The repository merges changes relative to previous. Using the
-      // original for both writes would leave the variable deleted on disk.
-      await editNamesBeforeFrame(tester, ['', 'TOKEN']);
-      expect(bases, hasLength(2));
-      expect(bases.first, original);
-      expect(bases.last.variables, {'HOST': 'example.invalid'});
-      expect(bases.last.secretKeys, isEmpty);
+      await editNamesBeforeFrame(tester, ['', 'A', 'AB', 'ABC']);
       final writes = protectedWrites(bloc);
-      expect(writes.first, bases.last);
-      expect(writes.last, original);
+      expect(writes, hasLength(3));
+      expect(bases, [original, writes[0], writes[1]]);
+      final updated = writes.last;
+      expect(updated.variables['ABC'], secret);
+      expect(updated.secretKeys, {'ABC'});
       expectMasked(tester, 0);
     });
+
+    testWidgets('clearing then retyping a name never publishes deletion', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final original = bloc.state.environments.single;
+      await editNamesBeforeFrame(tester, ['', 'TOKEN']);
+      expect(bloc.state.environments.single, original);
+      verifyNever(
+        () => repo.updateEnvironment(any(), previous: any(named: 'previous')),
+      );
+      expectMasked(tester, 0);
+    });
+
+    testWidgets('an empty name protects sibling edits until correction', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final before = bloc.state.environments.single;
+      await tester.enterText(field('key', 0), '');
+      await tester.pump();
+      await tester.enterText(field('val', 1), 'edit');
+      await tester.pump();
+      expect(bloc.state.environments.single, before);
+      final captured = before.copyWith(
+        variables: {...before.variables, 'other': 'later'},
+      );
+      bloc.add(EnvironmentsChanged([captured]));
+      await tester.pump();
+      await _pump(tester, bloc: bloc, environment: captured);
+      expectMasked(tester, 0);
+      expect(
+        tester.widget<TextField>(field('val', 1)).controller!.text,
+        'edit',
+      );
+      await tester.enterText(field('key', 0), 'NEW');
+      await tester.pumpAndSettle();
+      final updated = protectedWrites(bloc).single;
+      expect(updated.variables, {
+        'NEW': secret,
+        'HOST': 'edit',
+        'other': 'later',
+      });
+      expect(updated.secretKeys, {'NEW'});
+    });
+
+    testWidgets('a capture delivered before a rename frame still wins', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final before = bloc.state.environments.single;
+      await tester.enterText(field('key', 0), '');
+      await tester.pump();
+      final captured = before.copyWith(
+        variables: {...before.variables, 'TOKEN': 'later'},
+      );
+      bloc.add(EnvironmentsChanged([captured]));
+      await tester.idle();
+      expect(bloc.state.environments.single, captured);
+      final key = tester.widget<TextField>(field('key', 0));
+      key.controller!.text = 'NEW';
+      key.onChanged!('NEW');
+      await tester.pumpAndSettle();
+      final after = protectedWrites(bloc).single;
+      expect(after.variables, {
+        'NEW': secret,
+        'HOST': 'example.invalid',
+        'TOKEN': 'later',
+      });
+      expect(after.secretKeys, {'NEW', 'TOKEN'});
+    });
+
+    testWidgets('a newly taken name still blocks a pre-frame correction', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final before = bloc.state.environments.single;
+      await tester.enterText(field('key', 0), '');
+      await tester.pump();
+      final captured = before.copyWith(
+        variables: {...before.variables, 'NEW': 'later'},
+        secretKeys: {'TOKEN', 'NEW'},
+      );
+      bloc.add(EnvironmentsChanged([captured]));
+      await tester.idle();
+      final key = tester.widget<TextField>(field('key', 0));
+      key.controller!.text = 'NEW';
+      key.onChanged!('NEW');
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments.single, captured);
+      expect(find.textContaining('unique name'), findsOneWidget);
+      expectMasked(tester, 0);
+      await _pump(tester, bloc: bloc, environment: captured);
+      await tester.enterText(field('key', 0), 'UNIQUE');
+      await tester.pumpAndSettle();
+      final after = protectedWrites(bloc).single;
+      expect(after.variables, {
+        'UNIQUE': secret,
+        'HOST': 'example.invalid',
+        'NEW': 'later',
+      });
+      expect(after.secretKeys, {'UNIQUE', 'NEW'});
+    });
+
+    for (final empty in [false, true]) {
+      testWidgets('delete and Undo keep the unnamed draft masked ($empty)', (
+        tester,
+      ) async {
+        final bloc = await openEditor(tester);
+        await tester.enterText(field('key', 0), '');
+        await tester.pumpAndSettle();
+        if (empty) {
+          await tester.enterText(field('val', 0), '');
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byIcon(Icons.delete_outline).first);
+        await tester.pumpAndSettle();
+        expect(bloc.state.environments.single.variables.keys, ['HOST']);
+        expect(find.textContaining('unique name'), findsNothing);
+        await tester.tap(find.text('UNDO'));
+        await tester.pumpAndSettle();
+        final value = tester.widget<TextField>(field('val', 0));
+        expect(value.obscureText, isTrue);
+        expect(value.controller!.text, empty ? '' : secret);
+        expect(find.textContaining('unique name'), findsOneWidget);
+        await tester.enterText(field('key', 0), 'NEW');
+        await tester.pumpAndSettle();
+        final writes = protectedWrites(bloc);
+        expect(writes, hasLength(2));
+        expect(writes.last.variables.keys, ['NEW', 'HOST']);
+        expect(writes.last.secretKeys, {'NEW'});
+      });
+    }
 
     for (final index in [0, 1]) {
       testWidgets(

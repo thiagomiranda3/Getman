@@ -44,8 +44,12 @@ class CollectionVariablesDialog extends StatefulWidget {
 }
 
 class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
+  // Reparent the existing content when the dialog switches between a
+  // full-screen page and a card. The child owns local drafts and Undo.
+  final GlobalKey _content = GlobalKey();
   late Map<String, String> _variables;
   late Set<String> _secretKeys;
+  bool _hasConflict = false;
   bool _saving = false;
 
   @override
@@ -56,7 +60,10 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
   }
 
   Future<void> _save() async {
-    if (!mounted || _saving || ModalRoute.of(context)?.isCurrent != true) {
+    if (!mounted ||
+        _hasConflict ||
+        _saving ||
+        ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
     final bloc = widget.origin.bloc;
@@ -94,6 +101,7 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
         context.l10n.variablesTitle(widget.node.name),
       ),
       content: SizedBox(
+        key: _content,
         width: context.appLayout.settingsDialogWidth,
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -112,6 +120,8 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
             },
             equals: stringMapEquality.equals,
             secretKeys: _secretKeys,
+            onVariableConflictChanged: (conflict) =>
+                setState(() => _hasConflict = conflict),
             onVariablesChanged: (variables, secrets) => setState(() {
               _variables = variables;
               _secretKeys = secrets;
@@ -124,7 +134,10 @@ class _CollectionVariablesDialogState extends State<CollectionVariablesDialog> {
           onPressed: () => dismissCurrentDialog(context),
           child: Text(context.l10n.cancel),
         ),
-        TextButton(onPressed: _save, child: Text(context.l10n.save)),
+        TextButton(
+          onPressed: _hasConflict ? null : _save,
+          child: Text(context.l10n.save),
+        ),
       ],
     );
     return DialogFeedbackSurface(child: dialog);

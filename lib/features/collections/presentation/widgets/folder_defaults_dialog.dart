@@ -1,6 +1,8 @@
 // Local draft of a folder's HTTP defaults. Nothing is sent or trusted here.
+// Keep raw header rows until SAVE so duplicate names can still be corrected.
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/folder_defaults.dart';
@@ -10,7 +12,6 @@ import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
-import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -31,7 +32,12 @@ Future<void> showFolderDefaults(
   );
   return showResponsiveDialog<void>(
     context,
-    builder: (_) => ScaffoldMessenger(child: _DefaultsEditor(node, origin)),
+    builder: (_) => ScaffoldMessenger(
+      child: DefaultTabController(
+        length: 4,
+        child: _DefaultsEditor(node, origin),
+      ),
+    ),
   );
 }
 
@@ -44,12 +50,17 @@ class _DefaultsEditor extends StatefulWidget {
 }
 
 class _DefaultsEditorState extends State<_DefaultsEditor> {
+  // Reparent the existing content when the dialog switches between a
+  // full-screen page and a card. The child owns local drafts and Undo.
+  final GlobalKey _content = GlobalKey();
   bool _saving = false;
   late final FolderDefaults source = widget.node.folderDefaults;
   late AuthConfig auth = source.auth.isEmpty
       ? const AuthConfig(type: AuthType.inherit)
       : AuthConfig.fromMap(source.auth);
-  late Map<String, String> headers = source.headers;
+  late _HeaderRows headerRows = [
+    for (final entry in source.headers.entries) (entry.key, entry.value),
+  ];
   late final CodeLineEditingController script = createScriptCodeController()
     ..text = source.preRequest;
   late final CodeLineEditingController postScript = createScriptCodeController()
@@ -66,10 +77,16 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
     if (!mounted || _saving || ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    final names = headers.keys.map((k) => k.trim().toLowerCase()).toSet();
-    if (names.contains('authorization') || names.length != headers.length) {
-      showAppSnackBar(context, context.l10n.folderHeaderError);
-      return;
+    final names = {'authorization'};
+    final headers = <String, String>{};
+    for (final (key, value) in headerRows) {
+      final name = key.trim();
+      if (name.isEmpty) continue;
+      if (!names.add(name.toLowerCase())) {
+        showAppSnackBar(context, context.l10n.folderHeaderError);
+        return;
+      }
+      headers[name] = value;
     }
     final map = switch (auth.type) {
       AuthType.inherit => const <String, String>{},
@@ -121,44 +138,37 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
         '${s.folderDefaults} · ${widget.node.name}',
       ),
       content: SizedBox(
+        key: _content,
         width: layout.settingsDialogWidth,
         height: layout.settingsDialogHeight,
-        child: DefaultTabController(
-          length: 4,
-          child: Column(
-            children: [
-              Text(s.folderDefaultsHelp),
-              BrandedTabBar(
-                labels: [s.auth, s.headers, s.preRequest, s.postResponse],
-                isScrollable: true,
-              ),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    AuthTabView.folder(
+        child: Column(
+          children: [
+            Text(s.folderDefaultsHelp),
+            BrandedTabBar(
+              labels: [s.auth, s.headers, s.preRequest, s.postResponse],
+              isScrollable: true,
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  // TabBarView can discard an unfocused page. Read the
+                  // latest draft on remount without rebuilding each key.
+                  Builder(
+                    builder: (_) => AuthTabView.folder(
                       folderAuth: auth,
                       onFolderAuth: (v) => auth = v,
                     ),
-                    KeyValueListEditor<Map<String, String>>(
-                      fieldPrefix: 'folder_header',
-                      items: headers,
-                      decode: (map) => [
-                        for (final e in map.entries) (e.key, e.value),
-                      ],
-                      encode: (rows) => {
-                        for (final (key, value) in rows)
-                          if (key.trim().isNotEmpty) key.trim(): value,
-                      },
-                      equals: stringMapEquality.equals,
-                      onChanged: (map) => headers = map,
-                    ),
-                    JsonCodeEditor(controller: script, autofocus: false),
-                    JsonCodeEditor(controller: postScript, autofocus: false),
-                  ],
-                ),
+                  ),
+                  _HeaderPage(
+                    readRows: () => headerRows,
+                    onChanged: (rows) => headerRows = rows,
+                  ),
+                  JsonCodeEditor(controller: script, autofocus: false),
+                  JsonCodeEditor(controller: postScript, autofocus: false),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -170,5 +180,40 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
       ],
     );
     return DialogFeedbackSurface(child: dialog);
+  }
+}
+
+typedef _HeaderRows = List<(String, String)>;
+
+// Keep the editor and its row controllers alive between sections. The
+// dialog also needs raw pairs for SAVE and for a change of layout.
+class _HeaderPage extends StatefulWidget {
+  const new({required this.readRows, required this.onChanged});
+  final _HeaderRows Function() readRows;
+  final ValueChanged<_HeaderRows> onChanged;
+
+  @override
+  State<_HeaderPage> createState() => _HeaderPageState();
+}
+
+class _HeaderPageState extends State<_HeaderPage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return KeyValueListEditor<_HeaderRows>(
+      fieldPrefix: 'folder_header',
+      items: widget.readRows(),
+      decode: (rows) => rows,
+      // Omit only the editor's automatic trailing blank. A value typed
+      // before its name still belongs to the user's draft.
+      encode: (rows) =>
+          rows.lastOrNull == ('', '') ? rows.sublist(0, rows.length - 1) : rows,
+      equals: const ListEquality<(String, String)>().equals,
+      onChanged: widget.onChanged,
+    );
   }
 }

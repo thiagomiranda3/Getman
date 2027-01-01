@@ -37,6 +37,7 @@ import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/headers_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
 import 'package:mocktail/mocktail.dart';
@@ -283,11 +284,15 @@ void main() {
     );
     const latestUrl = 'https://gallery.invalid/new?tag=first&tag=last#bookmark';
 
-    Future<TabsBloc> mount(WidgetTester tester, {required bool header}) async {
+    Future<TabsBloc> mount(
+      WidgetTester tester, {
+      required bool header,
+      HttpRequestConfigEntity config = original,
+    }) async {
       final bloc = await _loadedBloc(
         repository,
         sendRequestUseCase,
-        const HttpRequestTabEntity(tabId: 't', config: original),
+        HttpRequestTabEntity(tabId: 't', config: config),
       );
       addTearDown(bloc.close);
       await _pump(
@@ -312,6 +317,8 @@ void main() {
       );
       return bloc;
     }
+
+    _rowDeletionTests(mount);
 
     // Use the real TextInput and row callbacks synchronously. Waiting even
     // one microtask between them would hide a stale UpdateTab snapshot.
@@ -1130,5 +1137,289 @@ void main() {
         await tester.pump(const Duration(seconds: 11));
       },
     );
+  });
+}
+
+void _rowDeletionTests(
+  Future<TabsBloc> Function(
+    WidgetTester tester, {
+    required bool header,
+    HttpRequestConfigEntity config,
+  })
+  mount,
+) {
+  const sample = HttpRequestConfigEntity(
+    id: 'fixture',
+    url: 'https://example.invalid/?flag&tag=a+b&&encoded=%2f#frag?flag',
+    headers: {'Alpha': 'first', 'X-Hidden': 'private-sample', 'Final': 'last'},
+    disabledHeaderKeys: {'X-Hidden'},
+    disabledParams: [ParkedParamEntity(key: 'tag', value: 'a b', rowIndex: 2)],
+  );
+  final undo = find.text('UNDO');
+  Future<void> remove(WidgetTester tester, int index) async {
+    await tester.tap(find.byIcon(Icons.delete_outline).at(index));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(undo.hitTestable(), findsOneWidget);
+    final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(bar.duration, const Duration(seconds: 5));
+    expect((bar.content as Text).data, isNot(contains('private-sample')));
+    expect((bar.content as Text).data, isNot(contains('X-Hidden')));
+  }
+
+  Future<void> restore(WidgetTester tester) async {
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(undo, findsNothing);
+  }
+
+  HttpRequestConfigEntity current(TabsBloc bloc) =>
+      bloc.state.findTab('t')!.config;
+
+  void deleteAt(WidgetTester tester, int index) {
+    tester
+        .widget<IconButton>(
+          find.widgetWithIcon(IconButton, Icons.delete_outline).at(index),
+        )
+        .onPressed!();
+  }
+
+  testWidgets('deleting a moved header uses the key from that controller', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true, config: sample);
+    final button = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.delete_outline).at(2),
+    );
+    tester
+        .widget<ReorderableListView>(find.byType(ReorderableListView))
+        .onReorderItem!(2, 0);
+    button.onPressed!();
+    await tester.pumpAndSettle();
+    expect(current(bloc).headers.keys, ['Alpha', 'X-Hidden']);
+    await restore(tester);
+    expect(current(bloc).headers.keys, ['Final', 'Alpha', 'X-Hidden']);
+  });
+
+  for (final header in [false, true]) {
+    final prefix = header ? 'header' : 'param';
+    testWidgets('a queued $prefix delete cannot edit a replacement request', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: header, config: sample);
+      final next = sample.withId('another');
+      bloc.add(UpdateTab(bloc.state.activeTab!.copyWith(config: next)));
+      deleteAt(tester, 0);
+      await tester.pumpAndSettle();
+      expect(current(bloc), next);
+      expect(undo, findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(header ? 4 : 5));
+    });
+    for (final duplicate in [false, true]) {
+      testWidgets(
+        'deleting the first $prefix before a sibling action ($duplicate)',
+        (tester) async {
+          final bloc = await mount(tester, header: header);
+          deleteAt(tester, 0);
+          if (duplicate) {
+            tester
+                .widget<IconButton>(
+                  find.widgetWithIcon(IconButton, Icons.content_copy).at(2),
+                )
+                .onPressed!();
+          } else {
+            tester
+                .widget<Checkbox>(find.byKey(ValueKey('${prefix}_enabled_2')))
+                .onChanged!(false);
+          }
+          await tester.pumpAndSettle();
+          final result = current(bloc);
+          if (header) {
+            if (duplicate) {
+              expect(result.headers.keys, ['X-M', 'X-Z', 'X-Z-copy']);
+            } else {
+              expect(result.disabledHeaderKeys, {'X-M', 'X-Z'});
+            }
+          } else if (duplicate) {
+            expect(result.params.map((e) => e.value), ['last', 'last']);
+          } else {
+            expect(result.disabledParams.map((e) => e.value), ['off', 'last']);
+          }
+        },
+      );
+    }
+  }
+
+  for (final index in [1, 2]) {
+    testWidgets('Undo picks the intended active or parked parameter ($index)', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: false, config: sample);
+      await remove(tester, index);
+      final edited = current(bloc);
+      expect(
+        edited.url,
+        index == 2
+            ? sample.url
+            : 'https://example.invalid/?flag&&encoded=%2f#frag?flag',
+      );
+      expect(edited.disabledParams.length, index == 2 ? 0 : 1);
+      bloc.add(const EditTabText('t', TabTextField.body, 'new body'));
+      await tester.pump();
+      await restore(tester);
+      expect(current(bloc), sample.copyWith(body: 'new body'));
+    });
+  }
+
+  testWidgets(
+    'restore a disabled header in Bulk without disturbing other edits',
+    (tester) async {
+      final bloc = await mount(tester, header: true, config: sample);
+      await remove(tester, 1);
+      expect(current(bloc).headers.keys, ['Alpha', 'Final']);
+      expect(current(bloc).disabledHeaderKeys, isEmpty);
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('header_bulk'));
+      await tester.enterText(field, 'Alpha: edited\nFinal: last');
+      await tester.pump();
+      await restore(tester);
+      expect(current(bloc).headers.keys, sample.headers.keys);
+      expect(current(bloc).headers['Alpha'], 'edited');
+      expect(current(bloc).headers['X-Hidden'], 'private-sample');
+      expect(current(bloc).disabledHeaderKeys, {'X-Hidden'});
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Alpha: edited\n//X-Hidden: private-sample\nFinal: last',
+      );
+    },
+  );
+
+  testWidgets('keep a recreated header with new case and value', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true, config: sample);
+    await remove(tester, 1);
+    await tester.enterText(
+      find.byKey(const ValueKey('header_key_2')),
+      'x-hidden',
+    );
+    await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('header_val_2')), 'new');
+    await tester.pump();
+    await restore(tester);
+    expect(current(bloc).headers, {
+      'Alpha': 'first',
+      'Final': 'last',
+      'x-hidden': 'new',
+    });
+    expect(current(bloc).disabledHeaderKeys, isEmpty);
+  });
+
+  testWidgets('Undo addresses the original tab without activating it', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: false, config: sample);
+    await remove(tester, 0);
+    bloc.add(
+      const AddTab(
+        config: HttpRequestConfigEntity(
+          id: 'other',
+          url: 'https://other.invalid',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final other = bloc.state.activeTab!;
+    expect(other.tabId, isNot('t'));
+    await restore(tester);
+    expect(bloc.state.activeTab, other);
+    expect(current(bloc), sample);
+  });
+
+  testWidgets('Undo cannot recreate a closed tab', (tester) async {
+    final bloc = await mount(tester, header: false, config: sample);
+    await remove(tester, 0);
+    bloc
+      ..add(const AddTab())
+      ..add(const RemoveTab('t'));
+    await tester.pumpAndSettle();
+    final other = bloc.state.activeTab!;
+    await restore(tester);
+    expect(bloc.state.activeTab, other);
+    expect(bloc.state.findTab('t'), isNull);
+  });
+
+  for (final header in [false, true]) {
+    final prefix = header ? 'header' : 'param';
+    testWidgets(
+      'an unnamed $prefix draft stays local through delete and Undo',
+      (tester) async {
+        final bloc = await mount(tester, header: header);
+        final original = current(bloc);
+        final field = find.byKey(ValueKey('${prefix}_val_3'));
+        await tester.enterText(field, 'private-sample');
+        await tester.pump();
+        await remove(tester, 3);
+        expect(current(bloc), original);
+        await restore(tester);
+        final input = find.descendant(
+          of: field,
+          matching: find.byType(TextField),
+        );
+        expect(
+          tester.widget<TextField>(input).controller!.text,
+          'private-sample',
+        );
+        expect(current(bloc), original);
+      },
+    );
+
+    testWidgets('a repeated callback cannot delete a neighboring $prefix row', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: header);
+      final button = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.delete_outline).at(1),
+      );
+      final perform = button.onPressed!;
+      perform();
+      perform();
+      await tester.pumpAndSettle();
+      expect(
+        header
+            ? current(bloc).headers.values
+            : current(bloc).params.map((p) => p.value),
+        ['first', 'last'],
+      );
+      expect(undo.hitTestable(), findsOneWidget);
+      await restore(tester);
+      expect(
+        header
+            ? current(bloc).disabledHeaderKeys.length
+            : current(bloc).disabledParams.length,
+        1,
+      );
+    });
+  }
+
+  testWidgets('successive deletes expose only the latest undo', (tester) async {
+    final bloc = await mount(tester, header: true, config: sample);
+    await remove(tester, 2);
+    await remove(tester, 1);
+    await restore(tester);
+    expect(current(bloc).headers.keys, ['Alpha', 'X-Hidden']);
+    expect(current(bloc).disabledHeaderKeys, {'X-Hidden'});
+    await tester.pump(const Duration(seconds: 6));
+    expect(undo, findsNothing);
+  });
+
+  testWidgets('the row undo expires after five seconds', (tester) async {
+    final bloc = await mount(tester, header: true, config: sample);
+    await remove(tester, 1);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(undo, findsNothing);
+    expect(current(bloc).headers.containsKey('X-Hidden'), isFalse);
   });
 }

@@ -383,6 +383,26 @@ across layout and index changes with a per-field global key. The numbered
 keys such as `param_key_0` identify cells. Tests can enter text through a
 cell and look up its descendant `TextField` to inspect the controller.
 
+Resolve clicks against the current row controller so a delete before a
+frame cannot redirect a later callback to its neighbor. For a canonical
+row, `RequestRows` sends `DeleteTabParam` or `DeleteTabHeader` with the tab
+and request IDs. The BLoC captures `DeletedRequestRow` in
+`request_row_deletion.dart` from the live draft. Its inverse restores one
+slot, the original header mask or parked flag and raw query spelling.
+The request may have changed in the meantime. Keep siblings, decline
+ambiguous matches and leave closed or replaced requests alone.
+
+The five-second action uses the original tab even when another one is
+active. `BulkKvEditor` recognizes a single inserted line in the latest
+projection and shifts the selection and composing range around it. It
+retains partial lines and spacing. A full replacement still wins.
+With no change in the incoming canonical text, keep the local input.
+
+Unnamed drafts and duplicate header rows outside the canonical map
+can only be restored in the current editor. Keep this action local.
+`dismissAppAction` checks its owner after disposal so a pending warning
+or newer action stays reachable.
+
 Header flags follow the exact map key, including whitespace during an edit.
 A local draft without a key has no map entry and cannot shift a checkbox to
 a different header. A disabled-key change still updates the row controls

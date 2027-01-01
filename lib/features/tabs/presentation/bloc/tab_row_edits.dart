@@ -1,12 +1,15 @@
 // Request row events. Two callbacks can run before TabsBloc processes
 // either one. Keep only the row intent and apply it to the live request.
 // A bulk edit intentionally replaces one section, never the whole tab.
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
 import 'package:getman/core/domain/entities/query_param_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/utils/equality.dart';
 import 'package:getman/core/utils/param_row_composer.dart';
+import 'package:getman/features/tabs/domain/logic/request_row_deletion.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 
 List<ParamRow> _params(HttpRequestConfigEntity config) =>
@@ -325,4 +328,52 @@ final class ArrangeTabHeader extends EditTabRows {
     }
     return config.copyWith(headers: Map.fromEntries(entries));
   }
+}
+
+// A second input may be queued between pointer down and the next frame.
+// Capture the inverse from the actual removed row in the live request.
+sealed class DeleteTabRow extends TabsEvent {
+  new(this.tabId, this.requestId);
+  final String tabId;
+  final String requestId;
+  final removed = Completer<DeletedRequestRow?>();
+
+  RequestRowDeletion? removeFrom(HttpRequestConfigEntity config);
+}
+
+final class DeleteTabParam extends DeleteTabRow {
+  new(super.tabId, super.requestId, this.visible, this.index);
+  final List<ParamRow> visible;
+  final int index;
+
+  @override
+  List<Object?> get props => [tabId, requestId, visible, index, removed];
+
+  @override
+  RequestRowDeletion? removeFrom(HttpRequestConfigEntity config) =>
+      deleteRequestParam(config, _paramIndex(visible, _params(config), index));
+}
+
+final class DeleteTabHeader extends DeleteTabRow {
+  new(super.tabId, super.requestId, this.key);
+  final String key;
+
+  @override
+  List<Object?> get props => [tabId, requestId, key, removed];
+
+  @override
+  RequestRowDeletion? removeFrom(HttpRequestConfigEntity config) =>
+      deleteRequestHeader(config, key);
+}
+
+final class RestoreTabRow extends EditTabRows {
+  const new(super.tabId, this.undo);
+  final DeletedRequestRow undo;
+
+  @override
+  List<Object?> get props => [tabId, undo];
+
+  @override
+  HttpRequestConfigEntity applyTo(HttpRequestConfigEntity config) =>
+      undo.restore(config);
 }

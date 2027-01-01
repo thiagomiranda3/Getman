@@ -22,6 +22,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,10 +134,20 @@ Future<void> _pumpAndOpen(
   WidgetTester tester, {
   required EnvironmentsBloc envsBloc,
   required SettingsBloc settingsBloc,
+  String language = 'en',
+  double scale = 1,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: brutalistTheme(Brightness.light),
+      locale: Locale(language),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
       home: Scaffold(
         body: MultiBlocProvider(
           providers: [
@@ -706,6 +717,8 @@ void main() {
     },
   );
 
+  _layoutTests(() => repo, () => settingsUc);
+
   group('wide layout selection', () {
     testWidgets('tapping a list tile shows it in the editor pane', (
       tester,
@@ -1213,4 +1226,448 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+}
+
+void _layoutTests(
+  MockEnvironmentsRepository Function() repo,
+  MockSaveSettingsUseCase Function() settingsUc,
+) {
+  Future<EnvironmentsBloc> open(
+    WidgetTester tester, {
+    String lang = 'en',
+    double scale = 1,
+    bool another = false,
+  }) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+    final envs = _makeEnvsBloc(repo(), [
+      EnvironmentEntity(
+        id: 'env',
+        name: 'Sample',
+        variables: const {'TOKEN': 'synthetic', 'HOST': 'other'},
+        secretKeys: const {'TOKEN'},
+      ),
+      if (another) EnvironmentEntity(id: 'next', name: 'Second'),
+    ]);
+    final settings = _makeSettingsBloc(settingsUc());
+    addTearDown(envs.close);
+    addTearDown(settings.close);
+    await _pumpAndOpen(
+      tester,
+      envsBloc: envs,
+      settingsBloc: settings,
+      language: lang,
+      scale: scale,
+    );
+    return envs;
+  }
+
+  Finder field(String role, int index) => find
+      .descendant(
+        of: find.byKey(ValueKey('env_var_${role}_$index')),
+        matching: find.byType(TextField),
+      )
+      .hitTestable();
+
+  testWidgets('changing environments protects only unfinished variables', (
+    tester,
+  ) async {
+    final bloc = await open(tester, another: true);
+    final original = bloc.state.environments.first;
+    await tester.enterText(field('key', 0), ' HOST ');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sample').first);
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsNothing);
+    await tester.tap(find.text('Second'));
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsNothing);
+    expect(
+      tester.widget<TextField>(field('key', 0)).controller!.text,
+      ' HOST ',
+    );
+    expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+    await tester.tap(find.text('Second'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.discard));
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.first, original);
+    expect(tester.widget<TextField>(field('key', 0)).controller!.text, isEmpty);
+    await tester.tap(find.text('Sample'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field('key', 0)).controller!.text, 'TOKEN');
+    await tester.tap(find.text(english.close));
+    await tester.pumpAndSettle();
+    expect(find.byType(EnvironmentsDialog), findsNothing);
+  });
+
+  testWidgets('resolving a collision never erases a rejected rename', (
+    tester,
+  ) async {
+    final bloc = await open(tester);
+    final before = bloc.state.environments.single;
+    await tester.enterText(field('key', 0), 'HOST');
+    await tester.pumpAndSettle();
+    final captured = before.copyWith(
+      variables: {...before.variables, 'HOST': 'captured'},
+    );
+    bloc.add(EnvironmentsChanged([captured]));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('key', 1), 'OTHER');
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single, captured);
+    expect(find.text(english.variableNameConflict), findsOneWidget);
+    expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+    await tester.enterText(field('key', 0), 'SESSION');
+    await tester.pumpAndSettle();
+    final resolved = bloc.state.environments.single;
+    expect(resolved.variables, {
+      'SESSION': 'synthetic',
+      'OTHER': 'other',
+      'HOST': 'captured',
+    });
+    expect(resolved.secretKeys, {'SESSION'});
+  });
+
+  testWidgets('discard cannot switch to a vanished environment', (
+    tester,
+  ) async {
+    final bloc = await open(tester, another: true);
+    final original = bloc.state.environments.first;
+    await tester.enterText(field('key', 0), '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Second'));
+    await tester.pumpAndSettle();
+    final live = original.copyWith(
+      variables: {...original.variables, 'HOST': 'captured'},
+    );
+    bloc.add(EnvironmentsChanged([live]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.discard));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field('key', 0)).controller!.text, isEmpty);
+    await tester.tap(find.text(english.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.keepEditing));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('key', 0), 'REPLACED');
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single.variables, {
+      'REPLACED': 'synthetic',
+      'HOST': 'captured',
+    });
+  });
+
+  for (final narrow in [false, true]) {
+    testWidgets('Backspace keeps the key until explicit delete ($narrow)', (
+      tester,
+    ) async {
+      final bloc = await open(tester);
+      final before = bloc.state.environments.single;
+      if (narrow) {
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+      }
+      final key = field('key', 0);
+      await tester.showKeyboard(key);
+      final controller = tester.widget<TextField>(key).controller!;
+      controller.selection = TextSelection(
+        baseOffset: controller.text.length,
+        extentOffset: 0,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      if (kIsWeb) {
+        // The browser owns text deletion. A synthetic key event does not
+        // generate the corresponding input event in a widget test.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(controller.text, isEmpty);
+      expect(bloc.state.environments.single, before);
+      expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+      final delete = find
+          .descendant(
+            of: find.byType(ReorderableListView),
+            matching: find.byIcon(Icons.delete_outline),
+          )
+          .first;
+      Focus.of(tester.element(delete)).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments.single.variables.keys, ['HOST']);
+      expect(find.text(english.undo).hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text(english.keepEditing), findsNothing);
+      expect(
+        find.byType(EnvironmentsDialog),
+        narrow ? findsOneWidget : findsNothing,
+      );
+      if (narrow) expect(find.byIcon(Icons.close), findsOneWidget);
+    });
+  }
+
+  testWidgets('Escape and Close keep a new value-first row recoverable', (
+    tester,
+  ) async {
+    final bloc = await open(tester);
+    await tester.enterText(field('val', 2), 'first');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field('val', 2)).controller!.text, 'first');
+    await tester.tap(find.text(english.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.keepEditing));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('key', 2), 'added');
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single.variables['added'], 'first');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(EnvironmentsDialog), findsNothing);
+  });
+
+  testWidgets('Escape leaves IME composition and the unfinished row alone', (
+    tester,
+  ) async {
+    await open(tester);
+    final key = field('key', 0);
+    await tester.showKeyboard(key);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'HOST',
+        selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 0, end: 4),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsNothing);
+    expect(
+      tester.widget<TextField>(key).controller!.value.composing,
+      const TextRange(start: 0, end: 4),
+    );
+    await tester.enterText(key, 'HOST');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsOneWidget);
+    await tester.tap(find.text(english.discard));
+    await tester.pumpAndSettle();
+    expect(find.byType(EnvironmentsDialog), findsNothing);
+    expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('an abandoned add row can be left without a warning', (
+    tester,
+  ) async {
+    final bloc = await open(tester);
+    final before = bloc.state.environments.single;
+    await tester.enterText(field('key', 2), '  ');
+    await tester.pumpAndSettle();
+    expect(find.text(english.variableNameConflict), findsNothing);
+    await tester.enterText(field('val', 2), 'pending');
+    await tester.pumpAndSettle();
+    expect(find.text(english.variableNameConflict), findsOneWidget);
+    await tester.enterText(field('val', 2), '');
+    await tester.pumpAndSettle();
+    expect(find.text(english.variableNameConflict), findsNothing);
+    await tester.tap(find.text(english.close));
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single, before);
+    expect(find.byType(EnvironmentsDialog), findsNothing);
+  });
+
+  for (final create in [true, false]) {
+    testWidgets('adding an environment preserves unfinished edits ($create)', (
+      tester,
+    ) async {
+      final bloc = await open(tester);
+      final original = bloc.state.environments.single;
+      await tester.enterText(field('key', 0), '');
+      await tester.pumpAndSettle();
+      if (create) {
+        await tester.tap(find.byKey(const ValueKey('new_environment_button')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'Added');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(english.create));
+      } else {
+        _mockPicker(
+          tester,
+          importBytes: utf8.encode(
+            PostmanEnvironmentMapper.toJson(EnvironmentEntity(name: 'Added')),
+          ),
+        );
+        await tester.tap(find.byTooltip(english.importPostman));
+      }
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments, contains(original));
+      expect(bloc.state.environments, hasLength(2));
+      expect(
+        tester.widget<TextField>(field('key', 0)).controller!.text,
+        isEmpty,
+      );
+      expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+      expect(find.text(english.keepEditing), findsNothing);
+      await tester.tap(find.text('Added'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.keepEditing), findsOneWidget);
+    });
+  }
+
+  testWidgets('phone Back and toolbar protect the same unnamed rename', (
+    tester,
+  ) async {
+    final bloc = await open(tester);
+    final original = bloc.state.environments.single;
+    await tester.enterText(field('key', 0), '');
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text(english.keepEditing), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field('key', 0)).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.discard));
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single, original);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(EnvironmentsDialog), findsNothing);
+  });
+
+  testWidgets(
+    'environment resize preserves an unfinished masked rename and selection',
+    (tester) async {
+      final bloc = await open(tester);
+      final key = field('key', 0);
+      await tester.enterText(key, ' HOST ');
+      await tester.pump();
+      final controller = tester.widget<TextField>(key).controller!;
+      const selected = TextSelection(baseOffset: 4, extentOffset: 2);
+      controller.selection = selected;
+      for (final size in [const Size(390, 844), const Size(1200, 900)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final input = tester.widget<TextField>(key);
+        expect(input.controller, same(controller));
+        expect(input.controller!.text, ' HOST ');
+        expect(input.controller!.selection, selected);
+        expect(input.focusNode!.hasPrimaryFocus, isTrue);
+        expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+        expect(find.text(english.variableNameConflict), findsWidgets);
+      }
+      await tester.enterText(key, 'NEW');
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments.single.variables, {
+        'NEW': 'synthetic',
+        'HOST': 'other',
+      });
+      expect(bloc.state.environments.single.secretKeys, {'NEW'});
+    },
+  );
+
+  testWidgets('environment resize leaves a pending masked Undo reachable', (
+    tester,
+  ) async {
+    final bloc = await open(tester);
+    final row = find.ancestor(
+      of: field('key', 0),
+      matching: find.byType(ReorderableListView),
+    );
+    await tester.tap(
+      find
+          .descendant(of: row, matching: find.byIcon(Icons.delete_outline))
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single.variables.keys, ['HOST']);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.undo).hitTestable());
+    await tester.pumpAndSettle();
+    expect(bloc.state.environments.single.variables.keys, ['TOKEN', 'HOST']);
+    expect(bloc.state.environments.single.secretKeys, {'TOKEN'});
+    expect(tester.widget<TextField>(field('val', 0)).obscureText, isTrue);
+  });
+
+  for (final lang in ['pt', 'es', 'en']) {
+    testWidgets(
+      'environment resize keeps names editable with large text in $lang',
+      (tester) async {
+        await open(tester, lang: lang, scale: 1.5);
+        for (final size in [
+          const Size(320, 480),
+          const Size(704, 550),
+          const Size(820, 500),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          final labels = lookupAppLocalizations(Locale(lang));
+          final action = find.text(labels.envFileImport);
+          expect(action.hitTestable(), findsOneWidget);
+          final name = find.byKey(const ValueKey('env_name_field'));
+          final shield = find.byKey(const ValueKey('secret_destinations'));
+          expect(shield.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(action).right,
+            lessThanOrEqualTo(tester.getRect(name).right),
+          );
+          expect(
+            tester.getRect(shield).right,
+            lessThanOrEqualTo(tester.getRect(action).left),
+          );
+          final key = field('key', 0);
+          expect(key, findsOneWidget);
+          expect(tester.getSize(key).width, greaterThan(50));
+          await tester.enterText(key, 'HOST');
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              lookupAppLocalizations(Locale(lang)).variableNameConflict,
+            ),
+            findsWidgets,
+          );
+          expect(tester.takeException(), isNull);
+          final editable = find.descendant(
+            of: find.byKey(const ValueKey('env_var_key_0')),
+            matching: find.byType(EditableText),
+          );
+          expect(
+            editable.hitTestable(),
+            findsOneWidget,
+            reason: '$size input ${tester.getRect(editable)}',
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.text(labels.keepEditing).hitTestable(), findsOneWidget);
+          expect(find.text(labels.discard).hitTestable(), findsOneWidget);
+          await tester.tap(find.text(labels.keepEditing));
+          await tester.pumpAndSettle();
+          await tester.enterText(editable, 'TOKEN');
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+  }
 }

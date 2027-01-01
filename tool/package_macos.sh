@@ -13,21 +13,25 @@ output=build/macos/installers
 staging=$(mktemp -d "${TMPDIR:-/tmp}/getman-dmg.XXXXXXXX")
 trap 'rm -rf "$staging"' EXIT
 
-# A freshly created image can still be locked when hdiutil reopens it.
-# Retry only that transient failure. Never accept an unverified image.
-verify_disk_image() {
-  local image=$1 attempt output status
+# A hosted runner can report a busy device creating either architecture's
+# image or reopening it for verification. Retry only the affected operation.
+run_disk_image_command() {
+  local attempt output status
   for attempt in 1 2 3; do
-    if output=$(LC_ALL=C hdiutil verify "$image" 2>&1); then
+    if output=$(LC_ALL=C hdiutil "$@" 2>&1); then
       printf '%s\n' "$output"
       return 0
     else
       status=$?
     fi
     printf '%s\n' "$output" >&2
-    if [[ $attempt == 3 || "$output" != *"Resource temporarily unavailable"* ]]; then
+    if [[ $attempt == 3 ]]; then
       return "$status"
     fi
+    case "$output" in
+      *"Resource temporarily unavailable"*|*"hdiutil: $1 failed - Resource busy") ;;
+      *) return "$status" ;;
+    esac
     sleep "$attempt"
   done
 }
@@ -56,6 +60,6 @@ for arch in arm64 x86_64; do
     fi
   done
   codesign --verify --deep --strict "$app"
-  hdiutil create -volname Getman -srcfolder "$folder" -ov -format ULMO "$image"
-  verify_disk_image "$image"
+  run_disk_image_command create -volname Getman -srcfolder "$folder" -ov -format ULMO "$image"
+  run_disk_image_command verify "$image"
 done

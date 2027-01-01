@@ -1,6 +1,9 @@
 // Shared row and bulk modes. Each host owns its ordering and key semantics.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/bulk_kv_editor.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
@@ -8,8 +11,10 @@ import 'package:getman/core/utils/bulk_kv_codec.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/recent_values.dart';
+import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/bulk_mode_toggle.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class RequestRows<T extends Object> extends StatefulWidget {
   const new({
@@ -22,6 +27,7 @@ class RequestRows<T extends Object> extends StatefulWidget {
     required this.onChanged,
     required this.onReorder,
     required this.onDuplicate,
+    required this.deleteRow,
     required this.bulkRows,
     required this.onBulk,
     required this.header,
@@ -45,6 +51,7 @@ class RequestRows<T extends Object> extends StatefulWidget {
   final ValueChanged<T> onChanged;
   final void Function(int, int) onReorder;
   final ValueChanged<int> onDuplicate;
+  final DeleteTabRow? Function(int index, String key) deleteRow;
   final List<BulkKvRow> Function() bulkRows;
   final ValueChanged<List<BulkKvRow>> onBulk;
   final bool header;
@@ -65,6 +72,31 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
     key: key,
     header: widget.header,
   );
+
+  // The editor can disappear while Bulk or another tab is active. Keep
+  // the undo tied to the request and messenger that accepted the edit.
+  Future<void> _delete(int index, String key) async {
+    final event = widget.deleteRow(index, key);
+    if (event == null) return;
+    final bloc = context.read<TabsBloc>();
+    final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
+    final id = event.tabId;
+    if (bloc.isClosed) return;
+    bloc.add(event);
+    final undo = await event.removed.future;
+    if (undo == null || bloc.isClosed) return;
+    showAppSnackBarVia(
+      messenger,
+      strings.rowDeleted,
+      duration: const Duration(seconds: 5),
+      actionLabel: strings.undo,
+      onAction: () {
+        if (!bloc.isClosed) bloc.add(RestoreTabRow(id, undo));
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,6 +132,7 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
                   onToggleEnabled: (index, key, _, enabled) =>
                       widget.onToggleEnabled(index, key, enabled: enabled),
                   onChanged: widget.onChanged,
+                  onDeleteRow: (index, key) => unawaited(_delete(index, key)),
                   onReorder: widget.onReorder,
                   onDuplicate: widget.onDuplicate,
                 ),

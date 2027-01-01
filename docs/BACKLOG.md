@@ -27,17 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M17 — Recover from a stray row deletion
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q81 | Deleting one parameter or header should allow five-second Undo, with no prompt and no private text in the notice. Restore the intended row, placement and enabled state without overwriting a later edit or another tab. Exercise duplicate keys, disabled rows, temporary rows and a change of editor view. | KeyValueListEditor, RequestRows, row edits and feedback | L |
-| Q82 | Check the shared row editors used by environments and collection or folder defaults. Where a single deletion loses a value, support local Undo without leaking a secret, reviving a closed dialog or undoing a later save. Keep bulk confirmation independent. | KeyValueListEditor, environment and collection dialogs | M |
-| Q85 | A folder default or variable with a duplicate name can overwrite a previous row before the user sees a validation error. Evaluate trimmed and case-insensitive header names and distinguish real duplicated keys from temporary blank rows. Keep the draft editable and protect existing entries. | FolderDefaultsDialog and shared key/value validation | M |
-| Q88 | When Undo restores a row in Bulk, preserve partial lines, local spacing, caret, selection and IME state during a simple insertion. Still accept genuinely replaced data and keep the documented Bulk grammar. | BulkKvEditor | M |
-| Q92 | An environment edit can cross the phone breakpoint during a rename or with Undo pending. Preserve the selected draft, selection, masked state and usable feedback when resizing. Hide a local action when its editor goes away, without losing newer notices. Verify small screens and text scaling. | EnvironmentsDialog, EnvironmentEditor, local action ownership | M |
-| Q223 | Clearing a variable name during rename or temporarily duplicating a key can discard edits on navigation. Keep the last valid saved row until an intentional delete or valid rename, and give unfinished rows a way to stay for correction. Cover masked values, concurrent changes, switching, Esc and phone Back. | Environment row editor and dialog | M |
-
 ### M18 — A keyboard path through the editors
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -134,6 +123,7 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q192 | Reproduce the slowdown after a small edit in a document with many foldable blocks. Preserve current folding, selection, indentation and undo behavior. Check matching against the pinned editor on nested, incomplete, multiline and escaped inputs. | Code editor folding analysis and controller updates | M |
+| Q197 | Verify the full controller update after folding analysis. Avoid repeated page walks in collapsed-line checks while keeping invalid folds and recovery in the same order. | Local editor chunk validation | M |
 
 ### M34 — Keep saving out of the way of typing
 

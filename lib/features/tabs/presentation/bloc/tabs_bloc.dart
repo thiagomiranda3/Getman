@@ -49,6 +49,7 @@ import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.da
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/request_manager.dart';
 import 'package:getman/features/tabs/presentation/bloc/tab_request_run.dart';
+import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tab_writes.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -83,6 +84,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<ApplyPlayground>(_onApplyPlayground);
     on<RestoreRevision>(_onRestoreRevision);
     on<EditTabInput>(_onEditTabInput);
+    on<DeleteTabRow>(_onDeleteTabRow);
     on<PrepareSaveAll>((event, _) => event.ready.complete(state.panels));
     on<PrepareTabSave>(_onPrepareTabSave);
     on<ApplySmartPaste>(_onApplySmartPaste);
@@ -390,6 +392,20 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       return;
     }
     _writes.schedule(edited.tabId);
+  }
+
+  Future<void> _onDeleteTabRow(
+    DeleteTabRow event,
+    Emitter<TabsState> emit,
+  ) async {
+    if (event.removed.isCompleted) return;
+    final tab = state.findTab(event.tabId);
+    final deletion = tab == null || tab.config.id != event.requestId
+        ? null
+        : event.removeFrom(tab.config);
+    event.removed.complete(deletion?.undo);
+    if (deletion == null || tab == null) return;
+    await _onUpdateTab(UpdateTab(tab.copyWith(config: deletion.config)), emit);
   }
 
   Future<void> _onEditTabInput(
