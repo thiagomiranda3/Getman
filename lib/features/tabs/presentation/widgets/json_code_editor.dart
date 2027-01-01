@@ -16,6 +16,7 @@
 // switch changing the panel wrapper reparents the element instead of
 // disposing/remounting it (remounting while the old element is still
 // subscribed crashes re_editor).
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -287,6 +288,29 @@ class JsonCodeEditor extends StatelessWidget {
   /// finder. An external caller retains ownership and must dispose its finder.
   final CodeFindController? findController;
 
+  // re_editor owns Tab and Shift+Tab for indentation. Bind traversal
+  // locally, once per key press. In particular, F6 can convert text
+  // during Japanese composition and must reach the input method then.
+  KeyEventResult _traverse(KeyEvent event, CodeFindController finder) {
+    if (event is! KeyDownEvent ||
+        (event.logicalKey != LogicalKeyboardKey.f6 &&
+            (!readOnly || event.logicalKey != LogicalKeyboardKey.tab)) ||
+        controller.isComposing ||
+        finder.findInputFocusNode.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final origin = FocusManager.instance.primaryFocus;
+    if (origin == null) return KeyEventResult.ignored;
+    final moved = keys.isShiftPressed
+        ? origin.previousFocus()
+        : origin.nextFocus();
+    return moved ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -297,77 +321,99 @@ class JsonCodeEditor extends StatelessWidget {
         controller: controller,
         findController: findController,
         lineLimit: maxRenderedLineChars,
-        editorBuilder: (finder) => LayoutBuilder(
-          builder: (context, pane) => CodeEditor(
-            // A theme can replace the surrounding document surface.
-            // Reparent this editor with its controller. Remounting would
-            // notify an old listener while its render object is inactive.
-            key: GlobalObjectKey(controller),
-            toolbarController: ToolboxCodeMenu(controller, readOnly: readOnly),
-            controller: controller,
-            findController: finder,
-            scrollController: scrollController,
-            readOnly: readOnly,
-            wordWrap: wordWrap,
-            maxLengthSingleLineRendering: maxRenderedLineChars,
-            autofocus: autofocus,
-            focusNode: focusNode,
-            // Let the app's global Cmd/Ctrl+S (save), Cmd/Ctrl+(Numpad)Enter
-            // (send), Cmd/Ctrl+L (focus URL), and Cmd/Ctrl+/ (cheat sheet)
-            // shortcuts fire even while this editor has focus
-            // (see [AppCodeShortcutsActivatorsBuilder]).
-            shortcutsActivatorsBuilder:
-                const AppCodeShortcutsActivatorsBuilder(),
-            findBuilder: (context, controller, readOnly) => CodeFindPanel(
-              key: ObjectKey(controller),
-              metrics: context.appLayout.findBarMetrics(
-                pane,
-                MediaQuery.textScalerOf(context),
+        editorBuilder: (finder) => Focus(
+          canRequestFocus: false,
+          includeSemantics: false,
+          onKeyEvent: (_, event) => _traverse(event, finder),
+          child: LayoutBuilder(
+            builder: (context, pane) => CodeEditor(
+              // A theme can replace the surrounding document surface.
+              // Reparent this editor with its controller. Remounting would
+              // notify an old listener while its render object is inactive.
+              key: GlobalObjectKey(controller),
+              toolbarController: ToolboxCodeMenu(
+                controller,
+                readOnly: readOnly,
               ),
               controller: controller,
+              findController: finder,
+              scrollController: scrollController,
               readOnly: readOnly,
-            ),
-            // The controller's jsonHighlightSpanBuilder supplies token
-            // colors. The isolate highlighter never reaches this paint path.
-            style: CodeEditorStyle(
-              fontSize: context.appLayout.fontSizeCode,
-              fontFamily: context.appTypography.codeFontFamily,
-              backgroundColor: context.appPalette.codeBackground,
-              // In AURIS dark mode the legacy primaryColor defaults to
-              // a dark surface. The scheme accent keeps the cursor visible.
-              cursorColor: theme.colorScheme.primary,
-              selectionColor: theme.colorScheme.primary.withValues(alpha: 0.3),
-              cursorLineColor: theme.colorScheme.primary.withValues(
-                alpha: readOnly ? 0.2 : 0.1,
+              // re_editor delays a mobile blink after focus and can notify
+              // a disposed controller when Find closes just before Tree.
+              // Only the insertion caret changes. Selection still works.
+              showCursorWhenReadOnly:
+                  defaultTargetPlatform != TargetPlatform.android &&
+                  defaultTargetPlatform != TargetPlatform.iOS,
+              wordWrap: wordWrap,
+              maxLengthSingleLineRendering: maxRenderedLineChars,
+              autofocus: autofocus,
+              focusNode: focusNode,
+              // Let the app's global Cmd/Ctrl+S (save), Cmd/Ctrl+(Numpad)Enter
+              // (send), Cmd/Ctrl+L (focus URL), and Cmd/Ctrl+/ (cheat sheet)
+              // shortcuts fire even while this editor has focus
+              // (see [AppCodeShortcutsActivatorsBuilder]).
+              shortcutsActivatorsBuilder:
+                  const AppCodeShortcutsActivatorsBuilder(),
+              findBuilder: (context, controller, readOnly) => CodeFindPanel(
+                key: ObjectKey(controller),
+                metrics: context.appLayout.findBarMetrics(
+                  pane,
+                  MediaQuery.textScalerOf(context),
+                ),
+                controller: controller,
+                readOnly: readOnly,
               ),
+              // The controller's jsonHighlightSpanBuilder supplies token
+              // colors. The isolate highlighter never reaches this paint path.
+              style: CodeEditorStyle(
+                fontSize: context.appLayout.fontSizeCode,
+                fontFamily: context.appTypography.codeFontFamily,
+                backgroundColor: context.appPalette.codeBackground,
+                // In AURIS dark mode the legacy primaryColor defaults to
+                // a dark surface. The scheme accent keeps the cursor visible.
+                cursorColor: theme.colorScheme.primary,
+                selectionColor: theme.colorScheme.primary.withValues(
+                  alpha: 0.3,
+                ),
+                cursorLineColor: theme.colorScheme.primary.withValues(
+                  alpha: readOnly ? 0.2 : 0.1,
+                ),
+              ),
+              indicatorBuilder:
+                  (context, controller, chunkController, notifier) {
+                    if (finder is IndexedCodeFindController) {
+                      finder.observeViewport(notifier);
+                    }
+                    final custom = indicatorBuilder;
+                    if (custom != null) {
+                      return custom(
+                        context,
+                        controller,
+                        chunkController,
+                        notifier,
+                      );
+                    }
+                    // Line numbers + JSON fold markers. re_editor's
+                    // DefaultCodeChunkAnalyzer (on by default) detects {}/[] regions; the
+                    // chunk indicator paints the collapse/expand chevrons in the gutter
+                    // and toggles them on tap.
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DefaultCodeLineNumber(
+                          controller: controller,
+                          notifier: notifier,
+                        ),
+                        DefaultCodeChunkIndicator(
+                          width: context.appLayout.foldGutterWidth,
+                          controller: chunkController,
+                          notifier: notifier,
+                        ),
+                      ],
+                    );
+                  },
             ),
-            indicatorBuilder: (context, controller, chunkController, notifier) {
-              if (finder is IndexedCodeFindController) {
-                finder.observeViewport(notifier);
-              }
-              final custom = indicatorBuilder;
-              if (custom != null) {
-                return custom(context, controller, chunkController, notifier);
-              }
-              // Line numbers + JSON fold markers. re_editor's
-              // DefaultCodeChunkAnalyzer (on by default) detects {}/[] regions; the
-              // chunk indicator paints the collapse/expand chevrons in the gutter
-              // and toggles them on tap.
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DefaultCodeLineNumber(
-                    controller: controller,
-                    notifier: notifier,
-                  ),
-                  DefaultCodeChunkIndicator(
-                    width: context.appLayout.foldGutterWidth,
-                    controller: chunkController,
-                    notifier: notifier,
-                  ),
-                ],
-              );
-            },
           ),
         ),
       ),

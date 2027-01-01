@@ -2,7 +2,7 @@
 part of 'package:getman/features/mcp/presentation/widgets/agent_desktop.dart';
 
 extension _ConnectionsCommands on _Editor {
-  AgentJson _connection() {
+  Future<AgentJson> _connection() async {
     final t = tab;
     final id = t.tabId;
     final c = t.config;
@@ -29,26 +29,47 @@ extension _ConnectionsCommands on _Editor {
           rt.add(Disconnect(id));
         }
       case 'send':
-        if (c.kind != RequestKind.webSocket ||
-            !rt.state.sessionFor(id).connected) {
+        final s = rt.state.sessionFor(id);
+        if (c.kind != RequestKind.webSocket || !s.connected) {
           throw const FormatException('WebSocket disconnected');
         }
-        rt.add(SendRealtimeMessage(id, args.require('text')));
+        final accepted = Completer<bool>();
+        rt.add(
+          SendRealtimeMessage(
+            id,
+            args.require('text'),
+            connectionKey: s.connectionKey,
+            accepted: accepted,
+          ),
+        );
+        if (!await accepted.future) {
+          throw const FormatException('WebSocket disconnected');
+        }
       case 'call':
-        if (!isMcp ||
-            !mcp.state.sessionFor(id).tools.any((tool) => tool.name == name)) {
+        final s = mcp.state.sessionFor(id);
+        if (!isMcp || !s.tools.any((tool) => tool.name == name)) {
           throw const FormatException('Unknown MCP tool');
         }
+        if (s.calling) throw const FormatException('MCP call in progress');
+        final accepted = Completer<bool>();
         mcp.add(
           McpToolCallRequested(
             tabId: id,
             toolName: name,
+            connectionKey: s.connectionKey,
+            accepted: accepted,
             arguments: resolveMcpArguments(
               args['arguments'] as AgentJson? ?? {},
               vars,
             ),
           ),
         );
+        if (!await accepted.future) {
+          if (mcp.state.sessionFor(id).calling) {
+            throw const FormatException('MCP call in progress');
+          }
+          throw const FormatException('MCP session changed');
+        }
       case 'inspect':
         if (isMcp) {
           final s = mcp.state.sessionFor(id);

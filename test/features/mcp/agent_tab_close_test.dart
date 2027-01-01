@@ -47,7 +47,22 @@ class _Realtime extends Fake implements RealtimeBloc;
 class _Mcp extends Fake implements McpBloc;
 class _Settings extends Fake implements SettingsBloc;
 class _Environments extends Fake implements EnvironmentsBloc;
-class _Journal extends Fake implements RequestJournal;
+
+class _Journal extends Fake implements RequestJournal {
+  Completer<void>? read;
+  @override
+  Future<List<RequestRevision>> revisions(String id) async {
+    await read?.future;
+    return [
+      (
+        name: 'before',
+        capturedAt: 1000,
+        config: _config.copyWith(body: 'before'),
+      ),
+    ];
+  }
+}
+
 class _Send extends Fake implements SendRequestUseCase;
 
 const _config = HttpRequestConfigEntity(id: 'request', body: 'draft');
@@ -115,6 +130,7 @@ void main() {
   late TabsBloc tabs;
   late CollectionsBloc tree;
   late bool active;
+  late _Journal journal;
 
   Future<void> mount(
     WidgetTester tester, {
@@ -123,6 +139,7 @@ void main() {
     store = _Tabs();
     requests = _Collections();
     active = true;
+    journal = _Journal();
     tree =
         collections ??
         (CollectionsBloc(
@@ -148,7 +165,7 @@ void main() {
               RepositoryProvider<EnvironmentsBloc>.value(
                 value: _Environments(),
               ),
-              RepositoryProvider<RequestJournal>.value(value: _Journal()),
+              RepositoryProvider<RequestJournal>.value(value: journal),
               RepositoryProvider<CollectionsBloc>.value(value: tree),
               RepositoryProvider<TabsBloc>.value(value: tabs),
               RepositoryProvider<TabDirtyChecker>.value(
@@ -173,6 +190,62 @@ void main() {
     'action': 'revert',
     'tab': 'target',
   }, () => active);
+
+  testWidgets('restore refuses an intervening edit and Undo during lookup', (
+    tester,
+  ) async {
+    await mount(tester);
+    journal.read = Completer<void>();
+    Future<AgentJson> restore() => executeDesktopCommand(AgentCommand.tab, {
+      'action': 'restore',
+      'tab': 'target',
+      'index': 0,
+    }, () => active);
+    final lateRestore = restore();
+    await tester.pump();
+    tabs
+      ..add(const EditTabText('target', TabTextField.body, 'change'))
+      ..add(const EditTabText('target', TabTextField.body, 'draft'));
+    await tester.pump();
+    journal.read!.complete();
+    await tester.pump(Duration.zero);
+    expect(await lateRestore, {'error': 'Request changed'});
+    expect(tabs.state.findTab('target')?.config, _config);
+    final retry = restore();
+    await tester.pump(Duration.zero);
+    expect(await retry, {'ok': true});
+    expect(tabs.state.findTab('target')?.config.body, 'before');
+    expect(tabs.state.activeTab, _other);
+    await tabs.flushPendingSaves();
+  });
+
+  for (final id in ['target', 'scratch']) {
+    testWidgets('apply_playground reports a queued edit to $id', (
+      tester,
+    ) async {
+      await mount(tester);
+      tabs.add(const StartPlayground('target', createdTabId: 'scratch'));
+      await tester.pump();
+      tabs.add(const EditTabText('scratch', TabTextField.body, 'proposal'));
+      await tester.pump();
+      Future<AgentJson> apply() => executeDesktopCommand(AgentCommand.tab, {
+        'action': 'apply_playground',
+        'tab': 'scratch',
+      }, () => active);
+      tabs.add(EditTabText(id, TabTextField.body, 'later'));
+      final stale = apply();
+      await tester.pump(Duration.zero);
+      expect(await stale, {'error': 'Request changed'});
+      expect(tabs.state.findTab(id)?.config.body, 'later');
+      final draft = tabs.state.findTab('scratch')!.config.body;
+      final retry = apply();
+      await tester.pump(Duration.zero);
+      expect(await retry, {'ok': true});
+      expect(tabs.state.findTab('target')?.config.body, draft);
+      expect(tabs.state.findTab('scratch'), isNull);
+      await tabs.flushPendingSaves();
+    });
+  }
 
   testWidgets('agent revert can target an inactive tab without activating it', (
     tester,

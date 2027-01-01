@@ -584,7 +584,9 @@ Developer Toolbox uses the throwing version for Format and Minify. Each
 path copies number and string tokens verbatim and retains repeated keys.
 
 Do not clear the outgoing re_editor controller during teardown. Its listener can
-schedule a cursor-blink callback after disposal. Find searches the full raw or
+schedule a cursor-blink callback after disposal. The mobile read-only
+editor disables that insertion caret. Focus and selection remain active.
+Desktop keyboard navigation retains the caret. Find searches the full raw or
 formatted body; its window builder binary-searches sorted match offsets and
 visits only matches intersecting the bounded window.
 
@@ -758,12 +760,25 @@ A saved tab and older duplicates have no reliable temporary marker.
 
 Apply restores the config into the source by ID, keeping the source's
 identity and response. Real sends still run scripts and use the cookie jar.
+Capture both open revisions before confirming Apply or previewing a merge.
+Discard checks the copy only, so it still works if the source has closed.
+A temporary copy that became a saved request is ineligible. The final
+TabsBloc handler validates the opening, link, edit counter and request ID
+after earlier queued edits, including an edit followed by Undo. A response,
+selection change or reorder alone leaves the review valid. Commit and
+detach synchronously. Follow the original only from the active copy,
+before awaiting persistence, so a later selection always wins.
 
 Request Time Machine snapshots the previous config before a burst of edits
 (three seconds of inactivity separate bursts), a send, revert or restore.
 Named checkpoints take precedence at the 20-entry cap. The dialog uses the
 response diff renderer over request documents. Restoration changes editor
 state only. Both features are available from the tab menu and command palette.
+Full and partial restores check the destination revision in the editor
+queue. Rejection keeps the timeline open. Clearing versions instead checks
+the ID and the displayed list in the storage queue. A new checkpoint
+invalidates the confirmation and refreshes the list. Changing just the
+body cannot retarget this action. See persistence-hive.md for receipts.
 
 ResponseTools loads a per-config reference for the displayed response.
 The flag opens the dialog immediately. It awaits the in-flight read before

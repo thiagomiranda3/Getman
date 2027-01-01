@@ -13,6 +13,14 @@ typedef RequestRevision = ({
 });
 const maxRequestRevisions = 20;
 
+/// A transient handle for the precise list shown by Request Time Machine.
+/// Only these two strings travel back to the storage owner on Clear.
+typedef RevisionReceipt = ({String configId, String token});
+typedef RevisionSnapshot = ({
+  RevisionReceipt receipt,
+  List<RequestRevision> items,
+});
+
 HttpRequestConfigEntity requestOnly(HttpRequestConfigEntity config) =>
     config.copyWith(
       responseBody: null,
@@ -32,8 +40,11 @@ bool canSetBaseline(HttpResponseEntity r) =>
 
 abstract interface class RequestJournal {
   Future<List<RequestRevision>> revisions(String id);
+  Future<RevisionSnapshot> revisionSnapshot(String id);
   Future<void> checkpoint(HttpRequestConfigEntity config, {String? name});
-  Future<void> clearRevisions(String id);
+
+  /// Returns false if a new list replaced the one the user reviewed.
+  Future<bool> clearRevisions(RevisionReceipt expected);
   Future<HttpResponseEntity?> baseline(String id);
   Future<void> setBaseline(String id, HttpResponseEntity? response);
 }

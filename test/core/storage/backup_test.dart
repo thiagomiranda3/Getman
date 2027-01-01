@@ -186,7 +186,8 @@ void main() {
       await di.sl<CollectionLibraryRepository>().save(
         const CollectionLibrary(),
       );
-      await journal.clearRevisions('req');
+      final shown = await journal.revisionSnapshot('req');
+      expect(await journal.clearRevisions(shown.receipt), isTrue);
       await journal.setBaseline('req', null);
       await tabs.deleteTabs(['t']);
       await storage.invoke<void>(StorageOperation.historyClear);

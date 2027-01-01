@@ -29,10 +29,36 @@ MCP is a fourth **request kind** alongside HTTP / WebSocket / SSE (`RequestKind.
 - **Events** (`mcp_event.dart`): `McpConnectRequested(tabId, url, headers)`, `McpDisconnectRequested(tabId)`, `McpToolSelected(tabId, toolName)`, `McpToolCallRequested(tabId, toolName, arguments)`.
 - **State** (`mcp_state.dart`): `McpState` holds a per-tab `McpTabSession` map. A session carries `status` (`McpConnectionStatus`: disconnected / connecting / connected / error), the `McpSession`, the advertised `tools`, the `selectedTool`, the last `McpToolResult`, a `calling` flag, an `errorMessage`, and a debug `log` of traffic. On connect the bloc lists tools and logs the server label; failures are logged via `dart:developer`'s `log(name: 'McpBloc')` and surfaced in `status: error`.
 
+The per-connection `connectionKey` is an in-memory identity. Discard stale
+successes and failures after a reconnect, protocol switch, tab close or
+reopen. Drop ownership before waiting for the transport to close. A
+superseded handshake must close its own connection if it later succeeds.
+
+The UI and `getman_connection` share one pending tool call per tab. The
+bloc confirms acceptance to the sender. A second call in that tab returns
+`MCP call in progress` to the agent. Other tabs can run independently. A
+completion publishes its result or failure only under the matching tool.
+Changing tools clears the visible result. A retry for the same tool can
+keep a labeled previous result. The inline failure uses localized text.
+The agent's inspect response retains its existing fields.
+
 ## Widgets (`lib/features/mcp/presentation/widgets/`)
 
 - `mcp_connect_button.dart` — the CONNECT / DISCONNECT button for an MCP request tab, driven by the tab's connection status. It resolves `{{var}}` in the endpoint URL + headers **at press time**, reading the live config from `TabsBloc` (the URL bar doesn't rebuild on URL edits, so a snapshot would be stale).
-- `mcp_panel.dart` — the post-connect UI: tool picker, JSON arguments editor (with `{{var}}` autocomplete), CALL button, result view, and the session log. Tool/result text mutations are always scheduled via `addPostFrameCallback` (never inline in `build()`) so controller updates that `notifyListeners` never fire mid-build.
+- `mcp_panel.dart` owns the tool picker, JSON editors, CALL action and log.
+  Key the form by tab, session and tool. Initialize controllers with that
+  tool's schema, previous result and current draft. Defer later controller
+  updates until after build. An `Expando` holds raw arguments and selection
+  per connection and tool. Resolve tokens at call time. No editor value or
+  controller is written to disk.
+
+The tool picker scrolls separately when the form has enough space. In a
+short panel it becomes a horizontal strip and the whole form scrolls.
+Keep the same keyed form mounted on resize, including its focus and text
+selection. F6 leaves the argument editor using the shared code editor
+traversal. Reaching CALL by keyboard must never invoke it.
+`ConnectionActionButton` also owns the press lifetime for CONNECT and
+DISCONNECT. A new session invalidates a pending pointer release.
 
 ## Wiring
 
@@ -107,6 +133,11 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   Duplicating a Playground keeps its source and variable scope without
   a tab write. Save a Playground before checkpointing it or setting a
   baseline. The editor hides these actions for temporary tabs too.
+  `restore` captures the destination before reading the journal.
+  `apply_playground` captures the source and the temporary copy. Both
+  await an editor decision and report a changed request if an intervening
+  edit or reopen invalidated those targets. Applying from a background
+  tab keeps the current selection.
   Revert waits for previously queued collection edits, then checks that
   the session, draft, link and saved request are still current before
   reporting acceptance. A tab that began sending stays untouched.

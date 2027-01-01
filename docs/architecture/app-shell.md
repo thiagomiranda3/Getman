@@ -112,6 +112,13 @@ Put intents where `context.read<TabsBloc>()` is reachable — and dialog-opening
 
 `re_editor` would otherwise **consume** three chords while a code editor holds focus. `AppCodeShortcutsActivatorsBuilder` (`json_code_editor.dart`, `@visibleForTesting`) strips them so the app's global shortcuts fire instead: it drops the `save` activator entirely (so **Cmd/Ctrl+S** → `SaveRequestIntent`), removes the **Cmd/Ctrl+Enter** chord from `newLine` (so `SendRequestIntent` fires) while keeping plain / Shift / numpad Enter for real newlines, and drops the **Cmd/Ctrl+/** chord from `singleLineComment` (so `ShowShortcutsIntent` fires for the cheat sheet).
 
+The shared `JsonCodeEditor` handles **F6** and **Shift+F6** locally.
+Walk from the primary focus once on key down. Leave modified chords, active
+composition and the Find input alone. The editor still owns Tab for
+indentation. A read-only editor passes plain Tab and Shift+Tab directly to
+focus traversal, including on macOS. The shortcut catalog documents this
+path without binding F6 on the entire window.
+
 ### Local request-body completion shortcut
 
 `BodyCodeEditor` handles **Option+Space on macOS / Ctrl+Space elsewhere** locally

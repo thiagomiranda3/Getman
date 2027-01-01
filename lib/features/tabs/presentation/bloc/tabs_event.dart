@@ -104,6 +104,7 @@ class RemoveTab extends TabsEvent {
     this.tabId, {
     this.approvedConfig,
     this.approvedOwner,
+    this.approvedPlayground,
     this.accepted,
   });
   final String tabId;
@@ -114,6 +115,9 @@ class RemoveTab extends TabsEvent {
   /// A desktop command belongs to the original panel, link and revision.
   /// A response arriving without an edit keeps that approval valid.
   final ({String panelId, String? nodeId, int revision})? approvedOwner;
+
+  /// A temporary copy can become a saved request while DISCARD is open.
+  final OpenTabRevision? approvedPlayground;
 
   /// Restore a rejected chip or inform the desktop caller of the outcome.
   final Completer<bool>? accepted;
@@ -129,7 +133,13 @@ class RemoveTab extends TabsEvent {
   }
 
   @override
-  List<Object?> get props => [tabId, approvedConfig, approvedOwner, accepted];
+  List<Object?> get props => [
+    tabId,
+    approvedConfig,
+    approvedOwner,
+    approvedPlayground,
+    accepted,
+  ];
 }
 
 class SetActiveIndex extends TabsEvent {
@@ -181,20 +191,25 @@ class StartPlayground extends TabsEvent {
   List<Object?> get props => [tabId, pageUrl, createdTabId, expectedPlayground];
 }
 
+/// Both drafts behind the preview, independent of selection and response state.
+typedef PlaygroundReview = ({OpenTabRevision copy, OpenTabRevision source});
+
 class ApplyPlayground extends TabsEvent {
-  const new(this.tabId, {this.parts});
+  const new(this.review, this.accepted, {this.parts});
+  final PlaygroundReview review;
+  final Completer<bool> accepted;
   final Set<RequestPart>? parts;
-  final String tabId;
   @override
-  List<Object?> get props => [tabId, parts];
+  List<Object?> get props => [review, accepted, parts];
 }
 
 class RestoreRevision extends TabsEvent {
-  const new(this.tabId, this.config);
-  final String tabId;
+  const new(this.target, this.config, this.accepted);
+  final OpenTabRevision target;
   final HttpRequestConfigEntity config;
+  final Completer<bool> accepted;
   @override
-  List<Object?> get props => [tabId, config];
+  List<Object?> get props => [target, config, accepted];
 }
 
 enum TabTextField { url, body, graphqlVariables }

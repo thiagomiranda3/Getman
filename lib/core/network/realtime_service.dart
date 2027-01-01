@@ -64,6 +64,12 @@ abstract class RealtimeConnection {
   Future<void> close();
 }
 
+/// Channels are created before their opening handshake completes. Subscribe
+/// to [frames] immediately, but wait for [ready] before accepting messages.
+abstract interface class WebSocketConnection implements RealtimeConnection {
+  Future<void> get ready;
+}
+
 /// Opens WebSocket / SSE connections.
 ///
 /// WebSocket uses `web_socket_channel`. On dart:io platforms custom request
@@ -181,7 +187,7 @@ class RealtimeService {
   }) => _SseConnection(_dio, url, headers);
 }
 
-class _WebSocketConnection implements RealtimeConnection {
+class _WebSocketConnection implements WebSocketConnection {
   new(this._channel, String url) {
     // Deferred: inside the constructor the broadcast controller has no
     // listener yet (the bloc subscribes right after this returns) and
@@ -196,6 +202,13 @@ class _WebSocketConnection implements RealtimeConnection {
   final WebSocketChannel _channel;
   final _controller = StreamController<RealtimeFrame>.broadcast();
   StreamSubscription<dynamic>? _sub;
+  bool _upgraded = false;
+
+  @override
+  Future<void> get ready async {
+    await _channel.ready;
+    _upgraded = true;
+  }
 
   void _emit(RealtimeFrame f) {
     if (!_controller.isClosed) _controller.add(f);
@@ -238,7 +251,15 @@ class _WebSocketConnection implements RealtimeConnection {
   @override
   Future<void> close() async {
     await _sub?.cancel();
-    await _channel.sink.close();
+    // The channel only starts consuming its sink after a successful upgrade.
+    // Queue the close even if cancelled early so a late success is retired,
+    // but do not wait for a consumer that may never be installed.
+    final closing = _channel.sink.close();
+    if (_upgraded) {
+      await closing;
+    } else {
+      closing.ignore();
+    }
     if (!_controller.isClosed) await _controller.close();
   }
 }

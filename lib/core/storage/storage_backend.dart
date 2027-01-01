@@ -42,6 +42,7 @@ import 'package:getman/features/tabs/data/repositories/hive_tabs_persistence.dar
 import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
+import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:hive_ce/hive.dart';
 
 class StorageBackend {
@@ -220,6 +221,12 @@ class StorageBackend {
     _ => throw ArgumentError('Not a storage stream: $operation'),
   };
 
+  // Only the Time Machine dialog needs a storage receipt for Clear.
+  Future<Object> _readRevisions(Object? args) => switch (args) {
+    (withReceiptFor: final String id) => journal.revisionSnapshot(id),
+    _ => journal.revisions(args! as String),
+  };
+
   Future<Object?> invoke(StorageOperation operation, Object? args) async {
     await _prepare(operation);
     switch (operation) {
@@ -255,14 +262,13 @@ class StorageBackend {
       case StorageOperation.backupApply:
         return await BackupCodec.read(args! as Uint8List, apply: true);
       case StorageOperation.revisions:
-        return await journal.revisions(args! as String);
+        return await _readRevisions(args);
       case StorageOperation.checkpoint:
         final (config, name) = args! as (HttpRequestConfigEntity, String?);
         await journal.checkpoint(config, name: name);
         return null;
       case StorageOperation.clearRevisions:
-        await journal.clearRevisions(args! as String);
-        return null;
+        return await journal.clearRevisions(args! as RevisionReceipt);
       case StorageOperation.baseline:
         return await journal.baseline(args! as String);
       case StorageOperation.setBaseline:

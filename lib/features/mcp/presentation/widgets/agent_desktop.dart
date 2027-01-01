@@ -189,7 +189,7 @@ class _Editor {
       case AgentCommand.settings:
         return await _settings();
       case AgentCommand.stream:
-        return _connection();
+        return await _connection();
       case AgentCommand.importRequest:
         return await _importRequest();
       case AgentCommand.export:

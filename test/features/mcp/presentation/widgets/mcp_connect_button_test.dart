@@ -1,6 +1,9 @@
 // Widget tests for McpConnectButton: CONNECT/DISCONNECT state, dispatch on
 // press. Mirrors realtime_button_test.dart in structure.
 
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -163,6 +166,86 @@ void main() {
 
     verify(() => mcpBloc.add(any(that: isA<McpConnectRequested>()))).called(1);
   });
+
+  for (final key in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    null,
+  ]) {
+    final name = key?.debugName ?? 'pointer release';
+    testWidgets('DISCONNECT cannot trigger CONNECT via $name', (tester) async {
+      const tabId = 'mc';
+      const config = HttpRequestConfigEntity(
+        id: tabId,
+        url: 'https://mcp.dev/',
+        kind: RequestKind.mcp,
+      );
+      const tab = HttpRequestTabEntity(tabId: tabId, config: config);
+      final tabsBloc = await _loadedTabsBloc(
+        repository,
+        sendRequestUseCase,
+        tab,
+      );
+      addTearDown(tabsBloc.close);
+      final mcpBloc = _buildMcpBloc(status: McpConnectionStatus.connected);
+      final states = StreamController<McpState>.broadcast();
+      addTearDown(states.close);
+      when(() => mcpBloc.stream).thenAnswer((_) => states.stream);
+      await _pump(
+        tester,
+        tabsBloc: tabsBloc,
+        mcpBloc: mcpBloc,
+        tabId: tabId,
+        config: config,
+      );
+      Future<void> publish(McpConnectionStatus status) async {
+        final state = McpState(
+          sessions: {tabId: McpTabSession(status: status)},
+        );
+        when(() => mcpBloc.state).thenReturn(state);
+        states.add(state);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      final disconnect = find.text('DISCONNECT');
+      final node = Focus.of(tester.element(disconnect))..requestFocus();
+      await tester.pump();
+      TestGesture? gesture;
+      if (key != null) {
+        await tester.sendKeyDownEvent(key);
+        verify(() => mcpBloc.add(const McpDisconnectRequested(tabId)))
+            .called(1);
+      } else {
+        gesture = await tester.startGesture(tester.getCenter(disconnect));
+      }
+      await publish(McpConnectionStatus.disconnected);
+      expect(find.text('CONNECT'), findsOneWidget);
+      if (key != null) {
+        await tester.sendKeyRepeatEvent(key);
+        await tester.sendKeyUpEvent(key);
+        expect(node.hasPrimaryFocus, isTrue);
+      } else {
+        await gesture!.up();
+      }
+      await tester.pump();
+      verifyNever(() => mcpBloc.add(any(that: isA<McpConnectRequested>())));
+      tester.semantics.tap(find.semantics.byLabel('CONNECT'));
+      await tester.pump();
+      verify(() => mcpBloc.add(any(that: isA<McpConnectRequested>())))
+          .called(1);
+      await publish(McpConnectionStatus.connecting);
+      final waiting = tester.widget<ElevatedButton>(
+        find.byKey(const ValueKey('mcp_connect_button')),
+      );
+      expect(waiting.onPressed, isNull);
+      await publish(McpConnectionStatus.connected);
+      tester.semantics.tap(find.semantics.byLabel('DISCONNECT'));
+      await tester.pump();
+      verify(() => mcpBloc.add(const McpDisconnectRequested(tabId))).called(1);
+    });
+  }
 
   testWidgets('shows DISCONNECT when connected', (tester) async {
     const tabId = 'mc2';

@@ -30,7 +30,12 @@ extension _TabClosing on TabsBloc {
 
   Future<void> _onRemoveTab(RemoveTab event, Emitter<TabsState> emit) async {
     final detached = _detachTab(event.tabId);
-    if (detached == null || !event.matches(detached.source.id, detached.tab)) {
+    final reviewed = event.approvedPlayground;
+    if (detached == null ||
+        !event.matches(detached.source.id, detached.tab) ||
+        reviewed != null &&
+            (detached.tab.playground == null ||
+                openRevision(detached.tab) != reviewed)) {
       event.accepted?.complete(false);
       return;
     }

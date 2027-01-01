@@ -358,6 +358,179 @@ void main() {
   late Completer<McpToolResult> callCompleter;
   late Completer<void> closeCompleter;
 
+  group('a call belongs to its connection and tool', () {
+    late McpBloc bloc;
+    const request = McpToolCallRequested(
+      tabId: 't1',
+      toolName: 'add',
+      arguments: {},
+    );
+    const result = McpToolResult(
+      isError: false,
+      textBlocks: ['first'],
+      rawBlocks: [],
+    );
+    Future<void> drain() => Future<void>.delayed(Duration.zero);
+
+    setUp(() async {
+      callCompleter = Completer<McpToolResult>();
+      when(() => service.connect(any())).thenAnswer((_) async => conn);
+      when(conn.listTools).thenAnswer(
+        (_) async => [
+          tool,
+          const McpTool(name: 'sub', description: '', inputSchema: {}),
+        ],
+      );
+      when(() => conn.callTool(any(), any()))
+          .thenAnswer((_) => callCompleter.future);
+      bloc = McpBloc(service: service)
+        ..add(const McpConnectRequested(tabId: 't1', url: 'A'));
+      await drain();
+    });
+    tearDown(() async {
+      if (!callCompleter.isCompleted) callCompleter.complete(result);
+      await bloc.close();
+    });
+
+    for (final reconnect in [false, true]) {
+      test(
+        'slow close immediately retires CALL, reconnect=$reconnect',
+        () async {
+          closeCompleter = Completer<void>();
+          when(conn.close).thenAnswer((_) => closeCompleter.future);
+          bloc.add(
+            reconnect
+                ? const McpConnectRequested(tabId: 't1', url: 'B')
+                : const McpDisconnectRequested('t1'),
+          );
+          await drain();
+          final status = bloc.state.sessionFor('t1').status;
+          bloc.add(request);
+          await drain();
+          closeCompleter.complete();
+          await drain();
+          expect(
+            status,
+            reconnect
+                ? McpConnectionStatus.connecting
+                : McpConnectionStatus.disconnected,
+          );
+          verifyNever(() => conn.callTool(any(), any()));
+        },
+      );
+    }
+
+    for (final fail in [false, true]) {
+      for (final back in [false, true]) {
+        test(
+          'changing tool before completion, fail=$fail back=$back',
+          () async {
+            bloc.add(request);
+            await drain();
+            bloc.add(const McpToolSelected(tabId: 't1', toolName: 'sub'));
+            await drain();
+            if (back) {
+              bloc.add(const McpToolSelected(tabId: 't1', toolName: 'add'));
+              await drain();
+            }
+            expect(bloc.state.sessionFor('t1').calling, isTrue);
+            if (fail) {
+              callCompleter.completeError(McpException('private argument'));
+            } else {
+              callCompleter.complete(result);
+            }
+            await drain();
+            final s = bloc.state.sessionFor('t1');
+            expect(s.selectedTool, back ? 'add' : 'sub');
+            expect(s.calling, isFalse);
+            expect(s.lastResult, back && !fail ? result : null);
+            expect(s.errorMessage != null, back && fail);
+            expect(s.log.join(), isNot(contains('private argument')));
+          },
+        );
+      }
+    }
+
+    test(
+      'repeat activation is dropped per tab, and retry is allowed',
+      () async {
+        final other = _MockConnection();
+        when(() => service.connect('B')).thenAnswer((_) async => other);
+        when(() => other.session).thenReturn(session);
+        when(other.listTools).thenAnswer((_) async => [tool]);
+        when(other.close).thenAnswer((_) async {});
+        when(() => other.callTool(any(), any()))
+            .thenAnswer((_) async => result);
+        bloc.add(const McpConnectRequested(tabId: 't2', url: 'B'));
+        await drain();
+        bloc
+          ..add(request)
+          ..add(request)
+          ..add(
+            const McpToolCallRequested(
+              tabId: 't2',
+              toolName: 'add',
+              arguments: {},
+            ),
+          );
+        await drain();
+        expect(bloc.state.sessionFor('t1').calling, isTrue);
+        expect(bloc.state.sessionFor('t2').lastResult, result);
+        verify(() => conn.callTool('add', any())).called(1);
+        callCompleter.complete(result);
+        await drain();
+        bloc.add(request);
+        await drain();
+        verify(() => conn.callTool('add', any())).called(1);
+      },
+    );
+
+    test('a queued chip or CALL cannot claim the next session', () async {
+      final old = bloc.state.sessionFor('t1').connectionKey;
+      bloc.add(const McpConnectRequested(tabId: 't1', url: 'A'));
+      await drain();
+      final accepted = Completer<bool>();
+      bloc
+        ..add(McpToolSelected(tabId: 't1', toolName: 'add', connectionKey: old))
+        ..add(
+          McpToolCallRequested(
+            tabId: 't1',
+            toolName: 'add',
+            arguments: const {},
+            connectionKey: old,
+            accepted: accepted,
+          ),
+        );
+      expect(await accepted.future, isFalse);
+      expect(bloc.state.sessionFor('t1').selectedTool, isNull);
+      verifyNever(() => conn.callTool(any(), any()));
+    });
+
+    test(
+      'calling another tool directly clears the prior tool result',
+      () async {
+        bloc.add(request);
+        await drain();
+        callCompleter.complete(result);
+        await drain();
+        expect(bloc.state.sessionFor('t1').lastResult, result);
+        callCompleter = Completer<McpToolResult>();
+        bloc.add(
+          const McpToolCallRequested(
+            tabId: 't1',
+            toolName: 'sub',
+            arguments: {},
+          ),
+        );
+        await drain();
+        final s = bloc.state.sessionFor('t1');
+        expect(s.calling, isTrue);
+        expect(s.selectedTool, 'sub');
+        expect(s.lastResult, isNull);
+      },
+    );
+  });
+
   blocTest<McpBloc, McpState>(
     'McpTabsClosed does not clobber a tool result landing during teardown',
     build: () {
@@ -393,7 +566,9 @@ void main() {
         const McpToolResult(isError: false, textBlocks: ['42'], rawBlocks: []),
       );
       await Future<void>.delayed(Duration.zero);
-      // … then the teardown resumes and folds the closed tab out.
+      // The closed session has already been removed. Finishing the close
+      // must not write a stale snapshot over t1's result.
+      expect(b.state.sessions.containsKey('t2'), isFalse);
       closeCompleter.complete();
       await Future<void>.delayed(Duration.zero);
     },
@@ -563,6 +738,91 @@ void main() {
     verify(() => conn.close()).called(1);
     await bloc.close();
   });
+
+  for (final step in ['connect', 'list', 'call']) {
+    for (final fail in [false, true]) {
+      test('reopen ignores old MCP $step, failure=$fail', () async {
+        final gate = Completer<void>();
+        var pending = false;
+        Future<T> old<T>(String method, T value) async {
+          if (step == method) {
+            pending = true;
+            await gate.future;
+            if (fail) throw McpException('old error');
+          }
+          return value;
+        }
+
+        const result = McpToolResult(
+          isError: false,
+          textBlocks: ['fresh'],
+          rawBlocks: [],
+        );
+        const request = McpToolCallRequested(
+          tabId: 't1',
+          toolName: 'add',
+          arguments: {},
+        );
+        final fresh = _MockConnection();
+        const newSession = McpSession(
+          sessionId: 's2',
+          protocolVersion: '2025-06-18',
+          serverName: 'new',
+          serverVersion: '1',
+        );
+        when(() => service.connect('A'))
+            .thenAnswer((_) => old('connect', conn));
+        when(conn.listTools).thenAnswer((_) => old('list', [tool]));
+        when(() => conn.callTool(any(), any())).thenAnswer(
+          (_) => old(
+            'call',
+            const McpToolResult(
+              isError: false,
+              textBlocks: ['old'],
+              rawBlocks: [],
+            ),
+          ),
+        );
+        when(() => service.connect('B')).thenAnswer((_) async => fresh);
+        when(() => fresh.session).thenReturn(newSession);
+        when(fresh.listTools).thenAnswer((_) async => [tool]);
+        when(fresh.close).thenAnswer((_) async {});
+        when(() => fresh.callTool(any(), any()))
+            .thenAnswer((_) async => result);
+
+        final bloc = McpBloc(service: service);
+        addTearDown(bloc.close);
+        bloc.add(const McpConnectRequested(tabId: 't1', url: 'A'));
+        await Future<void>.delayed(Duration.zero);
+        if (step == 'call') {
+          bloc.add(request);
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(pending, isTrue);
+        bloc.add(const McpTabsClosed({'t1'}));
+        await Future<void>.delayed(Duration.zero);
+        expect(bloc.state.sessions, isEmpty);
+
+        // Reopen restores the same id. The old handshake, list or call
+        // still owns a future even though its tab was retired.
+        bloc.add(const McpConnectRequested(tabId: 't1', url: 'B'));
+        await Future<void>.delayed(Duration.zero);
+        final before = bloc.state.sessionFor('t1');
+        expect(before.session, newSession);
+        gate.complete();
+        await Future<void>.delayed(Duration.zero);
+        final after = bloc.state.sessionFor('t1');
+
+        bloc.add(request);
+        await Future<void>.delayed(Duration.zero);
+        verify(() => fresh.callTool('add', any())).called(1);
+        verifyNever(fresh.close);
+        expect(after, before);
+        expect(bloc.state.sessionFor('t1').lastResult, result);
+        if (step != 'connect' || !fail) verify(conn.close).called(1);
+      });
+    }
+  }
 
   test('a second connect during the first handshake wins — the slower first '
       'connect closes its connection instead of overwriting', () async {

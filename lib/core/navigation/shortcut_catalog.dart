@@ -2,7 +2,8 @@
 // displays a shortcut (settings SHORTCUTS tab, the ⌘/ cheat-sheet overlay,
 // tooltip hints) reads shortcutCatalog()/shortcutHint() so they can never
 // drift. The BINDINGS themselves live in main.dart's buildAppShortcuts —
-// body completion is local to BodyCodeEditor; other shortcuts go in both.
+// BodyCodeEditor handles completion and JsonCodeEditor handles traversal.
+// Other shortcuts go in both.
 // Also home to
 // useMetaShortcuts, the single macOS-vs-everything-else predicate every
 // platform-aware surface reads.
@@ -30,6 +31,7 @@ enum AppShortcutAction {
   send,
   beautifyJson,
   completeBody,
+  leaveCodeEditor,
   commandPalette,
   envSwitcher,
   focusUrl,
@@ -121,6 +123,14 @@ List<ShortcutCatalogEntry> shortcutCatalog({
       description: strings.completeHint,
       keys: hint([if (useMeta) alt else ctrl, 'Space']),
       keyCaps: [if (useMeta) alt else ctrl, 'Space'],
+      section: strings.request,
+    ),
+    ShortcutCatalogEntry(
+      action: AppShortcutAction.leaveCodeEditor,
+      title: strings.leaveCodeEditor,
+      description: strings.leaveCodeEditorHint,
+      keys: 'F6',
+      keyCaps: const ['F6'],
       section: strings.request,
     ),
     ShortcutCatalogEntry(

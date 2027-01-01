@@ -2,6 +2,8 @@
 // message, disconnect. FrameReceived is internal — routed through the bloc so
 // state only ever changes inside an event handler.
 
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:getman/core/network/realtime_frame.dart';
 import 'package:getman/core/network/request_kind.dart';
@@ -28,25 +30,28 @@ class Connect extends RealtimeEvent {
 }
 
 class SendRealtimeMessage extends RealtimeEvent {
-  const new(this.tabId, this.text);
+  const new(this.tabId, this.text, {this.connectionKey, this.accepted});
   final String tabId;
   final String text;
+  final Object? connectionKey;
+
+  /// Local socket acceptance only. The remote peer may not acknowledge a frame.
+  final Completer<bool>? accepted;
+
   @override
-  List<Object?> get props => [tabId, text];
+  List<Object?> get props => [tabId, text, connectionKey, accepted];
 }
 
 class Disconnect extends RealtimeEvent {
-  const new(this.tabId);
+  const new(this.tabId, {this.connectionKey});
   final String tabId;
+  final Object? connectionKey;
   @override
-  List<Object?> get props => [tabId];
+  List<Object?> get props => [tabId, connectionKey];
 }
 
-/// Request tabs were CLOSED (dispatched by `TabCloseTeardownListener`): tear
-/// down any live connection for these ids and drop their session entries —
-/// unlike [Disconnect], nothing remains to show a log for, and without this a
-/// closed tab's WebSocket/SSE stream stayed open (and streaming into state)
-/// until app exit.
+/// The tab closed or its request kind changed. Drop the previous session
+/// and cancel pending work even if the next protocol reuses the same tab id.
 class RealtimeTabsClosed extends RealtimeEvent {
   const new(this.tabIds);
   final Set<String> tabIds;

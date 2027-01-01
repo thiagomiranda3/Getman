@@ -23,6 +23,7 @@ void main() {
           'Send request',
           'Save request',
           'Beautify JSON',
+          'Leave code editor',
           'Focus URL',
           'Command palette',
           'Switch environment',

@@ -5,6 +5,38 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## First size lookup — 2027-01-01
+
+The response reader already knows how many bytes reached the decoder.
+Use that count for live text with no declared length. Older snapshots
+still need a UTF-8 estimate. Count code units and surrogate pairs directly
+to avoid allocating a second multi-megabyte buffer.
+
+Median microseconds for a fresh response after one warm-up and nine
+samples per path, using 2 MiB of input and no Content-Length.
+
+| Runtime | Input | Previous UTF-8 encode | Live byte count | Snapshot estimate |
+|---|---|---:|---:|---:|
+| VM | ASCII | 4,177 | below resolution | 923 |
+| VM | Latin-1 | 12,180 | below resolution | 1,860 |
+| VM | UTF-8 | 4,240 | below resolution | 1,378 |
+| Chrome | ASCII | 76,800 | below resolution | 10,000 |
+| Chrome | Latin-1 | 167,000 | below resolution | 9,000 |
+| Chrome | UTF-8 | 78,000 | below resolution | 5,300 |
+
+All six live medians read zero at the clocks' resolution. The Latin-1
+sample is 2 MiB on input and 4 MiB when re-encoded as UTF-8. The
+snapshot path simulates a restored string in memory. These debug tests
+measure only the first size lookup with other tests running on the host.
+They exclude transfers, decoding, disk and rendering. Use them to
+compare paths, never as release frame times or CI thresholds.
+
+```sh
+GETMAN_TEST_STDIO=1 fvm flutter test --no-pub --reporter=expanded --dart-define=GETMAN_MEASURE_SIZE=true test/features/tabs/response_size_test.dart --plain-name='first read measurement'
+```
+
+Repeat with `--platform chrome` for the browser.
+
 ## Matrix idle scheduling — 2027-01-01
 
 Matrix rain advances 20 times a second. On a stationary desktop the

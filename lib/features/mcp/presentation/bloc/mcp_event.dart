@@ -1,6 +1,8 @@
 // McpBloc events: connect/disconnect a tab's MCP session, select the active
 // tool, and request a tool call.
 
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 
 abstract class McpEvent extends Equatable {
@@ -25,9 +27,8 @@ class McpDisconnectRequested extends McpEvent {
   List<Object?> get props => [tabId];
 }
 
-/// Request tabs were CLOSED (dispatched by `TabCloseTeardownListener`): tear
-/// down any live connection for these ids and drop their session entries —
-/// unlike [McpDisconnectRequested], no tab remains to show a session for.
+/// The tab closed or its request kind changed. Drop the previous session
+/// and cancel pending work even if the next protocol reuses the same tab id.
 class McpTabsClosed extends McpEvent {
   const new(this.tabIds);
   final Set<String> tabIds;
@@ -36,11 +37,12 @@ class McpTabsClosed extends McpEvent {
 }
 
 class McpToolSelected extends McpEvent {
-  const new({required this.tabId, required this.toolName});
+  const new({required this.tabId, required this.toolName, this.connectionKey});
   final String tabId;
   final String toolName;
+  final Object? connectionKey;
   @override
-  List<Object?> get props => [tabId, toolName];
+  List<Object?> get props => [tabId, toolName, connectionKey];
 }
 
 class McpToolCallRequested extends McpEvent {
@@ -48,10 +50,28 @@ class McpToolCallRequested extends McpEvent {
     required this.tabId,
     required this.toolName,
     required this.arguments,
+    this.connectionKey,
+    this.requireSelection = false,
+    this.accepted,
   });
   final String tabId;
   final String toolName;
   final Map<String, dynamic> arguments;
+  final Object? connectionKey;
+
+  /// The editor invokes the selected tool. An agent can name another tool.
+  final bool requireSelection;
+
+  /// Confirms dispatch, not completion of the remote operation.
+  final Completer<bool>? accepted;
+
   @override
-  List<Object?> get props => [tabId, toolName, arguments];
+  List<Object?> get props => [
+    tabId,
+    toolName,
+    arguments,
+    connectionKey,
+    requireSelection,
+    accepted,
+  ];
 }

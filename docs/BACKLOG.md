@@ -27,24 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M11 — Keep live sessions attached to their tabs
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q53 | Closing a tab or panel must tear down its pending and connected sessions and GraphQL editor state even when it was opened after the listener mounted. Reopening must not resurrect a connection. Keep connections on tab and panel moves. | TabCloseTeardownListener, RealtimeBloc, McpBloc, GraphEditorCubit | M |
-| Q54 | Switching protocol must retire the old connection, including one still opening. SSE must never expose a live WebSocket composer, and returning to WS or MCP must not restore stale session metadata. Preserve unrelated tabs and moves. | RequestKind, TabCloseTeardownListener and live sessions | M |
-| Q55 | A pending handshake, tool list, call or stream frame from a closed tab must never replace the reconnected session after reopening the same ID. Verify both success and failure orders and the destination of the next call without retaining a key for every closed tab. | McpBloc, RealtimeBloc, per-connection identity | L |
-| Q57 | Revoke Send and Call when disconnect begins, even if closing a transport is slow. Keep unsent WebSocket text and the last received frames. A delayed action cannot be delivered to a new session. | RealtimeBloc, RealtimePanel, McpBloc and connection controls | M |
-| Q58 | When changing MCP tools during a call, never put the previous result or error under the new tool. Preserve genuine results and concurrent tabs. Show a failed call where the user is working and prevent duplicate activation. | McpBloc, McpPanel and tool selection | M |
-| Q59 | Keep unsent text and selection across panel switches and editor eviction while the same session stays live. Retain separate raw MCP drafts per tool, never resolved values. Forget them on close, protocol change or a different session. Keep them out of storage. | RealtimePanel, McpPanel and session-bound draft lifetime | M |
-| Q115 | A socket object can exist before the handshake succeeds. Keep reconnect cancellable, preserve the previous unsent draft through a failed handshake and block Send until the matching connection is actually ready. Test slow success, error, cancellation and late completion. | RealtimeBloc, realtime service and WebSocket composer | M |
-| Q117 | A long list of MCP tools in a short panel must keep arguments, CALL and results reachable. Test a narrow split, large text, keyboard and selection of a later tool after resize, preserving drafts and focus. | McpPanel, ToolDetail | M |
-| Q119 | Check for keyboard traps in editable code surfaces. Provide a consistent way to leave in either direction while preserving indentation, completion acceptance, active Find, input method composition, and the editor selection. Keep plain Tab working in read-only text. | JsonCodeEditor, scripts, conflict editor, BodyCodeEditor | M |
-| Q121 | Holding Enter, numpad Enter or Space, or releasing the pointer after a connection changes state, must never turn one connect or disconnect into a second action. Exercise WebSocket, SSE and MCP across connecting, ready and closed with one deliberate tap and accessibility activation preserved. | Realtime and MCP connection controls | M |
-| Q178 | If a draft changes during a Playground Apply, merge, discard or version restore, keep the newer edits and the temporary copy. Bind the decision to both open tabs through the final edit, including queued changes, close and reopen, and the desktop dispatcher. Allow a response-only change and leave subsequent focus alone. | PlaygroundBar, RequestTimeMachine, TabsBloc | M |
-| Q179 | Clearing Request Time Machine can erase a newer checkpoint, or clear a replacement request after the dialog opens. Tie confirmation to the exact list and request on screen. Detect changes at storage time and reload without deleting anything if the decision is stale. Test same-timestamp entries, capped history, background storage and a closed dialog. | RequestTimeMachine, RequestJournal and the storage worker | M |
-| Q180 | Dismissing Find and switching a read-only response to Tree immediately can trigger a delayed cursor blink on a disposed Android or iOS editor. Keep focus, navigation and selection, avoid the unnecessary insertion cursor on mobile, and exercise a rapid disposal with no artificial wait before switching modes. | JsonCodeEditor, response viewer and Find | M |
-
 ### M12 — Preserve the edit inside each field
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -149,6 +131,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
 | Q172 | After replacing an entire body or script by pasting, selecting all and typing again, Undo can skip the pasted text. Keep explicit replacement as its own revision for single and multiple lines, while retaining normal typing and IME grouping. | Editor revision grouping, paste and selection | M |
 | Q174 | Holding Backspace or Delete on a long line can retain a full text revision per repeated character. Group a continuous deletion gesture without losing the ability to Undo each separate action. Stop at a selection, direction change, pause, focus change, line boundary, IME or unrelated edit. Verify single actions and memory with a 2 MiB line. | Editable code history, key repeat and cursor movement | M |
+| Q185 | Test whether moving the caret to a different position on the same line combines unrelated typing into one Undo. Preserve continuous typing and active IME composition, but stop the group on an explicit move. | CodeEditHistoryController | S |
 
 ### M24 — Protect unsaved dialog edits
 
@@ -156,11 +139,24 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
 
-### M25 — Keep reading large responses responsive
+### M26 — Keep unfinished work through interruptions
 
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
-| Q170 | Measure first-frame cost for a large text response without Content-Length. Avoid encoding a second multi-megabyte buffer on the UI thread when the reader has already counted the bytes. Keep valid declared lengths, empty, omitted, masked and restored bodies correct. Exercise Latin-1, malformed UTF-8, compression, history, duplication and web. | Response reader, byte formatting and response metadata | M |
+| Q181 | Check whether saving a request, including a Playground copy, can use a different draft, association or folder from the one reviewed when another edit, removal, import or reopen finishes during the prompt. Never silently relink or overwrite the later work. | SaveRequestCoordinator and the tab and collection queues | M |
+| Q182 | Exercise unfinished query, header and bulk lines through panel changes, many open tabs and layout changes. Keep recoverable input, selection and composition local to the right editor, without persisting or sending an unfinished line. | RequestRows, BulkKvEditor and retained editors | M |
+
+### M27 — Leave an editor cleanly on mobile
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q183 | Exercise quick dismissal, focus changes and Find on editable body and script editors under Android and iOS. A delayed cursor must not fire after disposal. Preserve cursor visibility and ongoing input. | JsonCodeEditor and re_editor | M |
+
+### M28 — Quiet idle themes
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q184 | Measure visible idle work for periodic ambient scenes beyond Matrix. If the current idle timer preserves phase, input latency, target frame rate and reduced motion, use it to avoid redundant refreshes. Check inactive, hidden and resumed views. | AmbientMotion and theme motion tests | M |
 
 ## ✨ Delight & Differentiation
 
