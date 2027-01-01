@@ -47,6 +47,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q163 | The browser's native menu offers only the mounted portion of a large Select All. Preserve the current whole selection when using Copy in the browser, without broad clipboard interception, misleading truncation, a document-sized hidden view or interference with ordinary word and field selection. Check a compiled web build. | LargeResponseTextView, native browser menu | M |
 | Q164 | A large plain-text, invalid or declined JSON response can claim FORMATTED when formatting kept the exact original. Describe the actual state in all languages, retain full raw Copy, Save, Find and current highlighting choices and do not nag on automatic preparation. | ResponseLargeBodyView and response body banner | S |
 | Q166 | A valid emoji split at the editor's 16,384-unit line limit can cause a Flutter layout error. Keep body, script and response text intact at painting boundaries. Test both sides of the limit, variable highlighting, copy, search and editing without lifting the rendering budget. | JSON and script span builders, indexed lines | M |
+| Q167 | The large response banner treats UTF-16 length as bytes. Keep the displayed response size aligned with the existing response metadata before and after formatting or search, without re-encoding the body on rebuild. Cover accents, emoji, and a replaced document. | ResponseLargeBodyView, byte_format | S |
 
 ### M9 — Act only on the request the user chose
 
