@@ -746,6 +746,21 @@ Shortcuts: **Cmd/Ctrl+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev pan
 
 Consumed by the tab close/save flows: `request_tab_chip.dart` (close / close-others confirms), `panel_close_coordinator.dart` (close-panel save prompt), and `request_view.dart` (SAVE-to-collection).
 
+### Save while the editor or destination changes
+
+`TabsState.openings` keeps a token for each live tab. Moving the tab
+keeps the token. A close and reopen or a workspace reload renews it, even
+if the tab ID, request ID and edit count match. The map lives in memory.
+
+`saveReviewedRequest` first reads the draft through `PrepareTabSave`, in
+tab event order. A regular save includes edits through confirmation. A
+Playground promotion needs the reviewed revision. Reject a changed opening
+or association in either case. A later edit on an existing link stays dirty.
+A new link needs acceptance from the collection, then a second check in
+the tab queue. Reserve only one new link per opening while that runs. If
+the tab changes after acceptance, keep the separate copy and warn the user.
+Panel review still confirms the local write before removing drafts.
+
 ## Temporary tabs, versions and response comparisons
 
 Request Playground starts a tab with fresh tab and request IDs. Its

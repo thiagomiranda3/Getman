@@ -75,6 +75,18 @@ void main() {
             config,
             parentId: 'p',
             id: 'i',
+            canSave: () => false,
+          ),
+        ),
+      );
+      expect(
+        base,
+        isNot(
+          SaveRequestToCollection(
+            'Login',
+            config,
+            parentId: 'p',
+            id: 'i',
             accepted: Completer<bool>(),
           ),
         ),
@@ -131,6 +143,10 @@ void main() {
 
     test('every field participates in equality', () {
       const base = UpdateNodeRequest('n1', config);
+      expect(
+        base,
+        isNot(UpdateNodeRequest('n1', config, canSave: () => false)),
+      );
       expect(base, isNot(const UpdateNodeRequest('n2', config)));
       expect(base, isNot(const UpdateNodeRequest('n1', otherConfig)));
       expect(

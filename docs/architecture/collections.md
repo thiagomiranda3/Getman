@@ -124,6 +124,15 @@ with its own workspace manifest is never an orphan to delete. Check the
 destination again on each write, including retries. This preflight cannot
 lock files against other processes. Use a separate folder per workspace.
 
+### In-memory request acceptance
+
+When saving a tab, `SaveRequestToCollection` and `UpdateNodeRequest`
+run the supplied `canSave` check in collection event order, just before
+mutation. Reject a vanished parent rather than placing a copy at the root.
+Linked updates compare the expected request content too. The acceptance
+receipt confirms the live tree change. The local write queue still owns
+disk confirmation and retry.
+
 ## Save failures and workspace recovery
 
 `CollectionsBloc.unconfirmedRequestIds` tracks request changes accepted

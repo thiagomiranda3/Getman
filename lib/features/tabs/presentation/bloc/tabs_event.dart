@@ -243,17 +243,32 @@ class PrepareTabSave extends TabsEvent {
     required this.previousNodeId,
     required this.ready,
     this.newLink,
+    this.copyId,
+    this.canLink,
     this.approval,
   });
 
   final String tabId;
   final String? previousNodeId;
   final ({String nodeId, String name})? newLink;
+
+  /// The copy already accepted by the collection. Check both ends again
+  /// before changing the tab's identity or promoting a temporary Playground.
+  final String? copyId;
+  final bool Function()? canLink;
   final TabClosePlan? approval;
   final Completer<HttpRequestConfigEntity?> ready;
 
   @override
-  List<Object?> get props => [tabId, previousNodeId, newLink, ready, approval];
+  List<Object?> get props => [
+    tabId,
+    previousNodeId,
+    newLink,
+    copyId,
+    canLink,
+    ready,
+    approval,
+  ];
 }
 
 /// A clipboard read, confirmation and formatting may outlive the draft.

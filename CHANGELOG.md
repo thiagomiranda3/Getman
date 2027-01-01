@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saving checks the open tab and collection again. Closing and reopening
+  a tab during a save keeps the new draft separate. If a copy was
+  saved but could no longer be linked, Getman tells you where it went.
+  Cmd/Ctrl+S includes the latest typing before checking for changes.
 - Applying or merging a Playground copy and restoring a version
   preserve newer edits on the affected tabs. **DISCARD** checks the
   copy you reviewed. A delayed close leaves your next tab selected.

@@ -24,6 +24,7 @@ import 'package:getman/features/scripting/data/repositories/script_trust_reposit
 import 'package:getman/features/tabs/data/repositories/request_journal_impl.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -32,6 +33,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_all_coordinator.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_request_coordinator.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -168,6 +170,14 @@ final _original = CollectionNodeEntity(
   config: _config.copyWith(body: 'saved'),
 );
 
+typedef _SaveSession = ({
+  _Store store,
+  _Tabs repository,
+  _Queue tree,
+  TabsBloc tabs,
+  BuildContext shell,
+});
+
 void main() {
   late _Store store;
   late _Queue tree;
@@ -176,7 +186,7 @@ void main() {
   late HiveRequestJournal journal;
   late BuildContext shell;
 
-  Future<void> mount(
+  Future<_SaveSession> mount(
     WidgetTester tester, {
     bool deleted = false,
     void Function(_Tabs)? seed,
@@ -223,6 +233,13 @@ void main() {
         ),
       ),
     );
+    return (
+      store: store,
+      repository: repository,
+      tree: tree,
+      tabs: tabs,
+      shell: shell,
+    );
   }
 
   Future<void> choose(WidgetTester tester, String text) async {
@@ -245,6 +262,8 @@ void main() {
     });
     return gate;
   }
+
+  _reviewedSaveTests(mount, choose, review, pauseWrites);
 
   group('linked destination guard', () {
     final newer = _config.copyWith(body: 'saved elsewhere');
@@ -1101,5 +1120,233 @@ void main() {
     expect(await journal.baseline(linked.config.id), isNull);
     expect(await journal.baseline(_config.id), _response);
     await tabs.flushPendingSaves();
+  });
+}
+
+void _reviewedSaveTests(
+  Future<_SaveSession> Function(
+    WidgetTester, {
+    bool deleted,
+    void Function(_Tabs)? seed,
+  })
+  mount,
+  Future<void> Function(WidgetTester, String) choose,
+  Future<void> Function(WidgetTester) review,
+  Completer<void> Function() pauseWrites,
+) {
+  group('reviewed save', () {
+    testWidgets('a clean shell Save does not enqueue a redundant write', (
+      tester,
+    ) async {
+      final app = await mount(
+        tester,
+        seed: (repository) {
+          repository.requests['tab'] = _tab.copyWith(config: _original.config);
+        },
+      );
+      Actions.invoke(app.shell, const SaveRequestIntent());
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text(english.nothingToSave), findsOneWidget);
+      await app.tree.flushPendingSaves();
+      expect(app.store.writes, 0);
+    });
+
+    testWidgets(
+      'shell Save includes the first edit before the dirty flag appears',
+      (tester) async {
+        final app = await mount(
+          tester,
+          seed: (repository) {
+            repository.requests['tab'] = _tab.copyWith(
+              config: _original.config,
+            );
+          },
+        );
+        expect(
+          app.tree.state.configById['node'],
+          app.tabs.state.activeTab!.config,
+        );
+        app.tabs.add(const EditTabText('tab', TabTextField.body, 'queued'));
+        Actions.invoke(app.shell, const SaveRequestIntent());
+        await tester.pump();
+        expect(app.tabs.state.activeTab!.config.body, 'queued');
+        expect(app.tree.state.configById['node']?.body, 'queued');
+        expect(find.text(english.nothingToSave), findsNothing);
+        await app.tabs.flushPendingSaves();
+        await app.tree.flushPendingSaves();
+      },
+    );
+
+    testWidgets('repeating Save while naming keeps one prompt and one draft', (
+      tester,
+    ) async {
+      final app = await mount(tester, deleted: true);
+      final first = saveTabToCollection(app.shell, 'tab');
+      final repeated = saveTabToCollection(app.shell, 'tab');
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(NamePromptDialog, skipOffstage: false),
+        findsOneWidget,
+      );
+      await choose(tester, 'CANCEL');
+      expect(await first, isFalse);
+      expect(await repeated, isFalse);
+      expect(app.tree.state.collections, isEmpty);
+      expect(app.tabs.state.activeTab, _tab);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets(
+      'the panel event checks for reopens already queued after approval',
+      (tester) async {
+        final app = await mount(tester);
+        final plan = TabClosePlan(
+          app.tabs.state.activePanel!,
+          openings: app.tabs.state.openings,
+        );
+        app.tabs
+          ..add(const RemoveTab('tab'))
+          ..add(const ReopenClosedTab())
+          ..add(RemovePanel('a', approval: plan));
+        await tester.pump();
+        expect(app.tabs.state.panels, hasLength(2));
+        expect(app.tabs.state.findTab('tab'), _tab);
+      },
+    );
+
+    testWidgets('a queued edit cannot promote a different Playground', (
+      tester,
+    ) async {
+      final app = await mount(tester);
+      app.tabs.add(const StartPlayground('tab', createdTabId: 'scratch'));
+      await tester.pump();
+      final result = saveTabToCollection(app.shell, 'scratch');
+      await tester.pumpAndSettle();
+      final submit = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'SAVE'))
+          .onPressed!;
+      app.tabs.add(
+        const EditTabText('scratch', TabTextField.body, 'temporary'),
+      );
+      submit();
+      await tester.pump();
+      expect(await result, isFalse);
+      expect(app.tabs.state.findTab('scratch')!.config.body, 'temporary');
+      expect(app.tabs.state.findTab('scratch')!.playground, isNotNull);
+      expect(app.tree.state.collections, [_original]);
+      await app.tabs.flushPendingSaves();
+      expect(app.repository.requests.containsKey('scratch'), isFalse);
+      await tester.pumpAndSettle();
+      expect(find.text(english.saveDraftChanged), findsOneWidget);
+    });
+
+    for (final change in ['edit', 'remove']) {
+      testWidgets('the tree accepts the copy before a late $change', (
+        tester,
+      ) async {
+        final app = await mount(tester, deleted: true);
+        final result = saveTabToCollection(app.shell, 'tab');
+        await tester.pumpAndSettle();
+        final accepted = Completer<CollectionNodeEntity>();
+        final subscription = app.tree.stream.listen((state) {
+          if (accepted.isCompleted || state.collections.isEmpty) return;
+          final copy = state.collections.single;
+          accepted.complete(copy);
+          if (change == 'remove') {
+            app.tree.add(DeleteNode(copy.id));
+          } else {
+            app.tabs.add(const EditTabText('tab', TabTextField.body, 'later'));
+          }
+        });
+        addTearDown(subscription.cancel);
+        await choose(tester, 'SAVE');
+        expect(accepted.isCompleted, isTrue);
+        expect(await result, isFalse);
+        final tab = app.tabs.state.findTab('tab')!;
+        expect(tab.collectionNodeId, 'node');
+        expect(tab.config.id, _config.id);
+        if (change == 'edit') {
+          expect(tab.config.body, 'later');
+          expect(app.tree.state.collections, [await accepted.future]);
+          expect(find.text(english.copyNotLinked), findsOneWidget);
+        } else {
+          expect(tab.config, _config);
+          expect(app.tree.state.collections, isEmpty);
+          expect(find.text(english.copyNotLinked), findsNothing);
+        }
+        await app.tabs.flushPendingSaves();
+        await app.tree.flushPendingSaves();
+      });
+    }
+
+    for (final source in ['reopened', 'restored', 'playground']) {
+      testWidgets('keep the $source draft on a stale name confirmation', (
+        tester,
+      ) async {
+        final app = await mount(tester, deleted: source != 'playground');
+        if (source == 'playground') {
+          app.tabs.add(const StartPlayground('tab', createdTabId: 'scratch'));
+          await tester.pump();
+        }
+        final tab = app.tabs.state.activeTab!;
+        final result = saveTabToCollection(app.shell, tab.tabId);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('name_prompt_field')),
+          'Copy',
+        );
+        switch (source) {
+          case 'reopened':
+            app.tabs
+              ..add(const RemoveTab('tab'))
+              ..add(const ReopenClosedTab());
+          case 'restored':
+            app.tree.add(
+              RestoreNodeSubtree(
+                node: _original,
+                ancestorIds: const [],
+                siblingIndex: 0,
+              ),
+            );
+          case 'playground':
+            app.tabs.add(
+              const EditTabText('scratch', TabTextField.body, 'Later edit'),
+            );
+        }
+        await tester.pump();
+        final latest = app.tabs.state.activeTab!;
+        expect(latest.tabId, tab.tabId);
+        final before = app.tree.state.collections;
+        await choose(tester, 'SAVE');
+        expect(await result, isFalse);
+        expect(app.tree.state.collections, before);
+        expect(app.tabs.state.activeTab, latest);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await app.tree.flushPendingSaves();
+        await app.tabs.flushPendingSaves();
+      });
+    }
+
+    testWidgets('an earlier panel save cannot close a reopened tab', (
+      tester,
+    ) async {
+      final app = await mount(tester);
+      final gate = pauseWrites();
+      await review(tester);
+      expect(app.tree.state.configById['node'], _config);
+      expect(app.store.writes, 1);
+      app.tabs
+        ..add(const RemoveTab('tab'))
+        ..add(const ReopenClosedTab());
+      await tester.pump();
+      expect(app.tabs.state.activeTab, _tab);
+      gate.complete();
+      await tester.pump();
+      expect(app.tabs.state.findTab('tab'), _tab);
+      expect(app.tabs.state.panels, hasLength(2));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
   });
 }

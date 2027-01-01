@@ -477,6 +477,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     SaveRequestToCollection event,
     Emitter<CollectionsState> emit,
   ) async {
+    if (event.canSave?.call() == false) {
+      event.accepted?.complete(false);
+      return;
+    }
     final newNode = CollectionNodeEntity(
       id: event.id ?? _uuid.v4(),
       name: event.name,
@@ -493,7 +497,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     Emitter<CollectionsState> emit,
   ) async {
     final node = CollectionsTreeHelper.findNode(state.collections, event.id);
-    if (node == null || node.isFolder || node.config == null) {
+    if (node == null ||
+        node.isFolder ||
+        node.config == null ||
+        event.canSave?.call() == false) {
       event.accepted?.complete(false);
       return;
     }

@@ -171,27 +171,33 @@ extension _CollectionsCommands on _Editor {
     final t = tab;
     ensureEditable(t);
     final existing = t.collectionNodeId;
-    if (!args.containsKey('name')) {
+    final copy = args.containsKey('name');
+    if (!copy) {
       if (existing == null || node(existing).config == null) {
         throw const FormatException('Provide name to save as new');
       }
       if (args.containsKey('parent')) {
         throw const FormatException('Use collection move to change parent');
       }
-      collections.add(UpdateNodeRequest(existing, t.config));
-      return {'node': existing, 'tab': t.tabId};
     }
-    final id = _Editor.uuid.v4();
-    final c = existing == null ? t.config : t.config.withId(_Editor.uuid.v4());
-    collections.add(
-      SaveRequestToCollection(name, c, id: id, parentId: _parent()),
+    final result = await saveReviewedRequest(
+      tabs: tabs,
+      collections: collections,
+      source: tabs.openRevision(t),
+      expected: collections.state.configById[existing],
+      name: copy ? name : null,
+      parentId: copy ? _parent() : null,
+      linkCopy: existing == null,
+      active: () =>
+          active() &&
+          ctx.mounted &&
+          workspace.lookup(t.tabId)?.isSending == false,
     );
-    if (existing == null) {
-      tabs.add(
-        UpdateTab(t.copyWith(collectionName: name, collectionNodeId: id)),
-      );
-    }
-    await Future<void>.delayed(Duration.zero);
-    return {'node': node(id).id, 'linked': existing == null};
+    guard();
+    if (result == null) throw const FormatException('Request changed');
+    return {
+      'node': result.nodeId,
+      if (copy) 'linked': result.linked else 'tab': t.tabId,
+    };
   }
 }

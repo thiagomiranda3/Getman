@@ -128,6 +128,8 @@ void main() {
   setUp(() {
     tabsBloc = MockTabsBloc();
     collectionsBloc = MockCollectionsBloc();
+    when(() => tabsBloc.isClosed).thenReturn(false);
+    when(() => collectionsBloc.isClosed).thenReturn(false);
 
     when(() => tabsBloc.add(any())).thenAnswer((call) {
       final event = call.positionalArguments.single;
@@ -143,31 +145,19 @@ void main() {
     when(() => collectionsBloc.state).thenReturn(CollectionsState());
   });
 
-  // Simulate the two acknowledgements with the real order of emissions.
+  // First inspect the queued draft. Only acceptance by the tree can link it.
   Future<HttpRequestTabEntity> acceptNew(
     WidgetTester tester,
     HttpRequestTabEntity current,
   ) async {
-    final save =
+    final read =
         verify(() => tabsBloc.add(captureAny(that: isA<PrepareTabSave>())))
                 .captured
                 .single
             as PrepareTabSave;
-    expect(save.previousNodeId, current.collectionNodeId);
-    expect(save.tabId, current.tabId);
-    final link = save.newLink!;
-    final config = save.previousNodeId == null
-        ? current.config
-        : current.config.withId('copy');
-    final saved = current.copyWith(
-      config: config,
-      collectionNodeId: link.nodeId,
-      collectionName: link.name,
-    );
-    final next = tabsBloc.state.withTab(saved, relinking: true);
-    when(() => tabsBloc.state).thenReturn(next);
-    save.ready.complete(config);
-    await tester.pump();
+    expect(read.tabId, current.tabId);
+    expect(read.previousNodeId, current.collectionNodeId);
+    expect(read.newLink, isNull);
     final create =
         verify(
               () => collectionsBloc.add(
@@ -175,21 +165,42 @@ void main() {
               ),
             ).captured.single
             as SaveRequestToCollection;
-    expect(create.id, link.nodeId);
-    expect(create.config, config);
+    if (current.collectionNodeId == null) {
+      expect(create.config, current.config);
+    } else {
+      expect(create.config.id, isNot(current.config.id));
+      expect(create.config.withId(current.config.id), current.config);
+    }
+    expect(create.canSave!(), isTrue);
     when(() => collectionsBloc.state).thenReturn(
       CollectionsState(
         collections: [
           CollectionNodeEntity(
-            id: link.nodeId,
-            name: link.name,
+            id: create.id!,
+            name: create.name,
             isFolder: false,
-            config: config,
+            config: create.config,
           ),
         ],
       ),
     );
     create.accepted!.complete(true);
+    await tester.pump();
+    final save =
+        verify(() => tabsBloc.add(captureAny(that: isA<PrepareTabSave>())))
+                .captured
+                .single
+            as PrepareTabSave;
+    expect(save.newLink?.nodeId, create.id);
+    expect(save.canLink!(), isTrue);
+    final saved = current.copyWith(
+      config: create.config,
+      collectionNodeId: create.id,
+      collectionName: create.name,
+    );
+    final next = tabsBloc.state.withTab(saved, relinking: true);
+    when(() => tabsBloc.state).thenReturn(next);
+    save.ready.complete(create.config);
     await tester.pumpAndSettle();
     return saved;
   }
@@ -787,7 +798,12 @@ void main() {
 
     // Panel must be closed
     verify(
-      () => tabsBloc.add(RemovePanel(_panelId, approval: TabClosePlan(p1))),
+      () => tabsBloc.add(
+        RemovePanel(
+          _panelId,
+          approval: TabClosePlan(_panel(_panelId, [saved])),
+        ),
+      ),
     ).called(1);
   });
 

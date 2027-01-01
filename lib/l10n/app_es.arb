@@ -718,6 +718,8 @@
   "savedRequests": "{count, plural, =1{1 solicitud guardada} other{{count} solicitudes guardadas}}",
   "saveAllConflicts": "Se omitieron versiones distintas. Guarda la pestaña que prefieras.",
   "savedRequestChanged": "La solicitud guardada cambió. Revísala antes de volver a guardar.",
+  "saveDraftChanged": "El borrador cambió. Revísalo antes de volver a guardar.",
+  "copyNotLinked": "La copia quedó en la colección sin vincularse a la pestaña.",
   "tabsCount": "PESTAÑAS ABIERTAS · {count}",
   "newPanelTitle": "NUEVO PANEL",
   "newTabTitle": "NUEVA PESTAÑA",

@@ -141,6 +141,12 @@ from either restricted mode. Stop revokes the dispatcher and bearer token.
   Revert waits for previously queued collection edits, then checks that
   the session, draft, link and saved request are still current before
   reporting acceptance. A tab that began sending stays untouched.
+  `getman_save_request` shares the editor save checks. Reject an expired
+  session, changed destination or missing parent in the collection queue.
+  A named copy of a linked request stays separate. A new request can
+  report `linked: false` if the tab changed after the tree accepted the
+  copy. Check its returned node before creating another copy. The receipt
+  describes the live tree, and local persistence can still be pending.
   When closing a linked tab, confirm any unacknowledged local request
   write first. Check the live panel, link, revision and configuration again
   in `RemoveTab`. A changed target stays open. Recheck the session after

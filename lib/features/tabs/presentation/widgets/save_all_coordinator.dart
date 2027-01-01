@@ -190,8 +190,9 @@ void saveFromShell(BuildContext context, HttpRequestTabEntity tab) {
   );
   if (plan.skippedCount > 0) {
     showAppSnackBar(context, context.l10n.focusFirst);
-  } else if (plan.toSave.isNotEmpty) {
-    unawaited(saveTabToCollection(context, tab.tabId));
+  } else if (collections.state.configById.containsKey(tab.collectionNodeId)) {
+    // Even a clean tab can have its first edit waiting in the tab queue.
+    unawaited(saveTabToCollection(context, tab.tabId, fromShell: true));
   } else {
     _report(context, plan, 0);
   }

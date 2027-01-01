@@ -719,6 +719,8 @@
   "savedRequests": "{count, plural, =1{Saved 1 request} other{Saved {count} requests}}",
   "saveAllConflicts": "Conflicting versions skipped. Save the tab you want.",
   "savedRequestChanged": "The saved request changed. Review it before saving again.",
+  "saveDraftChanged": "The draft changed. Review it before saving again.",
+  "copyNotLinked": "The copy is in the collection. It was not linked to the tab.",
   "tabsCount": "OPEN TABS · {count}",
   "newPanelTitle": "NEW PANEL",
   "newTabTitle": "NEW TAB",

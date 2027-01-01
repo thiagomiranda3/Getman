@@ -265,6 +265,7 @@ void main() {
       )..add(const LoadCollections());
       addTearDown(collections.close);
       final tabs = _MockTabsBloc();
+      when(() => tabs.isClosed).thenReturn(false);
       when(() => tabs.state).thenReturn(
         const TabsState().withPanels(const [
           PanelEntity(

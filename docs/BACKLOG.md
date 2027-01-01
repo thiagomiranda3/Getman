@@ -27,6 +27,12 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
+### M11 — End each macOS test session cleanly
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q187 | Check for Getman instances in the Dock after desktop tests and measurements. Avoid launching a second app during activation. Reap only this run’s processes on success, failure, cancellation or timeout. Block a new run when a previous test app is still alive. | macOS integration runner, watchdog and performance launcher | M |
+
 ### M12 — Preserve the edit inside each field
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -40,6 +46,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q106 | Measure and bound the browser cost of learning field names in large JSON bodies, including an active dictionary during typing. Preserve exact usage counts across interruptions and tab switches. | BodyCodeEditor, JSON field extractor | M |
 | Q116 | Profile the first paste with thousands of new JSON names through actual dictionary ranking and local persistence. If it stalls, keep the 2,000-name cap, exact ordering and shutdown flush while bounding the work. | BodyFieldDictionaryCubit, dictionary store | M |
 | Q177 | Measure first paint and repeated edits of a long JavaScript line in request and folder scripts. Bound highlighting only where it stalls the editor. Retain text, valid emoji, Undo, caret and short-line coloring on VM and Chrome. | ScriptsTabView, folder defaults and code highlighting | M |
+| Q186 | Restoring a large marker-free document in the browser can start a 15-second worker timeout for unresolved names. Measure repeated URL or variable edits with unchanged bodies. Avoid redundant scans while preserving warnings, order, responsiveness, stale-result protection and real worker fallback. | UnresolvedVarsChip, UnresolvedVariableCollector | M |
 
 ### M13 — Keep the sidebar useful at every width
 
@@ -143,7 +150,6 @@ and pointer, in translated layouts and with reduced motion.
 
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
-| Q181 | Check whether saving a request, including a Playground copy, can use a different draft, association or folder from the one reviewed when another edit, removal, import or reopen finishes during the prompt. Never silently relink or overwrite the later work. | SaveRequestCoordinator and the tab and collection queues | M |
 | Q182 | Exercise unfinished query, header and bulk lines through panel changes, many open tabs and layout changes. Keep recoverable input, selection and composition local to the right editor, without persisting or sending an unfinished line. | RequestRows, BulkKvEditor and retained editors | M |
 
 ### M27 — Leave an editor cleanly on mobile

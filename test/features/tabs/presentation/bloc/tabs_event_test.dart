@@ -149,12 +149,16 @@ void main() {
       String? previousNodeId,
       String nodeId = 'new',
       String name = 'Copy',
+      String? copyId,
+      bool Function()? canLink,
       Completer<HttpRequestConfigEntity?>? linked,
       TabClosePlan? approval,
     }) => PrepareTabSave(
       tabId: tabId,
       previousNodeId: previousNodeId,
       newLink: (nodeId: nodeId, name: name),
+      copyId: copyId,
+      canLink: canLink,
       ready: linked ?? result,
       approval: approval,
     );
@@ -163,6 +167,8 @@ void main() {
     expect(link(), isNot(link(previousNodeId: 'old')));
     expect(link(), isNot(link(nodeId: 'other')));
     expect(link(), isNot(link(name: 'Renamed')));
+    expect(link(), isNot(link(copyId: 'another')));
+    expect(link(), isNot(link(canLink: () => false)));
     expect(link(), isNot(link(linked: Completer<HttpRequestConfigEntity?>())));
     expect(link(), isNot(link(approval: plan)));
   });

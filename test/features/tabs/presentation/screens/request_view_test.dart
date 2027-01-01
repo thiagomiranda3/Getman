@@ -155,7 +155,26 @@ MockSettingsBloc _settingsBloc({double splitRatio = 0.5}) {
 
 MockCollectionsBloc _collectionsBloc() {
   final b = MockCollectionsBloc();
-  when(() => b.state).thenReturn(CollectionsState());
+  var state = CollectionsState();
+  when(() => b.state).thenAnswer((_) => state);
+  when(() => b.isClosed).thenReturn(false);
+  when(() => b.add(any())).thenAnswer((call) {
+    final event = call.positionalArguments.single;
+    if (event is SaveRequestToCollection) {
+      state = CollectionsState(
+        collections: [
+          CollectionNodeEntity(
+            id: event.id!,
+            name: event.name,
+            isFolder: false,
+            config: event.config,
+          ),
+        ],
+      );
+      event.accepted!.complete(true);
+    }
+    if (event is UpdateNodeRequest) event.accepted!.complete(true);
+  });
   when(() => b.stream).thenAnswer((_) => const Stream.empty());
   return b;
 }

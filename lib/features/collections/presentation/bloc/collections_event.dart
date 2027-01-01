@@ -59,7 +59,14 @@ class AddFolder extends CollectionsEvent {
 }
 
 class SaveRequestToCollection extends CollectionsEvent {
-  const new(this.name, this.config, {this.parentId, this.id, this.accepted});
+  const new(
+    this.name,
+    this.config, {
+    this.parentId,
+    this.id,
+    this.accepted,
+    this.canSave,
+  });
   final String name;
   final HttpRequestConfigEntity config;
   final String? parentId;
@@ -74,12 +81,21 @@ class SaveRequestToCollection extends CollectionsEvent {
   /// Panel review waits for the in-memory tree before closing its editor.
   final Completer<bool>? accepted;
 
+  /// A reviewed save must still refer to the same editor and destination.
+  final bool Function()? canSave;
+
   @override
-  List<Object?> get props => [name, config, parentId, id, accepted];
+  List<Object?> get props => [name, config, parentId, id, accepted, canSave];
 }
 
 class UpdateNodeRequest extends CollectionsEvent {
-  const new(this.id, this.config, {this.expectedConfig, this.accepted});
+  const new(
+    this.id,
+    this.config, {
+    this.expectedConfig,
+    this.accepted,
+    this.canSave,
+  });
   final String id;
   final HttpRequestConfigEntity config;
 
@@ -89,9 +105,10 @@ class UpdateNodeRequest extends CollectionsEvent {
 
   /// A pending reload can remove the destination before this event runs.
   final Completer<bool>? accepted;
+  final bool Function()? canSave;
 
   @override
-  List<Object?> get props => [id, config, expectedConfig, accepted];
+  List<Object?> get props => [id, config, expectedConfig, accepted, canSave];
 }
 
 class DeleteNode extends CollectionsEvent {

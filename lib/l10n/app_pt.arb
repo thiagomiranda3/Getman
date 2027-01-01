@@ -718,6 +718,8 @@
   "savedRequests": "{count, plural, =1{1 requisição salva} other{{count} requisições salvas}}",
   "saveAllConflicts": "Versões diferentes ignoradas. Salve a aba desejada.",
   "savedRequestChanged": "A requisição salva mudou. Revise antes de salvar novamente.",
+  "saveDraftChanged": "O rascunho mudou. Revise antes de salvar novamente.",
+  "copyNotLinked": "A cópia ficou na coleção sem vínculo com a aba.",
   "tabsCount": "ABAS ABERTAS · {count}",
   "newPanelTitle": "NOVO PAINEL",
   "newTabTitle": "NOVA ABA",

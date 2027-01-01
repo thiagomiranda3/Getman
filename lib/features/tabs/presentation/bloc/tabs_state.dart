@@ -1,6 +1,8 @@
 // TabsBloc state: all panels plus a derived view (tabs/activeIndex) of the
 // active panel. Structural changes recompute the projection. Editors read
 // state.tabs/state.activeIndex unchanged regardless of panel structure.
+import 'dart:collection';
+
 import 'package:equatable/equatable.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
@@ -22,6 +24,7 @@ class TabsState extends Equatable {
     this.tabs = const [],
     this.activeIndex = 0,
     this.selectionRevision = 0,
+    this.openings = const {},
     this.isLoading = false,
     this.saveFailed = false,
     this.splitLeftId,
@@ -44,6 +47,10 @@ class TabsState extends Equatable {
   /// A selection is continuous across response updates and tab reorders.
   /// Leaving and returning to the same tab starts a different visit.
   final int selectionRevision;
+
+  /// One session-only token per live tab. A close and reopen can restore
+  /// exactly the same tab id and request revision but never this identity.
+  final Map<String, Object> openings;
 
   final bool isLoading;
 
@@ -81,6 +88,7 @@ class TabsState extends Equatable {
     tabs,
     activeIndex,
     selectionRevision,
+    openings,
     isLoading,
     saveFailed,
     splitLeftId,
@@ -88,6 +96,7 @@ class TabsState extends Equatable {
   ];
 
   TabsState copyWith({
+    Map<String, Object>? openings,
     List<PanelEntity>? panels,
     String? activePanelId,
     List<HttpRequestTabEntity>? tabs,
@@ -106,6 +115,7 @@ class TabsState extends Equatable {
         : null;
     final stays = nextPanel == this.activePanelId && nextId == activeTab?.tabId;
     return TabsState(
+      openings: openings ?? this.openings,
       selectionRevision: stays ? selectionRevision : selectionRevision + 1,
       splitLeftId: clearSplit ? null : splitLeftId ?? this.splitLeftId,
       splitRightId: clearSplit ? null : splitRightId ?? this.splitRightId,
@@ -160,11 +170,27 @@ extension TabTransitions on TabsState {
     return this;
   }
 
+  /// Normal transitions add or remove tabs, or move the same tabs. Only
+  /// [reload] replaces a workspace, even if its ids and counts are equal.
+  /// Focus, reorder and move need only panel lengths, never a tab scan.
+  Map<String, Object> _openingsFor(List<PanelEntity> next, bool reload) {
+    if (!reload &&
+        next.fold<int>(0, (sum, p) => sum + p.tabs.length) == openings.length) {
+      return openings;
+    }
+    return UnmodifiableMapView({
+      for (final panel in next)
+        for (final tab in panel.tabs)
+          tab.tabId: reload ? Object() : openings[tab.tabId] ?? Object(),
+    });
+  }
+
   /// Recompute the derived active-panel view (tabs/activeIndex) from panels.
   TabsState withPanels(
     List<PanelEntity> panels,
     String activePanelId, {
     bool? isLoading,
+    bool reload = false,
   }) {
     final active =
         panels.byId(activePanelId) ?? (panels.isNotEmpty ? panels.first : null);
@@ -189,6 +215,7 @@ extension TabTransitions on TabsState {
       }
     }
     return copyWith(
+      openings: _openingsFor(panels, reload),
       clearSplit: left == null,
       splitLeftId: left,
       splitRightId: right,

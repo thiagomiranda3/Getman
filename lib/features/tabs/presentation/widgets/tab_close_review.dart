@@ -20,7 +20,11 @@ class TabCloseReview {
       _checker = context.read<TabDirtyChecker>(),
       _messenger = ScaffoldMessenger.of(context),
       _changed = context.l10n.closeReviewChanged,
-      _plan = TabClosePlan(panel, targets: group?.targets(panel.tabs)) {
+      _plan = TabClosePlan(
+        panel,
+        targets: group?.targets(panel.tabs),
+        openings: context.read<TabsBloc>().state.openings,
+      ) {
     _reviewed = _collections.state.configById;
     _pending = _unsaved(panel);
   }
@@ -62,9 +66,14 @@ class TabCloseReview {
 
   /// A choice to save is never permission to discard. The tree must have
   /// accepted the save and the live request must now match the saved copy.
-  bool saved(String tabId, {required bool accepted, String? copyId}) {
+  bool saved(
+    String tabId, {
+    required bool accepted,
+    String? copyId,
+    String? nodeId,
+  }) {
     if (!accepted) return _stop();
-    if (copyId != null) _plan = plan.withCopyId(tabId, copyId);
+    if (copyId != null) _plan = plan.withCopyId(tabId, copyId, nodeId: nodeId);
     _saving.add(tabId);
     _pending.remove(tabId);
     return validate();
@@ -99,7 +108,11 @@ class TabCloseReview {
     // A save may remove a pending tab. If it becomes dirty again later in
     // the review, the earlier choice to save never authorizes discarding it.
     if (panel != null &&
-        plan.matches(panel, targets: group?.targets(panel.tabs))) {
+        plan.matches(
+          panel,
+          targets: group?.targets(panel.tabs),
+          openings: state.openings,
+        )) {
       final pending = _unsaved(panel);
       if (pending.entries.every(
         (e) => _pending.containsKey(e.key) && _pending[e.key] == e.value,
