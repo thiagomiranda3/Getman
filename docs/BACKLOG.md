@@ -44,6 +44,9 @@ and pointer, in translated layouts and with reduced motion.
 | Q154 | Distinguish an empty response, a body omitted from storage and a download stopped at the memory limit. A HEAD or 204 with media headers must not claim the file was lost. Give disabled controls the correct reason and never copy a storage marker as content. Keep actual text available even if it looks like a marker. | ResponseReader, response viewer, actions and size summary | M |
 | Q157 | A slow hide flush must never commit a partially typed history limit after the window returns. Preserve the field draft across passive hide and resume. Reproduce with a pending request, guard history from unwanted pruning, and retain deliberate blur, quit and update behavior. | ExitFlushGuard, SettingsNumberField and history | M |
 | Q162 | Bound the fallback cost of formatting a deeply nested JSON response. The worker can decline an input for depth or output size, while the fallback currently expands it without a limit. Preserve the original text and Undo, avoid allocating unbounded indentation and validate ordinary and large JSON across desktop and browser. | JsonUtils, DocumentTask.pretty, response and toolbox | M |
+| Q163 | The browser's native menu offers only the mounted portion of a large Select All. Preserve the current whole selection when using Copy in the browser, without broad clipboard interception, misleading truncation, a document-sized hidden view or interference with ordinary word and field selection. Check a compiled web build. | LargeResponseTextView, native browser menu | M |
+| Q164 | A large plain-text, invalid or declined JSON response can claim FORMATTED when formatting kept the exact original. Describe the actual state in all languages, retain full raw Copy, Save, Find and current highlighting choices and do not nag on automatic preparation. | ResponseLargeBodyView and response body banner | S |
+| Q166 | A valid emoji split at the editor's 16,384-unit line limit can cause a Flutter layout error. Keep body, script and response text intact at painting boundaries. Test both sides of the limit, variable highlighting, copy, search and editing without lifting the rendering budget. | JSON and script span builders, indexed lines | M |
 
 ### M9 — Act only on the request the user chose
 
@@ -182,6 +185,12 @@ and pointer, in translated layouts and with reduced motion.
 | Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
 | Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
 | Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
+
+### M23 — Preserve Undo and Redo across navigation
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
 
 ## ✨ Delight & Differentiation
 
