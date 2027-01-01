@@ -30,10 +30,8 @@ import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart
 import 'package:getman/l10n/l10n.dart';
 
 /// AUTH tab — a fixed-field form over [HttpRequestConfigEntity.auth]. Holds its
-/// own controllers and suppresses echoes of its own emissions (same pattern as
-/// `KeyValueListEditor`) so typing never loses focus across the bloc
-/// round-trip. Field values may contain `{{env vars}}`; they resolve at send
-/// time.
+/// own controllers and ignores intermediate echoes during text input. Field
+/// values may contain `{{env vars}}` and resolve at send time.
 class AuthTabView extends StatefulWidget {
   const new({required this.tabId, super.key})
     : folderAuth = null,
@@ -74,9 +72,9 @@ class _AuthTabViewState extends State<AuthTabView> {
       if (e.key == 'grant_type' || e.key == 'client_authentication') continue;
       _setIfChanged(
         _fields.putIfAbsent(e.key, VariableHighlightController.new),
+        _focus.putIfAbsent(e.key, FocusNode.new),
         e.value,
       );
-      _focus.putIfAbsent(e.key, FocusNode.new);
     }
   }
 
@@ -93,6 +91,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   late final FocusNode _apiKeyValueFocus;
 
   Map<String, String>? _lastEmitted;
+  int? _syncFrame;
 
   /// Stable IDs of obscurable fields currently revealed. Per-field and
   /// session-only by design (B3) — never persisted.
@@ -101,7 +100,7 @@ class _AuthTabViewState extends State<AuthTabView> {
   @override
   void initState() {
     super.initState();
-    final auth = widget.folderAuth ?? _currentAuth();
+    final auth = widget.folderAuth ?? AuthConfig.fromMap(_currentAuth());
     _syncOAuth(auth.oauth2);
     _type = auth.type;
     _apiKeyLocation = auth.apiKeyLocation;
@@ -117,18 +116,31 @@ class _AuthTabViewState extends State<AuthTabView> {
     _apiKeyValueFocus = FocusNode();
   }
 
-  AuthConfig _currentAuth() =>
-      context
-          .read<TabsBloc>()
-          .state
-          .tabs
-          .byId(widget.tabId)
-          ?.config
-          .authConfig ??
-      AuthConfig.none;
+  Map<String, String> _currentAuth() =>
+      context.read<TabsBloc>().state.tabs.byId(widget.tabId)?.config.auth ??
+      const {};
+
+  void _scheduleSync() {
+    // Several input callbacks can be queued before one frame. Read the
+    // final map before build: changing a focused controller may synchronously
+    // open a variable suggestion overlay.
+    _syncFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _syncFrame = null;
+      if (!mounted || widget.folderAuth != null) return;
+      final auth = _currentAuth();
+      if (stringMapEquality.equals(auth, _lastEmitted)) return;
+      setState(() {
+        _syncFrom(AuthConfig.fromMap(auth));
+        _lastEmitted = null;
+      });
+    });
+  }
 
   @override
   void dispose() {
+    if (_syncFrame case final frame?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
+    }
     _acquiring?.cancel();
     for (final field in _fields.values) {
       field.dispose();
@@ -153,15 +165,29 @@ class _AuthTabViewState extends State<AuthTabView> {
     _syncOAuth(auth.oauth2);
     _type = auth.type;
     _apiKeyLocation = auth.apiKeyLocation;
-    _setIfChanged(_token, auth.token);
-    _setIfChanged(_username, auth.username);
-    _setIfChanged(_password, auth.password);
-    _setIfChanged(_apiKeyName, auth.apiKeyName);
-    _setIfChanged(_apiKeyValue, auth.apiKeyValue);
+    _setIfChanged(_token, _tokenFocus, auth.token);
+    _setIfChanged(_username, _usernameFocus, auth.username);
+    _setIfChanged(_password, _passwordFocus, auth.password);
+    _setIfChanged(_apiKeyName, _apiKeyNameFocus, auth.apiKeyName);
+    _setIfChanged(_apiKeyValue, _apiKeyValueFocus, auth.apiKeyValue);
   }
 
-  void _setIfChanged(TextEditingController c, String value) {
-    if (c.text != value) c.text = value;
+  void _setIfChanged(
+    TextEditingController controller,
+    FocusNode focus,
+    String text,
+  ) {
+    if (controller.text == text) return;
+    if (!focus.hasFocus) {
+      controller.text = text;
+      return;
+    }
+    // The text setter briefly invalidates the selection. Desktop and web
+    // can then select the entire replacement as though focus had changed.
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 
   AuthConfig _build() => AuthConfig(
@@ -182,14 +208,9 @@ class _AuthTabViewState extends State<AuthTabView> {
       update(_build());
       return;
     }
-    final bloc = context.read<TabsBloc>();
-    final current = bloc.state.tabs.byId(widget.tabId);
-    if (current == null) return;
     final map = _build().toMap();
     _lastEmitted = map;
-    bloc.add(
-      UpdateTab(current.copyWith(config: current.config.copyWith(auth: map))),
-    );
+    context.read<TabsBloc>().add(EditTabAuth(widget.tabId, map));
   }
 
   @override
@@ -204,18 +225,7 @@ class _AuthTabViewState extends State<AuthTabView> {
       ),
       listener: (context, state) {
         final auth = state.tabs.byId(widget.tabId)?.config.auth ?? const {};
-        // Ignore the echo of our own emission — it would reset controllers
-        // mid-type and steal focus.
-        if (_lastEmitted != null &&
-            stringMapEquality.equals(auth, _lastEmitted)) {
-          return;
-        }
-        setState(() {
-          _syncFrom(AuthConfig.fromMap(auth));
-          // Clear so a LATER external change equal to this stale value isn't
-          // wrongly suppressed as if it were an echo of our own emission.
-          _lastEmitted = null;
-        });
+        if (!stringMapEquality.equals(auth, _lastEmitted)) _scheduleSync();
       },
       child: TabVariableContextBuilder(tabId: widget.tabId, builder: _form),
     );

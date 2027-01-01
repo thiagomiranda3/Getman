@@ -50,6 +50,7 @@ void main() {
 
   setUp(() {
     bloc = MockTabsBloc();
+    when(() => bloc.isClosed).thenReturn(false);
   });
 
   testWidgets('shows panel name and counter in badge — Panel 1 · 1/1 ▾', (
@@ -195,8 +196,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final reviewed = bloc.openRevision(panel.tabs.single);
     verify(
-      () => bloc.add(RemoveTab('t1', approvedConfig: panel.tabs.single.config)),
+      () => bloc.add(
+        RemoveTab(
+          't1',
+          approvedConfig: panel.tabs.single.config,
+          approvedRevision: reviewed,
+        ),
+      ),
     ).called(1);
   });
 

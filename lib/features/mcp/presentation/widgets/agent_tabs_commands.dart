@@ -142,11 +142,8 @@ extension _TabsCommands on _Editor {
     final remove = RemoveTab(
       id,
       approvedConfig: t.config,
-      approvedOwner: (
-        panelId: panelId,
-        nodeId: nodeId,
-        revision: t.requestRevision,
-      ),
+      approvedRevision: tabs.openRevision(t),
+      approvedPanelId: panelId,
       accepted: accepted,
     );
     bool sameWorkspace() =>
@@ -157,7 +154,9 @@ extension _TabsCommands on _Editor {
 
     bool current() {
       final live = tabs.state.panels.byId(panelId)?.tabs.byId(id);
-      return live != null && remove.matches(panelId, live) && sameWorkspace();
+      return live != null &&
+          remove.matches(panelId, live, tabs.openRevision(live)) &&
+          sameWorkspace();
     }
 
     if (accepted == null) {

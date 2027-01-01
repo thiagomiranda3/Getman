@@ -7,9 +7,12 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
+import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/http_response.dart';
+import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/utils/response_diff_builder.dart'
     show responseFromConfig;
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
@@ -103,7 +106,8 @@ class RemoveTab extends TabsEvent {
   const new(
     this.tabId, {
     this.approvedConfig,
-    this.approvedOwner,
+    this.approvedRevision,
+    this.approvedPanelId,
     this.approvedPlayground,
     this.accepted,
   });
@@ -112,9 +116,12 @@ class RemoveTab extends TabsEvent {
   /// Only close the version the user reviewed, even with edits in the queue.
   final HttpRequestConfigEntity? approvedConfig;
 
-  /// A desktop command belongs to the original panel, link and revision.
-  /// A response arriving without an edit keeps that approval valid.
-  final ({String panelId, String? nodeId, int revision})? approvedOwner;
+  /// Focus, movement and incoming responses keep a review valid. A new
+  /// edit or reopening a visually identical request needs another review.
+  final OpenTabRevision? approvedRevision;
+
+  /// Desktop commands also belong to the panel they targeted.
+  final String? approvedPanelId;
 
   /// A temporary copy can become a saved request while DISCARD is open.
   final OpenTabRevision? approvedPlayground;
@@ -122,21 +129,22 @@ class RemoveTab extends TabsEvent {
   /// Restore a rejected chip or inform the desktop caller of the outcome.
   final Completer<bool>? accepted;
 
-  bool matches(String panelId, HttpRequestTabEntity tab) {
-    final owner = approvedOwner;
-    return tab.tabId == tabId &&
-        (approvedConfig == null || approvedConfig == tab.config) &&
-        (owner == null ||
-            owner.panelId == panelId &&
-                owner.nodeId == tab.collectionNodeId &&
-                owner.revision == tab.requestRevision);
-  }
+  bool matches(
+    String panelId,
+    HttpRequestTabEntity tab,
+    OpenTabRevision current,
+  ) =>
+      tab.tabId == tabId &&
+      (approvedConfig == null || approvedConfig == tab.config) &&
+      (approvedPanelId == null || approvedPanelId == panelId) &&
+      (approvedRevision == null || approvedRevision == current);
 
   @override
   List<Object?> get props => [
     tabId,
     approvedConfig,
-    approvedOwner,
+    approvedRevision,
+    approvedPanelId,
     approvedPlayground,
     accepted,
   ];
@@ -212,18 +220,65 @@ class RestoreRevision extends TabsEvent {
   List<Object?> get props => [target, config, accepted];
 }
 
-enum TabTextField { url, body, graphqlVariables }
-
-/// Only the field that changed, so two edits queued before the next frame
-/// never overwrite each other with a stale request snapshot.
-class EditTabText extends TabsEvent {
-  const new(this.tabId, this.field, this.text);
+/// An input owns only its edited field. Apply it to the live request in
+/// event order, keeping other queued edits and any new collection link.
+sealed class EditTabInput extends TabsEvent {
+  const new(this.tabId);
   final String tabId;
+
+  @override
+  List<Object?> get props => [tabId];
+}
+
+/// Row actions in tab_row_edits.dart use the same live input path as
+/// ordinary text edits. Apply only the affected rows to this version.
+abstract class EditTabRows extends EditTabInput {
+  const new(super.tabId);
+
+  HttpRequestConfigEntity applyTo(HttpRequestConfigEntity config);
+}
+
+enum TabTextField { url, body, graphqlVariables, method, bodyFilePath }
+
+class EditTabText extends EditTabInput {
+  const new(super.tabId, this.field, this.text);
   final TabTextField field;
   final String text;
 
   @override
   List<Object?> get props => [tabId, field, text];
+}
+
+class EditTabKind extends EditTabInput {
+  const new(super.tabId, this.kind);
+  final RequestKind kind;
+
+  @override
+  List<Object?> get props => [tabId, kind];
+}
+
+class EditTabBodyType extends EditTabInput {
+  const new(super.tabId, this.type);
+  final BodyType type;
+
+  @override
+  List<Object?> get props => [tabId, type];
+}
+
+class EditTabForm extends EditTabInput {
+  const new(super.tabId, this.fields);
+  final List<MultipartFieldEntity> fields;
+
+  @override
+  List<Object?> get props => [tabId, fields];
+}
+
+class EditTabAuth extends EditTabInput {
+  const new(super.tabId, this.auth);
+  final Map<String, String> auth;
+
+  @override
+  List<Object?> get props => [tabId, auth];
 }
 
 /// Snapshot all panels after editor events already queued by the shortcut.

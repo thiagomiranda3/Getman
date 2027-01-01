@@ -5,6 +5,21 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.0] - 2027-01-01
+
+- Change a method, body type or authentication setting immediately after
+  typing. Each edit preserves changes to other parts of the request and
+  the current collection link.
+- Form and authentication fields keep the caret, selection and composed
+  text during rapid edits. Restoring a request still replaces changed fields.
+- Checking, moving or duplicating a query parameter or header uses the
+  latest row values. Repeated parameters can have independent checkboxes.
+- An old close confirmation can no longer close a tab you reopened or
+  edited, even if you undo that edit while a save or animation finishes.
+- If you cancel a scheduled backup restore, Getman waits for cancellation
+  before quitting or updating, even after you leave Settings. If it cannot
+  confirm the cancellation, the update stops and you can stay to retry.
+
 ## [1.32.0] - 2027-01-01
 
 ### Fixed

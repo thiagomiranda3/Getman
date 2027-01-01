@@ -2,7 +2,7 @@
 // multipart/binary/graphql) and the per-type editors — raw JSON editor,
 // dual-pane GraphQL QUERY+VARIABLES editor, binary file picker. Composed by
 // RequestConfigSection and UnifiedRequestPanel. The selector dispatches
-// `config.withBodyType(type)`, never a bare `copyWith(bodyType:)`, so the
+// EditTabBodyType. TabsBloc uses `config.withBodyType(type)`, so the
 // HEADERS tab's Content-Type row follows the body type (see
 // BodyTypeUtils.syncContentType). JSON raw bodies and GraphQL variables use
 // advisory syntax validation and learned-field completion; all request body
@@ -156,18 +156,8 @@ class _BodyTypeSelector extends StatelessWidget {
                 key: ValueKey('bodytype_${_id(type)}'),
                 label: labels[type]!,
                 active: type == active,
-                onTap: () {
-                  final bloc = context.read<TabsBloc>();
-                  final tab = bloc.state.tabs.byId(tabId);
-                  if (tab == null || tab.config.bodyType == type) return;
-                  // withBodyType keeps the HEADERS tab's Content-Type row in
-                  // step with the new type (user-chosen values untouched).
-                  bloc.add(
-                    UpdateTab(
-                      tab.copyWith(config: tab.config.withBodyType(type)),
-                    ),
-                  );
-                },
+                onTap: () =>
+                    context.read<TabsBloc>().add(EditTabBodyType(tabId, type)),
               ),
         ],
       ),
@@ -512,15 +502,9 @@ class _BinaryBodyPicker extends StatelessWidget {
     context,
     tabId,
     pathUnavailable: context.l10n.binaryNative,
-    onPicked: (path, _) {
-      final bloc = context.read<TabsBloc>();
-      final tab = bloc.state.activeTab!;
-      bloc.add(
-        UpdateTab(
-          tab.copyWith(config: tab.config.copyWith(bodyFilePath: path)),
-        ),
-      );
-    },
+    onPicked: (path, _) => context.read<TabsBloc>().add(
+      EditTabText(tabId, TabTextField.bodyFilePath, path),
+    ),
   );
 
   @override

@@ -257,7 +257,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Bulk edit (key/value) | `lib/core/ui/widgets/bulk_kv_editor.dart`, `lib/core/utils/bulk_kv_codec.dart`, `lib/features/tabs/presentation/widgets/bulk_mode_toggle.dart` |
 | Byte size / response size | `lib/core/utils/byte_format.dart` |
 | Cancel request | `lib/core/network/cancel_handle.dart`, `lib/features/tabs/presentation/bloc/request_manager.dart` |
-| Backup and restore | `lib/features/settings/presentation/widgets/backup_settings_tile.dart`, `lib/features/settings/data/repositories/backup_repository_impl.dart`, `lib/core/storage/backup_codec.dart` |
+| Backup and restore (including cancellation at exit or update) | `lib/features/settings/presentation/widgets/backup_settings_tile.dart`, `lib/features/home/presentation/widgets/exit_flush_guard.dart`, `lib/features/settings/data/repositories/backup_repository_impl.dart`, `lib/core/storage/backup_codec.dart` |
 | Pinned tabs and resizable split view | `lib/features/tabs/presentation/bloc/tabs_bloc.dart`, `lib/features/home/presentation/widgets/tab_content_stack.dart`, `lib/features/home/presentation/widgets/request_tab_chip.dart` |
 | Recent parameter and header values | `lib/features/tabs/domain/recent_values.dart`, `lib/core/ui/widgets/key_value_list_editor.dart` |
 | Timing waterfall | `lib/core/network/network_service.dart`, `lib/features/tabs/presentation/widgets/response/timing_waterfall.dart` |
@@ -341,6 +341,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Performance and long desktop sessions | [Measurements](PERFORMANCE.md), [native runner](../tool/performance/README.md), `tool/performance/session.dart`, `tool/performance/session_report.py`, `integration_test/flows/workspace_continuity_test.dart` |
 | Saving and closing a group of requests | `lib/features/tabs/presentation/widgets/save_request_coordinator.dart`, `lib/features/tabs/presentation/widgets/save_all_coordinator.dart`, `lib/features/tabs/presentation/widgets/tab_close_review.dart`, `lib/features/tabs/domain/logic/tab_close_plan.dart` |
 | Panels (virtual desktops) | `lib/features/tabs/data/models/panel_model.dart`, `lib/features/tabs/presentation/widgets/panel_selector.dart`, `lib/features/tabs/presentation/widgets/tab_menu_anchor.dart`, `lib/features/tabs/presentation/widgets/tab_switcher_sheet.dart`, `lib/features/tabs/presentation/bloc/tabs_bloc.dart` |
+| Rapid request edits, row actions and controller echoes | `lib/features/tabs/presentation/bloc/tabs_event.dart` (`EditTabInput`), `lib/features/tabs/presentation/bloc/tab_row_edits.dart`, `lib/features/tabs/presentation/bloc/tabs_bloc.dart` (`_onEditTabInput`) |
 | Per-row enable/disable (params/headers) | `lib/core/domain/entities/parked_param_entity.dart`, `lib/features/tabs/data/models/parked_param_model.dart`, `lib/core/utils/param_row_composer.dart`, `lib/features/tabs/presentation/widgets/params_tab_view.dart`, `lib/features/tabs/presentation/widgets/headers_tab_view.dart` |
 | Postman import / export | `lib/core/utils/postman/postman_collection_mapper.dart`, `lib/core/utils/postman/postman_environment_mapper.dart`, `lib/core/utils/json_file_io.dart` |
 | Proxy | `lib/core/network/dio_adapter_config_io.dart`, `lib/core/network/network_config.dart` |

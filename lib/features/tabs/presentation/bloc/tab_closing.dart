@@ -31,7 +31,11 @@ extension _TabClosing on TabsBloc {
     final detached = _detachTab(event.tabId);
     final reviewed = event.approvedPlayground;
     if (detached == null ||
-        !event.matches(detached.source.id, detached.tab) ||
+        !event.matches(
+          detached.source.id,
+          detached.tab,
+          openRevision(detached.tab),
+        ) ||
         reviewed != null &&
             (detached.tab.playground == null ||
                 openRevision(detached.tab) != reviewed)) {

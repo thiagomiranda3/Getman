@@ -168,6 +168,14 @@ the app running. An unconfirmed save at exit prompts the user to stay or quit
 anyway. Updates require a successful drain and leave the live blocs open
 when handoff fails. Only the latest drain may change the recovery notice.
 
+Before exit or an update, check for a pending **cancellation** of a restore
+after the storage worker drains. It may have started during another save.
+Wait up to eight seconds, then check for later edits and recheck the risk
+at handoff. A failed or unresolved cancellation bars the update. On quit
+explain the next-launch replacement alongside any write failure. A verified
+restore with no cancellation request still needs its usual restart. File
+pickers, exports and hiding the window do not add an exit prompt.
+
 ## Error model (`core/error/`)
 
 - `core/error/exceptions.dart` — `PersistenceException` is thrown by data sources.

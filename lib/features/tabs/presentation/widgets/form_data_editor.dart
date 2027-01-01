@@ -1,7 +1,7 @@
 // Editor for urlencoded/multipart form body fields (MultipartFieldEntity
 // list on config.formFields); multipart rows can toggle to a file picker.
-// Owns per-row controllers and echo-suppresses its own emissions like
-// KeyValueListEditor. Form only shows text rows. Keep the multipart rows
+// Owns per-row controllers and reconciles only the latest model each
+// frame. Form only shows text rows. Keep the multipart rows
 // in their original positions when editing, saving or undoing a deletion.
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,8 +9,6 @@ import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
-import 'package:getman/core/ui/widgets/key_value_list_editor.dart'
-    show KeyValueListEditor;
 import 'package:getman/core/ui/widgets/tab_variable_context_builder.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
@@ -28,9 +26,8 @@ import 'package:getman/l10n/l10n.dart';
 /// (multipart), each row can toggle to a file picker; otherwise (urlencoded)
 /// rows are text-only.
 ///
-/// Holds its own row controllers and suppresses echoes of its own emissions
-/// (mirrors [KeyValueListEditor]) so typing never loses focus across the bloc
-/// round-trip.
+/// Holds its own row controllers and ignores echoes of local edits so focus,
+/// selections and unnamed drafts survive the bloc round-trip.
 class FormDataEditor extends StatefulWidget {
   const new({required this.tabId, required this.allowFiles, super.key});
   final String tabId;
@@ -45,26 +42,30 @@ const ListEquality<MultipartFieldEntity> _fieldListEquality =
 
 class _FormDataEditorState extends State<FormDataEditor> {
   late List<_RowState> _rows;
-  List<MultipartFieldEntity>? _lastEmitted;
+  // Last model applied or emitted. Unnamed drafts live only in _rows.
+  late List<MultipartFieldEntity> _editorFields;
 
   @override
   void initState() {
     super.initState();
-    _initRows(_currentFields());
+    _initRows(_fieldsOf(context.read<TabsBloc>()));
   }
 
-  List<MultipartFieldEntity> _currentFields() =>
-      context
-          .read<TabsBloc>()
-          .state
-          .tabs
-          .byId(widget.tabId)
-          ?.config
-          .formFields ??
-      const [];
+  List<MultipartFieldEntity> _fieldsOf(TabsBloc bloc) =>
+      bloc.state.tabs.byId(widget.tabId)?.config.formFields ?? const [];
 
   void _initRows(List<MultipartFieldEntity> fields) {
+    _editorFields = fields;
     _rows = [for (final f in fields) _RowState.from(f), _RowState.empty()];
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final fields = _fieldsOf(context.read<TabsBloc>());
+    if (_fieldListEquality.equals(fields, _editorFields)) return;
+    _disposeRows();
+    _initRows(fields);
   }
 
   @override
@@ -72,8 +73,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
     super.didUpdateWidget(oldWidget);
     if (widget.tabId != oldWidget.tabId) {
       _disposeRows();
-      _initRows(_currentFields());
-      _lastEmitted = null;
+      _initRows(_fieldsOf(context.read<TabsBloc>()));
     } else if (!widget.allowFiles && oldWidget.allowFiles) {
       // A nameless picker can be the last row when switching modes.
       _ensureTextEntry();
@@ -105,13 +105,8 @@ class _FormDataEditorState extends State<FormDataEditor> {
       for (final r in _rows)
         if (r.nameController.text.isNotEmpty) r.toEntity(),
     ];
-    _lastEmitted = fields;
-    final bloc = context.read<TabsBloc>();
-    final tab = bloc.state.tabs.byId(widget.tabId);
-    if (tab == null) return;
-    bloc.add(
-      UpdateTab(tab.copyWith(config: tab.config.copyWith(formFields: fields))),
-    );
+    _editorFields = fields;
+    context.read<TabsBloc>().add(EditTabForm(widget.tabId, fields));
   }
 
   void _delete(_RowState row) {
@@ -136,7 +131,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
         deleted.filePath == null) {
       return;
     }
-    final remaining = _lastEmitted;
+    final remaining = _editorFields;
     showAppSnackBar(
       context,
       context.l10n.formFieldDeleted,
@@ -161,11 +156,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
           // The editor was evicted or changed body type. An external
           // replacement of the form must always win over an old Undo.
           final fields = [...tab.config.formFields]..insert(saved, deleted);
-          bloc.add(
-            UpdateTab(
-              tab.copyWith(config: tab.config.copyWith(formFields: fields)),
-            ),
-          );
+          bloc.add(EditTabForm(tabId, fields));
         }
       },
     );
@@ -188,6 +179,12 @@ class _FormDataEditorState extends State<FormDataEditor> {
 
   @override
   Widget build(BuildContext context) {
+    // Like UrlField, compare the final model against what is in the editor.
+    // Replaying intermediate input echoes would dispose focused rows and
+    // erase drafts that do not yet have a name.
+    context.select<TabsBloc, bool>(
+      (bloc) => !_fieldListEquality.equals(_fieldsOf(bloc), _editorFields),
+    );
     final layout = context.appLayout;
 
     final visible = [
@@ -196,37 +193,18 @@ class _FormDataEditorState extends State<FormDataEditor> {
     ];
     return TabVariableContextBuilder(
       tabId: widget.tabId,
-      builder: (context, varContext) => BlocListener<TabsBloc, TabsState>(
-        listenWhen: (prev, next) => !_fieldListEquality.equals(
-          prev.tabs.byId(widget.tabId)?.config.formFields,
-          next.tabs.byId(widget.tabId)?.config.formFields,
-        ),
-        listener: (context, state) {
-          final fields =
-              state.tabs.byId(widget.tabId)?.config.formFields ?? const [];
-          if (_lastEmitted != null &&
-              _fieldListEquality.equals(fields, _lastEmitted)) {
-            return;
+      builder: (context, varContext) => ListView.builder(
+        padding: EdgeInsets.all(layout.pagePadding),
+        itemCount: visible.length,
+        findChildIndexCallback: (key) {
+          if (key case ObjectKey(value: final _RowState row)) {
+            final index = visible.indexOf(row);
+            return index < 0 ? null : index;
           }
-          setState(() {
-            _disposeRows();
-            _initRows(fields);
-            _lastEmitted = null;
-          });
+          return null;
         },
-        child: ListView.builder(
-          padding: EdgeInsets.all(layout.pagePadding),
-          itemCount: visible.length,
-          findChildIndexCallback: (key) {
-            if (key case ObjectKey(value: final _RowState row)) {
-              final index = visible.indexOf(row);
-              return index < 0 ? null : index;
-            }
-            return null;
-          },
-          itemBuilder: (context, index) =>
-              _buildRow(context, visible[index], varContext),
-        ),
+        itemBuilder: (context, index) =>
+            _buildRow(context, visible[index], varContext),
       ),
     );
   }

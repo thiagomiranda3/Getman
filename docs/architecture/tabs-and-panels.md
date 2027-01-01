@@ -94,6 +94,12 @@ a send or the contents of a collection.
 
 ### A review belongs to the requests shown
 
+For a single close, capture `RemoveTab.approvedRevision` and the reviewed
+configuration before any dialog, pending write or chip animation. Validate
+both in the tab queue. An edit followed by Undo or a fresh opening of an
+identical tab cancels the removal. Response progress and focus changes do
+not. A desktop agent command also captures `approvedPanelId`.
+
 `tab_close_review.dart` tracks pending edits against the live collection
 index. A group or panel confirmation must still cover the same targets.
 `TabClosePlan` rechecks their request configurations when TabsBloc processes
@@ -263,6 +269,27 @@ On phones, `UnifiedRequestPanel` opens RESPONSE after a new result or script
 error only if the user has left the panel and request alone since sending.
 Tapping the panel, choosing a different section or editing the URL keeps the
 current section selected. The next send starts a fresh decision.
+
+### Edits before the next frame
+
+`EditTabInput` is the shared event path for URL, body, method, request kind,
+body type, file path, form, auth and row edits. Look up the live tab by ID,
+apply only the affected fields, then reuse `_onUpdateTab` to advance the
+draft revision, mark edits and persist them. Reserve whole-request updates
+for intentional replacements. Copying a widget's last tab snapshot over
+the newer one can erase a collection link or an adjacent edit.
+
+`tab_row_edits.dart` translates a row action against the latest request.
+The previous editor projection can include edits which have yet to reach
+the screen. A parked parameter and an active one can share a key and value.
+Resolve the displayed occurrence with its enabled state before applying
+a toggle, move or duplication. Header edits use the name and live disabled
+mask. Bulk replaces only the corresponding section.
+
+Form and Auth compare incoming values with the editor's last output.
+An echo of a rapid sequence leaves the focus, composing range and caret
+intact. External restores must still refresh changed values even when
+the final state matches the frame before typing.
 
 - `RequestRows<T>` shares row editing, bulk mode, variable context and recent
   values. The host editors own header ordering, repeated query keys and

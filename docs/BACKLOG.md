@@ -27,14 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M16 — Keep nearby edits independent
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q77 | Apply each rapid row or selector edit to its own slice of the live request. A queued Form, Auth, header, method or Params update cannot roll back a recent URL, body or tab link. Keep intentional whole-request replacements intact. Exercise simultaneous callbacks in the same event turn and with two tabs. | TabsBloc, request edit events and field widgets | L |
-| Q78 | Repeated text edits before the next frame must not recreate rows, move the caret, end composition or lose the latest selection. Check Form, Auth and the name and value fields. An external restore must still win, including an earlier value. | FormDataEditor, AuthTabView and row controller synchronization | M |
-| Q79 | Preserve the latest value and disabled state when a rapid edit is followed by toggle, duplicate, move or Undo. Check repeated query keys and anchors for disabled rows across updates to other parts of the same request. | Header and query row edits, KeyValueListEditor, ParamRowComposer | M |
-
 ### M17 — Recover from a stray row deletion
 
 | ID | Work and acceptance check | Main seam | Effort |

@@ -13,14 +13,13 @@
 // B2: drag-reorder rebuilds the insertion-ordered map; duplicate inserts a
 // '-copy'-suffixed key below. Unlike params, a disabled header's row stays
 // inline in the same map (position is orthogonal to disabledHeaderKeys, a
-// key set), so neither operation needs B1-specific handling — both route
-// through emit(), which already keeps disabledHeaderKeys in lockstep.
+// key set), so changing the order never changes disabledHeaderKeys.
 //
 // 2B.3 follow-up fix: buildWhen and the `equals:` handed to
 // KeyValueListEditor are order-SIGNIFICANT (`_orderedHeadersEqual`, layering
 // a key-order ListEquality on top of the plain content MapEquality) — a
 // plain MapEquality doesn't care about key order, so with a disabled row
-// present a reorder-only UpdateTab (unequal at the entity level since 2B.2)
+// present a reorder-only edit (unequal at the entity level since 2B.2)
 // would compare equal here, buildWhen would never let the rebuild through,
 // and KeyValueListEditor would never see fresh `items` to resync its rows
 // from. Concretely: the editor's own enabled-subsequence pre-move (see that
@@ -33,8 +32,8 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/tab_folder_chain.dart';
 import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
+import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/auto_generated_headers_section.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_rows.dart';
@@ -88,7 +87,9 @@ class HeadersTabView extends StatelessWidget {
         List<(String, String)> decode(Map<String, String> headers) => [
           for (final e in headers.entries) (e.key, e.value),
         ];
-        final edits = _HeaderEdits(context.read<TabsBloc>(), tabId);
+        final bloc = context.read<TabsBloc>();
+        // Changes before the next rebuild share this editor projection.
+        var previous = tab.config.headers;
         return RequestRows<Map<String, String>>(
           tabId: tabId,
           header: true,
@@ -98,10 +99,21 @@ class HeadersTabView extends StatelessWidget {
           equals: _orderedHeadersEqual,
           disabledKeys: disabledKeys,
           onToggleEnabled: (index, key, {required enabled}) =>
-              edits.toggle(key, enabled: enabled),
-          onChanged: edits.emit,
-          onReorder: edits.reorder,
-          onDuplicate: edits.duplicate,
+              bloc.add(SetTabHeaderEnabled(tabId, key, enabled: enabled)),
+          onChanged: (rows) {
+            bloc.add(EditTabHeaders(tabId, rows, previous: previous));
+            previous = rows;
+          },
+          onReorder: (from, to) {
+            if (from < 0) return;
+            final key = previous.keys.elementAtOrNull(from);
+            if (key != null) bloc.add(ArrangeTabHeader.move(tabId, key, to));
+          },
+          onDuplicate: (index) {
+            if (index < 0) return;
+            final key = previous.keys.elementAtOrNull(index);
+            if (key != null) bloc.add(ArrangeTabHeader.duplicate(tabId, key));
+          },
           bulkRows: () => [
             for (final e in tab.config.headers.entries)
               (
@@ -110,12 +122,15 @@ class HeadersTabView extends StatelessWidget {
                 disabled: disabledKeys.contains(e.key),
               ),
           ],
-          onBulk: (rows) => edits.emitBulk(
-            {for (final r in rows) r.key: r.value},
-            {
-              for (final r in rows)
-                if (r.disabled) r.key,
-            },
+          onBulk: (rows) => bloc.add(
+            EditTabHeaders.bulk(
+              tabId,
+              {for (final r in rows) r.key: r.value},
+              {
+                for (final r in rows)
+                  if (r.disabled) r.key,
+              },
+            ),
           ),
           footer: Column(
             mainAxisSize: MainAxisSize.min,
@@ -124,12 +139,10 @@ class HeadersTabView extends StatelessWidget {
                 PopupMenuButton<String>(
                   tooltip: context.l10n.folderHeaders,
                   onSelected: (key) {
-                    final current = edits.bloc.state.tabs.byId(tabId);
                     final h = inherited[key];
-                    if (current == null || h == null) return;
-                    edits.emitBulk(
-                      {...current.config.headers, h.name: h.value},
-                      {...current.config.disabledHeaderKeys, h.name},
+                    if (h == null) return;
+                    bloc.add(
+                      AddTabHeader(tabId, h.name, h.value, enabled: false),
                     );
                   },
                   itemBuilder: (c) => [
@@ -155,105 +168,6 @@ class HeadersTabView extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _HeaderEdits {
-  new(this.bloc, this.tabId);
-  final TabsBloc bloc;
-  final String tabId;
-  void emit(Map<String, String> map) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    // Keep disabledHeaderKeys in lockstep with the map: renaming a
-    // disabled row's key renames the set entry; a deleted disabled row
-    // is pruned (a stale set entry would keep the tab dirty forever).
-    final disabled = current.config.disabledHeaderKeys;
-    if (disabled.isEmpty) {
-      _write(current, map, disabled);
-      return;
-    }
-    final old = current.config.headers;
-    final removed = old.keys.where((key) => !map.containsKey(key)).toList();
-    if (removed.isEmpty) {
-      _write(current, map, disabled);
-      return;
-    }
-    final added = map.keys.where((key) => !old.containsKey(key)).toList();
-    _write(current, map, {
-      for (final key in disabled)
-        if (map.containsKey(key)) key,
-      if (removed.length == 1 &&
-          added.length == 1 &&
-          disabled.contains(removed.single))
-        added.single,
-    });
-  }
-
-  // B2: reorder rebuilds the insertion-ordered map; duplicate suffixes
-  // '-copy' until unique (map keys must be unique, unlike params).
-  // Both route through emit(), so disabledHeaderKeys stays in
-  // lockstep exactly as it already does for edits/deletes/renames: a
-  // pure reorder changes no keys (nextDisabled passes through
-  // unchanged) and a duplicate only adds a key (the new row starts
-  // enabled by default).
-  void reorder(int oldIndex, int newIndex) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    final entries = current.config.headers.entries.toList();
-    if (oldIndex < 0 || oldIndex >= entries.length) return;
-    final entry = entries.removeAt(oldIndex);
-    entries.insert(newIndex.clamp(0, entries.length), entry);
-    emit(Map.fromEntries(entries));
-  }
-
-  void duplicate(int index) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    final headers = current.config.headers;
-    final entries = headers.entries.toList();
-    if (index < 0 || index >= entries.length) return;
-    final source = entries[index];
-    final keyBuffer = StringBuffer(source.key)..write('-copy');
-    while (headers.containsKey(keyBuffer.toString())) {
-      keyBuffer.write('-copy');
-    }
-    entries.insert(index + 1, MapEntry(keyBuffer.toString(), source.value));
-    emit(Map.fromEntries(entries));
-  }
-
-  void toggle(String key, {required bool enabled}) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    // Match enabledHeaders exactly, including whitespace on an unfinished
-    // key. Trimming can accidentally toggle a different row.
-    if (key.isEmpty || !current.config.headers.containsKey(key)) return;
-    final next = Set<String>.of(current.config.disabledHeaderKeys);
-    enabled ? next.remove(key) : next.add(key);
-    _write(current, current.config.headers, next);
-  }
-
-  void emitBulk(Map<String, String> map, Set<String> disabled) {
-    final current = bloc.state.tabs.byId(tabId);
-    if (current == null) return;
-    _write(current, map, disabled);
-  }
-
-  void _write(
-    HttpRequestTabEntity current,
-    Map<String, String> map,
-    Set<String> disabled,
-  ) {
-    bloc.add(
-      UpdateTab(
-        current.copyWith(
-          config: current.config.copyWith(
-            headers: map,
-            disabledHeaderKeys: disabled,
-          ),
-        ),
-      ),
     );
   }
 }

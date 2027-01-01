@@ -27,6 +27,7 @@ Future<bool> confirmTabClose(BuildContext context, String tabId) async {
   final tabs = context.read<TabsBloc>();
   final tab = tabs.state.tabs.byId(tabId);
   if (tab == null) return false;
+  final revision = tabs.openRevision(tab);
   final collections = context.read<CollectionsBloc>();
   final id = tab.collectionNodeId;
   final dirty = context.read<TabDirtyChecker>()(
@@ -35,7 +36,9 @@ Future<bool> confirmTabClose(BuildContext context, String tabId) async {
   );
   bool unchanged() {
     final live = tabs.state.findTab(tabId);
-    return live?.config == tab.config && live?.collectionNodeId == id;
+    return live != null &&
+        live.config == tab.config &&
+        tabs.openRevision(live) == revision;
   }
 
   if (!dirty) {
@@ -89,10 +92,19 @@ class _MainScreenActionsState extends State<MainScreenActions> {
   TabsBloc get _tabs => context.read<TabsBloc>();
 
   Future<void> _closeActive() async {
-    final tab = _tabs.state.activeTab;
+    final tabs = _tabs;
+    final tab = tabs.state.activeTab;
     if (tab == null) return;
-    if (await confirmTabClose(context, tab.tabId) && mounted) {
-      _tabs.add(RemoveTab(tab.tabId, approvedConfig: tab.config));
+    final removal = RemoveTab(
+      tab.tabId,
+      approvedConfig: tab.config,
+      approvedRevision: tabs.openRevision(tab),
+    );
+    if (await confirmTabClose(context, tab.tabId) &&
+        mounted &&
+        !tabs.isClosed &&
+        identical(tabs, _tabs)) {
+      tabs.add(removal);
     }
   }
 

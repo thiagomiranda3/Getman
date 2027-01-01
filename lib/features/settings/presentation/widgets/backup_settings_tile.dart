@@ -1,5 +1,7 @@
 // Encrypted backup controls. Keep file selection, confirmation and password
 // fields in the UI. The repository validates and stages a cold-start restore.
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -21,26 +23,58 @@ import 'package:getman/l10n/l10n.dart';
 
 class BackupSettingsTile extends StatefulWidget {
   const new({super.key});
+
+  /// Only a user's attempt to revoke an approved restore changes exit policy.
+  /// A queued restore on its own is a reason to restart the application.
+  static bool cancellationUnconfirmed(BackupRepository? backups) {
+    if (backups == null) return false;
+    final status = _activity[backups]?.value;
+    return status?.cancelling == true ||
+        (status?.failure == _BackupTask.cancellation && backups.restorePending);
+  }
+
+  /// Observe the existing cancellation without retaining its Future. A
+  /// timeout leaves the decision unresolved for the caller to review.
+  static Future<void>? waitForCancellation(
+    BackupRepository? backups,
+    Duration timeout,
+  ) {
+    if (backups == null) return null;
+    final activity = _activity[backups];
+    if (activity == null || !activity.value.cancelling) return null;
+    final done = Completer<void>();
+    void changed() {
+      if (!activity.value.cancelling && !done.isCompleted) done.complete();
+    }
+
+    activity.addListener(changed);
+    return done.future
+        .timeout(timeout, onTimeout: () {})
+        .whenComplete(() => activity.removeListener(changed));
+  }
+
   @override
   State<BackupSettingsTile> createState() => _BackupSettingsTileState();
 }
 
-enum _BackupFailure { operation, cancellation }
+// The repository outlives Workspace and the Settings route. Neither the
+// operation nor any of its arguments are stored in this weak table.
+final _activity = Expando<ValueNotifier<_BackupStatus>>();
+
+enum _BackupTask { other, cancellation }
 
 // Each transition has a fresh identity, so an old Cancel callback cannot
 // target a later restore. Keep only presentation flags between visits.
 class _BackupStatus {
-  new({this.busy = false, this.failure});
+  new({this.running, this.failure});
 
-  final bool busy;
-  final _BackupFailure? failure;
+  final _BackupTask? running;
+  final _BackupTask? failure;
+  bool get busy => running != null;
+  bool get cancelling => running == _BackupTask.cancellation;
 }
 
 class _BackupSettingsTileState extends State<BackupSettingsTile> {
-  // The same repository outlives Workspace and the Settings route. Neither
-  // the operation nor any of its arguments are stored in this weak table.
-  static final _activity = Expando<ValueNotifier<_BackupStatus>>();
-
   bool _current(BackupRepository backups) =>
       ModalRoute.of(context)?.isCurrent != false &&
       identical(context.read<BackupRepository?>(), backups);
@@ -121,12 +155,11 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
   ) {
     final shown = activity.value;
     final pending = backups.restorePending;
-    final cancelFailed =
-        pending && shown.failure == _BackupFailure.cancellation;
+    final cancelFailed = pending && shown.failure == _BackupTask.cancellation;
 
     VoidCallback? action(
       Future<void> Function(BackupRepository) task, {
-      bool cancellation = false,
+      _BackupTask kind = _BackupTask.other,
     }) {
       if (shown.busy) return null;
       return () async {
@@ -139,14 +172,16 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
         // Starting another action, such as export, never dismisses a
         // failed cancellation while the original restore is still queued.
         var failure = cancelFailed ? shown.failure : null;
-        activity.value = _BackupStatus(busy: true, failure: failure);
+        activity.value = _BackupStatus(running: kind, failure: failure);
         try {
           await task(backups);
-          if (!backups.restorePending) failure = null;
+          if (!backups.restorePending) {
+            failure = null;
+          } else if (kind == _BackupTask.cancellation) {
+            failure = kind;
+          }
         } on Object {
-          failure ??= cancellation
-              ? _BackupFailure.cancellation
-              : _BackupFailure.operation;
+          failure ??= kind;
         }
         activity.value = _BackupStatus(failure: failure);
       };
@@ -169,15 +204,19 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
             strings.backupTitle,
           ),
           SizedBox(height: layout.tabSpacing),
-          if (!cancelFailed)
+          if (shown.cancelling || !cancelFailed)
             Semantics(
-              liveRegion: pending,
+              liveRegion: pending || shown.cancelling,
               child: Text(
-                pending ? strings.restoreReady : strings.backupHint,
+                shown.cancelling
+                    ? strings.cancelRestoreWaiting(strings.importBackup)
+                    : pending
+                    ? strings.restoreReady
+                    : strings.backupHint,
                 style: settingsDescriptionStyle(context),
               ),
             ),
-          if (shown.failure != null)
+          if (!shown.cancelling && shown.failure != null)
             Semantics(
               liveRegion: true,
               child: Text(
@@ -201,7 +240,7 @@ class _BackupSettingsTileState extends State<BackupSettingsTile> {
                 TextButton(
                   onPressed: action(
                     (repo) => repo.cancelRestore(),
-                    cancellation: true,
+                    kind: _BackupTask.cancellation,
                   ),
                   child: Text(strings.cancelRestore),
                 )

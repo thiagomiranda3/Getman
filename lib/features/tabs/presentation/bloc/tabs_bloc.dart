@@ -82,7 +82,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<StartPlayground>(_onStartPlayground);
     on<ApplyPlayground>(_onApplyPlayground);
     on<RestoreRevision>(_onRestoreRevision);
-    on<EditTabText>(_onEditTabText);
+    on<EditTabInput>(_onEditTabInput);
     on<PrepareSaveAll>((event, _) => event.ready.complete(state.panels));
     on<PrepareTabSave>(_onPrepareTabSave);
     on<ApplySmartPaste>(_onApplySmartPaste);
@@ -392,18 +392,29 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     _writes.schedule(edited.tabId);
   }
 
-  Future<void> _onEditTabText(
-    EditTabText event,
+  Future<void> _onEditTabInput(
+    EditTabInput event,
     Emitter<TabsState> emit,
   ) async {
     final current = state.findTab(event.tabId);
     if (current == null) return;
-    final config = switch (event.field) {
-      TabTextField.url => current.config.copyWith(url: event.text),
-      TabTextField.body => current.config.copyWith(body: event.text),
-      TabTextField.graphqlVariables => current.config.copyWith(
-        graphqlVariables: event.text,
-      ),
+    final before = current.config;
+    final config = switch (event) {
+      EditTabText(:final field, :final text) => switch (field) {
+        TabTextField.url => before.copyWith(url: text),
+        TabTextField.body => before.copyWith(body: text),
+        TabTextField.graphqlVariables => before.copyWith(
+          graphqlVariables: text,
+        ),
+        TabTextField.method => before.copyWith(method: text),
+        TabTextField.bodyFilePath => before.copyWith(bodyFilePath: text),
+      },
+      EditTabKind(:final kind) => before.copyWith(kind: kind),
+      EditTabBodyType(:final type) =>
+        type == before.bodyType ? before : before.withBodyType(type),
+      EditTabForm(:final fields) => before.copyWith(formFields: fields),
+      EditTabRows() => event.applyTo(before),
+      EditTabAuth(:final auth) => before.copyWith(auth: auth),
     };
     if (config == current.config) return;
     await _onUpdateTab(UpdateTab(current.copyWith(config: config)), emit);
