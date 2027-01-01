@@ -5,6 +5,17 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.0] - 2027-01-01
+
+### Fixed
+
+- **PARAMS** and **HEADERS** remember a value typed before its key
+  when you change panels, open many tabs, resize the window or save a
+  new request for the first time. The unfinished input stays local.
+- **Bulk edit** keeps the selected text and unfinished lines when the
+  underlying entries still match. Typing a value without a key no
+  longer rewrites the URL or overwrites a pending header change.
+
 ## [1.40.0] - 2027-01-01
 
 ### Fixed

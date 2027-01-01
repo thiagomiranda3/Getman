@@ -6,6 +6,11 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
 
+/// The last raw input for this request and section, held only while away.
+final class BulkKvDraft {
+  ({String source, TextEditingValue value})? _saved;
+}
+
 /// A single multiline `key: value` text view backing the bulk-edit mode of the
 /// params and headers tabs. Format-agnostic: it reports the **raw text** up via
 /// [onChanged]; the owning tab view parses it with `BulkKvCodec` and runs its
@@ -20,12 +25,14 @@ class BulkKvEditor extends StatefulWidget {
     required this.onChanged,
     super.key,
     this.canonicalize,
+    this.draft,
     this.fieldPrefix,
   });
 
   /// The serialized canonical value at open time (and on every external
   /// change).
   final String initialText;
+  final BulkKvDraft? draft;
 
   /// Reports the raw text upward on every keystroke.
   final ValueChanged<String> onChanged;
@@ -46,9 +53,41 @@ class BulkKvEditor extends StatefulWidget {
 }
 
 class _BulkKvEditorState extends State<BulkKvEditor> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialText,
-  );
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = widget.draft?._saved;
+    widget.draft?._saved = null;
+    _controller = saved != null && _matches(saved.value.text, saved.source)
+        ? TextEditingController.fromValue(
+            saved.value.copyWith(composing: TextRange.empty),
+          )
+        : TextEditingController(text: widget.initialText);
+  }
+
+  bool _matches(String raw, String source) {
+    final next = widget.initialText;
+    if (raw == next) return true;
+    final normalize = widget.canonicalize;
+    if (normalize == null) return false;
+    // A final keystroke may have reached the model after deactivation.
+    // If the source is unchanged, also allow spaces that the parser trims.
+    final projection = normalize(raw);
+    return projection == next ||
+        source == next && projection == normalize(next);
+  }
+
+  @override
+  void deactivate() {
+    final value = _controller.value;
+    widget.draft?._saved =
+        value.text == widget.initialText && !value.selection.isValid
+        ? null
+        : (source: widget.initialText, value: value);
+    super.deactivate();
+  }
 
   @override
   void didUpdateWidget(BulkKvEditor oldWidget) {

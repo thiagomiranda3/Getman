@@ -522,6 +522,18 @@ void main() {
     expect(find.byType(RequestConfigSection), findsNothing);
   });
 
+  testWidgets('split and phone layouts keep independent row drafts', (
+    tester,
+  ) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'resize',
+      config: HttpRequestConfigEntity(id: 'resize'),
+    );
+    final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    await _resizeDrafts(tester, bloc);
+  });
+
   testWidgets('compact width collapses to the unified request panel', (
     tester,
   ) async {
@@ -1245,4 +1257,54 @@ void main() {
       },
     );
   });
+}
+
+Future<void> _resizeDrafts(WidgetTester tester, TabsBloc bloc) async {
+  tester.view.physicalSize = const Size(980, 780);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await _pump(tester, tabsBloc: bloc, tabId: 'resize');
+  final section = tester
+      .element(find.byType(RequestView))
+      .read<RequestSectionIndex>();
+  final first = bloc.state.activeTab!.config;
+  final param = find.byKey(const ValueKey('param_val_0'));
+  TextEditingValue value(Finder field) => tester
+      .widget<EditableText>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      )
+      .controller
+      .value;
+  const local = TextEditingValue(
+    text: 'local query',
+    selection: TextSelection(baseOffset: 5, extentOffset: 2),
+    composing: TextRange(start: 0, end: 5),
+  );
+  await tester.showKeyboard(param);
+  tester.testTextInput.updateEditingValue(local);
+  await tester.pump();
+  expect(value(param), local);
+  tester.view.physicalSize = const Size(390, 820);
+  await tester.pumpAndSettle();
+  expect(find.byType(UnifiedRequestPanel), findsOneWidget);
+  // A new input connection cannot continue the old keyboard's composition.
+  final draft = local.copyWith(composing: TextRange.empty);
+  expect(value(param), draft);
+  section.value = 2;
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Bulk edit'));
+  await tester.pumpAndSettle();
+  final header = find.byKey(const ValueKey('header_bulk'));
+  final text = '${value(header).text}\n//\n: local header';
+  await tester.enterText(header, text);
+  await tester.pump();
+  tester.view.physicalSize = const Size(980, 780);
+  await tester.pumpAndSettle();
+  expect(find.byType(RequestConfigSection), findsOneWidget);
+  expect(value(header).text, text);
+  section.value = 0;
+  await tester.pumpAndSettle();
+  expect(value(param), draft);
+  expect(bloc.state.activeTab!.config, first);
 }

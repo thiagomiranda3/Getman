@@ -27,12 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M26 — Keep unfinished work through interruptions
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q182 | Exercise unfinished query, header and bulk lines through panel changes, many open tabs and layout changes. Keep recoverable input, selection and composition local to the right editor, without persisting or sending an unfinished line. | RequestRows, BulkKvEditor and retained editors | M |
-
 ### M27 — Leave an editor cleanly on mobile
 
 | ID | Work and acceptance check | Main seam | Effort |

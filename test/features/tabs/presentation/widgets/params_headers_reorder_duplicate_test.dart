@@ -28,6 +28,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/domain/usecases/environments_usecases.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/home/presentation/widgets/tab_content_stack.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
@@ -188,9 +189,25 @@ void main() {
     when(() => repository.deleteTabs(any())).thenAnswer((_) async {});
     when(() => repository.saveTabOrder(any())).thenAnswer((_) async {});
     when(() => repository.putPanel(any())).thenAnswer((_) async {});
+    when(() => repository.putPanels(any())).thenAnswer((_) async {});
     when(() => repository.deletePanels(any())).thenAnswer((_) async {});
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
+
+  _retentionTests(
+    () => _loadedBloc(
+      repository,
+      sendRequestUseCase,
+      const HttpRequestTabEntity(
+        tabId: 't',
+        config: HttpRequestConfigEntity(
+          id: 'config',
+          url: 'https://example.invalid/',
+          headers: {},
+        ),
+      ),
+    ),
+  );
 
   for (final header in [false, true]) {
     final prefix = header ? 'header' : 'param';
@@ -1305,7 +1322,8 @@ void _rowDeletionTests(
           bloc.add(const SetActivePanel('p1'));
           await tester.pumpAndSettle();
           verifySaved();
-          expect(find.text('draft'), findsNothing);
+          // Only the editor remembers the draft across panel switches.
+          expect(find.text('draft'), findsOneWidget);
           await remove(tester, 1);
           if (header) {
             expect(current(bloc).headers.keys, ['', 'Tail']);
@@ -1682,4 +1700,384 @@ void _rowDeletionTests(
     expect(undo, findsNothing);
     expect(current(bloc).headers.containsKey('X-Hidden'), isFalse);
   });
+}
+
+void _retentionTests(Future<TabsBloc> Function() load) {
+  Future<TabsBloc> mount(WidgetTester tester, {required bool header}) async {
+    final bloc = await load();
+    addTearDown(bloc.close);
+    await _pump(
+      tester,
+      bloc,
+      BlocBuilder<TabsBloc, TabsState>(
+        buildWhen: (a, b) =>
+            a.activeTab?.tabId != b.activeTab?.tabId ||
+            !identical(a.tabs, b.tabs),
+        builder: (context, state) => TabContentStack(
+          tabs: state.tabs,
+          activeIndex: state.activeIndex,
+          childBuilder: (id) =>
+              header ? HeadersTabView(tabId: id) : ParamsTabView(tabId: id),
+        ),
+      ),
+    );
+    return bloc;
+  }
+
+  TextEditingController controller(WidgetTester tester, Finder field) => tester
+      .widget<EditableText>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      )
+      .controller;
+
+  testWidgets('Bulk draft alone leaves the original query spelling intact', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: false);
+    final tab = bloc.state.activeTab!;
+    const url =
+        'https://example.invalid/?flag&&tag=a+b&encoded=%2f&space=%20x%20#anchor';
+    bloc.add(UpdateTab(tab.copyWith(config: tab.config.copyWith(url: url))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bulk edit'));
+    await tester.pumpAndSettle();
+    final bulk = find.byKey(const ValueKey('param_bulk'));
+    final raw = '${controller(tester, bulk).text}\n: local';
+    await tester.enterText(bulk, raw);
+    await tester.pump();
+    expect(bloc.state.activeTab!.config.url, url);
+    bloc.add(const AddPanel());
+    await tester.pumpAndSettle();
+    bloc.add(const ActivateTab('t'));
+    await tester.pumpAndSettle();
+    expect(controller(tester, bulk).text, raw);
+    expect(bloc.state.activeTab!.config.url, url);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('a pending change wins over a nameless Bulk line', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true);
+    final tab = bloc.state.activeTab!;
+    await tester.tap(find.text('Bulk edit'));
+    await tester.pumpAndSettle();
+    final bulk = find.byKey(const ValueKey('header_bulk'));
+    await tester.showKeyboard(bulk);
+    bloc.add(
+      UpdateTab(
+        tab.copyWith(config: tab.config.copyWith(headers: {'Next': 'live'})),
+      ),
+    );
+    tester.testTextInput.enterText(': still typing');
+    await tester.pump();
+    expect(bloc.state.activeTab!.config.headers, {'Next': 'live'});
+    expect(controller(tester, bulk).text, 'Next: live\n: still typing');
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('an imported empty header name is not a second local row', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true);
+    final tab = bloc.state.activeTab!;
+    final source = tab.config.copyWith(
+      headers: {'': 'imported', 'Next': 'live'},
+    );
+    bloc.add(UpdateTab(tab.copyWith(config: source)));
+    await tester.pumpAndSettle();
+    bloc.add(const AddPanel());
+    await tester.pumpAndSettle();
+    bloc.add(const ActivateTab('t'));
+    await tester.pumpAndSettle();
+    expect(
+      controller(tester, find.byKey(const ValueKey('header_val_0'))).text,
+      'imported',
+    );
+    expect(
+      controller(tester, find.byKey(const ValueKey('header_val_1'))).text,
+      'live',
+    );
+    expect(bloc.state.activeTab!.config, source);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('long unnamed values follow the open tab through a move only', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true);
+    final original = bloc.state.activeTab!;
+    final data = {
+      for (var i = 0; i < 96; i++) 'field-$i': 'synthetic-value-' * 32,
+    };
+    final populated = original.copyWith(
+      config: original.config.copyWith(headers: data),
+    );
+    bloc.add(UpdateTab(populated));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('header_val_0'));
+    await tester.enterText(find.byKey(const ValueKey('header_key_0')), '');
+    await tester.pump();
+    final text = '{{local}}-${'v' * 8192}';
+    await tester.enterText(field, text);
+    await tester.pump();
+    final saved = bloc.state.activeTab!.config;
+    expect(saved.headers.keys, data.keys.skip(1));
+    expect(saved.headers.containsValue(text), isFalse);
+    bloc.add(AddTab(config: saved));
+    await tester.pumpAndSettle();
+    expect(controller(tester, field).text, data['field-1']);
+    final second = bloc.state.activeTab!.tabId;
+    bloc
+      ..add(const ReorderTabs(0, 1))
+      ..add(const MoveTabToNewPanel('t'));
+    await tester.pumpAndSettle();
+    expect(bloc.state.activeTab!.tabId, second);
+    expect(controller(tester, field).text, data['field-1']);
+    bloc.add(const ActivateTab('t'));
+    await tester.pumpAndSettle();
+    expect(controller(tester, field).text, text);
+    expect(bloc.state.activeTab!.config, saved);
+    bloc.add(const SetActivePanel('p1'));
+    await tester.pumpAndSettle();
+    bloc
+      ..add(
+        UpdateTab(
+          bloc.state
+              .findTab('t')!
+              .copyWith(config: saved.withId('other-request')),
+        ),
+      )
+      ..add(const ActivateTab('t'));
+    await tester.pumpAndSettle();
+    expect(controller(tester, field).text, data['field-1']);
+    expect(bloc.state.activeTab!.config.id, 'other-request');
+    expect(bloc.state.saveFailed, isFalse);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('Bulk restores only against the same live header mask', (
+    tester,
+  ) async {
+    final bloc = await mount(tester, header: true);
+    final field = find.byKey(const ValueKey('header_bulk'));
+    await tester.tap(find.text('Bulk edit'));
+    await tester.pumpAndSettle();
+    final raw = 'First: one\n: ${'v' * 8192}\nNext: two';
+    await tester.enterText(field, raw);
+    await tester.pump();
+    final tab = bloc.state.activeTab!;
+    expect(tab.config.headers, {'First': 'one', 'Next': 'two'});
+    bloc.add(const AddPanel());
+    await tester.pumpAndSettle();
+    bloc
+      ..add(
+        UpdateTab(
+          tab.copyWith(
+            config: tab.config.copyWith(disabledHeaderKeys: {'Next'}),
+          ),
+        ),
+      )
+      ..add(const ActivateTab('t'));
+    await tester.pumpAndSettle();
+    expect(controller(tester, field).text, 'First: one\n//Next: two');
+    expect(bloc.state.activeTab!.config.disabledHeaderKeys, {'Next'});
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  for (final header in [false, true]) {
+    final prefix = header ? 'header' : 'param';
+    final field = find.byKey(ValueKey('${prefix}_val_0'));
+    final bulk = find.byKey(ValueKey('${prefix}_bulk'));
+
+    testWidgets(
+      '$prefix keeps interior and trailing drafts separate from Bulk',
+      (tester) async {
+        final bloc = await mount(tester, header: header);
+        Finder key(int i) => find.byKey(ValueKey('${prefix}_key_$i'));
+        Finder value(int i) => find.byKey(ValueKey('${prefix}_val_$i'));
+        await tester.enterText(key(0), 'first');
+        await tester.pump();
+        await tester.enterText(value(0), 'local');
+        await tester.pump();
+        await tester.enterText(key(1), 'next');
+        await tester.pump();
+        await tester.enterText(value(1), 'original');
+        await tester.pump();
+        await tester.enterText(key(0), '');
+        await tester.pump();
+        await tester.enterText(value(2), 'last');
+        await tester.pump();
+        final before = bloc.state.activeTab!.config;
+        expect(
+          before.url,
+          header
+              ? 'https://example.invalid/'
+              : 'https://example.invalid/?next=original',
+        );
+        expect(
+          before.headers,
+          header ? {'next': 'original'} : const <String, String>{},
+        );
+        await tester.tap(find.text('Bulk edit'));
+        await tester.pumpAndSettle();
+        expect(controller(tester, bulk).text, 'next: original');
+        const raw = 'next: original\n//\n: local bulk';
+        await tester.enterText(bulk, raw);
+        await tester.pump();
+        await tester.tap(find.text('Edit as rows'));
+        await tester.pumpAndSettle();
+        expect(controller(tester, value(0)).text, 'local');
+        expect(controller(tester, value(1)).text, 'original');
+        expect(controller(tester, value(2)).text, 'last');
+        expect(value(3), findsNothing);
+        expect(bloc.state.activeTab!.config, before);
+        await tester.tap(find.text('Bulk edit'));
+        await tester.pumpAndSettle();
+        expect(controller(tester, bulk).text, raw);
+        await tester.tap(find.text('Edit as rows'));
+        await tester.pumpAndSettle();
+        await tester.enterText(key(0), 'named');
+        await tester.pump();
+        await tester.tap(find.text('Bulk edit'));
+        await tester.pumpAndSettle();
+        expect(controller(tester, bulk).text, 'named: local\nnext: original');
+        expect(
+          bloc.state.activeTab!.config.headers.containsValue('last'),
+          isFalse,
+        );
+        expect(bloc.state.activeTab!.config.url, isNot(contains('last')));
+        await tester.pump(const Duration(seconds: 11));
+      },
+    );
+
+    testWidgets('$prefix Bulk can revert a queued edit before the next frame', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: header);
+      final original = bloc.state.activeTab!.config;
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(bulk);
+      tester.testTextInput
+        ..enterText('Temporary: value')
+        ..enterText(': unfinished');
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.config, original);
+      expect(bloc.state.activeTab!.requestRevision, 2);
+      expect(controller(tester, bulk).text, ': unfinished');
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('$prefix first save keeps unfinished input local', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: header);
+      final original = bloc.state.activeTab!.config;
+      await tester.enterText(field, 'my unfinished value');
+      await tester.pump();
+      final value = controller(tester, field)
+        ..selection = const TextSelection(baseOffset: 5, extentOffset: 1);
+      final selected = value.value;
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(bulk, ': also local');
+      await tester.pump();
+      expect(bloc.state.activeTab!.config, original);
+
+      Future<HttpRequestConfigEntity?> link(String? previous, String id) async {
+        final receipt = Completer<HttpRequestConfigEntity?>();
+        bloc.add(
+          PrepareTabSave(
+            tabId: 't',
+            previousNodeId: previous,
+            newLink: (nodeId: id, name: id),
+            ready: receipt,
+          ),
+        );
+        await tester.pumpAndSettle();
+        return await receipt.future;
+      }
+
+      expect(await link(null, 'first'), original);
+      expect(bloc.state.activeTab!.collectionNodeId, 'first');
+      expect(bulk, findsOneWidget);
+      expect(controller(tester, bulk).text, ': also local');
+      await tester.tap(find.text('Edit as rows'));
+      await tester.pumpAndSettle();
+      expect(controller(tester, field).value, selected);
+      expect(bloc.state.activeTab!.config, original);
+
+      // A separate copy gets a new request id and a clean editor.
+      final copied = await link('first', 'copy');
+      expect(copied!.id, isNot(original.id));
+      expect(controller(tester, field).text, isEmpty);
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      expect(controller(tester, bulk).text, isEmpty);
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    testWidgets('$prefix retains unnamed input across panels', (tester) async {
+      final bloc = await mount(tester, header: header);
+      final original = bloc.state.activeTab!.config;
+      await tester.enterText(field, 'local draft');
+      await tester.pump();
+      final input = controller(tester, field)
+        ..selection = const TextSelection(baseOffset: 7, extentOffset: 1);
+      final saved = input.value;
+      bloc.add(const AddPanel(name: 'Other'));
+      await tester.pumpAndSettle();
+      expect(bloc.state.activePanelId, isNot('p1'));
+      bloc.add(
+        const AddTab(
+          config: HttpRequestConfigEntity(id: 'other', headers: {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller(tester, field).text, isEmpty);
+      expect(bloc.state.findTab('t')!.config, original);
+      bloc.add(const SetActivePanel('p1'));
+      await tester.pumpAndSettle();
+      expect(controller(tester, field), isNot(same(input)));
+      expect(controller(tester, field).value, saved);
+      expect(bloc.state.activeTab!.config, original);
+      // Close and reopen before the next frame. Even an identical config
+      // with the same tab id starts a separate editing session.
+      bloc
+        ..add(const RemoveTab('t'))
+        ..add(const ReopenClosedTab());
+      await tester.pumpAndSettle();
+      expect(bloc.state.activeTab!.tabId, 't');
+      expect(controller(tester, field).text, isEmpty);
+    });
+
+    testWidgets('$prefix retains bulk draft after LRU eviction', (
+      tester,
+    ) async {
+      final bloc = await mount(tester, header: header);
+      final original = bloc.state.activeTab!.config;
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(bulk, '//\n: draft');
+      await tester.pump();
+      final input = controller(tester, bulk)
+        ..selection = const TextSelection(baseOffset: 7, extentOffset: 1);
+      final saved = input.value;
+      for (var i = 0; i < kMaxLiveTabViews; i++) {
+        bloc.add(AddTab(config: HttpRequestConfigEntity(id: 'other-$i')));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        find.byKey(ValueKey('${prefix}_bulk'), skipOffstage: false),
+        findsNothing,
+      );
+      expect(bloc.state.findTab('t')!.config, original);
+      bloc.add(const ActivateTab('t'));
+      await tester.pumpAndSettle();
+      expect(bulk, findsOneWidget);
+      expect(controller(tester, bulk).value, saved);
+      expect(bloc.state.activeTab!.config, original);
+    });
+  }
 }

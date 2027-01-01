@@ -101,6 +101,16 @@ enum KeyValueHostIndexing {
   map,
 }
 
+/// Optional view-local edits for a request editor that can be unmounted.
+/// No controllers, variable values or resolved text cross that boundary.
+final class KeyValueListDraft {
+  List<
+    ({int index, TextEditingValue key, TextEditingValue value, bool enabled})
+  >
+  _unnamed = const [];
+  TextEditingValue? _trailing;
+}
+
 /// Generic editable key/value row list backing the params, headers, and
 /// environment-variable editors. The canonical value type [T] (ordered list,
 /// map, …) is supplied via a codec:
@@ -121,6 +131,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
     required this.equals,
     super.key,
     this.shrinkWrap = false,
+    this.draft,
     this.recentValues,
     this.supportsRecentValues,
     this.secretKeys,
@@ -152,6 +163,7 @@ class KeyValueListEditor<T extends Object> extends StatefulWidget {
 
   /// Size the editor to the visible rows in a bounded dialog.
   final bool shrinkWrap;
+  final KeyValueListDraft? draft;
   final bool Function(String key)? supportsRecentValues;
   final List<String> Function(String key)? recentValues;
   final T items;
@@ -353,18 +365,69 @@ class _KeyValueListEditorState<T extends Object>
       widget.rowEnabled?.call(index) ??
       !(widget.disabledKeys?.contains(key) ?? false);
 
+  // Save only unnamed rows, once while leaving the tree. Deactivation runs
+  // before a replacement editor mounts at the phone breakpoint. Dispose
+  // runs too late. A new input connection cannot reuse the old IME session.
+  @override
+  void deactivate() {
+    final draft = widget.draft;
+    if (draft != null && widget.secretKeys == null) {
+      final last = _keyControllers.length - 1;
+      // Imported data can already contain an empty name. Never duplicate
+      // such a row or revive it after the model removes it.
+      draft._unnamed = [
+        for (var i = 0; i < last; i++)
+          if (_localDraft(_keyControllers[i]))
+            (
+              index: i,
+              key: _keyControllers[i].value,
+              value: _valControllers[i].value,
+              enabled: _rowEnabledFlags[i],
+            ),
+      ];
+      final value = _valControllers.last.value;
+      draft._trailing = value.text.isEmpty ? null : value;
+    }
+    super.deactivate();
+  }
+
   void _initControllers(List<(String, String)> rows) {
-    _keyControllers = [
-      for (final (key, _) in rows) TextEditingController(text: key),
-    ];
-    _keyControllers.forEach(_trackDecodedName);
-    _valControllers = [
-      for (final (_, value) in rows) _newValueController(value),
-    ];
-    _rowEnabledFlags = [
-      for (var i = 0; i < rows.length; i++) _enabled(i, rows[i].$1),
-    ];
+    _keyControllers = [];
+    _valControllers = [];
+    _rowEnabledFlags = [];
+    var next = 0;
+    void appendRow() {
+      final (key, value) = rows[next];
+      _keyControllers.add(TextEditingController(text: key));
+      _valControllers.add(_newValueController(value));
+      _rowEnabledFlags.add(_enabled(next, key));
+      _trackDecodedName(_keyControllers.last);
+      next++;
+    }
+
+    final draft = widget.secretKeys == null ? widget.draft : null;
+    if (draft != null) {
+      for (final row in draft._unnamed) {
+        while (next < rows.length && _keyControllers.length < row.index) {
+          appendRow();
+        }
+        _keyControllers.add(TextEditingController.fromValue(row.key));
+        _valControllers.add(
+          _newValueController('')
+            ..value = row.value.copyWith(composing: TextRange.empty),
+        );
+        _rowEnabledFlags.add(row.enabled);
+      }
+      draft._unnamed = const [];
+    }
+    while (next < rows.length) {
+      appendRow();
+    }
     _addEmptyRow();
+    if (draft?._trailing case final value?) {
+      _valControllers.last.value = value.copyWith(composing: TextRange.empty);
+      draft!._trailing = null;
+    }
   }
 
   void _addEmptyRow() {

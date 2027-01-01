@@ -410,6 +410,20 @@ across layout and index changes with a per-field global key. The numbered
 keys such as `param_key_0` identify cells. Tests can enter text through a
 cell and look up its descendant `TextField` to inspect the controller.
 
+`RequestRows` keeps unfinished PARAMS and HEADERS input in an Expando
+keyed by the open tab token. The two sections have independent row
+and bulk drafts. Deactivation records unnamed rows and their selections.
+Restore without reusing a composing range or a focus node. A first save
+links the same request and keeps its drafts. A different request, a
+changed existing link or a close and reopen starts a new editing session.
+The drafts have no repository, clipboard or network representation.
+
+`BulkKvEditor` restores raw text only if its parsed rows still agree
+with the current source, including disabled flags. `RequestRows` advances
+the last parsed projection on every edit, including before a BLoC echo.
+Only a change in those rows can rewrite the URL or headers. A bare key
+remains valid. A bare disable prefix or a value without a key stays local.
+
 Record the row edit revision on pointer down. Recheck it at release
 for delete, duplicate, enabled, lock, reveal and recent values. A late
 input method commit can precede that callback without a rebuild. Menu

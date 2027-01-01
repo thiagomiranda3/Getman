@@ -1,6 +1,7 @@
 // Shared row and bulk modes. Each host owns its ordering and key semantics.
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
@@ -16,9 +17,51 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/bulk_mode_toggle.dart';
 import 'package:getman/l10n/l10n.dart';
 
+// Weakly scoped to this opening, never the tab id which Reopen can reuse.
+// Saving a copy can replace the request without closing the tab.
+typedef RequestRowsOwner = ({
+  String tabId,
+  String requestId,
+  String? nodeId,
+  Object? opening,
+});
+
+class _RowDraft {
+  bool bulk = false;
+  final rows = KeyValueListDraft();
+  final text = BulkKvDraft();
+}
+
+class _Drafts {
+  new(this.requestId, this._nodeId);
+
+  final String requestId;
+  String? _nodeId;
+  final headers = _RowDraft();
+  final params = _RowDraft();
+
+  static final _open = Expando<_Drafts>();
+
+  static _RowDraft forEditor(RequestRowsOwner owner, {required bool header}) {
+    final key = owner.opening;
+    if (key == null) return _RowDraft();
+    var drafts = _open[key];
+    if (drafts == null ||
+        drafts.requestId != owner.requestId ||
+        drafts._nodeId != null && drafts._nodeId != owner.nodeId) {
+      _open[key] = drafts = _Drafts(owner.requestId, owner.nodeId);
+    } else {
+      // The first save attaches a node to the same request. Keep local
+      // input through that transition. A later copy has its own identity.
+      drafts._nodeId ??= owner.nodeId;
+    }
+    return header ? drafts.headers : drafts.params;
+  }
+}
+
 class RequestRows<T extends Object> extends StatefulWidget {
   const new({
-    required this.tabId,
+    required this.owner,
     required this.items,
     required this.decode,
     required this.encode,
@@ -40,7 +83,8 @@ class RequestRows<T extends Object> extends StatefulWidget {
          'Provide exactly one way to determine whether a row is enabled.',
        );
   final Widget? footer;
-  final String tabId;
+  final RequestRowsOwner owner;
+  String get tabId => owner.tabId;
   final T items;
   final List<(String, String)> Function(T) decode;
   final T Function(List<(String, String)>) encode;
@@ -61,7 +105,14 @@ class RequestRows<T extends Object> extends StatefulWidget {
 }
 
 class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
-  bool _bulk = false;
+  late final _RowDraft _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = _Drafts.forEditor(widget.owner, header: widget.header);
+  }
+
   String get _prefix => widget.header ? 'header' : 'param';
 
   List<String> _recent(String key) => RecentValues.lookup(
@@ -97,26 +148,50 @@ class _RequestRowsState<T extends Object> extends State<RequestRows<T>> {
     );
   }
 
+  List<BulkKvRow>? _lastBulk;
+
+  Widget _bulkEditor() {
+    const equality = ListEquality<BulkKvRow>();
+    final rows = widget.bulkRows();
+    final initial = BulkKvCodec.serializeRows(rows);
+    // Skip a bare //, whitespace or a value without a key. Republishing the
+    // unchanged rows would normalize the URL or replace a queued header.
+    // Cache the latest projection across echoes and advance it synchronously
+    // so a quick change back to the original text still reaches the host.
+    var previous = equality.equals(rows, _lastBulk) ? _lastBulk : null;
+    return BulkKvEditor(
+      draft: _draft.text,
+      fieldPrefix: _prefix,
+      initialText: initial,
+      canonicalize: (raw) =>
+          BulkKvCodec.serializeRows(BulkKvCodec.parseRows(raw)),
+      onChanged: (text) {
+        final before = previous ?? BulkKvCodec.parseRows(initial);
+        final after = BulkKvCodec.parseRows(text);
+        previous = _lastBulk = after;
+        if (!equality.equals(before, after)) widget.onBulk(after);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       BulkModeToggle(
-        bulk: _bulk,
-        onToggle: () => setState(() => _bulk = !_bulk),
+        bulk: _draft.bulk,
+        onToggle: () => setState(() {
+          _draft.bulk = !_draft.bulk;
+          _lastBulk = null;
+        }),
       ),
       Expanded(
-        child: _bulk
-            ? BulkKvEditor(
-                fieldPrefix: _prefix,
-                initialText: BulkKvCodec.serializeRows(widget.bulkRows()),
-                canonicalize: (raw) =>
-                    BulkKvCodec.serializeRows(BulkKvCodec.parseRows(raw)),
-                onChanged: (text) => widget.onBulk(BulkKvCodec.parseRows(text)),
-              )
+        child: _draft.bulk
+            ? _bulkEditor()
             : TabVariableContextBuilder(
                 tabId: widget.tabId,
                 builder: (context, variables) => KeyValueListEditor<T>(
+                  draft: _draft.rows,
                   variableContext: variables,
                   fieldPrefix: _prefix,
                   disabledRowsReadOnly: !widget.header,

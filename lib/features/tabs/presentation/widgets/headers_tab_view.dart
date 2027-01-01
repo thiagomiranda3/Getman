@@ -61,8 +61,12 @@ class HeadersTabView extends StatelessWidget {
     final folders = watchTabFolders(context, tabId);
     return BlocBuilder<TabsBloc, TabsState>(
       buildWhen: (prev, next) {
-        final p = prev.tabs.byId(tabId)?.config;
-        final n = next.tabs.byId(tabId)?.config;
+        if (prev.openings[tabId] != next.openings[tabId]) return true;
+        final before = prev.tabs.byId(tabId);
+        final after = next.tabs.byId(tabId);
+        if (before?.collectionNodeId != after?.collectionNodeId) return true;
+        final p = before?.config;
+        final n = after?.config;
         if (identical(p, n)) return false;
         if (p == null || n == null || p.id != n.id) return true;
         return !_orderedHeadersEqual(p.headers, n.headers) ||
@@ -74,6 +78,12 @@ class HeadersTabView extends StatelessWidget {
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
         if (tab == null) return const SizedBox.shrink();
+        final owner = (
+          tabId: tabId,
+          requestId: tab.config.id,
+          nodeId: tab.collectionNodeId,
+          opening: state.openings[tabId],
+        );
 
         final headerKeys = tab.config.headers.keys.toList();
         final disabledKeys = tab.config.disabledHeaderKeys;
@@ -92,8 +102,8 @@ class HeadersTabView extends StatelessWidget {
         // Changes before the next rebuild share this editor projection.
         var previous = tab.config.headers;
         return RequestRows<Map<String, String>>(
-          key: ValueKey((tabId, tab.config.id)),
-          tabId: tabId,
+          key: ValueKey(owner),
+          owner: owner,
           header: true,
           items: tab.config.headers,
           decode: decode,

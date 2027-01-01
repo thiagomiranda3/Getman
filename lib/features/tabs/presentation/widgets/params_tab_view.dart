@@ -38,10 +38,14 @@ class ParamsTabView extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<TabsBloc, TabsState>(
       buildWhen: (prev, next) {
+        if (prev.openings[tabId] != next.openings[tabId]) return true;
         // URL carries the enabled query rows; disabledParams carries the
         // parked ones — together they capture any params change.
-        final p = prev.tabs.byId(tabId)?.config;
-        final n = next.tabs.byId(tabId)?.config;
+        final before = prev.tabs.byId(tabId);
+        final after = next.tabs.byId(tabId);
+        if (before?.collectionNodeId != after?.collectionNodeId) return true;
+        final p = before?.config;
+        final n = after?.config;
         return p?.id != n?.id ||
             p?.url != n?.url ||
             !_parkedListEquality.equals(p?.disabledParams, n?.disabledParams);
@@ -49,6 +53,12 @@ class ParamsTabView extends StatelessWidget {
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
         if (tab == null) return const SizedBox.shrink();
+        final owner = (
+          tabId: tabId,
+          requestId: tab.config.id,
+          nodeId: tab.collectionNodeId,
+          opening: state.openings[tabId],
+        );
 
         final composed = ParamRowComposer.compose(
           params: tab.config.params,
@@ -82,8 +92,8 @@ class ParamsTabView extends StatelessWidget {
         final bloc = context.read<TabsBloc>();
         // The next edit in this frame must see any earlier deletion too.
         return RequestRows<List<ParamRow>>(
-          key: ValueKey((tabId, tab.config.id)),
-          tabId: tabId,
+          key: ValueKey(owner),
+          owner: owner,
           header: false,
           items: composed,
           decode: decode,
