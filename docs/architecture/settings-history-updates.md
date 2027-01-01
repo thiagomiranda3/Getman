@@ -445,7 +445,9 @@ the embedded public key and never access the developer's Keychain account.
 ### Opt-in Sparkle distribution (macOS)
 
 Getman pins flutter_update_kit 0.3.0-dev.4 from pub.dev in pubspec.yaml.
-The lockfile records the archive digest. The package includes the SwiftPM plugin. The regular release still uses the browser.
+The lockfile records the archive digest. The package includes the SwiftPM plugin.
+This separate configuration supports a different publisher feed. Stable
+releases use the pinned Getman feed described above.
 To prepare a **separate** build from the committed source on a distribution
 Mac, run the following with the public key of the appcast signer.
 
