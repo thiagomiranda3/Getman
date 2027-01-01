@@ -68,6 +68,10 @@ class WorkspaceSyncService {
   /// A pending choice or reload expires even after an A → B → A switch.
   int get connection => _connection;
 
+  /// Disconnect cancels a queued mirror and retires an in-flight result.
+  /// Until the new preference lands the previous folder may still be stale.
+  bool get hasPendingMirror => _pendingRoot != null || _inFlight != null;
+
   /// Sticky until the next successful write or an explicit folder change.
   ValueListenable<WorkspaceMirrorIssue?> get issue => _issue;
 
@@ -99,9 +103,17 @@ class WorkspaceSyncService {
     _report(root, WorkspaceMirrorIssue.reload);
   }
 
-  void acceptReload(String root) {
+  void acceptReload(String root, {bool changingGrant = false}) {
     _reloadBlockedRoots.remove(root);
-    if (isPaused(root)) _report(root, null);
+    if (!isPaused(root)) return;
+    // Export arms the mirror before Settings publishes a new grant at the
+    // same address. Allow the write but leave workspaceChanged to dismiss
+    // the old warning, so the local pause survives a failed settings save.
+    if (changingGrant) {
+      _failedRoot = null;
+    } else {
+      _report(root, null);
+    }
   }
 
   /// Reject an unsafe first export before changing the connected folder.

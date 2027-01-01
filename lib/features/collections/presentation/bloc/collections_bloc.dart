@@ -32,6 +32,8 @@ import 'package:uuid/uuid.dart';
 
 enum _ReadFailure { tree, library }
 
+enum _WorkspaceProtection { importing, onEdit }
+
 // A flush may be requested in the same turn as a burst of add() calls.
 // Wait for those edits to reach their synchronous commit before reading state.
 class _SaveCheckpoint extends CollectionsEvent {
@@ -55,10 +57,20 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       }
       event.ready?.complete();
     });
-    on<CollectionWorkspaceChanged>((_, emit) {
+    on<CollectionWorkspaceChanged>((event, emit) {
+      _protection = event.pauseOnEdit ? _WorkspaceProtection.onEdit : null;
       emit(state.copyWith(workspaceOpening: Object()));
     });
     on<SetWorkspacePaused>((event, emit) async {
+      if (!event.paused) {
+        // During import the new tree arrives before its connection. Only
+        // the previous location could have finished saving at this point.
+        if (event.preferencesSaved &&
+            _protection == _WorkspaceProtection.importing) {
+          return;
+        }
+        _protection = null;
+      }
       if (state.library.workspacePaused == event.paused) return;
       _updateLibrary(
         emit,
@@ -172,6 +184,18 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   }
   final CollectionLibraryRepository? _library;
   CollectionLibrary _persisted = const CollectionLibrary();
+  _WorkspaceProtection? _protection;
+
+  // A listener sees the change too late for immediate saves such as import
+  // or delete. Include the pause in the first tree snapshot so _save writes
+  // it before the tree. A plain load or local-only annotation needs no pause.
+  CollectionLibrary get _editedLibrary {
+    final library = state.library;
+    return _protection != null && !library.workspacePaused
+        ? library.copyWith(workspacePaused: true)
+        : library;
+  }
+
   void _updateLibrary(Emitter<CollectionsState> emit, CollectionLibrary next) {
     emit(state.copyWith(library: next));
     _scheduleSave();
@@ -424,7 +448,12 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     Emitter<CollectionsState> emit,
     List<CollectionNodeEntity> next,
   ) async {
-    emit(state.copyWith(collections: CollectionsTreeHelper.sort(next)));
+    emit(
+      state.copyWith(
+        collections: CollectionsTreeHelper.sort(next),
+        library: _editedLibrary,
+      ),
+    );
     _scheduleSave();
   }
 
@@ -442,8 +471,8 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         workspaceOpening: newWorkspace ? Object() : state.workspaceOpening,
         collections: CollectionsTreeHelper.sort(next),
         library: operations == null && sourceOrder == null
-            ? state.library
-            : state.library.copyWith(
+            ? _editedLibrary
+            : _editedLibrary.copyWith(
                 operations: operations == null
                     ? null
                     : Map.unmodifiable(operations),
@@ -626,7 +655,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       event.undo?.complete(null);
       return Future.value();
     }
-    final library = state.library.capture(state.collections, node);
+    final library = _editedLibrary.capture(state.collections, node);
     emit(
       state.copyWith(
         collections: CollectionsTreeHelper.removeFromTree(
@@ -893,7 +922,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     emit(
       state.copyWith(
         collections: CollectionsTreeHelper.sort(tree),
-        library: state.library.removeTrash(event.node.id),
+        library: _editedLibrary.removeTrash(event.node.id),
       ),
     );
     event.accepted?.complete(true);
@@ -990,6 +1019,11 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       _localOnlyStore,
     );
     _pruneLocalOnlyStore(next);
+    // An accepted import is saved before the new connection is dispatched.
+    // Pair the pause with that first tree write, never with a rejected event.
+    if (event.protectUntilConnected) {
+      _protection = _WorkspaceProtection.importing;
+    }
     final written = _commitNow(emit, next, newWorkspace: !event.keepWorkspace);
     // _commitNow emits synchronously. A later edit must not be mistaken
     // for this import while waiting for the write or stream listeners.

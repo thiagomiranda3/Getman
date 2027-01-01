@@ -110,6 +110,56 @@ void main() {
     expect(bloc.state.settings.proxyUrl, isNull);
   });
 
+  group('startup workspace access', () {
+    const initial = SettingsEntity(
+      workspacePath: '/synthetic',
+      workspaceBookmark: 'saved',
+    );
+    late SettingsBloc settings;
+
+    setUp(() {
+      settings = SettingsBloc(
+        saveSettingsUseCase: save,
+        initialSettings: initial,
+      );
+    });
+    tearDown(() => settings.close());
+
+    test('an unchanged grant needs no save or reconnect', () async {
+      settings.add(
+        const WorkspaceAccessResolved((path: '/synthetic', bookmark: 'saved')),
+      );
+      await settings.flushPendingSaves();
+      expect(settings.state, const SettingsState(settings: initial));
+      verifyNever(() => save.call(any()));
+    });
+
+    test('a missed grant belongs only to the original connection', () async {
+      settings.add(const WorkspaceAccessResolved(null));
+      await settings.flushPendingSaves();
+      expect(settings.state.workspaceAccessFailed, isTrue);
+      verifyNever(() => save.call(any()));
+      settings.add(const UpdateConnectTimeout(1234));
+      await settings.flushPendingSaves();
+      expect(settings.state.workspaceAccessFailed, isTrue);
+      verify(() => save.call(initial.copyWith(connectTimeoutMs: 1234)))
+          .called(1);
+      settings.add(const UpdateWorkspacePath('/other', bookmark: 'manual'));
+      await settings.flushPendingSaves();
+      expect(settings.state.workspaceAccessFailed, isFalse);
+      expect(settings.state.settings.workspacePath, '/other');
+    });
+
+    test('a disconnect and reconnect supersede even a late failure', () async {
+      settings
+        ..add(const UpdateWorkspacePath(null))
+        ..add(const UpdateWorkspacePath('/synthetic', bookmark: 'saved'))
+        ..add(const WorkspaceAccessResolved(null));
+      await settings.flushPendingSaves();
+      expect(settings.state, const SettingsState(settings: initial));
+    });
+  });
+
   test(
     'UpdateWorkspacePath connects with a bookmark, then disconnect clears both',
     () async {

@@ -23,6 +23,7 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/storage/backup_codec.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/branch_service.dart';
@@ -853,6 +854,70 @@ void main() {
     expect(written.single.map((n) => n.name), contains('From git'));
     verify(() => ds.write(root, any())).called(1);
   });
+
+  testWidgets('a boot read warning waits for Retry and appears only once', (
+    tester,
+  ) async {
+    final pending = Completer<List<CollectionNodeEntity>>();
+    when(() => ds.read(root)).thenAnswer((_) => pending.future);
+    final (bloc, _) = await pumpBoot(tester);
+    var retried = false;
+    showAppSnackBarVia(
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold))),
+      'Local save failed',
+      actionLabel: 'RETRY',
+      onAction: () => retried = true,
+    );
+    await tester.pumpAndSettle();
+    pending.completeError(StateError('unavailable'));
+    await tester.pumpAndSettle();
+    final warning = find.textContaining(english.reloadDisk);
+    expect(warning, findsNothing);
+    await tester.tap(find.text('RETRY').hitTestable());
+    await tester.pumpAndSettle();
+    expect(retried, isTrue);
+    expect(warning, findsOneWidget);
+
+    // Editing after a failed read must neither poll nor repeat the notice.
+    bloc.add(const AddFolder('Pending'));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(warning, findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(warning, findsNothing);
+    verify(() => ds.read(root)).called(1);
+    expect(written, isEmpty);
+  });
+
+  for (final invalid in [false, true]) {
+    testWidgets('boot gives a safe recovery step, invalid data=$invalid', (
+      tester,
+    ) async {
+      when(() => ds.read(root)).thenThrow(
+        invalid
+            ? const FormatException('synthetic-detail')
+            : StateError('synthetic-detail: malformed file'),
+      );
+      final (bloc, sync) = await pumpBoot(tester);
+      expect(bloc.state.collections, containsAll([onlyInHive, sharedInHive]));
+      expect(sync.isReloadBlocked(root), isTrue);
+      expect(written, isEmpty);
+      expect(find.textContaining('paused'), findsOneWidget);
+      expect(find.textContaining(english.reloadDisk), findsOneWidget);
+      expect(find.textContaining('synthetic-detail'), findsNothing);
+      expect(find.textContaining('remove'), findsNothing);
+      expect(
+        find.textContaining('JSON'),
+        invalid ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('folder'),
+        invalid ? findsNothing : findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+    });
+  }
 
   testWidgets('a failed boot read wipes nothing and leaves mirroring blocked', (
     tester,

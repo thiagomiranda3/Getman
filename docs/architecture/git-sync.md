@@ -62,6 +62,14 @@ reads file attachments or parses unstructured bodies.
 
 ## Key mechanisms
 
+### Workspace access at startup
+
+A failed macOS bookmark leaves the saved path available in Settings.
+Use `SettingsState.activeWorkspacePath` to bind Git, preview changes,
+retry mirrors or read a workspace. The stored name alone could point
+at an unrelated directory. Rebind after an explicit folder choice,
+including when the selected path text is the same.
+
 ### Workspace review and automatic fetch
 
 `BranchService.preview` checks local repository metadata alongside the

@@ -5,6 +5,21 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.1] - 2027-01-01
+
+- On macOS, Getman follows a moved workspace folder when the system
+  can still identify it. If access fails, work locally and choose the
+  folder again in **Settings**. Reusing the old path for another folder
+  can no longer redirect a workspace import, mirror or Git operation.
+- A failed preference write after a move leaves the editor available.
+  Choose **Retry** to save the new location.
+- A missing or unreadable workspace and invalid JSON now have separate
+  recovery instructions. Both leave the local copy intact.
+- Switching folders or choosing **DISCONNECT** stops using the old
+  folder immediately. If saving preferences fails, Getman protects local
+  edits and imports from the old folder on restart. Choose **Retry**
+  to finish saving the change.
+
 ## [1.34.0] - 2027-01-01
 
 - Delete a parameter or header and choose **UNDO** within five seconds.

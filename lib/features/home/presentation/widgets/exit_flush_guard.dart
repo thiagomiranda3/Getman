@@ -175,7 +175,7 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
       final beforeSettings = settings?.state.settings;
       final beforeEnvironments = environments?.state.environments;
       final beforeLibrary = library?.state.data;
-      final path = beforeSettings?.workspacePath;
+      final path = settings?.state.activeWorkspacePath;
       var (
         tabsSaved,
         treeSaved,
@@ -204,7 +204,7 @@ class _ExitFlushGuardState extends State<ExitFlushGuard> {
       ).wait;
       if (!folder &&
           path != null &&
-          settings?.state.settings.workspacePath == path) {
+          settings?.state.activeWorkspacePath == path) {
         // A timeout has no service error yet. Persist the pause before a
         // user can choose to quit, so boot cannot discard a newer local edit.
         if (workspace.issue.value == null) workspace.pauseWorkspace(path);
@@ -305,7 +305,7 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
         if (!mounted) return;
       }
       context.read<WorkspaceSyncService>().retryMirror(
-        context.read<SettingsBloc?>()?.state.settings.workspacePath,
+        context.read<SettingsBloc?>()?.state.activeWorkspacePath,
         context.read<CollectionsBloc>().state.collections,
       );
       await owner._flushAll();
@@ -365,6 +365,9 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
     final path = context.select<SettingsBloc?, String?>(
       (b) => b?.state.settings.workspacePath,
     );
+    final reconnect = context.select<SettingsBloc?, bool>(
+      (b) => b?.state.workspaceAccessFailed ?? false,
+    );
     final workspace = context.read<WorkspaceSyncService>();
     return ListenableBuilder(
       key: owner._surface,
@@ -394,6 +397,7 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
           message,
           owner: owner,
           path: folder && !local ? path : null,
+          reconnect: reconnect,
           issue: local ? null : issue,
         );
       },
@@ -406,6 +410,7 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
     _ExitFlushGuardState? owner,
     WorkspaceMirrorIssue? issue,
     String? path,
+    bool reconnect = false,
   }) {
     final strings = context.l10n;
     final colors = Theme.of(context).colorScheme;
@@ -441,6 +446,8 @@ class _SaveFailureNoticeState extends State<SaveFailureNotice> {
                     ),
                     child: Text(strings.credentialTitle),
                   )
+                else if (reconnect && path != null)
+                  WorkspaceActions.choose(style: actionStyle)
                 else if (issue == WorkspaceMirrorIssue.reload && path != null)
                   WorkspaceActions.reload(path, style: actionStyle)
                 else

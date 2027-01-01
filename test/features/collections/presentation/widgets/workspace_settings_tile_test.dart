@@ -32,6 +32,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_state.
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_target.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -109,6 +110,8 @@ class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
 class MockSettingsBloc extends Mock implements SettingsBloc;
 
+class _SaveSettings extends Mock implements SaveSettingsUseCase;
+
 class _FakeCollectionsEvent extends Fake implements CollectionsEvent;
 
 class _FakeSettingsEvent extends Fake implements SettingsEvent;
@@ -118,6 +121,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_FakeCollectionsEvent());
     registerFallbackValue(_FakeSettingsEvent());
+    registerFallbackValue(const SettingsEntity());
     registerFallbackValue(const <CollectionNodeEntity>[]);
   });
 
@@ -160,6 +164,7 @@ void main() {
     WidgetTester tester, {
     Locale locale = const Locale('en'),
     bool settings = false,
+    SettingsBloc? liveSettings,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -175,7 +180,9 @@ void main() {
           child: MultiBlocProvider(
             providers: [
               BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
-              BlocProvider<SettingsBloc>.value(value: settingsBloc),
+              BlocProvider<SettingsBloc>.value(
+                value: liveSettings ?? settingsBloc,
+              ),
             ],
             child: child!,
           ),
@@ -334,6 +341,37 @@ void main() {
     expect(find.textContaining('Could not read the workspace'), findsOne);
   });
 
+  for (final lang in ['en', 'es', 'pt']) {
+    for (final invalid in [false, true]) {
+      testWidgets('manual recovery in $lang, invalid data=$invalid', (
+        tester,
+      ) async {
+        sync
+          ..readError = invalid
+              ? const FormatException('synthetic-detail')
+              : Exception('synthetic-detail: malformed file')
+          ..pauseWorkspace('/tmp/ws');
+        final locale = Locale(lang);
+        final strings = lookupAppLocalizations(locale);
+        await pump(tester, locale: locale);
+        await tester.tap(find.text(strings.reloadDisk));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(strings.importAction).hitTestable());
+        await tester.pumpAndSettle();
+
+        verifyNever(() => collectionsBloc.add(any()));
+        verifyNever(() => settingsBloc.add(any()));
+        expect(sync.isPaused('/tmp/ws'), isTrue);
+        expect(sync.scheduledMirrors, isEmpty);
+        expect(
+          tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+          const Duration(seconds: 7),
+        );
+        _expectRecoveryMessage(tester, strings, invalid: invalid);
+      });
+    }
+  }
+
   testWidgets('a failed local save never receives a reload success message', (
     tester,
   ) async {
@@ -463,6 +501,13 @@ void main() {
     // WorkspaceBookmarks.supported keys off defaultTargetPlatform — the
     // variant sets (and restores) the macOS override around each run.
     final onMacOS = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+    testWidgets(
+      'lost access survives cancellation until the same folder reconnects',
+      (tester) =>
+          _checkReconnect(tester, (live) => pump(tester, liveSettings: live)),
+      variant: onMacOS,
+    );
 
     testWidgets(
       'a connected path with no stored bookmark asks for a reconnect',
@@ -1168,4 +1213,76 @@ void main() {
       verifyNever(() => settingsBloc.add(any()));
     });
   });
+}
+
+Future<void> _checkReconnect(
+  WidgetTester tester,
+  Future<void> Function(SettingsBloc) mount,
+) async {
+  const original = SettingsEntity(
+    workspacePath: '/tmp/ws',
+    workspaceBookmark: 'saved',
+  );
+  final save = _SaveSettings();
+  when(() => save.call(any())).thenAnswer((_) async {});
+  final live = SettingsBloc(
+    saveSettingsUseCase: save,
+    initialSettings: original,
+  )..add(const WorkspaceAccessResolved(null));
+  addTearDown(live.close);
+  await live.flushPendingSaves();
+  await mount(live);
+  final hint = find.text(english.reconnect);
+  expect(hint.hitTestable(), findsOneWidget);
+
+  Map<String, String>? result;
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    const MethodChannel('getman/workspace_bookmark'),
+    (call) async {
+      expect(call.method, 'pickDirectory');
+      return result;
+    },
+  );
+  Future<void> choose() async {
+    await tester.tap(find.text(english.chooseFolder));
+    await tester.pumpAndSettle();
+  }
+
+  await choose(); // Dismiss the picker.
+  expect(live.state.settings, original);
+  expect(hint, findsOneWidget);
+  result = {'path': '/tmp/ws', 'bookmark': 'saved'};
+  await choose();
+  await tester.tap(find.text(english.cancel));
+  await tester.pumpAndSettle();
+  expect(hint, findsOneWidget);
+  expect(live.state.settings, original);
+  verifyNever(() => save.call(any()));
+
+  await choose();
+  await tester.tap(find.text(english.exportAction));
+  await tester.pumpAndSettle();
+  expect(hint, findsNothing);
+  expect(live.state.settings, original);
+  verify(() => save.call(original)).called(1);
+}
+
+void _expectRecoveryMessage(
+  WidgetTester tester,
+  AppLocalizations strings, {
+  required bool invalid,
+}) {
+  final message = find.descendant(
+    of: find.byType(SnackBar),
+    matching: find.byType(Text),
+  );
+  final content = tester.widgetList<Text>(message).map((t) => t.data).join(' ');
+  expect(content, isNot(contains('synthetic-detail')));
+  expect(content, contains(strings.reloadDisk));
+  expect(content, invalid ? contains('JSON') : isNot(contains('JSON')));
+  expect(content.toLowerCase(), isNot(matches('remove|remova|elimina')));
+  if (!invalid) {
+    expect(content.toLowerCase(), matches('folder|pasta|carpeta'));
+    expect(content.toLowerCase(), matches('access|acesso|acceso'));
+  }
 }

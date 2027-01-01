@@ -25,6 +25,7 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_read_message.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_target.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -45,16 +46,18 @@ class WorkspaceSettingsTile extends StatelessWidget {
     return BlocBuilder<SettingsBloc, SettingsState>(
       buildWhen: (p, n) =>
           p.settings.workspacePath != n.settings.workspacePath ||
-          p.settings.workspaceBookmark != n.settings.workspaceBookmark,
+          p.settings.workspaceBookmark != n.settings.workspaceBookmark ||
+          p.workspaceAccessFailed != n.workspaceAccessFailed,
       builder: (context, state) {
         final path = state.settings.workspacePath;
-        // macOS: a connected folder with no stored security-scoped bookmark
-        // (e.g. connected before this feature) cannot be written after a
-        // relaunch under the sandbox until it is reconnected once.
+        // A saved bookmark may fail to resolve on this launch. Keep it
+        // intact and offer the same reconnect action as a legacy folder.
         final needsReconnect =
             WorkspaceBookmarks.supported &&
             path != null &&
-            state.settings.workspaceBookmark == null;
+            path.isNotEmpty &&
+            (state.settings.workspaceBookmark == null ||
+                state.workspaceAccessFailed);
         return Padding(
           padding: EdgeInsets.symmetric(
             horizontal: layout.inputPadding,
@@ -92,7 +95,10 @@ class WorkspaceSettingsTile extends StatelessWidget {
                   ),
                 ],
                 SizedBox(height: layout.tabSpacing),
-                WorkspaceActions._all(path),
+                WorkspaceActions._all(
+                  path,
+                  canReload: !state.workspaceAccessFailed,
+                ),
               ],
             ],
           ),
@@ -134,16 +140,18 @@ class WorkspaceSettingsTile extends StatelessWidget {
     bool Function()? canReport,
     bool Function()? connected,
     VoidCallback? connect,
+    bool protectUntilConnected = false,
   }) async {
-    final previous = settings.state.settings.workspacePath;
+    final previous = settings.state.activeWorkspacePath;
     final connection = sync.connection;
     final imported = await replaceReviewedCollections(
       collections,
       before: before,
       next: CollectionsTreeHelper.overlayLocalOnly(onDisk, before),
+      protectUntilConnected: protectUntilConnected,
     );
     if (sync.connection != connection ||
-        settings.state.settings.workspacePath != previous) {
+        settings.state.activeWorkspacePath != previous) {
       return false;
     }
     if (!imported) {
@@ -168,7 +176,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     );
     if (connected?.call() == false) return false;
     if (!saved || !identical(applied, collections.state.collections)) {
-      if (settings.state.settings.workspacePath == path) {
+      if (settings.state.activeWorkspacePath == path) {
         sync.pauseWorkspace(path);
       }
       if (saved && messenger.mounted && canReport?.call() != false) {
@@ -188,14 +196,14 @@ class WorkspaceSettingsTile extends StatelessWidget {
     final settings = context.read<SettingsBloc>();
     final messenger = ScaffoldMessenger.of(context);
     final strings = context.l10n;
-    final currentPath = settings.state.settings.workspacePath;
+    final currentPath = settings.state.activeWorkspacePath;
     final connection = sync.connection;
     final before = collections.state.collections;
 
     bool isCurrent() {
       if (!choice.active ||
           sync.connection != connection ||
-          currentPath != settings.state.settings.workspacePath) {
+          currentPath != settings.state.activeWorkspacePath) {
         return false;
       }
       if (sync.isMirroringSuspended) {
@@ -242,7 +250,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     void failed() {
       if (!choice.active ||
           sync.connection != connection ||
-          settings.state.settings.workspacePath != currentPath) {
+          settings.state.activeWorkspacePath != currentPath) {
         return;
       }
       if (path == currentPath) sync.pauseWorkspace(path);
@@ -335,6 +343,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
       settings.add(UpdateWorkspacePath(path, bookmark: picked.bookmark));
     }
 
+    final replacing = settings.state.replacesWorkspace(path, picked.bookmark);
     if (importing) {
       // An import must never mirror itself over the files just read. Preserve
       // local-only examples and secret values when reconnecting the same IDs.
@@ -349,6 +358,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
           before: before,
           onDisk: onDisk,
           connect: connect,
+          protectUntilConnected: replacing,
           canReport: () => choice.active,
         );
       });
@@ -356,7 +366,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
     } else {
       if (!await canExport()) return;
       sync
-        ..acceptReload(path)
+        ..acceptReload(path, changingGrant: replacing)
         ..scheduleMirror(path, before);
       connect();
       // Let the connection update settle before verifying the first export.
@@ -392,7 +402,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
 
     bool connected() =>
         sync.connection == connection &&
-        settings.state.settings.workspacePath == path;
+        settings.state.activeWorkspacePath == path;
     bool active() => choice.active && connected();
     bool available() {
       if (!active() || _busy(context, sync)) return false;
@@ -448,7 +458,7 @@ class WorkspaceSettingsTile extends StatelessWidget {
       final List<CollectionNodeEntity> onDisk;
       try {
         onDisk = await sync.readForReload(path);
-      } on Object catch (_) {
+      } on Object catch (error) {
         // A failed read (e.g. one malformed .req.json) must never masquerade
         // as an empty workspace: ReplaceCollections(const []) would wipe the
         // in-app tree, and the next mirror would delete the files on disk
@@ -456,7 +466,14 @@ class WorkspaceSettingsTile extends StatelessWidget {
         if (connected() && !identical(before, collections.state.collections)) {
           sync.pauseWorkspace(path);
         }
-        if (active()) showAppSnackBarVia(messenger, strings.reloadReadFailed);
+        if (active()) {
+          showWorkspaceReadFailure(
+            messenger,
+            strings,
+            strings.reloadReadFailed,
+            error,
+          );
+        }
         return null;
       }
       if (!connected()) return null;
@@ -501,12 +518,20 @@ class _FolderChoice {
 
 /// Keep one picker/reload at a time, including slow local volume reads.
 class WorkspaceActions extends StatefulWidget {
-  const new _all(this.path) : reloadOnly = false, style = null;
+  const new _all(this.path, {required this.canReload})
+    : style = null,
+      singleAction = false;
   const new reload(String this.path, {this.style, super.key})
-    : reloadOnly = true;
+    : canReload = true,
+      singleAction = true;
+  const new choose({this.style, super.key})
+    : path = null,
+      canReload = false,
+      singleAction = true;
   final String? path;
   final ButtonStyle? style;
-  final bool reloadOnly;
+  final bool canReload;
+  final bool singleAction;
 
   @override
   State<WorkspaceActions> createState() => _WorkspaceActionsState();
@@ -542,7 +567,7 @@ class _WorkspaceActionsState extends State<WorkspaceActions> {
   Widget build(BuildContext context) {
     final path = widget.path;
     final busy = _choice != null;
-    final reload = path == null
+    final reload = path == null || !widget.canReload
         ? null
         : TextButton(
             style: widget.style,
@@ -553,16 +578,18 @@ class _WorkspaceActionsState extends State<WorkspaceActions> {
                   ),
             child: Text(context.l10n.reloadDisk),
           );
-    if (widget.reloadOnly) return reload!;
+    final choose = TextButton(
+      style: widget.style,
+      onPressed: busy ? null : () => _run(WorkspaceSettingsTile._choose),
+      child: Text(context.l10n.chooseFolder),
+    );
+    if (widget.singleAction) return reload ?? choose;
     return Wrap(
       spacing: context.appLayout.tabSpacing,
       children: [
-        TextButton(
-          onPressed: busy ? null : () => _run(WorkspaceSettingsTile._choose),
-          child: Text(context.l10n.chooseFolder),
-        ),
-        if (reload != null) ...[
-          reload,
+        choose,
+        ?reload,
+        if (path != null)
           TextButton(
             onPressed: busy
                 ? null
@@ -571,7 +598,6 @@ class _WorkspaceActionsState extends State<WorkspaceActions> {
                   ),
             child: Text(context.l10n.disconnect),
           ),
-        ],
       ],
     );
   }

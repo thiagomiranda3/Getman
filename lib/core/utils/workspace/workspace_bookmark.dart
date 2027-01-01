@@ -58,8 +58,8 @@ class WorkspaceBookmarks {
       final path = res['path'] as String?;
       if (path == null) return null;
       return WorkspaceLocation(path, bookmark: res['bookmark'] as String?);
-    } on Object catch (e) {
-      debugPrint('Workspace picker (native) failed: $e');
+    } on Object {
+      debugPrint('Workspace picker (native) failed.');
       return null;
     }
   }
@@ -86,8 +86,8 @@ class WorkspaceBookmarks {
         bookmark: res['bookmark'] as String? ?? bookmark,
         stale: res['stale'] as bool? ?? false,
       );
-    } on Object catch (e) {
-      debugPrint('Workspace bookmark resolve failed: $e');
+    } on Object {
+      debugPrint('Workspace bookmark resolve failed.');
       return null;
     }
   }

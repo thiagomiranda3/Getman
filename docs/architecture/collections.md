@@ -194,6 +194,12 @@ request data. Retry uses the current tree and checks the connected folder,
 reload block, suspension and credential rules. Changing the folder
 invalidates late completions from the previous connection.
 
+`showWorkspaceReadFailure` gives separate steps for malformed JSON, lost
+access and overlapping workspaces. Limit `FormatException` conversion to
+decoding, including the element types of a manifest's order lists. A
+filesystem error does not establish that a file is malformed. Keep paths,
+bookmarks, exception text and source lines out of diagnostics.
+
 `WorkspaceSyncListener` records a failed mirror in the local collection
 library. Successful writes clear that flag. On restart, a pending pause
 keeps both versions intact and retains the folder in Settings. Edits during
@@ -203,6 +209,25 @@ confirmation. Cancel keeps the pause. To preserve the local version
 separately, choose a different empty folder before importing. An accepted
 reload replaces the local tree, preserving app-only data on matching nodes,
 then resumes sync after the local save succeeds.
+
+An unresolved macOS grant suppresses boot imports and mirror writes.
+The first local tree change includes the pause in the same library save
+that protects immediate imports, removals and restores. Persist the
+pause before the tree so a successful grant on a later launch cannot
+replace those edits. A recovered connection with no such edit or earlier
+pause may start normally. Use the folder picker to review a reconnection.
+
+Disconnect stops the mirror immediately. A queued or running mirror
+needs a persistent pause. Changing folders or replacing a grant can
+also leave an older connection on disk. Protect the first local edit
+until Settings confirms the last write. An accepted import includes
+the pause in the first tree save, before Settings changes the path.
+Only acknowledge a preference write after receiving the connection
+for that import. A completion for the previous location can arrive
+while the next import is still saving its tree.
+`acceptReload(changingGrant: true)` permits the reviewed export without
+clearing protection prematurely. Recheck the live mirror issue before clearing the pause
+because a new write can fail while saving preferences.
 
 During a manual, startup or post-Git read, `readForReload` marks the connection
 until the read returns. The first local edit pauses the active folder

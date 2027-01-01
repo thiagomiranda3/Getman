@@ -87,7 +87,7 @@ class _BranchChipState extends State<BranchChip> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _mirrorSub = context.read<WorkspaceSyncService>().mirrored.listen((root) {
       if (!mounted || root != _root) return;
-      if (context.read<SettingsBloc>().state.settings.workspacePath != root) {
+      if (context.read<SettingsBloc>().state.activeWorkspacePath != root) {
         return;
       }
       _git?.add(LoadBranchStatus(root, silent: true));
@@ -104,7 +104,7 @@ class _BranchChipState extends State<BranchChip> with WidgetsBindingObserver {
       _viewId = viewId;
       _focused = true;
     }
-    _bindWorkspace(context.read<SettingsBloc>().state.settings.workspacePath);
+    _bindWorkspace(context.read<SettingsBloc>().state.activeWorkspacePath);
   }
 
   void _bindWorkspace(String? path) {
@@ -178,7 +178,7 @@ class _BranchChipState extends State<BranchChip> with WidgetsBindingObserver {
   // a workspace change and disposal of the old menu.
   bool _current(BuildContext context, String root) =>
       context.mounted &&
-      context.read<SettingsBloc>().state.settings.workspacePath == root &&
+      context.read<SettingsBloc>().state.activeWorkspacePath == root &&
       context.read<GitSyncBloc>().state.root == root;
 
   @override
@@ -186,12 +186,11 @@ class _BranchChipState extends State<BranchChip> with WidgetsBindingObserver {
     if (kIsWeb) return const SizedBox.shrink();
 
     return BlocConsumer<SettingsBloc, SettingsState>(
-      listenWhen: (p, n) =>
-          p.settings.workspacePath != n.settings.workspacePath,
-      listener: (_, state) => _bindWorkspace(state.settings.workspacePath),
-      buildWhen: (p, n) => p.settings.workspacePath != n.settings.workspacePath,
+      listenWhen: (p, n) => p.activeWorkspacePath != n.activeWorkspacePath,
+      listener: (_, state) => _bindWorkspace(state.activeWorkspacePath),
+      buildWhen: (p, n) => p.activeWorkspacePath != n.activeWorkspacePath,
       builder: (context, settingsState) {
-        final root = settingsState.settings.workspacePath;
+        final root = settingsState.activeWorkspacePath;
         if (root == null || root.isEmpty) return const SizedBox.shrink();
 
         return BlocConsumer<GitSyncBloc, GitSyncState>(

@@ -54,6 +54,23 @@ void main() {
     });
   });
 
+  if (kIsWeb) {
+    test('a browser on macOS never tries to open native bookmarks', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final calls = <String>[];
+      mockChannel((call) async {
+        calls.add(call.method);
+        return {'path': '/ws', 'bookmark': 'b64'};
+      });
+
+      expect(WorkspaceBookmarks.supported, isFalse);
+      expect(await WorkspaceBookmarks.pickDirectory(), isNull);
+      expect(await WorkspaceBookmarks.resolveAndAccess('b64'), isNull);
+      expect(calls, isEmpty);
+    });
+    return;
+  }
+
   group('on macOS', () {
     setUp(() {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -62,6 +79,29 @@ void main() {
     test('supported is true', () {
       expect(WorkspaceBookmarks.supported, isTrue);
     });
+
+    test(
+      'native errors never print private paths or bookmark details',
+      () async {
+        final previous = debugPrint;
+        final messages = <String>[];
+        debugPrint = (message, {wrapWidth}) => messages.add(message ?? '');
+        addTearDown(() => debugPrint = previous);
+        mockChannel(
+          (_) async => throw PlatformException(
+            code: 'denied',
+            message: 'synthetic-path',
+            details: 'synthetic-bookmark',
+          ),
+        );
+        expect(
+          await WorkspaceBookmarks.resolveAndAccess('synthetic-bookmark'),
+          isNull,
+        );
+        expect(await WorkspaceBookmarks.pickDirectory(), isNull);
+        expect(messages.join(), isNot(contains('synthetic')));
+      },
+    );
 
     group('pickDirectory', () {
       test('maps the native path + bookmark', () async {

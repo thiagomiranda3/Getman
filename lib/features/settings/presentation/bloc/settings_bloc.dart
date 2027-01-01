@@ -33,8 +33,16 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         SettingsState(settings: initialSettings ?? const SettingsEntity()),
       ) {
     on<_SaveCheckpoint>((event, emit) {
-      if (state.saveFailed != _failed) {
-        emit(state.copyWith(saveFailed: _failed));
+      // A checkpoint can be queued behind another edit. Acknowledge the
+      // new location only after the last full settings record has landed.
+      final pending =
+          state.workspaceChangePending &&
+          (_failed || _writing != null || _pending);
+      if (state.saveFailed != _failed ||
+          state.workspaceChangePending != pending) {
+        emit(
+          state.copyWith(saveFailed: _failed, workspaceChangePending: pending),
+        );
       }
       event.ready?.complete();
     });
@@ -182,14 +190,22 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         ),
       ),
     );
-    // The bookmark is always set in lockstep with the path (both null on
-    // disconnect), so pass it explicitly rather than via the copyWith sentinel.
-    on<UpdateWorkspacePath>(
-      (e, emit) => _apply(
-        emit,
-        (s) => s.copyWith(workspacePath: e.path, workspaceBookmark: e.bookmark),
-      ),
-    );
+    on<WorkspaceAccessResolved>((event, emit) {
+      // Even a deliberate reconnection to the same path supersedes startup.
+      if (_workspaceChosen || state.settings.workspaceBookmark == null) return;
+      _workspaceChosen = true;
+      final location = event.location;
+      if (location == null) {
+        emit(state.copyWith(workspaceAccessFailed: true));
+      } else if (location.path != state.settings.workspacePath ||
+          location.bookmark != state.settings.workspaceBookmark) {
+        _setWorkspace(emit, location.path, location.bookmark, startup: true);
+      }
+    });
+    on<UpdateWorkspacePath>((event, emit) {
+      _workspaceChosen = true;
+      _setWorkspace(emit, event.path, event.bookmark);
+    });
     on<UpdateCheckForUpdatesOnStartup>(
       (e, emit) =>
           _apply(emit, (s) => s.copyWith(checkForUpdatesOnStartup: e.enabled)),
@@ -209,6 +225,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     );
   }
   final SaveSettingsUseCase _saveSettingsUseCase;
+  bool _workspaceChosen = false;
   ClearDeletedEnvironmentSelection? _clearedSelection;
 
   // 0 disables the timeout (Dio treats Duration.zero as no limit); never
@@ -228,11 +245,38 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   bool _pending = false;
   bool _failed = false;
 
+  // Keep the path and bookmark in one record. Even an identical pair can
+  // restore access when the user selects the folder again.
+  void _setWorkspace(
+    Emitter<SettingsState> emit,
+    String? path,
+    String? bookmark, {
+    bool startup = false,
+  }) {
+    _commit(
+      emit,
+      state.copyWith(
+        settings: state.settings.copyWith(
+          workspacePath: path,
+          workspaceBookmark: bookmark,
+        ),
+        workspaceAccessFailed: false,
+        workspaceChangePending:
+            state.workspaceChangePending ||
+            (!startup && state.replacesWorkspace(path, bookmark)),
+      ),
+    );
+  }
+
   void _apply(
     Emitter<SettingsState> emit,
     SettingsEntity Function(SettingsEntity current) update,
   ) {
-    emit(state.copyWith(settings: update(state.settings)));
+    _commit(emit, state.copyWith(settings: update(state.settings)));
+  }
+
+  void _commit(Emitter<SettingsState> emit, SettingsState next) {
+    emit(next);
     _pending = true;
     _writeIfNeeded();
   }
@@ -264,7 +308,9 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   }
 
   void _report(bool failed) {
-    if (_failed == failed) return;
+    if (_failed == failed && (failed || !state.workspaceChangePending)) {
+      return;
+    }
     _failed = failed;
     if (!isClosed) add(const _SaveCheckpoint());
   }

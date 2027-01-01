@@ -25,6 +25,33 @@ void main() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
   });
 
+  for (final (name, bytes) in [
+    ('synthetic-name.req.json', 'invalid synthetic-detail'.codeUnits),
+    ('non-utf8.req.json', [0xff]),
+    ('array.req.json', '[]'.codeUnits),
+    ('shape.req.json', '{"request":{"url":25}}'.codeUnits),
+    ('.getman/workspace.json', '{"rootOrder":[5]}'.codeUnits),
+    ('folder/.folder.json', '{"childOrder":[5]}'.codeUnits),
+  ]) {
+    test('invalid workspace data has a safe format error for $name', () async {
+      final file = File('${tmp.path}/$name')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(bytes);
+      final invalid = throwsA(
+        isA<FormatException>()
+            .having((e) => e.source, 'source', isNull)
+            .having(
+              (e) => e.toString(),
+              'message',
+              isNot(contains('synthetic')),
+            ),
+      );
+      await expectLater(ds.read(tmp.path), invalid);
+      await expectLater(ds.inspect(tmp.path), invalid);
+      expect(file.readAsBytesSync(), bytes);
+    });
+  }
+
   test('reviewing a new folder leaves every file untouched', () async {
     final other = File('${tmp.path}/other.txt')..writeAsStringSync('outside');
     final review = await ds.inspect(tmp.path);

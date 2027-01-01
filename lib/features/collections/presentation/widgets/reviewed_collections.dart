@@ -14,6 +14,7 @@ Future<bool> replaceReviewedCollections(
   required List<CollectionNodeEntity> before,
   required List<CollectionNodeEntity> next,
   bool keepWorkspace = false,
+  bool protectUntilConnected = false,
 }) async {
   if (collections.isClosed) return false;
   final applied = Completer<List<CollectionNodeEntity>?>();
@@ -23,6 +24,7 @@ Future<bool> replaceReviewedCollections(
       expected: before,
       applied: applied,
       keepWorkspace: keepWorkspace,
+      protectUntilConnected: protectUntilConnected,
     ),
   );
   final imported = await applied.future;

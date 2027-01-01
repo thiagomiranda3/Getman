@@ -14,7 +14,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/navigation/app_messenger.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -23,6 +22,7 @@ import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
 import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_read_message.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -58,7 +58,7 @@ class _BranchSyncListenerState extends State<BranchSyncListener> {
   // still has to invalidate every in-flight operation and pending reload.
   void _bindWorkspace(SettingsState settings) {
     context.read<GitSyncBloc>().add(
-      GitWorkspaceChanged(settings.settings.workspacePath),
+      GitWorkspaceChanged(settings.activeWorkspacePath),
     );
   }
 
@@ -68,14 +68,14 @@ class _BranchSyncListenerState extends State<BranchSyncListener> {
       listenWhen: (prev, next) => prev.reloadToken != next.reloadToken,
       listener: (context, state) async {
         final settings = context.read<SettingsBloc>();
-        final path = settings.state.settings.workspacePath;
+        final path = settings.state.activeWorkspacePath;
         final git = context.read<GitSyncBloc>();
         final sync = context.read<WorkspaceSyncService>();
         final connection = sync.connection;
         bool current() =>
             mounted &&
             sync.connection == connection &&
-            settings.state.settings.workspacePath == path &&
+            settings.state.activeWorkspacePath == path &&
             git.state.root == path &&
             git.state.connection == state.connection;
         if (path == null || path.isEmpty || state.root != path || !current()) {
@@ -119,7 +119,7 @@ class _BranchSyncListenerState extends State<BranchSyncListener> {
           final List<CollectionNodeEntity> onDisk;
           try {
             onDisk = await sync.readForReload(path);
-          } on Object catch (_) {
+          } on Object catch (error) {
             if (!current()) return;
             if (!identical(collections.state.collections, before)) {
               sync.pauseWorkspace(path);
@@ -130,12 +130,12 @@ class _BranchSyncListenerState extends State<BranchSyncListener> {
             // files with it (deleting teammates' new requests). sync.read has
             // already blocked mirroring for this root until a reload
             // succeeds; tell the user how to unwedge it.
-            final failureMessage = strings.reloadFailed;
-            if (messenger != null) {
-              showAppSnackBarVia(messenger, failureMessage);
-            } else {
-              debugPrint(failureMessage);
-            }
+            showWorkspaceReadFailure(
+              messenger,
+              strings,
+              strings.reloadFailed,
+              error,
+            );
             return;
           }
           if (!current() || sync.isPaused(path)) return;
@@ -173,8 +173,7 @@ class _BranchSyncListenerState extends State<BranchSyncListener> {
         }
       },
       child: BlocListener<SettingsBloc, SettingsState>(
-        listenWhen: (p, n) =>
-            p.settings.workspacePath != n.settings.workspacePath,
+        listenWhen: (p, n) => p.activeWorkspacePath != n.activeWorkspacePath,
         listener: (_, settings) => _bindWorkspace(settings),
         child: widget.child,
       ),

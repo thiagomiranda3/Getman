@@ -34,6 +34,7 @@ import 'package:getman/features/collections/presentation/bloc/collections_bloc.d
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_read_message.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -73,6 +74,7 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
   String? _pendingBootImportRoot;
   late final WorkspaceSyncService _sync;
   late final CollectionsBloc _collections;
+  late final SettingsBloc _settings;
   late Object _opening;
 
   @override
@@ -82,8 +84,13 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
     _collections = context.read<CollectionsBloc>();
     _opening = _collections.state.workspaceOpening;
     _sync.issue.addListener(_persistPause);
-    final path = context.read<SettingsBloc>().state.settings.workspacePath;
+    _settings = context.read<SettingsBloc>();
+    final settings = _settings.state;
+    final path = settings.activeWorkspacePath;
     _pendingBootImportRoot = (path == null || path.isEmpty) ? null : path;
+    if (settings.workspaceAccessFailed || settings.workspaceChangePending) {
+      _collections.add(const CollectionWorkspaceChanged(pauseOnEdit: true));
+    }
   }
 
   @override
@@ -92,24 +99,52 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
     super.dispose();
   }
 
-  void _persistPause() {
-    if (!_collections.isClosed) {
-      _collections.add(SetWorkspacePaused(_sync.issue.value != null));
-    }
+  void _persistPause({bool preferencesSaved = false}) {
+    if (_collections.isClosed) return;
+    final paused = _sync.issue.value != null;
+    // Forget the old mirror immediately, but do not lift its durable
+    // protection just because workspaceChanged cleared the live issue.
+    if (!paused && _settings.state.workspaceChangePending) return;
+    _collections.add(
+      SetWorkspacePaused(paused, preferencesSaved: preferencesSaved),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<SettingsBloc, SettingsState>(
-      listenWhen: (p, n) =>
-          p.settings.workspacePath != n.settings.workspacePath,
-      listener: (context, state) {
-        _pendingBootImportRoot = null;
-        _sync.workspaceChanged(state.settings.workspacePath);
-        if (!_collections.isClosed) {
-          _collections.add(const CollectionWorkspaceChanged());
-        }
-      },
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<SettingsBloc, SettingsState>(
+          listenWhen: (p, n) =>
+              p.settings.workspacePath != n.settings.workspacePath ||
+              p.settings.workspaceBookmark != n.settings.workspaceBookmark ||
+              p.workspaceAccessFailed != n.workspaceAccessFailed,
+          listener: (context, state) {
+            _pendingBootImportRoot = null;
+            final changing = state.workspaceChangePending;
+            final pendingMirror =
+                changing &&
+                state.activeWorkspacePath == null &&
+                _sync.hasPendingMirror;
+            _sync.workspaceChanged(state.activeWorkspacePath);
+            if (!_collections.isClosed) {
+              _collections.add(
+                CollectionWorkspaceChanged(
+                  pauseOnEdit: state.workspaceAccessFailed || changing,
+                ),
+              );
+              if (pendingMirror) {
+                _collections.add(const SetWorkspacePaused(true));
+              }
+            }
+          },
+        ),
+        BlocListener<SettingsBloc, SettingsState>(
+          listenWhen: (previous, next) =>
+              previous.workspaceChangePending && !next.workspaceChangePending,
+          listener: (_, _) => _persistPause(preferencesSaved: true),
+        ),
+      ],
       child: BlocListener<CollectionsBloc, CollectionsState>(
         listenWhen: (prev, next) =>
             !identical(prev.workspaceOpening, next.workspaceOpening),
@@ -135,8 +170,25 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
   }
 
   void _onCollections(BuildContext context, CollectionsState state) {
-    final path = context.read<SettingsBloc>().state.settings.workspacePath;
+    final settings = _settings.state;
+    final path = settings.activeWorkspacePath;
+    // A change and a folder choice can reach their two blocs in the same
+    // turn, before CollectionWorkspaceChanged can protect the first edit.
+    if (settings.workspaceChangePending &&
+        !state.library.workspacePaused &&
+        !state.isLoading) {
+      _collections.add(const SetWorkspacePaused(true));
+    }
     if (path == null || path.isEmpty) {
+      if (settings.workspaceChangePending) return;
+      final saved = settings.settings.workspacePath;
+      if (settings.workspaceAccessFailed && saved != null && saved.isNotEmpty) {
+        // Remember a divergence without ever opening the saved folder.
+        if (state.library.workspacePaused && !_sync.isPaused(saved)) {
+          _sync.pauseWorkspace(saved);
+        }
+        return;
+      }
       // Portable backups intentionally omit the workspace connection.
       if (state.library.workspacePaused && !state.isLoading) {
         _collections.add(const SetWorkspacePaused(false));
@@ -182,7 +234,7 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
     bool current() =>
         mounted &&
         sync.connection == connection &&
-        settings.state.settings.workspacePath == root;
+        settings.state.activeWorkspacePath == root;
     // maybeOf, not of: in production this widget sits ABOVE MaterialApp, so
     // there is no ScaffoldMessenger ancestor — reach the app's root messenger
     // via appMessengerKey instead, degrading to a log only if that too is
@@ -194,7 +246,7 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
       final List<CollectionNodeEntity> onDisk;
       try {
         onDisk = await sync.readForReload(root);
-      } on Object {
+      } on Object catch (error) {
         if (!current()) return;
         if (!identical(collections.state.collections, before)) {
           sync.pauseWorkspace(root);
@@ -203,12 +255,12 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
         // wiped (the in-app tree is left as loaded from Hive) and sync.read
         // has already sticky-blocked mirroring for this root, so the stale
         // forest can never be written over the files on disk.
-        final message = strings.bootReadFailed;
-        if (messenger != null) {
-          showAppSnackBarVia(messenger, message);
-        } else {
-          debugPrint('Workspace boot import failed');
-        }
+        showWorkspaceReadFailure(
+          messenger,
+          strings,
+          strings.bootReadFailed,
+          error,
+        );
         return;
       }
       // The read can be slow (recursive dir scan + JSON parse per file).

@@ -17,6 +17,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/navigation/app_messenger.dart';
 import 'package:getman/core/navigation/app_router.dart';
 import 'package:getman/core/navigation/intents.dart';
@@ -62,8 +63,8 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/backup_repository.dart';
 import 'package:getman/features/settings/domain/repositories/storage_inspector.dart';
 import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
-import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/settings/presentation/widgets/network_settings_listener.dart';
 import 'package:getman/features/tabs/domain/repositories/oauth2_repository.dart';
@@ -131,36 +132,30 @@ Future<StartupGate> prepareStartup({String? storageDirectoryOverride}) async {
   );
 }
 
-/// Re-acquires macOS security-scoped access to the workspace folder from the
-/// persisted bookmark before the first mirror write — the open-panel grant does
-/// not survive relaunch under the App Sandbox. If macOS reports the bookmark as
-/// stale, the refreshed bookmark is persisted so it keeps resolving. No-op on
-/// other platforms / when no bookmark is stored; returns the settings to boot
-/// with (refreshed when the bookmark changed, otherwise unchanged).
+/// Apply the startup grant before the first mirror. A bookmark follows the
+/// folder even when a move does not mark it stale. Let the settings owner
+/// reconcile both fields so a later preference cannot undo the update.
 Future<SettingsEntity> _resumeWorkspaceAccess(
   SettingsEntity settings,
   WorkspaceAccessResult? access,
 ) async {
-  final bookmark = settings.workspaceBookmark;
-  // Null → access could not be re-acquired; the mirror quietly fails until the
-  // user reconnects the folder (the settings tile surfaces a reconnect hint).
-  if (access == null) return settings;
-  // Reconcile to the path/bookmark the OS actually authorized. A security-scoped
-  // bookmark tracks the folder, not the path string, so the resolved path can
-  // differ from the stored one if the folder was moved/renamed between launches.
-  // Mirror writes target settings.workspacePath, so it must follow the resolved
-  // path or writes hit a location we no longer have a grant for. Compare on the
-  // path, not the `stale` flag — a move often resolves with stale=false, and
-  // stale can be set with the path unchanged (app re-sign / OS upgrade).
-  if (access.path != settings.workspacePath || access.bookmark != bookmark) {
-    final refreshed = settings.copyWith(
-      workspacePath: access.path,
-      workspaceBookmark: access.bookmark,
-    );
-    await di.sl<SaveSettingsUseCase>()(refreshed);
-    return refreshed;
+  if (settings.workspaceBookmark == null || !WorkspaceBookmarks.supported) {
+    return settings;
   }
-  return settings;
+  final bloc = di.sl<SettingsBloc>()
+    ..add(
+      WorkspaceAccessResolved(
+        access == null ? null : (path: access.path, bookmark: access.bookmark),
+      ),
+    );
+  try {
+    await bloc.flushPendingSaves();
+  } on PersistenceFailure {
+    // Storage is already open. Keep the authorized path in memory only
+    // when the shell can show the pending settings write and offer Retry.
+    if (!bloc.state.saveFailed) rethrow;
+  }
+  return bloc.state.settings;
 }
 
 /// Digit keys for Cmd/Ctrl+1..9 → jump-to-tab (index 0..8).

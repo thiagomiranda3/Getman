@@ -15,6 +15,12 @@ workspace or the regular constructor dispatches these events at mount to
 preserve the boot import in `WorkspaceSyncListener`. Environments load at mount.
 `HistoryBloc` has no load event — it starts with `isLoading: true` and populates from its `watchHistory()` subscription (the stream yields the current list on subscribe). The root `BlocBuilder<SettingsBloc>` has a `buildWhen` gated to `languageCode`/`themeId`/`isDarkMode`/`isCompactMode` — anything else would rebuild the whole `MaterialApp` per settings keystroke.
 
+Before mounting the editor, `_resumeWorkspaceAccess` sends the result of
+macOS bookmark resolution to `SettingsBloc`. Flush the new pair before
+continuing. Allow a failed preference write to reach the editor only if
+`saveFailed` has already exposed a recoverable operation. A failed storage
+open or settings read must still reach the startup failure screen.
+
 ### Desktop launch options
 
 `--keep-running` opts a single launch into minimizing the main window on

@@ -22,8 +22,8 @@ Future<WorkspaceLocation?> pickWorkspaceDirectory() async {
     );
     if (uri == null || uri.scheme != 'file') return null;
     return WorkspaceLocation(uri.toFilePath());
-  } on Object catch (e) {
-    debugPrint('Workspace picker failed: $e');
+  } on Object {
+    debugPrint('Workspace picker failed.');
     return null;
   }
 }
