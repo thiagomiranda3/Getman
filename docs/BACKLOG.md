@@ -174,6 +174,13 @@ and pointer, in translated layouts and with reduced motion.
 | Q156 | A new tab switch must cancel an earlier automatic reveal even if the new chip is still visible. Keep a manual scroll or drag in control. Exercise the real strip, rapid reverse navigation, wrap, reduced motion and resize. | TabStrip, selection and visibility | S |
 | Q158 | A closing tab must not pull focus back to a replacement editor if the user already started searching or editing elsewhere. Cover a real chip animation, external focus, a modal, manual activation, shortcut switching and reduced motion. | RequestTabChip, TabContentStack and the side menu | M |
 
+### M22 — Read a response without repeated announcements
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
+| Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
+
 ## ✨ Delight & Differentiation
 
 > Make Getman the client people *enjoy* using daily, and good at the things
