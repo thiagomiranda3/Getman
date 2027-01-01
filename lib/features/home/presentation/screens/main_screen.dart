@@ -25,8 +25,16 @@ import 'package:getman/l10n/l10n.dart';
 class MainScreen extends StatelessWidget {
   const new({super.key});
   @override
-  Widget build(BuildContext context) =>
-      const MainScreenActions(child: _Workspace());
+  Widget build(BuildContext context) => const MainScreenActions(
+    // The messenger paints on the outermost scaffold in this route. Keeping
+    // the drawer inside its body puts Undo above the drawer barrier, below
+    // dialogs and above the keyboard, without replacing the notice on close.
+    child: Scaffold(
+      primary: false,
+      backgroundColor: Colors.transparent,
+      body: _Workspace(),
+    ),
+  );
 }
 
 class _Workspace extends StatefulWidget {
@@ -37,6 +45,7 @@ class _Workspace extends StatefulWidget {
 
 class _WorkspaceState extends State<_Workspace> {
   double? _localSideMenuWidth;
+  final _menuSession = SideMenuSession();
 
   // Themes may insert or remove several wrappers around the sidebar. Move
   // the existing subtree so its tab, search and folder expansion survive.
@@ -65,7 +74,7 @@ class _WorkspaceState extends State<_Workspace> {
               child: context.appDecoration.frost(
                 context,
                 borderRadius: BorderRadius.zero,
-                child: const SideMenu(),
+                child: SideMenu(session: _menuSession),
               ),
             )
           : null,
@@ -99,7 +108,7 @@ class _WorkspaceState extends State<_Workspace> {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final frame = context.appDecoration.navigationSurface;
-    final menu = SideMenu(key: _sidebarKey);
+    final menu = SideMenu(key: _sidebarKey, session: _menuSession);
     return [
       Container(
         width: currentSideMenuWidth,

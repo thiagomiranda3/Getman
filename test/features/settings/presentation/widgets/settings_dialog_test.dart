@@ -2,6 +2,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
+import 'package:getman/core/network/in_memory_cookie_store.dart';
+import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
@@ -22,6 +24,8 @@ import 'package:provider/provider.dart';
 class _MockSaveSettings extends Mock implements SaveSettingsUseCase;
 
 class _MockCookieStore extends Mock implements CookieStore;
+
+class _CookieDisk extends Mock implements CookiePersistence;
 
 class _FakeUpdateRepository implements UpdateRepository {
   @override
@@ -576,6 +580,7 @@ void main() {
         final bloc = _bloc();
         addTearDown(bloc.close);
         final store = _MockCookieStore();
+        when(store.all).thenReturn(const []);
         when(store.clear).thenAnswer((_) async {});
         await _open(
           tester,
@@ -608,12 +613,105 @@ void main() {
       },
     );
 
+    testWidgets('CLEAR retries failed cookies without clearing arrivals', (
+      tester,
+    ) async {
+      final bloc = _bloc();
+      addTearDown(bloc.close);
+      final disk = _CookieDisk();
+      const initial = NetworkCookie(
+        name: 'a',
+        value: 'initial',
+        domain: 'api.test',
+      );
+      when(disk.loadAll).thenReturn([initial]);
+      when(disk.clearAll).thenThrow(StateError('synthetic-error'));
+      when(() => disk.remove(initial.key)).thenAnswer((_) async {});
+      final store = InMemoryCookieStore(persistence: disk)..hydrate();
+      await _open(
+        tester,
+        bloc,
+        initialTab: SettingsTab.network,
+        cookieStore: store,
+      );
+      final clear = find.widgetWithText(TextButton, 'CLEAR');
+      await tester.ensureVisible(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ConfirmDialog),
+          matching: find.text('CLEAR'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(store.all(), isEmpty);
+      expect(find.text('Cookie jar cleared'), findsNothing);
+      expect(find.textContaining('synthetic-error'), findsNothing);
+      final retry = find.text('Retry');
+      expect(retry.hitTestable(), findsOneWidget);
+      const arrival = NetworkCookie(
+        name: 'b',
+        value: 'current',
+        domain: 'api.test',
+        hostOnly: true,
+      );
+      when(() => disk.upsert(arrival)).thenAnswer((_) async {});
+      store.storeFromSetCookie(Uri.parse('https://api.test'), 'b=current');
+      await tester.tap(retry.hitTestable());
+      await tester.pumpAndSettle();
+      expect(store.all(), [arrival]);
+      verify(disk.clearAll).called(1);
+      verify(() => disk.remove(initial.key)).called(1);
+      expect(retry, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('empty CLEAR reports a storage error without a blind retry', (
+      tester,
+    ) async {
+      final bloc = _bloc();
+      addTearDown(bloc.close);
+      final disk = _CookieDisk();
+      when(disk.clearAll).thenThrow(StateError('synthetic-error'));
+      final store = InMemoryCookieStore(persistence: disk);
+      await _open(
+        tester,
+        bloc,
+        initialTab: SettingsTab.network,
+        cookieStore: store,
+      );
+      final clear = find.widgetWithText(TextButton, 'CLEAR');
+      await tester.ensureVisible(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ConfirmDialog),
+          matching: find.text('CLEAR'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cookie jar cleared'), findsNothing);
+      expect(
+        find.text('Unable to read or update local storage.'),
+        findsOneWidget,
+      );
+      // Q66 retries only confirmed keys. With none, use CLEAR to confirm again.
+      expect(find.text('Retry'), findsNothing);
+      expect(find.textContaining('synthetic-error'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('cancelling the clear-cookies confirm leaves the store alone', (
       tester,
     ) async {
       final bloc = _bloc();
       addTearDown(bloc.close);
       final store = _MockCookieStore();
+      when(store.all).thenReturn(const []);
       when(store.clear).thenAnswer((_) async {});
       await _open(
         tester,

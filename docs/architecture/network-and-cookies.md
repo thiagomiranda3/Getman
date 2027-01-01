@@ -209,6 +209,16 @@ Row keys use the escaped cookie identity. The delete confirmation includes
 the path, and clear-all stays disabled while the list is filtered. The manager
 does not change the values sent by the interceptor or their storage format.
 
+The manager and Network settings share `CookieRemovalNotice`. Confirmations
+check the live object identities against the displayed targets. A changed
+selection needs review. `InMemoryCookieStore` drops the confirmed cookies
+immediately. Failed removals retain operation identities per key in memory
+and expose a `CookieRemovalRecovery` status. Retry queues the latest value
+or a deletion for each failed key. It never repeats clear-all. A later
+automatic capture can supersede an outstanding key. Neither the warning nor
+a storage failure includes cookie contents. A failed clear with no known
+keys has no retry snapshot. Ask for a new confirmation from Network.
+
 ### Round-trip
 
 1. `cookie_interceptor.dart` — attaches the `Cookie` header on request, captures `Set-Cookie` on response (once per hop, thanks to the manual redirect loop above).

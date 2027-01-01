@@ -5,6 +5,23 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.0] - 2027-01-01
+
+### Changed
+
+- Reopening the sidebar or resizing the window keeps the chosen section,
+  filter, text selection, expanded folders and reading position for this
+  session. Reopening the drawer leaves the keyboard closed.
+
+### Fixed
+
+- History actions such as Undo and Retry stay accessible above the open
+  drawer and after closing it. Full-screen confirmations keep other actions
+  behind the dialog.
+- A failed cookie removal now distinguishes the live session from the saved
+  copy. Retry in the manager or Network settings without removing cookies
+  received in the meantime. A changed selection asks for review.
+
 ## [1.28.0] - 2027-01-01
 
 ### Changed

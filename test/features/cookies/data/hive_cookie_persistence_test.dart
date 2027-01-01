@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/error/failures.dart';
+import 'package:getman/core/network/cookie_store.dart';
+import 'package:getman/core/network/in_memory_cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/cookies/data/hive_cookie_persistence.dart';
@@ -49,6 +52,54 @@ void main() {
       });
     },
   );
+
+  for (final clear in [false, true]) {
+    test(
+      'closed cookie storage reports a failed removal (clear=$clear)',
+      () async {
+        await persistence.upsert(cookie('a', 'initial'));
+        final store = InMemoryCookieStore(persistence: persistence)..hydrate();
+        await box.close();
+        await expectLater(
+          clear ? store.clear() : store.remove(store.all().single),
+          throwsA(isA<PersistenceFailure>()),
+        );
+        expect(store.all(), isEmpty);
+        expect(store.cookieHeaderFor(Uri.parse('https://api.dev')), isNull);
+        expect(store.removalStatus.value, CookieRemovalStatus.failed);
+        await store.retryRemovals();
+        expect(store.removalStatus.value, CookieRemovalStatus.failed);
+        box = await Hive.openBox<StoredCookieModel>(HiveBoxes.cookies);
+        expect(persistence.loadAll().single.name, 'a');
+        await persistence.upsert(cookie('other', 'arrived'));
+        await store.retryRemovals();
+        expect(store.removalStatus.value, CookieRemovalStatus.saved);
+        await box.close();
+        box = await Hive.openBox<StoredCookieModel>(HiveBoxes.cookies);
+        final reopened = InMemoryCookieStore(persistence: persistence)
+          ..hydrate();
+        expect(reopened.all().single.name, 'other');
+      },
+    );
+  }
+
+  test('a replacement during retry remains after reopening Hive', () async {
+    await persistence.upsert(cookie('a', 'first'));
+    await persistence.upsert(cookie('b', 'first'));
+    final store = InMemoryCookieStore(persistence: persistence)..hydrate();
+    await box.close();
+    await expectLater(store.clear(), throwsA(isA<PersistenceFailure>()));
+    box = await Hive.openBox<StoredCookieModel>(HiveBoxes.cookies);
+    final retry = store.retryRemovals();
+    store.storeFromSetCookie(Uri.parse('https://api.dev'), 'a=current');
+    await retry;
+    await box.flush();
+    await box.close();
+    box = await Hive.openBox<StoredCookieModel>(HiveBoxes.cookies);
+    final restored = InMemoryCookieStore(persistence: persistence)..hydrate();
+    expect(restored.all().single.value, 'current');
+    expect(restored.all(), store.all());
+  });
 
   test('remove deletes a single cookie by key', () async {
     await persistence.upsert(cookie('sid', 'one'));

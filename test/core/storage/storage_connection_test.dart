@@ -55,6 +55,20 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('closed worker reports failed cookie deletes and clears', () async {
+    final worker = await open();
+    final persistence = BackgroundCookiePersistence(worker, const []);
+    await worker.close();
+    await expectLater(
+      persistence.remove('api.test|/|name'),
+      throwsA(isA<PersistenceFailure>()),
+    );
+    await expectLater(
+      persistence.clearAll(),
+      throwsA(isA<PersistenceFailure>()),
+    );
+  });
+
   test('reading the journal opens only the requested cold store', () async {
     final worker = await open();
     final journal = File('${directory.path}/request_journal.hive');

@@ -54,7 +54,10 @@ Commands are FIFO, including writes, reads, flush and close. History and
 environment streams forward the existing repositories' initial snapshots and
 change semantics; canceling a subscription detaches its worker listener.
 Cookies hydrate from a boot snapshot before networking is available; the live
-jar remains in memory and sends best-effort writes to the owner. Learned JSON
+jar remains in memory. Automatic writes are best-effort. Manual removal
+failures reach the jar as `PersistenceFailure`. Retry replays only affected
+keys through the FIFO owner (see [cookie recovery](network-and-cookies.md#cookies--the-jar)).
+Learned JSON
 names expose the last acknowledged immutable snapshot to editors.
 
 The native factory rejects feature boxes already open in the caller and a

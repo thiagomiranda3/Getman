@@ -1,6 +1,7 @@
 // Yes/no confirmation dialog for irreversible actions (delete, clear);
 // destructive confirms tint the confirm button with the theme's error color.
 import 'package:getman/core/theme/app_theme.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart'
     show NamePromptDialog;
@@ -55,7 +56,7 @@ class ConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return ResponsiveDialogScaffold(
+    final dialog = ResponsiveDialogScaffold(
       title: Text(title),
       content: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: context.appLayout.dialogWidth),
@@ -77,5 +78,11 @@ class ConfirmDialog extends StatelessWidget {
         ),
       ],
     );
+    // On phones a confirmation owns a Scaffold. Subscribing it to the
+    // caller's messenger would bring unrelated actions (such as Undo) into
+    // the modal route. Confirm callbacks run on the caller after dismissal.
+    return context.isDialogFullscreen
+        ? ScaffoldMessenger(child: dialog)
+        : dialog;
   }
 }

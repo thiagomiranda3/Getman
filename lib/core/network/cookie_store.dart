@@ -4,6 +4,7 @@
 // it delegates to, kept Hive-free here so the store stays unit-testable
 // (the data-layer impl lives in features/cookies).
 
+import 'package:flutter/foundation.dart';
 import 'package:getman/core/network/network_cookie.dart';
 
 /// The cookie jar as seen by the request interceptor. Implementations decide
@@ -19,11 +20,23 @@ abstract class CookieStore {
   List<NetworkCookie> all();
 
   /// Removes a single [cookie] (matched by its `domain|path|name` key) from
-  /// memory and durable storage. No-op when it is not present.
+  /// memory and durable storage. A storage failure leaves it removed locally.
   Future<void> remove(NetworkCookie cookie);
 
-  /// Removes every cookie from memory and durable storage.
+  /// Clears the session immediately and awaits confirmation from storage.
   Future<void> clear();
+}
+
+/// Storage confirmation for a manual cookie removal.
+enum CookieRemovalStatus { saved, saving, failed, retrying }
+
+/// Manual deletion failures live with the jar across dialog visits.
+/// Interceptors and stores without durable storage need no recovery UI.
+abstract interface class CookieRemovalRecovery implements CookieStore {
+  ValueListenable<CookieRemovalStatus> get removalStatus;
+
+  /// Reconcile just the affected keys with the latest session contents.
+  Future<void> retryRemovals();
 }
 
 /// Durable backing for the cookie jar. Implemented over Hive in the data layer;

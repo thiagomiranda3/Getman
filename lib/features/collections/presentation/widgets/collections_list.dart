@@ -53,14 +53,29 @@ import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 part 'package:getman/features/collections/presentation/widgets/collection_filter.dart';
 part 'package:getman/features/collections/presentation/widgets/collection_toolbar.dart';
 
+/// Retain IDs and reading position across drawer visits, never the library
+/// or filtered tree. The first build always uses the live collection state.
+class CollectionsListSession {
+  final _list = SidebarListSession();
+  final _expandedIds = <String>{};
+  // Search force-expands matches. Clearing it must restore the manual set
+  // even across multiple visits to the drawer while the search was active.
+  Set<String>? _preSearchExpandedIds;
+  String? _lastLinkedId;
+}
+
 class CollectionsList extends StatefulWidget {
-  const new({super.key});
+  const new({this.session, super.key});
+
+  final CollectionsListSession? session;
 
   @override
   State<CollectionsList> createState() => _CollectionsListState();
 }
 
 class _CollectionsListState extends State<CollectionsList> {
+  late final CollectionsListSession _session =
+      widget.session ?? CollectionsListSession();
   final TreeViewController _treeController = TreeViewController();
   // The flattened forest fed to the TreeView, rebuilt from bloc state. Content
   // is a [_TreeItem] union: a collection node, or one of a leaf's saved
@@ -73,23 +88,18 @@ class _CollectionsListState extends State<CollectionsList> {
   // node updates it via [TreeView.onNodeToggle]. Collection mutations rebuild
   // non-equal entities (copyWith rewrites the ancestor chain), so a value-keyed
   // set would lose expansion and collapse folders on every edit.
-  final Set<String> _expandedIds = <String>{};
-
-  /// The user's expansion state snapshotted when a search begins, restored
-  /// when the query is cleared — searching force-expands matching folders,
-  /// and that must not permanently overwrite the manual state.
-  Set<String>? _preSearchExpandedIds;
+  late final Set<String> _expandedIds = _session._expandedIds;
   final _filter = _CollectionFilter();
-  String _query = '';
+  late String _query = _session._list.query.toLowerCase();
   late final _searchController = SidebarSearchController((input) {
     final query = input.toLowerCase();
     if (query == _query) return;
     _query = query;
     _rebuildTree();
-  });
+  }, session: _session._list);
   // Owns the TreeView's vertical scroll so we can scroll the selected row into
   // view when the focused tab changes.
-  final ScrollController _verticalController = ScrollController();
+  late final _verticalController = SidebarScrollController(_session._list);
   Future<void>? _revealMotion;
   bool _revealScheduled = false;
   bool _treeLayoutPending = false;
@@ -115,6 +125,7 @@ class _CollectionsListState extends State<CollectionsList> {
   /// React to the focused tab changing: update the highlight, then (if the tab
   /// links to a known node) expand its ancestor folders and scroll it in.
   void _onSelectedNodeChanged(String? id) {
+    if (!_waitingForTree) _session._lastLinkedId = id;
     // Stop only a reveal we started. A new tab may be unlinked or already
     // visible, in which case the old destination must not pull us past it.
     if (_revealMotion != null && _verticalController.hasClients) {
@@ -240,15 +251,16 @@ class _CollectionsListState extends State<CollectionsList> {
     // once the tree exists. Later mutations must respect manual scrolling.
     if (_waitingForTree && collections.isNotEmpty) {
       _waitingForTree = false;
-      _onSelectedNodeChanged(
-        _activeLinkedNodeId(context.read<TabsBloc>().state),
-      );
+      // Reopening after a manual scroll should not reveal the same request
+      // again. A different active request while closed still needs a reveal.
+      final linked = _activeLinkedNodeId(context.read<TabsBloc>().state);
+      if (_session._lastLinkedId != linked) _onSelectedNodeChanged(linked);
     }
     final query = _query;
     final previous = _filter.matches;
     final filtered = _filter.filter(collections, state.library.tags, query);
     if (query.isNotEmpty) {
-      _preSearchExpandedIds ??= {..._expandedIds};
+      _session._preSearchExpandedIds ??= {..._expandedIds};
       final expanded = _expandedIds.length;
       _collectFolderIds(filtered, _expandedIds);
       if (!expansionChanged &&
@@ -257,11 +269,11 @@ class _CollectionsListState extends State<CollectionsList> {
           _expandedIds.length == expanded) {
         return;
       }
-    } else if (_preSearchExpandedIds != null) {
+    } else if (_session._preSearchExpandedIds case final beforeSearch?) {
       _expandedIds
         ..clear()
-        ..addAll(_preSearchExpandedIds!);
-      _preSearchExpandedIds = null;
+        ..addAll(beforeSearch);
+      _session._preSearchExpandedIds = null;
     }
     final next = _buildItems(
       filtered,
@@ -342,9 +354,7 @@ class _CollectionsListState extends State<CollectionsList> {
   /// on a fully collapsed tree instead of restoring the old expansion.
   void _collapseAll() {
     _expandedIds.clear();
-    if (_preSearchExpandedIds != null) {
-      _preSearchExpandedIds = <String>{};
-    }
+    _session._preSearchExpandedIds?.clear();
     _rebuildTree();
   }
 
@@ -358,7 +368,7 @@ class _CollectionsListState extends State<CollectionsList> {
               prev.library.sourceOrder != next.library.sourceOrder ||
               (_query.isNotEmpty && prev.library.tags != next.library.tags),
           listener: (_, _) => _rebuildTree(
-            reuse: _query.isEmpty && _preSearchExpandedIds == null,
+            reuse: _query.isEmpty && _session._preSearchExpandedIds == null,
           ),
         ),
         BlocListener<TabsBloc, TabsState>(
@@ -406,6 +416,7 @@ class _CollectionsListState extends State<CollectionsList> {
           // Expanded layout + makes horizontal scroll a no-op). Row
           // height is fixed (the TreeView has no content-sized extent).
           final rowHeight = _rowHeight();
+          _verticalController.rowExtent = rowHeight;
           final row = TreeRow(extent: FixedTreeRowExtent(rowHeight));
           return LayoutBuilder(
             builder: (context, constraints) {

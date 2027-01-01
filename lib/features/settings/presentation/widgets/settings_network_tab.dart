@@ -1,13 +1,8 @@
 // Network pane. The proxy writes through on each edit without rebuilding
 // the surrounding timeout, certificate and redirect controls.
-import 'dart:async';
-
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
-import 'package:getman/core/ui/widgets/app_snack_bar.dart';
-import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/features/cookies/presentation/widgets/cookie_manager_dialog.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
@@ -82,41 +77,29 @@ class SettingsNetworkTab extends StatelessWidget {
       SettingRow(
         title: context.l10n.cookies,
         icon: Icons.cookie_outlined,
-        below: Wrap(
-          spacing: context.appLayout.tabSpacing,
-          runSpacing: context.appLayout.tabSpacing,
+        below: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextButton(
-              key: const ValueKey('cookies_manage_button'),
-              onPressed: () => CookieManagerDialog.show(context),
-              child: Text(context.l10n.manage),
-            ),
-            TextButton(
-              onPressed: () => _confirmClearCookies(context),
-              child: Text(context.l10n.clear),
+            const CookieRemovalNotice(),
+            Wrap(
+              spacing: context.appLayout.tabSpacing,
+              runSpacing: context.appLayout.tabSpacing,
+              children: [
+                TextButton(
+                  key: const ValueKey('cookies_manage_button'),
+                  onPressed: () => CookieManagerDialog.show(context),
+                  child: Text(context.l10n.manage),
+                ),
+                TextButton(
+                  onPressed: () => CookieManagerDialog.confirmClear(context),
+                  child: Text(context.l10n.clear),
+                ),
+              ],
             ),
           ],
         ),
       ),
     ]);
-  }
-
-  void _confirmClearCookies(BuildContext context) {
-    unawaited(
-      ConfirmDialog.show(
-        context,
-        title: context.l10n.clearCookies,
-        message: context.l10n.clearCookieWarning,
-        confirmLabel: context.l10n.clear,
-        onConfirm: () async {
-          final messenger = ScaffoldMessenger.of(context);
-          final strings = context.l10n;
-          final store = context.read<CookieStore>();
-          await store.clear();
-          showAppSnackBarVia(messenger, strings.cookiesCleared);
-        },
-      ),
-    );
   }
 }
 
