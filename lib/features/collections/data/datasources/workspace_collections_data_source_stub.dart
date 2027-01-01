@@ -10,6 +10,10 @@ WorkspaceCollectionsDataSource createWorkspaceDataSource() =>
 /// activated on web, so these are inert.
 class _StubWorkspaceDataSource implements WorkspaceCollectionsDataSource {
   @override
+  Future<WorkspaceInspection> inspect(String root) async =>
+      (forest: await read(root), revision: '');
+
+  @override
   Future<void> checkExport(
     String root,
     List<CollectionNodeEntity> forest,

@@ -6,6 +6,10 @@ import 'package:getman/features/collections/domain/entities/branch_status.dart';
 /// Branch + sync operations over the git workspace. The bloc depends on this
 /// abstraction, never on the concrete data-layer implementation.
 abstract class BranchService {
+  /// Inspect a candidate workspace without touching its files or flushing
+  /// the connected workspace. An unexpected read failure must stop connection.
+  Future<BranchStatus> preview(String root);
+
   Future<BranchStatus> status(String root);
 
   /// Whether the workspace has uncommitted changes. Flushes any pending
@@ -33,10 +37,17 @@ abstract class BranchService {
   });
   Future<void> push(String root);
   Future<void> stash(String root, String message);
-  Future<void> popStash(String root, StashInfo stash);
+  Future<void> popStash(
+    String root,
+    StashInfo stash, {
+    required String? expectedBranch,
+  });
   Future<void> dropStash(String root, StashInfo stash);
 
   /// `git fetch` — updates remote-tracking refs without touching the working
-  /// tree (manual FETCH action + the auto-fetch background loop).
+  /// tree. Manual FETCH keeps the user's normal authentication flow.
   Future<void> fetch(String root);
+
+  /// Automatic refresh asks supported helpers to avoid interactive sign-in.
+  Future<void> fetchInBackground(String root);
 }

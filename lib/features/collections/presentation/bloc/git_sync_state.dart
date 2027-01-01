@@ -6,10 +6,21 @@
 import 'package:equatable/equatable.dart';
 import 'package:getman/features/collections/domain/entities/branch_status.dart';
 
-enum GitSyncStatus { initial, loading, ready, busy, stashChanged, error }
+enum GitSyncStatus {
+  initial,
+  loading,
+  ready,
+  busy,
+  error,
+  targetChanged,
+  stashChanged,
+}
 
 class GitSyncState extends Equatable {
   const new({
+    this.root,
+    this.connection = 0,
+    this.background = false,
     this.status = GitSyncStatus.initial,
     this.branch = BranchStatus.none,
     this.errorMessage,
@@ -17,6 +28,13 @@ class GitSyncState extends Equatable {
     this.conflictToken = 0,
   });
 
+  /// The source of this snapshot and of any reload or conflict signal.
+  /// The same path after a disconnect is a different connection.
+  final String? root;
+  final int connection;
+
+  /// A quiet refresh can accept one user action behind it.
+  final bool background;
   final GitSyncStatus status;
   final BranchStatus branch;
   final String? errorMessage;
@@ -33,9 +51,13 @@ class GitSyncState extends Equatable {
   /// tree is mid-rebase; the reload happens once the conflicts are resolved).
   final int conflictToken;
 
-  bool get isBusy => status == GitSyncStatus.busy;
+  bool get isBusy =>
+      !background &&
+      (status == GitSyncStatus.busy || status == GitSyncStatus.loading);
 
   GitSyncState copyWith({
+    String? root,
+    bool? background,
     GitSyncStatus? status,
     BranchStatus? branch,
     String? errorMessage,
@@ -44,6 +66,9 @@ class GitSyncState extends Equatable {
   }) {
     final next = status ?? this.status;
     return GitSyncState(
+      root: root ?? this.root,
+      connection: connection,
+      background: background ?? this.background,
       status: next,
       branch: branch ?? this.branch,
       // Gated on the *resolved* status, not the parameter: an error state
@@ -60,6 +85,9 @@ class GitSyncState extends Equatable {
 
   @override
   List<Object?> get props => [
+    root,
+    connection,
+    background,
     status,
     branch,
     errorMessage,

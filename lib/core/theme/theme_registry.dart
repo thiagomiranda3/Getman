@@ -10,6 +10,7 @@
 // ThemeDescriptor entry here and an id constant in theme_ids.dart — read
 // docs/THEME_AUTHORING.md first, since a theme is motion + components, not
 // just colors.
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:getman/core/theme/extensions/app_layout.dart';
 import 'package:getman/core/theme/extensions/app_palette.dart';
 import 'package:getman/core/theme/theme_ids.dart';
@@ -188,12 +189,30 @@ ThemeData resolveThemeData(
     // Use the theme's primary action shape and padding for both Material
     // constructors. Preserve a theme's own filled style if it defines one.
     return theme.copyWith(
+      textTheme: kIsWeb ? _withWebSymbols(theme.textTheme) : null,
       textButtonTheme: _readableTextButtons(theme),
       filledButtonTheme: theme.filledButtonTheme.style != null
           ? theme.filledButtonTheme
           : FilledButtonThemeData(style: theme.elevatedButtonTheme.style),
     );
   });
+}
+
+// Google Fonts loads local theme files asynchronously. Browser text layout
+// starts earlier, including measurements for hidden shortcut hints. Keep
+// the theme's own choices first and supply the small missing glyph sets
+// before the renderer falls back to downloading a supplemental font.
+TextTheme _withWebSymbols(TextTheme text) {
+  final body = text.bodyMedium;
+  return text.copyWith(
+    bodyMedium: body?.copyWith(
+      fontFamilyFallback: [
+        ...?body.fontFamilyFallback,
+        'GetmanShortcuts',
+        'GetmanMarks',
+      ],
+    ),
+  );
 }
 
 // Accent colors designed for filled controls (notably gold on parchment)

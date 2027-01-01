@@ -74,6 +74,29 @@ before collections, initial reveal waits for the first available tree.
 
 `collections/data/services/workspace_sync_service.dart` mirrors the collections forest to a clean, diff-friendly on-disk tree so it can be tracked by git. The native data source performs each complete read/write (traversal, JSON mapping and filesystem operations) in an `Isolate.run` worker. The service still owns debouncing, flush ordering and mirroring suspension. Hive holds the live tree during a session. An unpaused workspace imports disk → Hive once (`read`). Later edits debounce a Hive → disk write (`scheduleMirror`). The serializer (`core/utils/workspace/workspace_collection_serializer.dart`) omits response-cache fields and saved examples from the mirrored files. See docs/architecture/git-sync.md for the full git workflow built on top of this mirror.
 
+### First connection and switching folders
+
+`WorkspaceSettingsTile` inspects a candidate before the first export or
+import. `WorkspaceSyncService.inspect` delegates directly to the data source.
+It never acknowledges a reload or changes the active workspace. The worker
+derives a revision from the canonical target and the files it actually read.
+It returns the revision and the forest. Only the revision, root item count
+and Git preview live across the confirmation. Re-reading the same files may
+generate new model IDs, so use the revision for comparison.
+
+The current folder choice belongs to its Settings route. Closing or
+covering the route invalidates that attempt even if the route reappears.
+Allow the choice's own confirmation. Recheck ownership after each wait,
+including the final inspection and failure paths. A local write already
+approved and started may finish after dismissal, without late feedback.
+
+After approval, save pending local changes and drain mirror writes. Check
+the connection, collection identity, folder revision and Git preview again.
+Stop on a stale result. Read errors for a different folder leave the current
+connection intact. A confirmed import overlays local-only values and
+suspends the mirror until the new tree is saved. A confirmed export goes
+through the normal mirror and credential checks. External programs can still change files after the last check.
+
 ### Boundaries between workspaces
 
 `checkExport` tests the destination before connecting to a seemingly
@@ -115,12 +138,12 @@ separately, choose a different empty folder before importing. An accepted
 reload replaces the local tree, preserving app-only data on matching nodes,
 then resumes sync after the local save succeeds.
 
-During a suspended manual read, `readForReload` marks the connection
+During a manual, startup or post-Git read, `readForReload` marks the connection
 until the read returns. The first local edit pauses the active folder
 immediately. Persist that pause even if the dialog is gone or the drive
 never responds. Once a reload begins applying the imported tree, ignore
 its own mirror event. Verify the connection and save before resuming.
-Closing the route or opening a different screen retires pending reloads.
+Closing the route or opening a different screen retires a pending manual reload.
 A successful read alone cannot clear an earlier block.
 
 ## Folder defaults

@@ -27,6 +27,10 @@ class _Mirror implements WorkspaceCollectionsDataSource {
   }
 
   @override
+  Future<WorkspaceInspection> inspect(String root) async =>
+      (forest: await read(root), revision: '');
+
+  @override
   Future<List<CollectionNodeEntity>> read(String root) async => stored;
 }
 

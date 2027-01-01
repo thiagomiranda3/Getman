@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
@@ -38,6 +39,27 @@ void main() {
       for (final entry in appThemes.entries) {
         expect(entry.value.id, entry.key);
         expect(entry.value.displayName, isNotEmpty);
+      }
+    });
+
+    testWidgets('shortcut glyphs follow the theme fonts on web only', (
+      tester,
+    ) async {
+      for (final id in [kClassicThemeId, kPixelQuestThemeId]) {
+        final original = resolveTheme(id)(
+          Brightness.light,
+          isCompact: false,
+        ).textTheme.bodyMedium!;
+        final resolved = resolveThemeData(
+          id,
+          Brightness.light,
+          isCompact: false,
+        ).textTheme.bodyMedium!;
+        expect(resolved.fontFamily, original.fontFamily);
+        expect(resolved.fontFamilyFallback ?? const <String>[], [
+          ...?original.fontFamilyFallback,
+          if (kIsWeb) ...['GetmanShortcuts', 'GetmanMarks'],
+        ]);
       }
     });
 

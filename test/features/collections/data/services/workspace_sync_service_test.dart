@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/git/git_service.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -571,6 +572,43 @@ void main() {
       return service;
     }
 
+    test('finishing a disconnected scan cannot release a later scan', () async {
+      const root = '/ws';
+      final service = build();
+      final first = Completer<List<CollectionNodeEntity>>();
+      final second = Completer<List<CollectionNodeEntity>>();
+      Future<void> scan() => service.withAutomaticReload(() async {
+        await service.readForReload(root);
+      });
+
+      when(() => ds.read(root)).thenAnswer((_) => first.future);
+      final old = scan();
+      expect(service.isMirroringSuspended, isTrue);
+      service
+        ..workspaceChanged(null)
+        ..workspaceChanged(root);
+      expect(service.isMirroringSuspended, isFalse);
+      when(() => ds.read(root)).thenAnswer((_) => second.future);
+      final current = scan();
+      first.complete(const []);
+      await old;
+      expect(service.issue.value, isNull);
+      expect(service.isMirroringSuspended, isTrue);
+      var changed = false;
+      await expectLater(
+        service.withGitTreeChange(root, () async => changed = true),
+        throwsA(isA<GitException>()),
+      );
+      expect(changed, isFalse);
+      service.scheduleMirror(root, const []);
+      expect(service.issue.value, WorkspaceMirrorIssue.reload);
+      second.complete(const []);
+      await current;
+      expect(service.isMirroringSuspended, isFalse);
+      expect(service.isPaused(root), isTrue);
+      verifyNever(() => ds.write(any(), any()));
+    });
+
     test('scheduleMirror during suspension never writes — not even after '
         'resume (the forest it carried is stale by then)', () async {
       final service = build()
@@ -685,6 +723,26 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       verifyNever(() => ds.write(any(), any()));
+    });
+
+    test('preview does not recover or write a paused workspace', () async {
+      when(() => ds.read('/ws')).thenThrow(Exception('malformed req'));
+      when(() => ds.inspect('/ws')).thenAnswer(
+        (_) async =>
+            const (forest: <CollectionNodeEntity>[], revision: 'fixed'),
+      );
+      final service = build();
+      await expectLater(service.read('/ws'), throwsException);
+      service.pauseWorkspace('/ws');
+      expect((await service.inspect('/ws')).revision, 'fixed');
+      expect(service.isReloadBlocked('/ws'), isTrue);
+      expect(service.issue.value, WorkspaceMirrorIssue.reload);
+      service.scheduleMirror('/ws', const []);
+      expect(await service.flushPending(), isFalse);
+      verifyNever(() => ds.write(any(), any()));
+      service.acceptReload('/ws');
+      expect(service.issue.value, isNull);
+      expect(service.isReloadBlocked('/ws'), isFalse);
     });
 
     test(

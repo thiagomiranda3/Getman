@@ -35,6 +35,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/perf_trace.dart';
 import 'package:getman/core/utils/workspace/workspace_bookmark.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/branch_service.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/conflict_bloc.dart';
@@ -325,6 +326,7 @@ class MyApp extends StatelessWidget {
         ),
         RepositoryProvider<McpService>.value(value: di.sl<McpService>()),
         RepositoryProvider<CookieStore>.value(value: di.sl<CookieStore>()),
+        RepositoryProvider<BranchService>.value(value: di.sl<BranchService>()),
         RepositoryProvider<WorkspaceSyncService>.value(
           value: di.sl<WorkspaceSyncService>(),
         ),

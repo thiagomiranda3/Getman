@@ -8,7 +8,127 @@ import 'package:getman/core/theme/themes/matrix/matrix_ambient.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:provider/provider.dart';
 
+class _RainCanvas extends TestRecordingCanvas {
+  int glyphs = 0;
+  int invisible = 0;
+  int unusedSteps = 0;
+  int identityScales = 0;
+  var _steps = 0;
+
+  @override
+  void scale(double sx, [double? sy]) {
+    if (sx == 1 && (sy ?? sx) == 1) identityScales++;
+  }
+
+  @override
+  void translate(double dx, double dy) {
+    if (dy < 0) _steps++;
+  }
+
+  @override
+  void drawPath(Path path, Paint paint) {
+    glyphs++;
+    if (paint.color.a == 0) invisible++;
+    _steps = 0;
+  }
+
+  @override
+  void restore() {
+    unusedSteps += _steps;
+    _steps = 0;
+    super.restore();
+  }
+}
+
 void main() {
+  for (final hz in [59.94, 60, 75, 90, 120, 144, 240]) {
+    // A tab switch or resume rarely lands on a multiple of 50 ms. These
+    // offsets also cover the two phases observed in an idle macOS release.
+    for (final phase in [0, 8100 * 60 ~/ hz, 14800 * 60 ~/ hz]) {
+      testWidgets(
+        'idle rain schedules only paints at $hz Hz, phase $phase µs',
+        (tester) async {
+          tester.view.display.refreshRate = hz.toDouble();
+          addTearDown(tester.view.display.resetRefreshRate);
+          await tester.pumpWidget(
+            const MaterialApp(
+              home: Center(
+                child: SizedBox.square(
+                  dimension: 100,
+                  child: MatrixRain(animate: true, child: SizedBox.expand()),
+                ),
+              ),
+            ),
+          );
+          // Include the minute seam. Advance the test clock one display refresh
+          // at a time; pump only draws if Flutter actually scheduled a frame.
+          await tester.pump(Duration(seconds: 59, microseconds: phase));
+          final paint = find.descendant(
+            of: find.byType(MatrixRain),
+            matching: find.byType(CustomPaint),
+          );
+          final painter = tester.widget<CustomPaint>(paint.first).painter!;
+          var redraws = 0;
+          void redraw() => redraws++;
+          painter.addListener(redraw);
+          var frames = 0;
+          var elapsed = 0;
+          for (var i = 1; i <= 2 * hz; i++) {
+            final before = tester.binding.currentSystemFrameTimeStamp;
+            final now = i * Duration.microsecondsPerSecond ~/ hz;
+            await tester.pump(Duration(microseconds: now - elapsed));
+            elapsed = now;
+            if (tester.binding.currentSystemFrameTimeStamp != before) frames++;
+            expect(
+              redraws,
+              (elapsed + phase) ~/ 50000,
+              reason: 'at $elapsed µs',
+            );
+          }
+          painter.removeListener(redraw);
+          expect(frames, redraws);
+        },
+      );
+    }
+  }
+
+  testWidgets('rain stops drawing at the last visible glyph of each stream', (
+    tester,
+  ) async {
+    final pulse = WorkspacePulseController();
+    addTearDown(pulse.dispose);
+    await tester.pumpWidget(
+      InheritedProvider.value(
+        value: pulse,
+        child: const MaterialApp(
+          home: MatrixRain(animate: true, child: SizedBox.expand()),
+        ),
+      ),
+    );
+    final painter = tester
+        .widget<CustomPaint>(
+          find
+              .descendant(
+                of: find.byType(MatrixRain),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        )
+        .painter!;
+    for (final delay in [Duration.zero, const Duration(seconds: 31)]) {
+      await tester.pump(delay);
+      for (final size in [const Size(380, 117), const Size(1260, 780)]) {
+        final canvas = _RainCanvas();
+        painter.paint(canvas, size);
+        expect(canvas.glyphs, isPositive);
+        expect(canvas.invisible, 0);
+        expect(canvas.unusedSteps, 0);
+        expect(canvas.identityScales, 0);
+      }
+    }
+    expect(pulse.idleFactor, 1);
+  });
+
   testWidgets(
     'rain repaints independently and respects pause and motion changes',
     (tester) async {

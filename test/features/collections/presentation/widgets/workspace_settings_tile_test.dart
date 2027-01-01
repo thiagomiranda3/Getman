@@ -14,6 +14,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,15 +23,19 @@ import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/data/services/workspace_sync_service.dart';
+import 'package:getman/features/collections/domain/branch_service.dart';
+import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_target.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
+import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -61,6 +66,18 @@ class _FakeWorkspaceSyncService extends WorkspaceSyncService {
   List<CollectionNodeEntity> onDisk = const [];
   final scheduledMirrors = <(String, List<CollectionNodeEntity>)>[];
 
+  String revision = 'snapshot';
+  Completer<void>? inspection;
+
+  @override
+  Future<WorkspaceInspection> inspect(String root) async {
+    calls.add('inspect');
+    await inspection?.future;
+    final error = readError;
+    if (error != null) throw error;
+    return (forest: onDisk, revision: revision);
+  }
+
   @override
   Future<bool> flushPending() async {
     calls.add('flushPending');
@@ -86,6 +103,8 @@ class _FakeWorkspaceSyncService extends WorkspaceSyncService {
   }
 }
 
+class _MockBranches extends Mock implements BranchService;
+
 class MockCollectionsBloc extends Mock implements CollectionsBloc;
 
 class MockSettingsBloc extends Mock implements SettingsBloc;
@@ -105,13 +124,27 @@ void main() {
   late _FakeWorkspaceSyncService sync;
   late MockCollectionsBloc collectionsBloc;
   late MockSettingsBloc settingsBloc;
+  late _MockBranches branches;
+
+  void acknowledge(Invocation call) {
+    final event = call.positionalArguments.single;
+    if (event is ReplaceCollections) {
+      final updated = CollectionsState(collections: event.rootNodes);
+      when(() => collectionsBloc.state).thenReturn(updated);
+      event.applied?.complete(updated.collections);
+    }
+  }
 
   setUp(() {
     sync = _FakeWorkspaceSyncService();
+    branches = _MockBranches();
+    when(() => branches.preview(any()))
+        .thenAnswer((_) async => BranchStatus.none);
     collectionsBloc = MockCollectionsBloc();
     when(() => collectionsBloc.state).thenReturn(CollectionsState());
     when(() => collectionsBloc.stream).thenAnswer((_) => const Stream.empty());
-    when(() => collectionsBloc.add(any())).thenReturn(null);
+    when(() => collectionsBloc.isClosed).thenReturn(false);
+    when(() => collectionsBloc.add(any())).thenAnswer(acknowledge);
     when(collectionsBloc.flushPendingSaves).thenAnswer((_) async {});
     settingsBloc = MockSettingsBloc();
     when(() => settingsBloc.state).thenReturn(
@@ -123,35 +156,70 @@ void main() {
 
   tearDown(() => sync.dispose());
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+    bool settings = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: brutalistTheme(Brightness.light),
-        home: Scaffold(
-          body: RepositoryProvider<WorkspaceSyncService>.value(
-            value: sync,
-            child: MultiBlocProvider(
-              providers: [
-                BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
-                BlocProvider<SettingsBloc>.value(value: settingsBloc),
-              ],
-              child: const SingleChildScrollView(
-                child: WorkspaceSettingsTile(),
-              ),
-            ),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: locale,
+        builder: (_, child) => MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider<WorkspaceSyncService>.value(value: sync),
+            RepositoryProvider<BranchService>.value(value: branches),
+          ],
+          child: MultiBlocProvider(
+            providers: [
+              BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
+              BlocProvider<SettingsBloc>.value(value: settingsBloc),
+            ],
+            child: child!,
           ),
+        ),
+        home: Scaffold(
+          body: settings
+              ? const Text('Home')
+              : const SingleChildScrollView(child: WorkspaceSettingsTile()),
         ),
       ),
     );
+    if (settings) {
+      unawaited(
+        SettingsDialog.show(
+          tester.element(find.text('Home')),
+          initialTab: SettingsTab.workspace,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
   }
 
   /// Answers file_picker's `dir` (directory picker) channel call with [path]
   /// — `null` means the user canceled the panel.
-  void mockDirectoryPicker(WidgetTester tester, String? path) {
+  void mockDirectoryPicker(WidgetTester tester, FutureOr<String?> path) {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('miguelruivo.flutter.plugins.filepicker'),
-      (call) async => call.method == 'dir' ? path : null,
+      (call) => Future<String?>.value(call.method == 'dir' ? path : null),
     );
+  }
+
+  if (kIsWeb) {
+    testWidgets('web explains the native workspace without exposing paths', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.text(english.nativeOnly), findsOneWidget);
+      expect(find.text('/tmp/ws'), findsNothing);
+      expect(find.text(english.chooseFolder), findsNothing);
+      expect(find.text(english.reloadDisk), findsNothing);
+      verifyNever(() => branches.preview(any()));
+      expect(sync.calls, isEmpty);
+    });
+    return;
   }
 
   for (final choose in [false, true]) {
@@ -225,6 +293,34 @@ void main() {
     expect(sync.calls, ['flushPending']);
     verifyNever(() => collectionsBloc.add(any()));
   });
+
+  for (final choose in [false, true]) {
+    testWidgets('a rejected ${choose ? 'import' : 'reload'} keeps the prior '
+        'connection paused and reports no success', (tester) async {
+      sync.onDisk = const [CollectionNodeEntity(id: 'n1', name: 'From disk')];
+      when(() => collectionsBloc.add(any())).thenAnswer((call) {
+        final replacement =
+            call.positionalArguments.single as ReplaceCollections;
+        expect(replacement.expected, same(collectionsBloc.state.collections));
+        replacement.applied!.complete(null);
+      });
+      mockDirectoryPicker(tester, '/picked/ws');
+      await pump(tester);
+      await tester.tap(
+        find.text(choose ? english.chooseFolder : english.reloadDisk),
+      );
+      await tester.pumpAndSettle();
+      if (choose) {
+        await tester.tap(find.text(english.importAction));
+        await tester.pumpAndSettle();
+      }
+      verifyNever(() => settingsBloc.add(any()));
+      expect(find.text(english.persistenceChanged), findsOneWidget);
+      expect(find.textContaining('Reloaded'), findsNothing);
+      expect(sync.isPaused('/tmp/ws'), isTrue);
+      expect(sync.scheduledMirrors, isEmpty);
+    });
+  }
 
   testWidgets('a failed workspace read on RELOAD FROM DISK replaces nothing '
       'and shows an error', (tester) async {
@@ -309,7 +405,8 @@ void main() {
   testWidgets('RELOAD FROM DISK dispatches ReplaceCollections with mirroring '
       'suspended, and releases the gate afterwards', (tester) async {
     bool? suspendedAtDispatch;
-    when(() => collectionsBloc.add(any())).thenAnswer((_) {
+    when(() => collectionsBloc.add(any())).thenAnswer((call) {
+      acknowledge(call);
       suspendedAtDispatch = sync.isMirroringSuspended;
     });
 
@@ -396,6 +493,491 @@ void main() {
   });
 
   group('CHOOSE FOLDER', () {
+    const repo = BranchStatus(
+      isRepo: true,
+      current: 'my-work',
+      hasRemote: true,
+      remoteNames: ['upstream', 'origin'],
+    );
+
+    Future<void> open(WidgetTester tester) async {
+      mockDirectoryPicker(tester, '/picked/ws');
+      await pump(tester);
+      await tester.tap(find.text(english.chooseFolder));
+      await tester.pumpAndSettle();
+    }
+
+    void untouched() {
+      verifyNever(() => settingsBloc.add(any()));
+      verifyNever(() => collectionsBloc.add(any()));
+      expect(sync.scheduledMirrors, isEmpty);
+      expect(sync.isMirroringSuspended, isFalse);
+      expect(sync.issue.value, isNull);
+    }
+
+    Future<NavigatorState> chooseInSettings(
+      WidgetTester tester, {
+      bool phone = false,
+      FutureOr<String?> path = '/picked/ws',
+    }) async {
+      if (phone) {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+      }
+      mockDirectoryPicker(tester, path);
+      await pump(tester, settings: true);
+      final navigator = Navigator.of(
+        tester.element(find.byType(SettingsDialog)),
+      );
+      expect(find.byType(AlertDialog), phone ? findsNothing : findsOneWidget);
+      await tester.tap(find.text(english.chooseFolder).hitTestable());
+      await tester.pumpAndSettle();
+      return navigator;
+    }
+
+    void cover(NavigatorState navigator) {
+      unawaited(
+        showDialog<void>(
+          context: navigator.context,
+          builder: (_) => const AlertDialog(title: Text('Other work')),
+        ),
+      );
+    }
+
+    void quiet() {
+      expect(find.text(english.exportWorkspace), findsNothing);
+      expect(find.text(english.importWorkspace), findsNothing);
+      expect(find.byType(SnackBar, skipOffstage: false), findsNothing);
+      untouched();
+    }
+
+    for (final phone in [false, true]) {
+      group('Settings route (phone: $phone)', () {
+        testWidgets('closing during inspection prevents a late preview', (
+          tester,
+        ) async {
+          final pending = Completer<void>();
+          sync.inspection = pending;
+          final navigator = await chooseInSettings(tester, phone: phone);
+          expect(sync.calls, ['inspect']);
+          final tile = tester.element(find.byType(WorkspaceSettingsTile));
+          navigator.pop();
+          expect(tile.mounted, isTrue);
+          pending.complete();
+          await tester.pump();
+          quiet();
+          await tester.pumpAndSettle();
+          expect(find.text('Home').hitTestable(), findsOneWidget);
+          quiet();
+        });
+
+        testWidgets('closing after approval cancels the final inspection', (
+          tester,
+        ) async {
+          if (phone) {
+            sync.onDisk = const [CollectionNodeEntity(id: 'n1', name: 'Disk')];
+          }
+          final navigator = await chooseInSettings(tester, phone: phone);
+          final pending = Completer<void>();
+          sync.inspection = pending;
+          final action = phone ? english.importAction : english.exportAction;
+          await tester.tap(find.text(action).hitTestable());
+          await tester.pumpAndSettle();
+          expect(sync.calls, ['inspect', 'flushPending', 'inspect']);
+          navigator.pop();
+          pending.complete();
+          await tester.pump();
+          quiet();
+          await tester.pumpAndSettle();
+          expect(find.text('Home').hitTestable(), findsOneWidget);
+          quiet();
+        });
+
+        testWidgets('the expected confirmation can still connect once', (
+          tester,
+        ) async {
+          await chooseInSettings(tester, phone: phone);
+          await tester.tap(find.text(english.exportAction).hitTestable());
+          await tester.pumpAndSettle();
+          expect(sync.scheduledMirrors.single.$1, '/picked/ws');
+          verify(
+            () => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')),
+          ).called(1);
+          expect(find.text(english.connectedWorkspace), findsOneWidget);
+        });
+      });
+    }
+
+    testWidgets('a covered picker stays cancelled on return and can retry', (
+      tester,
+    ) async {
+      final pending = Completer<String?>();
+      final navigator = await chooseInSettings(tester, path: pending.future);
+      cover(navigator);
+      await tester.pumpAndSettle();
+      expect(find.text('Other work').hitTestable(), findsOneWidget);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      pending.complete('/picked/ws');
+      await tester.pumpAndSettle();
+      expect(sync.calls, isEmpty);
+      verifyNever(() => branches.preview(any()));
+      quiet();
+      await tester.tap(find.text(english.chooseFolder).hitTestable());
+      await tester.pumpAndSettle();
+      expect(sync.calls, ['inspect']);
+      expect(find.text(english.exportAction).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('a failed inspection behind another route stays silent', (
+      tester,
+    ) async {
+      final pending = Completer<void>();
+      sync
+        ..inspection = pending
+        ..readError = const FormatException('unreadable');
+      final navigator = await chooseInSettings(tester, path: '/tmp/ws');
+      expect(sync.calls, ['flushPending', 'inspect']);
+      cover(navigator);
+      pending.complete();
+      await tester.pump();
+      quiet();
+      await tester.pumpAndSettle();
+      expect(find.text('Other work').hitTestable(), findsOneWidget);
+      quiet();
+    });
+
+    testWidgets('a covered final inspection stays cancelled on return', (
+      tester,
+    ) async {
+      final navigator = await chooseInSettings(tester, phone: true);
+      final pending = Completer<void>();
+      sync.inspection = pending;
+      await tester.tap(find.text(english.exportAction).hitTestable());
+      await tester.pumpAndSettle();
+      expect(sync.calls, ['inspect', 'flushPending', 'inspect']);
+      cover(navigator);
+      await tester.pumpAndSettle();
+      navigator.pop();
+      await tester.pumpAndSettle();
+      pending.complete();
+      await tester.pump();
+      quiet();
+      await tester.pumpAndSettle();
+      quiet();
+    });
+
+    testWidgets('a failed local save stays with the original chooser', (
+      tester,
+    ) async {
+      final pending = Completer<void>();
+      when(collectionsBloc.flushPendingSaves).thenAnswer((_) => pending.future);
+      final navigator = await chooseInSettings(tester);
+      await tester.tap(find.text(english.exportAction).hitTestable());
+      await tester.pumpAndSettle();
+      verify(collectionsBloc.flushPendingSaves).called(1);
+      navigator.pop();
+      pending.completeError(const PersistenceFailure('private'));
+      await tester.pumpAndSettle();
+      quiet();
+    });
+
+    testWidgets('an accepted import finishes quietly after Settings closes', (
+      tester,
+    ) async {
+      sync.onDisk = const [CollectionNodeEntity(id: 'n1', name: 'Disk')];
+      final pending = Completer<void>();
+      var saves = 0;
+      when(collectionsBloc.flushPendingSaves).thenAnswer((_) async {
+        if (++saves == 2) await pending.future;
+      });
+      final navigator = await chooseInSettings(tester);
+      await tester.tap(find.text(english.importAction).hitTestable());
+      await tester.pumpAndSettle();
+      expect(saves, 2);
+      verify(() => collectionsBloc.add(any())).called(1);
+      verify(() => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')))
+          .called(1);
+      navigator.pop();
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Home').hitTestable(), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(sync.isMirroringSuspended, isFalse);
+    });
+
+    testWidgets('review local Git target and cancel without connecting', (
+      tester,
+    ) async {
+      when(() => branches.preview('/picked/ws')).thenAnswer((_) async => repo);
+      await open(tester);
+      for (final value in [
+        '/picked/ws',
+        'my-work',
+        'upstream, origin',
+        'fetch',
+        'push',
+      ]) {
+        expect(find.textContaining(value), findsOneWidget);
+      }
+      await tester.tap(find.text(english.cancel));
+      await tester.pumpAndSettle();
+      expect(sync.calls, ['inspect']);
+      verify(() => branches.preview('/picked/ws')).called(1);
+      untouched();
+    });
+
+    testWidgets(
+      'changed files at confirmation never import even at the same count',
+      (tester) async {
+        sync.onDisk = [
+          const CollectionNodeEntity(id: 'node', name: 'Original'),
+        ];
+        await open(tester);
+        sync.revision = 'replacement';
+        await tester.tap(find.text(english.importAction));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('changed'), findsOneWidget);
+        untouched();
+      },
+    );
+
+    for (final status in [
+      const BranchStatus(
+        isRepo: true,
+        current: 'main',
+        hasRemote: true,
+        remoteNames: ['upstream', 'origin'],
+      ),
+      const BranchStatus(
+        isRepo: true,
+        current: 'my-work',
+        hasRemote: true,
+        remoteNames: ['elsewhere'],
+      ),
+      const BranchStatus(
+        isRepo: true,
+        current: 'my-work',
+        hasRemote: true,
+        remoteNames: ['upstream', 'origin'],
+        rebaseInProgress: true,
+      ),
+      BranchStatus.none,
+    ]) {
+      testWidgets('check Git again before export to ${status.props}', (
+        tester,
+      ) async {
+        when(() => branches.preview(any())).thenAnswer((_) async => repo);
+        await open(tester);
+        when(() => branches.preview(any())).thenAnswer((_) async => status);
+        await tester.tap(find.text(english.exportAction));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('changed'), findsOneWidget);
+        untouched();
+      });
+    }
+
+    testWidgets(
+      'collections edited during confirmation stay in the old workspace',
+      (tester) async {
+        await open(tester);
+        when(() => collectionsBloc.state).thenReturn(
+          CollectionsState(
+            collections: const [CollectionNodeEntity(id: 'n1', name: 'Edit')],
+          ),
+        );
+        await tester.tap(find.text(english.exportAction));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('changed'), findsOneWidget);
+        untouched();
+      },
+    );
+
+    testWidgets('a reconnect to the same path invalidates a pending choice', (
+      tester,
+    ) async {
+      await open(tester);
+      sync
+        ..workspaceChanged(null)
+        ..workspaceChanged('/tmp/ws');
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      untouched();
+    });
+
+    testWidgets('an edit during the last inspection blocks the write', (
+      tester,
+    ) async {
+      await open(tester);
+      final pending = Completer<void>();
+      sync.inspection = pending;
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      expect(sync.calls.last, 'inspect');
+      when(() => collectionsBloc.state).thenReturn(
+        CollectionsState(
+          collections: const [
+            CollectionNodeEntity(id: 'a', name: 'From elsewhere'),
+          ],
+        ),
+      );
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(english.workspacePreviewChanged), findsOneWidget);
+      untouched();
+    });
+
+    testWidgets('restore a paused connection only after a verified export', (
+      tester,
+    ) async {
+      mockDirectoryPicker(tester, '/tmp/ws');
+      sync
+        ..pauseWorkspace('/tmp/ws')
+        ..flushResult = false;
+      await pump(tester);
+      await tester.tap(find.text(english.chooseFolder));
+      await tester.pumpAndSettle();
+      expect(sync.calls, ['flushPending', 'inspect']);
+      expect(sync.issue.value, WorkspaceMirrorIssue.reload);
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      expect(sync.calls, [
+        'flushPending',
+        'inspect',
+        'flushPending',
+        'inspect',
+        'flushPending',
+      ]);
+      expect(sync.scheduledMirrors.single.$1, '/tmp/ws');
+      expect(sync.issue.value, isNull);
+    });
+
+    testWidgets('an unreadable active target after approval stays paused', (
+      tester,
+    ) async {
+      mockDirectoryPicker(tester, '/tmp/ws');
+      await pump(tester);
+      await tester.tap(find.text(english.chooseFolder));
+      await tester.pumpAndSettle();
+      sync.readError = const FormatException('broken input');
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      expect(sync.isPaused('/tmp/ws'), isTrue);
+      expect(sync.scheduledMirrors, isEmpty);
+      verifyNever(() => settingsBloc.add(any()));
+      verifyNever(() => collectionsBloc.add(any()));
+      expect(find.textContaining('broken input'), findsNothing);
+    });
+
+    test('path characters cannot produce extra Git labels', () {
+      final summary = workspaceTarget(
+        english,
+        '/foo\nGit branch · other\u202e',
+        const BranchStatus(
+          isRepo: true,
+          current: 'real',
+          remoteNames: ['origin\nfalse'],
+        ),
+      );
+      expect(summary.split('\n'), hasLength(3));
+      expect(summary, contains(r'\u000a'));
+      expect(summary, contains(r'\u202e'));
+      expect(summary, contains(english.workspaceBranch('real')));
+    });
+
+    testWidgets('a different connection invalidates a pending choice', (
+      tester,
+    ) async {
+      await open(tester);
+      when(() => settingsBloc.state).thenReturn(
+        const SettingsState(settings: SettingsEntity(workspacePath: '/moved')),
+      );
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      untouched();
+    });
+
+    testWidgets('a private git failure after confirmation is not displayed', (
+      tester,
+    ) async {
+      await open(tester);
+      when(() => branches.preview(any()))
+          .thenThrow(Exception('private-response'));
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      expect(find.text(english.folderFailed), findsOneWidget);
+      expect(find.textContaining('private-response'), findsNothing);
+      untouched();
+    });
+
+    testWidgets('one pending choice, closing settings cancels it', (
+      tester,
+    ) async {
+      final pending = Completer<void>();
+      sync.inspection = pending;
+      await open(tester);
+      await tester.tap(find.text(english.chooseFolder));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(sync.calls.where((c) => c == 'inspect'), hasLength(1));
+      untouched();
+    });
+
+    testWidgets('Git suspension disallows connecting even after review', (
+      tester,
+    ) async {
+      await open(tester);
+      await sync.withMirroringSuspended(() async {
+        await tester.tap(find.text(english.exportAction));
+        await tester.pumpAndSettle();
+        expect(find.text(english.gitBusy), findsOneWidget);
+      });
+      untouched();
+    });
+
+    for (final locale in const [Locale('pt'), Locale('es')]) {
+      testWidgets(
+        'long paths, detached branch and a paused rebase in $locale',
+        (tester) async {
+          await tester.binding.setSurfaceSize(const Size(320, 550));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          final path = '/picked/${'x' * 155}/ws';
+          mockDirectoryPicker(tester, path);
+          final strings = lookupAppLocalizations(locale);
+          when(() => branches.preview(any())).thenAnswer(
+            (_) async =>
+                const BranchStatus(isRepo: true, rebaseInProgress: true),
+          );
+          await pump(tester, locale: locale);
+          await tester.tap(find.text(strings.chooseFolder));
+          await tester.pumpAndSettle();
+          expect(find.textContaining(path), findsOneWidget);
+          expect(find.textContaining('HEAD'), findsOneWidget);
+          expect(find.textContaining('rebase'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.text(strings.cancel));
+          await tester.pumpAndSettle();
+          untouched();
+        },
+      );
+    }
+
+    testWidgets('do not connect if a workspace appeared under a chosen slug', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(find.text(english.exportWorkspace), findsOneWidget);
+      sync.exportError = WorkspaceMirrorIssue.overlap;
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
+      expect(find.text(english.workspaceOverlap), findsOneWidget);
+      untouched();
+    });
+
     testWidgets('do not connect a folder overlapping another workspace', (
       tester,
     ) async {
@@ -422,11 +1004,15 @@ void main() {
         await tester.tap(find.text('CHOOSE FOLDER'));
         await tester.pumpAndSettle();
 
-        // The pending mirror is flushed before the picked folder is read
-        // (same M8 discipline as RELOAD FROM DISK).
-        expect(sync.calls, ['flushPending', 'read']);
+        // Previewing a different folder never forces a pending write.
+        expect(sync.calls, ['inspect']);
         expect(find.text('IMPORT WORKSPACE'), findsOneWidget);
-        expect(find.textContaining('1 item(s)'), findsOneWidget);
+        expect(find.textContaining('1 top-level item'), findsOneWidget);
+        expect(find.textContaining('/picked/ws'), findsOneWidget);
+        expect(
+          find.textContaining('replace your current collections'),
+          findsOneWidget,
+        );
 
         await tester.tap(find.text('IMPORT'));
         await tester.pumpAndSettle();
@@ -448,7 +1034,8 @@ void main() {
         mockDirectoryPicker(tester, '/picked/ws');
         sync.onDisk = [const CollectionNodeEntity(id: 'n1', name: 'A')];
         bool? suspendedAtDispatch;
-        when(() => collectionsBloc.add(any())).thenAnswer((_) {
+        when(() => collectionsBloc.add(any())).thenAnswer((call) {
+          acknowledge(call);
           suspendedAtDispatch = sync.isMirroringSuspended;
         });
 
@@ -497,7 +1084,11 @@ void main() {
 
         // Empty on-disk folder → export + connect, exactly as with a
         // healthy flush.
-        expect(sync.calls, ['flushPending', 'read', 'flushPending']);
+        expect(sync.scheduledMirrors, isEmpty);
+        await tester.tap(find.text(english.exportAction));
+        await tester.pumpAndSettle();
+        expect(sync.calls.where((call) => call == 'inspect'), hasLength(2));
+        expect(sync.calls.last, 'flushPending');
         verify(() => settingsBloc.add(const UpdateWorkspacePath('/picked/ws')))
             .called(1);
         expect(find.text('Workspace connected'), findsOneWidget);
@@ -532,8 +1123,16 @@ void main() {
       await tester.tap(find.text('CHOOSE FOLDER'));
       await tester.pumpAndSettle();
 
-      // No confirm dialog on an empty folder — straight to mirror + connect.
       expect(find.text('IMPORT WORKSPACE'), findsNothing);
+      expect(
+        find.textContaining('write your current collections'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Local folder'), findsOneWidget);
+      expect(sync.scheduledMirrors, isEmpty);
+      verifyNever(() => settingsBloc.add(any()));
+      await tester.tap(find.text(english.exportAction));
+      await tester.pumpAndSettle();
       expect(sync.scheduledMirrors, hasLength(1));
       expect(sync.scheduledMirrors.single.$1, '/picked/ws');
       verifyNever(() => collectionsBloc.add(any()));
@@ -565,6 +1164,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sync.calls, isEmpty);
+      verifyNever(() => branches.preview(any()));
       verifyNever(() => settingsBloc.add(any()));
     });
   });

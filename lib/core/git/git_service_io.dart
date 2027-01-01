@@ -92,28 +92,39 @@ class _IoGitService implements GitService {
     }
   }
 
+  // A local probe may encounter a malformed config or a broken linked
+  // worktree. Keep git's diagnostic (which can include private data) local.
+  Future<String> _metadata(String root, List<String> args) async {
+    try {
+      return (await _run(root, args)).stdout as String;
+    } on Object {
+      throw GitException('Could not read Git metadata.');
+    }
+  }
+
   @override
   Future<bool> isRepo(String root) async {
-    // Keep filesystem latency off the UI isolate, including remote volumes.
-    // ignore: avoid_slow_async_io
-    if (!await Directory(root).exists()) return false;
-    // The workspace must be the repo ROOT, not merely inside one: porcelain
-    // paths are repo-root-relative, so a workspace nested in an outer repo
-    // would misresolve every path (files misclassified as deleted, staging
-    // silently failing) while commits/branch ops hit the outer repo. Treating
-    // "inside but not the root" as not-a-repo makes the feature offer git
-    // init — creating a proper nested repo — instead of half-working.
-    final r = await _run(root, [
-      'rev-parse',
-      '--show-toplevel',
-    ], allowFailure: true);
-    if (r.exitCode != 0) return false;
-    final toplevel = (r.stdout as String).trim();
-    if (toplevel.isEmpty) return false;
     try {
-      return await FileSystemEntity.identical(toplevel, root);
-    } on Object {
-      return false;
+      // An ordinary subfolder has no .git directory or gitfile of its own.
+      // Keep the check asynchronous for workspaces on remote volumes.
+      // ignore: avoid_slow_async_io
+      final marker = await FileSystemEntity.type(
+        '$root/.git',
+        followLinks: false,
+      );
+      if (marker == FileSystemEntityType.notFound) return false;
+      // A damaged .git directory can cause Git to find a parent repository.
+      // Porcelain paths belong to that parent. Block inspection in this case
+      // instead of offering initialization or touching the wrong checkout.
+      final path = await _metadata(root, ['rev-parse', '--show-toplevel']);
+      final toplevel = const LineSplitter().convert(path).single;
+      final selected = await Directory(root).resolveSymbolicLinks();
+      if (!await FileSystemEntity.identical(toplevel, selected)) {
+        throw GitException('Could not verify the Git workspace root.');
+      }
+      return true;
+    } on FileSystemException {
+      throw GitException('Could not read the Git workspace folder.');
     }
   }
 
@@ -125,11 +136,7 @@ class _IoGitService implements GitService {
 
   @override
   Future<String?> currentBranch(String root) async {
-    final r = await _run(root, [
-      'branch',
-      '--show-current',
-    ], allowFailure: true);
-    final name = (r.stdout as String).trim();
+    final name = (await _metadata(root, ['branch', '--show-current'])).trim();
     return name.isEmpty ? null : name;
   }
 
@@ -225,6 +232,15 @@ class _IoGitService implements GitService {
   Future<bool> hasRemote(String root) async {
     final r = await _run(root, ['remote'], allowFailure: true);
     return (r.stdout as String).trim().isNotEmpty;
+  }
+
+  @override
+  Future<List<String>> remoteNames(String root) async {
+    final names = await _metadata(root, ['remote']);
+    return const LineSplitter()
+        .convert(names)
+        .where((name) => name.isNotEmpty)
+        .toList(growable: false);
   }
 
   @override
@@ -389,18 +405,17 @@ class _IoGitService implements GitService {
 
   @override
   Future<bool> isRebaseInProgress(String root) async {
-    final r = await _run(root, [
+    final paths = await _metadata(root, [
       'rev-parse',
       '--git-path',
       'rebase-merge',
-    ], allowFailure: true);
-    if (await _gitPathExists(root, (r.stdout as String).trim())) return true;
-    final r2 = await _run(root, [
-      'rev-parse',
       '--git-path',
       'rebase-apply',
-    ], allowFailure: true);
-    return await _gitPathExists(root, (r2.stdout as String).trim());
+    ]);
+    for (final path in const LineSplitter().convert(paths)) {
+      if (await _gitPathExists(root, path)) return true;
+    }
+    return false;
   }
 
   /// `git rev-parse --git-path` answers relative to the CWD in a normal
@@ -484,6 +499,33 @@ class _IoGitService implements GitService {
 
   @override
   Future<void> fetch(String root) => _run(root, ['fetch']);
+
+  @override
+  Future<void> fetchInBackground(String root) async {
+    // Git 2.47+ honours credential.interactive. Older versions look for
+    // askpass before the terminal. An explicitly empty GIT_ASKPASS skips
+    // the executable and its fallbacks. GCM and OpenSSH have their own
+    // controls. Keep the user's SSH transport and credential helpers.
+    final result = await Process.run(
+      'git',
+      const ['-c', 'credential.interactive=false', 'fetch'],
+      workingDirectory: root,
+      environment: {
+        ...?_environmentOverrides,
+        'GIT_TERMINAL_PROMPT': '0',
+        'GIT_ASKPASS': '',
+        'GCM_INTERACTIVE': 'false',
+        'SSH_ASKPASS_REQUIRE': 'never',
+      },
+      // Unattended diagnostics may contain a remote URL. Only the exit
+      // code is useful here. The explicit FETCH still has normal errors.
+      stdoutEncoding: null,
+      stderrEncoding: null,
+    );
+    if (result.exitCode != 0) {
+      throw GitException('Automatic fetch failed', exitCode: result.exitCode);
+    }
+  }
 
   /// Parses `git status --porcelain=v1 -z`. Records are NUL-terminated; a
   /// rename record (`R`/`C`) is followed by a second NUL-token holding the

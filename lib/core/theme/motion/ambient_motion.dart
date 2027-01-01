@@ -6,7 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart' show SchedulerPhase;
+import 'package:flutter/scheduler.dart' show SchedulerPhase, Ticker;
 import 'package:flutter/services.dart';
 import 'package:getman/core/theme/motion/ambient_signals.dart';
 import 'package:getman/core/theme/motion/motion_state.dart';
@@ -97,11 +97,15 @@ class AmbientMotion extends StatefulWidget {
     required this.child,
     this.period = const Duration(minutes: 1),
     this.fps = 20,
+    this.paceIdleFrames = false,
     super.key,
   });
   final bool animate;
   final Duration period;
   final int fps;
+
+  /// Wait for the next painted frame while the pointer and lighting are still.
+  final bool paceIdleFrames;
   final Widget Function(AmbientFrame? frame, Widget child) builder;
   final Widget child;
 
@@ -113,7 +117,9 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
   AmbientFrame? _frame;
   WorkspacePulseController? _fallback;
   WorkspacePulseController? _subscribed;
-  AnimationController? _clock;
+  Ticker? _clock;
+  Timer? _wake;
+  double _refreshUs = 0;
   int _elapsed = 0;
   int _last = 0;
   bool _easeIn = false;
@@ -133,6 +139,10 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
   @override
   void configureMotion() {
     if (motionEnabled) {
+      final hz = widget.paceIdleFrames
+          ? View.maybeOf(context)?.display.refreshRate ?? 0
+          : 0;
+      _refreshUs = hz > 0 ? Duration.microsecondsPerSecond / hz : 0;
       final pulse =
           context.read<WorkspacePulseController?>() ??
           (_fallback ??= WorkspacePulseController());
@@ -188,18 +198,20 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
 
   void _start() {
     if (_quiet || !_observing) return;
-    final clock = _clock ??= AnimationController(vsync: this)
-      ..addListener(_tick);
-    if (clock.isAnimating) return;
+    final clock = _clock ??= createTicker(_tick);
+    // Keep the wait marker until the next tick, even when input ended it.
+    _wake?.cancel();
+    clock.muted = false;
+    if (clock.isActive) return;
     _last = 0;
-    clock.repeat(
-      period: _reactive ? const Duration(seconds: 1) : widget.period,
-    );
+    clock.start();
   }
 
   void _stop() {
     _subscribed?.removeListener(_start);
     _subscribed = null;
+    _wake?.cancel();
+    _wake = null;
     _clock?.stop();
     _contactPointer = null;
     _frame?._releaseContact();
@@ -214,10 +226,19 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
     return us < ramp ? us ~/ 4 + 3 * us * us ~/ (8 * ramp) : us - 3 * ramp ~/ 8;
   }
 
-  void _tick() {
-    // Use elapsed microseconds instead of rounding the controller's double
-    // value at the seam, where a 50 ms frame used to repeat.
-    final now = _clock!.lastElapsedDuration!.inMicroseconds;
+  // A new gesture gets one refresh of smoothing, excluding skipped idle
+  // time. Round the two boundaries separately, as 120 Hz refreshes alternate
+  // between 8333 and 8334 µs. Rounding the interval shifts the first pixels.
+  int _sampleDelta(int now, int delta) {
+    if (_wake == null || _refreshUs == 0) return delta;
+    final n = (now / _refreshUs).round();
+    final last = (n * _refreshUs).floor() - ((n - 1) * _refreshUs).floor();
+    return math.min(delta, last);
+  }
+
+  void _tick(Duration elapsed) {
+    // Integer microseconds avoid a repeated 50 ms frame at the loop seam.
+    final now = elapsed.inMicroseconds;
     final delta = now - _last;
     if (!_reactive) {
       _elapsed =
@@ -225,13 +246,33 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
     }
     _last = now;
     final index = _elapsed * widget.fps ~/ Duration.microsecondsPerSecond;
+    final sampleUs = _sampleDelta(now, delta);
+    _wake?.cancel();
+    _wake = null;
     final settled = _frame!._sample(
       index,
-      delta,
+      sampleUs,
       _target,
       _contactPointer == null ? 0 : .55,
     );
-    if (_reactive && settled) _clock!.stop();
+    if (!settled) return;
+    if (_reactive) {
+      _clock!.stop();
+    } else if (_refreshUs > 0) {
+      // A resumed clock need not line up with vsync. At 60 Hz, for example,
+      // a sample due in 35 ms can only appear on the third refresh. Wake
+      // just after the second, not early enough to draw it again. Allow
+      // for rounding to integer microseconds at both frame boundaries.
+      final next =
+          ((index + 1) * Duration.microsecondsPerSecond + widget.fps - 1) ~/
+          widget.fps;
+      final remaining = next - _elapsed;
+      final skip = (remaining - 2) ~/ _refreshUs;
+      if (skip < 1) return;
+      final wait = ((skip + .25) * _refreshUs).floor();
+      _clock!.muted = true;
+      _wake = Timer(Duration(microseconds: wait), _start);
+    }
   }
 
   void _rest() {

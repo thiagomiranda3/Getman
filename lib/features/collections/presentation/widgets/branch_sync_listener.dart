@@ -5,7 +5,7 @@
 // CollectionsBloc/TabsBloc — same shape as WorkspaceSyncListener.
 //
 // Gotcha: the disk read + ReplaceCollections dispatch run inside
-// WorkspaceSyncService.withMirroringSuspended to close two races: a live
+// WorkspaceSyncService.withAutomaticReload to close two races: a live
 // edit landing mid-read, and CollectionsBloc's own state change re-
 // triggering WorkspaceSyncListener's mirror (a reload -> mirror -> reload
 // loop). This relies on CollectionsBloc emitting synchronously before its
@@ -19,11 +19,13 @@ import 'package:getman/features/collections/data/services/workspace_sync_service
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
-import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
+import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -37,9 +39,28 @@ import 'package:getman/l10n/l10n.dart';
 /// This is a widget-layer coordinator by design: GitSyncBloc must not depend on
 /// CollectionsBloc/TabsBloc (no bloc→bloc coupling), so the widget that holds
 /// them does the wiring — same shape as [WorkspaceSyncListener].
-class BranchSyncListener extends StatelessWidget {
+class BranchSyncListener extends StatefulWidget {
   const new({required this.child, super.key});
   final Widget child;
+
+  @override
+  State<BranchSyncListener> createState() => _BranchSyncListenerState();
+}
+
+class _BranchSyncListenerState extends State<BranchSyncListener> {
+  @override
+  void initState() {
+    super.initState();
+    _bindWorkspace(context.read<SettingsBloc>().state);
+  }
+
+  // The sidebar may be unmounted (history, closed drawer). A disconnect
+  // still has to invalidate every in-flight operation and pending reload.
+  void _bindWorkspace(SettingsState settings) {
+    context.read<GitSyncBloc>().add(
+      GitWorkspaceChanged(settings.settings.workspacePath),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,14 +69,24 @@ class BranchSyncListener extends StatelessWidget {
       listener: (context, state) async {
         final settings = context.read<SettingsBloc>();
         final path = settings.state.settings.workspacePath;
-        if (path == null || path.isEmpty) return;
+        final git = context.read<GitSyncBloc>();
         final sync = context.read<WorkspaceSyncService>();
+        final connection = sync.connection;
+        bool current() =>
+            mounted &&
+            sync.connection == connection &&
+            settings.state.settings.workspacePath == path &&
+            git.state.root == path &&
+            git.state.connection == state.connection;
+        if (path == null || path.isEmpty || state.root != path || !current()) {
+          return;
+        }
         final collections = context.read<CollectionsBloc>();
         final tabs = context.read<TabsBloc>();
         // A local save during the command predates the snapshot below.
         // Only an explicit, reviewed import may replace that version.
         sync.protectPendingEdit(path);
-        if (sync.isPaused(path)) return;
+        if (sync.isPaused(path) || sync.isMirroringSuspended) return;
         // Captured before the awaits below — the listener context may be gone
         // by the time a failed read needs to surface its snackbar. maybeOf,
         // NOT of: this listener mounts ABOVE MaterialApp in main.dart, so no
@@ -84,12 +115,12 @@ class BranchSyncListener extends StatelessWidget {
         // CollectionsBloc state change is seen by WorkspaceSyncListener, which
         // would otherwise mirror this very forest straight back onto the files
         // git just wrote — a reload → mirror → reload loop.
-        await sync.withMirroringSuspended(() async {
+        await sync.withAutomaticReload(() async {
           final List<CollectionNodeEntity> onDisk;
           try {
-            onDisk = await sync.read(path);
+            onDisk = await sync.readForReload(path);
           } on Object catch (_) {
-            if (settings.state.settings.workspacePath != path) return;
+            if (!current()) return;
             if (!identical(collections.state.collections, before)) {
               sync.pauseWorkspace(path);
             }
@@ -107,39 +138,25 @@ class BranchSyncListener extends StatelessWidget {
             }
             return;
           }
-          if (settings.state.settings.workspacePath != path) return;
+          if (!current() || sync.isPaused(path)) return;
           // The user edited the old branch while the new one was being read.
           // Keep both copies. A later explicit reload can resolve the pause.
           if (!identical(collections.state.collections, before)) {
             sync.pauseWorkspace(path);
             return;
           }
+          sync.acceptReload(path);
           // Secret variable values (masked to '' on disk) and saved examples
           // exist only in the app — carry them over or every git op wipes
           // them.
-          collections.add(
-            ReplaceCollections(
-              CollectionsTreeHelper.overlayLocalOnly(
-                onDisk,
-                collections.state.collections,
-              ),
-            ),
+          final applied = await replaceReviewedCollections(
+            collections,
+            before: before,
+            next: CollectionsTreeHelper.overlayLocalOnly(onDisk, before),
           );
-          // Yield one event-loop turn: the bloc delivers the event, runs the
-          // handler and notifies its state listeners over microtasks, so they
-          // have all run by the time a zero-duration timer fires. This relies
-          // on CollectionsBloc._commitNow emitting SYNCHRONOUSLY on entry
-          // (before its awaited save) — move that emit after an awaited write,
-          // or give ReplaceCollections a debounce/restartable transformer, and
-          // the yield is no longer enough to cover the emission.
-          // (Resuming a touch early would at worst re-write byte-identical
-          // files; holding the gate open on a state that never arrives would
-          // kill mirroring for the session — so this errs on the safe side
-          // deliberately.)
-          await Future<void>.delayed(Duration.zero);
+          if (!applied && current()) sync.pauseWorkspace(path);
         });
-        if (settings.state.settings.workspacePath != path ||
-            sync.isPaused(path)) {
+        if (!current() || sync.isPaused(path)) {
           return;
         }
         // The tree is now the pulled/switched version. Bring untouched open
@@ -155,7 +172,12 @@ class BranchSyncListener extends StatelessWidget {
           tabs.add(UpdateTab(refreshed));
         }
       },
-      child: child,
+      child: BlocListener<SettingsBloc, SettingsState>(
+        listenWhen: (p, n) =>
+            p.settings.workspacePath != n.settings.workspacePath,
+        listener: (_, settings) => _bindWorkspace(settings),
+        child: widget.child,
+      ),
     );
   }
 }

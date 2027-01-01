@@ -65,7 +65,7 @@ class WorkspaceSyncService {
   String? _failedRoot;
   int _connection = 0;
 
-  /// A pending reload expires even after a quick A → B → A switch.
+  /// A pending choice or reload expires even after an A → B → A switch.
   int get connection => _connection;
 
   /// Sticky until the next successful write or an explicit folder change.
@@ -147,15 +147,15 @@ class WorkspaceSyncService {
   /// scope still holds.
   int _suspendCount = 0;
 
-  // A notification during a Git rewrite or a manual folder read means a
-  // local edit. Once import starts, ignore its own notification.
+  // A notification during a Git rewrite or folder scan means a local edit.
+  // Once import starts, ignore its own notification.
   (String, int)? _gitChange;
-  // Choosing another folder also suspends the active folder's writes.
-  // A local edit must protect the current connection in either case.
-  int? _manualReadConnection;
+  (String, int)? _reloadRead;
+  int? _automaticReload;
 
   /// Whether mirroring is currently gated off. See [suspendMirroring].
-  bool get isMirroringSuspended => _suspendCount > 0;
+  bool get isMirroringSuspended =>
+      _suspendCount > 0 || _automaticReload == _connection;
 
   /// Roots whose last [read] FAILED. While a root is in here, disk holds
   /// state that Hive could not load (e.g. a pulled tree with one malformed
@@ -169,15 +169,19 @@ class WorkspaceSyncService {
   /// [_reloadBlockedRoots].
   bool isReloadBlocked(String root) => _reloadBlockedRoots.contains(root);
 
+  /// A cancelled preview must not change the current workspace's recovery
+  /// state. A successful import or export calls [acceptReload] separately.
+  Future<WorkspaceInspection> inspect(String root) => dataSource.inspect(root);
+
   /// Before the import is dispatched every collection notification is a
   /// local edit. Persist the pause even if this read outlives the app.
   Future<List<CollectionNodeEntity>> readForReload(String root) async {
-    assert(isMirroringSuspended, 'Suspend mirroring before a manual reload.');
-    _manualReadConnection = _connection;
+    assert(isMirroringSuspended, 'Suspend mirroring before a reload.');
+    final owner = _reloadRead = (root, _connection);
     try {
       return await read(root);
     } finally {
-      _manualReadConnection = null;
+      if (_reloadRead == owner) _reloadRead = null;
     }
   }
 
@@ -185,8 +189,8 @@ class WorkspaceSyncService {
     final connection = _connection;
     try {
       final forest = await dataSource.read(root);
-      // The owner of a manual reload can still retire before applying it.
-      if (connection == _connection && _manualReadConnection != connection) {
+      // A reload can still be retired before the caller accepts it.
+      if (connection == _connection && _reloadRead != (root, connection)) {
         _reloadBlockedRoots.remove(root);
       }
       return forest;
@@ -233,6 +237,19 @@ class WorkspaceSyncService {
       'mis-paired somewhere; prefer withMirroringSuspended().',
     );
     if (_suspendCount > 0) _suspendCount--;
+  }
+
+  /// Only one automatic import owns a connection, from [readForReload]
+  /// through the imported tree's notification. A disconnected slow scan
+  /// must neither suppress new edits nor release the new connection's gate.
+  Future<void> withAutomaticReload(Future<void> Function() action) async {
+    if (isMirroringSuspended) return;
+    final owner = _automaticReload = _connection;
+    try {
+      await action();
+    } finally {
+      if (_automaticReload == owner) _automaticReload = null;
+    }
   }
 
   /// Runs [action] with mirroring suspended, resuming it even if [action]
@@ -285,7 +302,7 @@ class WorkspaceSyncService {
   /// rather than deferred.
   void scheduleMirror(String root, List<CollectionNodeEntity> forest) {
     if (_gitChange == (root, _connection) ||
-        _manualReadConnection == _connection) {
+        _reloadRead == (root, _connection)) {
       pauseWorkspace(root);
       return;
     }

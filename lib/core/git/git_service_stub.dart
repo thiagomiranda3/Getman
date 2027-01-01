@@ -46,6 +46,8 @@ class _StubGitService implements GitService {
   @override
   Future<bool> hasRemote(String root) async => false;
   @override
+  Future<List<String>> remoteNames(String root) async => const [];
+  @override
   Future<void> addRemote(String root, String name, String url) async {}
   @override
   Future<AheadBehind> aheadBehind(String root) async => AheadBehind.none;
@@ -103,4 +105,6 @@ class _StubGitService implements GitService {
   Future<void> resetHard(String root) async {}
   @override
   Future<void> fetch(String root) async {}
+  @override
+  Future<void> fetchInBackground(String root) async {}
 }

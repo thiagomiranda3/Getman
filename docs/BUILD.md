@@ -207,13 +207,26 @@ fvm flutter build linux --release
 #### Web
 
 ```sh
-fvm flutter build web --release
+fvm flutter build web --release --no-web-resources-cdn
+node tool/performance/verify_web_bundle.mjs
 ```
 
-- **Output:** `build/web/` — static files; serve from any static host.
+- Serve the entire `build/web/` directory from a static HTTP host.
+  Keep both CanvasKit variants, the generated Roboto fallback and its
+  license. Flutter can include these scripts but still request them from a
+  CDN unless `--no-web-resources-cdn` is set. This flag affects renderer
+  startup and the default font. The build also bundles small [symbol
+  fonts](architecture/theming.md#typography) for shortcut hints. Other
+  characters may still need fallback fonts at runtime.
 - For a sub-path deploy (e.g. GitHub Pages) pass
   `--base-href "/Getman/"`. See the README's
   [Web deploy](../README.md#web-deploy-github-pages) section.
+
+The optional `node --test test/web/launch_test.cjs` checks the compiled
+app with Node 22+, `playwright-core` and Chrome installed locally. It reads
+the base path from the generated page. Run it after both root and subpath
+builds. It intercepts HTTP locally, including simulated download failures.
+The required bundle check above needs only Node and the compiled assets.
 
 ---
 

@@ -1,7 +1,5 @@
-// GitSyncBloc events: branch status/switch/create, pull/push/stash/pop/
-// drop, fetch (silent auto-fetch tick vs a manual FETCH), and
-// ConflictsResolved (bumps reloadToken once the conflict resolver finishes
-// a rebase).
+// GitSyncBloc events: workspace, visibility, manual branch and stash actions,
+// local reads, fetch, and the resolver's reload signal.
 import 'package:equatable/equatable.dart';
 import 'package:getman/features/collections/domain/entities/branch_status.dart';
 
@@ -11,32 +9,59 @@ abstract class GitSyncEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-class LoadBranchStatus extends GitSyncEvent {
+/// The selected workspace changed, even when the sidebar is not mounted.
+/// A null or empty path disconnects the previous session.
+class GitWorkspaceChanged extends GitSyncEvent {
   const new(this.root);
-  final String root;
+  final String? root;
+
   @override
   List<Object?> get props => [root];
 }
 
-class SwitchBranch extends GitSyncEvent {
-  const new(this.root, this.branch);
+/// Automatic work belongs to the visible, focused workspace. Explicit
+/// actions and reload signals do not depend on the chip being on screen.
+class BranchPollingChanged extends GitSyncEvent {
+  const new(this.root, {required this.owner, required this.enabled});
   final String root;
+
+  /// Opaque subscription identity. During a sidebar-to-drawer transition
+  /// the old chip can dispose after its replacement starts polling.
+  final Object owner;
+  final bool enabled;
+
+  @override
+  List<Object?> get props => [root, owner, enabled];
+}
+
+sealed class GitOperation extends GitSyncEvent {
+  const new(this.root);
+  final String root;
+}
+
+class LoadBranchStatus extends GitOperation {
+  const new(super.root, {this.silent = false});
+  final bool silent;
+  @override
+  List<Object?> get props => [root, silent];
+}
+
+class SwitchBranch extends GitOperation {
+  const new(super.root, this.branch);
   final String branch;
   @override
   List<Object?> get props => [root, branch];
 }
 
-class CreateBranch extends GitSyncEvent {
-  const new(this.root, this.branch);
-  final String root;
+class CreateBranch extends GitOperation {
+  const new(super.root, this.branch);
   final String branch;
   @override
   List<Object?> get props => [root, branch];
 }
 
-class PullChanges extends GitSyncEvent {
-  const new(this.root, {this.authorName, this.authorEmail, this.addRemoteUrl});
-  final String root;
+class PullChanges extends GitOperation {
+  const new(super.root, {this.authorName, this.authorEmail, this.addRemoteUrl});
 
   /// Getman-owned commit identity from Settings (see
   /// `GitService.commit`) — threaded through so a rebase that needs to
@@ -52,9 +77,8 @@ class PullChanges extends GitSyncEvent {
   List<Object?> get props => [root, authorName, authorEmail, addRemoteUrl];
 }
 
-class PushChanges extends GitSyncEvent {
-  const new(this.root, {this.addRemoteUrl});
-  final String root;
+class PushChanges extends GitOperation {
+  const new(super.root, {this.addRemoteUrl});
 
   /// When non-null (and non-blank), the bloc adds this URL as the `origin`
   /// remote before pushing — set from the add-remote prompt when the repo
@@ -64,25 +88,23 @@ class PushChanges extends GitSyncEvent {
   List<Object?> get props => [root, addRemoteUrl];
 }
 
-class StashChanges extends GitSyncEvent {
-  const new(this.root, this.message);
-  final String root;
+class StashChanges extends GitOperation {
+  const new(super.root, this.message);
   final String message;
   @override
   List<Object?> get props => [root, message];
 }
 
-class PopStash extends GitSyncEvent {
-  const new(this.root, this.stash);
-  final String root;
+class PopStash extends GitOperation {
+  const new(super.root, this.stash, {required this.expectedBranch});
   final StashInfo stash;
+  final String? expectedBranch;
   @override
-  List<Object?> get props => [root, stash];
+  List<Object?> get props => [root, stash, expectedBranch];
 }
 
-class DropStash extends GitSyncEvent {
-  const new(this.root, this.stash);
-  final String root;
+class DropStash extends GitOperation {
+  const new(super.root, this.stash);
   final StashInfo stash;
   @override
   List<Object?> get props => [root, stash];
@@ -94,9 +116,8 @@ class DropStash extends GitSyncEvent {
 /// branch chip never nags the user for a routine connectivity hiccup. A
 /// manual FETCH menu selection leaves it `false` so a real failure (e.g. auth)
 /// still shows the GIT ERROR dialog.
-class FetchRemote extends GitSyncEvent {
-  const new(this.root, {this.silent = false, this.addRemoteUrl});
-  final String root;
+class FetchRemote extends GitOperation {
+  const new(super.root, {this.silent = false, this.addRemoteUrl});
   final bool silent;
 
   /// When non-null (and non-blank), the bloc adds this URL as the `origin`
@@ -112,9 +133,8 @@ class FetchRemote extends GitSyncEvent {
 /// `BranchSyncListener` reloads the merged tree from disk — without this the
 /// resolved files sit on disk while the app's Hive tree stays pre-pull, and
 /// the next edit's debounced mirror silently reverts the merge.
-class ConflictsResolved extends GitSyncEvent {
-  const new(this.root);
-  final String root;
+class ConflictsResolved extends GitOperation {
+  const new(super.root);
   @override
   List<Object?> get props => [root];
 }

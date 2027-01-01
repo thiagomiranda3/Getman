@@ -259,7 +259,8 @@ jobs:
           cache: true
 
       - run: flutter pub get --enforce-lockfile
-      - run: flutter build web --release --no-pub
+      - run: flutter build web --release --no-web-resources-cdn --no-pub
+      - run: node tool/performance/verify_web_bundle.mjs
 
       - name: Package Web build
         run: |

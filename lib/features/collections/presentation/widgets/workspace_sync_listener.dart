@@ -10,7 +10,7 @@
 // Gotchas: the boot import must wait for a LOADED CollectionsBloc emission
 // (isLoading=false) — importing against the pre-load empty tree would feed
 // overlayLocalOnly an empty "current" forest and drop app-only data (saved
-// examples, secret values). The import runs inside withMirroringSuspended
+// examples, secret values). The import runs inside withAutomaticReload
 // with the same synchronous-emit + zero-timer yield discipline as
 // BranchSyncListener (see the comment there before changing CollectionsBloc's
 // emit ordering). A failed boot read follows BranchSyncListener's contract:
@@ -33,6 +33,7 @@ import 'package:getman/features/collections/domain/logic/credential_review.dart'
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/collections/presentation/widgets/reviewed_collections.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_state.dart';
@@ -67,14 +68,9 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
   /// The workspace root that was already connected when this widget mounted
   /// (i.e. at app boot) and has not yet been imported from disk. Mirroring to
   /// it is suppressed until the import completes. Null when no workspace was
-  /// connected at boot, or once the import has run (success or failure — on
-  /// failure [WorkspaceSyncService.read] sticky-blocks the root itself, so
-  /// keeping this gate would only re-trigger reads on every emission).
+  /// connected at boot, or once the import starts. Further notifications
+  /// must reach the service while the disk scan is still in flight.
   String? _pendingBootImportRoot;
-
-  /// Re-entrancy guard: emissions arriving while the (possibly slow) boot
-  /// import's disk read is in flight must not start a second import.
-  bool _bootImportInFlight = false;
   late final WorkspaceSyncService _sync;
   late final CollectionsBloc _collections;
 
@@ -131,15 +127,11 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
       }
       return;
     }
-    if (path != _pendingBootImportRoot) {
-      _sync.scheduleMirror(path, state.collections);
-      return;
-    }
-    if (_bootImportInFlight) return;
-    // A checkout already owns this read. Starting a second boot import
-    // here could overwrite the local edit the checkout just protected.
-    if (_sync.isMirroringSuspended) {
+    // A checkout may already own the folder before boot receives its
+    // first tree. Let the service protect new edits during that scan too.
+    if (path != _pendingBootImportRoot || _sync.isMirroringSuspended) {
       _pendingBootImportRoot = null;
+      _sync.scheduleMirror(path, state.collections);
       return;
     }
     // Neither an unread box nor an edit made while it is unavailable is a
@@ -159,17 +151,22 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
   /// Disk → Hive import of the boot-connected workspace, mirroring
   /// `BranchSyncListener`'s reload discipline: the read AND the
   /// ReplaceCollections hand-off run inside
-  /// [WorkspaceSyncService.withMirroringSuspended], and a
+  /// [WorkspaceSyncService.withAutomaticReload], and a
   /// zero-duration yield lets the bloc's synchronous emit reach listeners
   /// before mirroring resumes (see BranchSyncListener before changing this).
   Future<void> _runBootImport(BuildContext context, String root) async {
-    _bootImportInFlight = true;
+    _pendingBootImportRoot = null;
     // Everything the awaits below need is read from the context up front —
     // the listener context must not be touched after an await.
     final sync = context.read<WorkspaceSyncService>();
     final collections = context.read<CollectionsBloc>();
     final settings = context.read<SettingsBloc>();
     final before = collections.state.collections;
+    final connection = sync.connection;
+    bool current() =>
+        mounted &&
+        sync.connection == connection &&
+        settings.state.settings.workspacePath == root;
     // maybeOf, not of: in production this widget sits ABOVE MaterialApp, so
     // there is no ScaffoldMessenger ancestor — reach the app's root messenger
     // via appMessengerKey instead, degrading to a log only if that too is
@@ -177,64 +174,61 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
     final messenger =
         ScaffoldMessenger.maybeOf(context) ?? appMessengerKey.currentState;
     final strings = messenger?.context.l10n ?? english;
-    try {
-      await sync.withMirroringSuspended(() async {
-        final List<CollectionNodeEntity> onDisk;
-        try {
-          onDisk = await sync.read(root);
-        } on Object {
-          if (!mounted || settings.state.settings.workspacePath != root) return;
-          if (!identical(collections.state.collections, before)) {
-            sync.pauseWorkspace(root);
-          }
-          // Same contract as BranchSyncListener's failed reload: nothing is
-          // wiped (the in-app tree is left as loaded from Hive) and sync.read
-          // has already sticky-blocked mirroring for this root, so the stale
-          // forest can never be written over the files on disk.
-          final message = strings.bootReadFailed;
-          if (messenger != null) {
-            showAppSnackBarVia(messenger, message);
-          } else {
-            debugPrint('Workspace boot import failed');
-          }
-          return;
-        }
-        // The read can be slow (recursive dir scan + JSON parse per file).
-        // If the workspace was disconnected or switched while it ran, this
-        // result belongs to a root that is no longer connected — importing it
-        // would clobber the tree the settings tile just installed.
-        if (!mounted || settings.state.settings.workspacePath != root) return;
+    await sync.withAutomaticReload(() async {
+      final List<CollectionNodeEntity> onDisk;
+      try {
+        onDisk = await sync.readForReload(root);
+      } on Object {
+        if (!current()) return;
         if (!identical(collections.state.collections, before)) {
           sync.pauseWorkspace(root);
-          return;
         }
-        final merged = CollectionsTreeHelper.sort(
-          CollectionsTreeHelper.overlayLocalOnly(
-            onDisk,
-            collections.state.collections,
-          ),
-        );
-        // The common boot (disk == Hive, no external git activity) needs no
-        // replace at all — skip the redundant emission + Hive write.
-        if (listEquals(merged, collections.state.collections)) return;
-        // A blocked mirror left local edits that a boot import would lose.
-        // Keep both versions until the user picks a workspace again.
-        if (CredentialReview.scan(collections.state.collections).isNotEmpty) {
-          settings.add(const UpdateWorkspacePath(null));
-          if (messenger != null) {
-            showAppSnackBarVia(messenger, strings.credentialDiverged);
-          }
-          return;
+        // Same contract as BranchSyncListener's failed reload: nothing is
+        // wiped (the in-app tree is left as loaded from Hive) and sync.read
+        // has already sticky-blocked mirroring for this root, so the stale
+        // forest can never be written over the files on disk.
+        final message = strings.bootReadFailed;
+        if (messenger != null) {
+          showAppSnackBarVia(messenger, message);
+        } else {
+          debugPrint('Workspace boot import failed');
         }
-        collections.add(ReplaceCollections(merged));
-        // Yield one event-loop turn so the synchronous emit (and this
-        // listener's own suppressed invocation for it) land while mirroring
-        // is still suspended — identical to BranchSyncListener's yield.
-        await Future<void>.delayed(Duration.zero);
-      });
-    } finally {
-      _pendingBootImportRoot = null;
-      _bootImportInFlight = false;
-    }
+        return;
+      }
+      // The read can be slow (recursive dir scan + JSON parse per file).
+      // If the workspace was disconnected or switched while it ran, this
+      // result belongs to a root that is no longer connected — importing it
+      // would clobber the tree the settings tile just installed.
+      if (!current() || sync.isPaused(root)) return;
+      if (!identical(collections.state.collections, before)) {
+        sync.pauseWorkspace(root);
+        return;
+      }
+      sync.acceptReload(root);
+      final merged = CollectionsTreeHelper.sort(
+        CollectionsTreeHelper.overlayLocalOnly(
+          onDisk,
+          collections.state.collections,
+        ),
+      );
+      // The common boot (disk == Hive, no external git activity) needs no
+      // replace at all — skip the redundant emission + Hive write.
+      if (listEquals(merged, collections.state.collections)) return;
+      // A blocked mirror left local edits that a boot import would lose.
+      // Keep both versions until the user picks a workspace again.
+      if (CredentialReview.scan(collections.state.collections).isNotEmpty) {
+        settings.add(const UpdateWorkspacePath(null));
+        if (messenger != null) {
+          showAppSnackBarVia(messenger, strings.credentialDiverged);
+        }
+        return;
+      }
+      final applied = await replaceReviewedCollections(
+        collections,
+        before: before,
+        next: merged,
+      );
+      if (!applied && current()) sync.pauseWorkspace(root);
+    });
   }
 }

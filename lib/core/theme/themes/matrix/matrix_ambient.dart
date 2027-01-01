@@ -23,6 +23,7 @@ class _MatrixRainState extends State<MatrixRain> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return AmbientMotion(
       animate: widget.animate,
+      paceIdleFrames: true,
       builder: (frame, child) => Stack(
         fit: StackFit.expand,
         children: [
@@ -86,31 +87,40 @@ class _RainPainter extends CustomPainter {
       final rows = (size.height / pitch).ceil() + length;
       final phase = (time * (4 + (seed ~/ 7) % 6) + seed / 997) % 1;
       final head = (phase * rows).floor();
+      if ((head - length + 1) * pitch >= size.height) continue;
       final drift = ((pointer?.dx ?? .5) - .5) * (far ? 3 : 9);
       final x = (i + .5) * spacing + drift - 4 * scale;
       final power = intensity * (far ? .44 : .88) * (colors.dark ? 1 : .78);
+      var cursor = head;
       canvas
         ..save()
-        ..translate(x, head * pitch)
-        ..scale(scale);
+        ..translate(x, head * pitch);
+      if (!far) canvas.scale(scale);
       for (var j = 0; j < length && j <= head; j++) {
         final row = head - j;
-        if (row * pitch < size.height) {
-          // A few glyphs scramble as the stream passes, while most stay
-          // anchored to the grid so the leading edge carries the motion.
-          final shift = (row + seed) % 4 == 0 ? j ~/ 5 : 0;
-          final index =
-              (seed + row * 17 + row * row * 3 + shift) % _glyphs.length;
-          final fade = 1 - j / length;
-          // Fade under the toolbar and section labels at the top.
-          final attenuation = (.32 + (row * pitch - 170) / 130).clamp(.32, 1.0);
-          final level = (31 * power * fade * attenuation).round();
-          final stroke = j == 0 && !far && intensity * attenuation > .75
-              ? _tip
-              : _strokes[level];
-          canvas.drawPath(_glyphs[index], stroke);
+        final y = row * pitch;
+        if (y >= size.height) continue;
+        final fade = 1 - j / length;
+        // Fade under the toolbar and section labels at the top.
+        final attenuation = (.32 + (y - 170) / 130).clamp(.32, 1.0);
+        final level = (31 * power * fade * attenuation).round();
+        // Both factors fade toward the tail, so the rest is transparent too.
+        if (level == 0) break;
+        // A few glyphs scramble as the stream passes, while most stay
+        // anchored to the grid so the leading edge carries the motion.
+        final shift = (row + seed) % 4 == 0 ? j ~/ 5 : 0;
+        final index =
+            (seed + row * 17 + row * row * 3 + shift) % _glyphs.length;
+        final stroke = j == 0 && !far && intensity * attenuation > .75
+            ? _tip
+            : _strokes[level];
+        // Move only for visible glyphs. Keep the individual steps so a
+        // fractional device scale rounds to exactly the same pixels.
+        while (cursor > row) {
+          canvas.translate(0, -13);
+          cursor--;
         }
-        canvas.translate(0, -13);
+        canvas.drawPath(_glyphs[index], stroke);
       }
       canvas.restore();
     }

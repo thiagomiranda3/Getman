@@ -62,6 +62,47 @@ reads file attachments or parses unstructured bodies.
 
 ## Key mechanisms
 
+### Workspace review and automatic fetch
+
+`BranchService.preview` checks local repository metadata alongside the
+[folder inspection](collections.md#first-connection-and-switching-folders).
+It skips ahead/behind counts, stashes, fetching and mirror flushes. Read
+remote names with `git remote`. Keep URLs out of the prompt and tooltip.
+`workspace_target.dart` escapes line breaks and directional controls.
+A changed Git preview requires another review before the first write.
+
+`BranchSyncListener` tracks the selected root beyond the lifetime of the
+chip. The BLoC increments a connection number on a workspace switch.
+Late results cannot update another connection, including a reconnection to
+the same path. The original process may finish. Operations on the same
+root wait for it. A background operation can accept one manual action,
+and a conflict resolution must always deliver its reload.
+
+`BranchChip` registers its own polling owner while on stage, focused and
+resumed. `GitSyncBloc` coalesces local status reads after mirror writes and
+owns one five-minute cooldown per connection, even across chip remounts.
+A completed fetch attempt (including an explicit failure) restarts the
+wait. No ticks accumulate while inactive. A repo needs a remote and no
+paused rebase for automatic fetch. A failed automatic operation logs only
+a generic message.
+
+On resume, refresh local status before fetching. A manual action
+queued behind an automatic check must verify its target against a read
+started after the click. A stale read may reject an action. It cannot
+approve one. Compare branch and relevant remote names, branch targets or
+stash index, object ID and message. URLs and credentials stay out of that check.
+A changed target or a failed check retires the queued action. Menus and
+prompts are keyed by connection, branch, remote names and rebase state,
+so a new ahead count alone does not dismiss a menu. External Git actions
+can still race the final check.
+
+Only `fetchInBackground` requests non-interactive Git, Git Credential
+Manager and OpenSSH authentication. These controls are scoped to the child
+process. A third-party helper or custom SSH transport may ignore them.
+Manual operations keep the existing authentication flow and surface errors.
+Never release the per-root queue merely because a timer elapsed while the
+process might still be writing.
+
 ### Commit identity (never touches the user's git config)
 
 Commit-creating ops (`commit`, `pull`'s autostash replay, `rebaseContinue`) take optional `authorName`/`authorEmail` from Settings (`HiveField(28/29)`), applied inline as `-c user.name=… -c user.email=…` — **never written to the global git config**. The stored name is suffixed " via Getman" at commit time only (GitHub still credits the user by email). When no identity is set and git can't resolve one, the raw failure is detected via `GitException.isMissingIdentity` and the blocs surface a friendly "Set your commit identity in Settings → Workspace, then try again" — not git's `git config --global …` advice, which contradicts the no-config-file approach.
@@ -81,9 +122,21 @@ A mirror notification during a Git rewrite belongs to an edit in this
 connection. Pause the workspace, keep the local collection and preserve
 the files on disk. Check for queued edits at both handoffs, from the flush
 to Git and from Git to `BranchSyncListener`. The automatic reload returns
-early on a pause. In contrast, a disk import under `withMirroringSuspended`
-must ignore its own collection notification. The import checks its tree
-snapshot for subsequent edits.
+early on a pause. `withAutomaticReload` owns a single boot or post-Git
+scan per connection, through the notification from the accepted import.
+`readForReload` marks the read itself. An edit during that read persists a
+pause immediately, including if the user quits before the scan completes.
+The import ignores its own notification. A disconnect invalidates the old
+scan without suppressing work on a fresh connection to the same path.
+
+A completed read does not mean the replacement is safe. The caller passes
+the reviewed forest to `replaceReviewedCollections`. Before harvesting
+local-only data, `CollectionsBloc` compares that exact list with its current
+one and rejects a change queued ahead of the import. Its receipt records
+the actual list emitted before saving. Check for another edit after the
+listeners run, while the gate still covers the import. If either check
+fails, pause the original connection. The folder chooser waits for this
+check before connecting a different root.
 
 ### Stash selection
 
@@ -92,8 +145,11 @@ entry under an open confirmation. Carry the selected index and full Git
 object ID from the original row through the action queue. Re-read the
 list at the CLI boundary and require a unique match at that position,
 including when two descriptions are equal. A mismatch requests another
-review without applying or dropping a stash. This final read and the Git
-operation are separate commands. Another process can still race them.
+review without applying or dropping a stash. The dialog also belongs to the
+branch it opened on. POP carries that branch through dispatch and checks
+the working branch and rebase state again after the mirror finishes. DROP
+only affects the stash reference. These checks and the final Git operation
+are separate commands. Another process can still race them.
 
 ### Pull outcomes
 

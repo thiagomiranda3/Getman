@@ -14,10 +14,12 @@
 // workspace) and re-mints duplicated/empty node ids. dart:io is safe here —
 // this is the _io.dart half of the io/stub pair selected by
 // workspace_data_source_factory.dart.
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
 import 'package:getman/core/utils/json_file_io.dart' show slugFilename;
 import 'package:getman/core/utils/workspace/workspace_collection_serializer.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
@@ -28,6 +30,10 @@ WorkspaceCollectionsDataSource createWorkspaceDataSource() =>
     _BackgroundWorkspaceDataSource();
 
 class _BackgroundWorkspaceDataSource implements WorkspaceCollectionsDataSource {
+  @override
+  Future<WorkspaceInspection> inspect(String root) =>
+      Isolate.run(() => _IoWorkspaceDataSource().inspect(root));
+
   @override
   Future<void> checkExport(String root, List<CollectionNodeEntity> forest) =>
       Isolate.run(() => _IoWorkspaceDataSource().checkExport(root, forest));
@@ -272,7 +278,34 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
   // ---- read ----
 
   @override
-  Future<List<CollectionNodeEntity>> read(String root) async {
+  Future<List<CollectionNodeEntity>> read(String root) => _read(root, null);
+
+  @override
+  Future<WorkspaceInspection> inspect(String root) async {
+    // Directory enumeration order can differ across reads. Include only
+    // files used by Getman and keep paths and per-file digests in the worker.
+    final files = SplayTreeMap<String, String>();
+    // A directory alias can move between two empty locations while the
+    // confirmation is open. Read from the exact target that we identify.
+    final target = await Directory(root).resolveSymbolicLinks();
+    final forest = await _read(target, files);
+    final revision = sha256.convert(utf8.encode(jsonEncode([target, files])));
+    return (forest: forest, revision: revision.toString());
+  }
+
+  Future<Map<String, dynamic>> _object(
+    File file,
+    Map<String, String>? files,
+  ) async {
+    final bytes = await file.readAsBytes();
+    if (files != null) files[file.path] = sha256.convert(bytes).toString();
+    return (jsonDecode(utf8.decode(bytes)) as Map).cast<String, dynamic>();
+  }
+
+  Future<List<CollectionNodeEntity>> _read(
+    String root,
+    Map<String, String>? files,
+  ) async {
     final dir = Directory(root);
     if (!dir.existsSync()) {
       // A missing root (unmounted drive, deleted/renamed folder) must NEVER
@@ -286,17 +319,17 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
     final manifest = File('$root/$_metaDir/$_manifest');
     if (manifest.existsSync()) {
       order = WorkspaceCollectionSerializer.rootOrder(
-        (jsonDecode(await manifest.readAsString()) as Map)
-            .cast<String, dynamic>(),
+        await _object(manifest, files),
       );
     }
-    return await _readNodes(root, order, <String>{});
+    return await _readNodes(root, order, <String>{}, files);
   }
 
   Future<List<CollectionNodeEntity>> _readNodes(
     String dirPath,
     List<String> order,
     Set<String> seenIds,
+    Map<String, String>? files,
   ) async {
     final dir = Directory(dirPath);
     // Keys are namespaced per kind ('f:' request file / 'd:' folder dir): a
@@ -311,8 +344,7 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
       final name = _basename(entity.path);
       if (entity is File && name.endsWith(_reqExt)) {
         final slug = name.substring(0, name.length - _reqExt.length);
-        final json = (jsonDecode(await entity.readAsString()) as Map)
-            .cast<String, dynamic>();
+        final json = await _object(entity, files);
         byKey['f:$slug'] = _claimUniqueId(
           WorkspaceCollectionSerializer.requestFromJson(json),
           seenIds,
@@ -322,10 +354,14 @@ class _IoWorkspaceDataSource implements WorkspaceCollectionsDataSource {
         final metaFile = File('${entity.path}/$_folderMeta');
         if (metaFile.existsSync()) {
           _checkChild(entity.path);
-          final meta = (jsonDecode(await metaFile.readAsString()) as Map)
-              .cast<String, dynamic>();
+          final meta = await _object(metaFile, files);
           final childOrder = WorkspaceCollectionSerializer.childOrder(meta);
-          final children = await _readNodes(entity.path, childOrder, seenIds);
+          final children = await _readNodes(
+            entity.path,
+            childOrder,
+            seenIds,
+            files,
+          );
           byKey['d:$name'] = _claimUniqueId(
             WorkspaceCollectionSerializer.folderFromJson(meta, children),
             seenIds,

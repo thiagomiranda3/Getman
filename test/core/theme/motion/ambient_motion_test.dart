@@ -77,6 +77,72 @@ void main() {
     expect(art.time, .05);
   });
 
+  testWidgets('an idle wait releases parallax on the next display refresh', (
+    tester,
+  ) async {
+    tester.view.display.refreshRate = 120;
+    addTearDown(tester.view.display.resetRefreshRate);
+    Future<(Offset, double)> firstMove({required bool paced}) async {
+      late AmbientFrame frame;
+      await tester.pumpWidget(
+        InheritedProvider.value(
+          value: pulse,
+          child: MaterialApp(
+            home: AmbientMotion(
+              animate: true,
+              paceIdleFrames: paced,
+              builder: (clock, child) {
+                frame = clock!;
+                return child;
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 59950));
+      expect(frame.value, 1199);
+      expect(frame.idle.value, 1);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(400, 300));
+      await tester.pump(const Duration(microseconds: 8333));
+      await tester.pump(const Duration(microseconds: 8333));
+      expect(tester.binding.hasScheduledFrame, !paced);
+      await mouse.moveTo(const Offset(700, 300));
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      // At 120 Hz the third refresh lasts 8334 µs, even after skipping two.
+      await tester.pump(const Duration(microseconds: 8334));
+      final first = (frame.signals.pointer.value, frame.idle.value);
+      expect(frame.signals.pointer.value.dx, inExclusiveRange(.54, .55));
+      expect(frame.idle.value, inExclusiveRange(.95, 1));
+      expect(frame.value, 1199);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump(const Duration(milliseconds: 25));
+      expect(frame.value, 0);
+      expect(frame.signals.pointer.value.dx, greaterThan(.58));
+      await mouse.removePointer();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(frame.signals.pointer.value, const Offset(.5, .5));
+      expect(tester.binding.hasScheduledFrame, !paced);
+
+      final paused = frame.value;
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(frame.value, paused);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(frame.value, paused);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(frame.value, paused + 5, reason: '250 ms at ramped speed');
+      await tester.pumpWidget(const SizedBox.shrink());
+      return first;
+    }
+
+    final unpaced = await firstMove(paced: false);
+    expect(await firstMove(paced: true), unpaced);
+  });
+
   testWidgets('typing and repeated sends suspend only the decoration', (
     tester,
   ) async {

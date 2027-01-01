@@ -23,34 +23,57 @@ class StashListDialog {
 
   static Future<void> show(BuildContext context, {required String root}) {
     final bloc = context.read<GitSyncBloc>();
+    final branch = bloc.state.branch.current;
     return showResponsiveDialog<void>(
       context,
       builder: (_) => BlocProvider<GitSyncBloc>.value(
         value: bloc,
-        child: StashListBody(root: root),
+        child: StashListBody(root: root, branch: branch),
       ),
     );
   }
 }
 
 /// The dialog content (public for widget testing).
-class StashListBody extends StatelessWidget {
-  const new({required this.root, super.key});
+class StashListBody extends StatefulWidget {
+  const new({required this.root, required this.branch, super.key});
+  final String? branch;
   final String root;
 
   @override
+  State<StashListBody> createState() => _StashListBodyState();
+}
+
+class _StashListBodyState extends State<StashListBody> {
+  late final int _connection = context.read<GitSyncBloc>().state.connection;
+
+  bool _branchChanged(GitSyncState state) =>
+      state.branch.current != widget.branch || state.branch.rebaseInProgress;
+
+  bool _current(GitSyncState state) =>
+      !_branchChanged(state) &&
+      state.connection == _connection &&
+      (state.root == widget.root ||
+          (state.root == null && state.connection == 0));
+
+  @override
   Widget build(BuildContext context) {
+    final root = widget.root;
     final layout = context.appLayout;
     return BlocBuilder<GitSyncBloc, GitSyncState>(
       key: ValueKey(root),
       buildWhen: (before, after) =>
+          before.connection != after.connection ||
+          before.root != after.root ||
+          before.branch.current != after.branch.current ||
+          before.branch.rebaseInProgress != after.branch.rebaseInProgress ||
           before.branch.stashes != after.branch.stashes ||
           before.isBusy != after.isBusy ||
           (before.status == GitSyncStatus.stashChanged) !=
               (after.status == GitSyncStatus.stashChanged),
       builder: (context, state) {
         final stashes = state.branch.stashes;
-        final busy = state.isBusy;
+        final busy = state.isBusy || !_current(state);
         final bloc = context.read<GitSyncBloc>();
         final route = ModalRoute.of(context);
 
@@ -60,13 +83,16 @@ class StashListBody extends StatelessWidget {
             context.mounted &&
             route?.isCurrent == true &&
             !bloc.isClosed &&
+            _current(bloc.state) &&
             identical(context.read<GitSyncBloc>(), bloc);
 
         Widget buildRow(BuildContext _, int index) {
           final stash = stashes[index];
 
           void pop() {
-            if (active()) bloc.add(PopStash(root, stash));
+            if (active()) {
+              bloc.add(PopStash(root, stash, expectedBranch: widget.branch));
+            }
           }
 
           void confirmDrop() {
@@ -130,7 +156,8 @@ class StashListBody extends StatelessWidget {
                 builder: (context, room) => Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (state.status == GitSyncStatus.stashChanged)
+                    if (!_current(state) ||
+                        state.status == GitSyncStatus.stashChanged)
                       // Keep the notice visible even when the list is scrolled.
                       // Large type must still leave room to reach a stash.
                       ConstrainedBox(
@@ -141,19 +168,24 @@ class StashListBody extends StatelessWidget {
                           primary: false,
                           child: Semantics(
                             liveRegion: true,
-                            child: Text(context.l10n.stashSelectionChanged),
+                            child: Text(
+                              _branchChanged(state)
+                                  ? context.l10n.stashBranchChanged
+                                  : context.l10n.stashSelectionChanged,
+                            ),
                           ),
                         ),
                       ),
-                    Flexible(
-                      child: stashes.isEmpty
-                          ? Text(context.l10n.noStashes)
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: stashes.length,
-                              itemBuilder: buildRow,
-                            ),
-                    ),
+                    if (_current(state))
+                      Flexible(
+                        child: stashes.isEmpty
+                            ? Text(context.l10n.noStashes)
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: stashes.length,
+                                itemBuilder: buildRow,
+                              ),
+                      ),
                   ],
                 ),
               ),

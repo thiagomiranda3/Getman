@@ -1,14 +1,14 @@
-// GitSyncBloc: drives branch/stash/remote sync over BranchService,
-// surfacing every failure in state (never only logged). Droppable while
-// busy/loading (_dropWhileBusy) since a second op would race git against a
-// working tree the first is mid-way through changing. _onPull bypasses the
-// uniform _run helper because PullOutcome decides which token to bump:
-// reloadToken on a clean pull, conflictToken (never reloadToken) when the
-// rebase halted on a conflict. _onResolved is the one never-dropped event:
-// while another op is in flight it bumps reloadToken WITHOUT emitting
-// busy/ready, so the in-flight op's busy guard survives (see its comment).
+// GitSyncBloc owns the current workspace's branch snapshot and polling
+// cadence. The chip can unmount between ticks. A workspace change invalidates
+// every continuation, including earlier connections to the same path.
+//
+// Git operations stay exclusive per root. A quiet read/fetch accepts one
+// explicit action behind it. ConflictsResolved must deliver the reload edge
+// immediately even when git is busy, without unlocking another mutation.
+import 'dart:async';
 import 'dart:developer';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/git/git_service.dart'
     show GitException, PullOutcome, StashChangedException;
@@ -17,346 +17,452 @@ import 'package:getman/features/collections/domain/entities/branch_status.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
 
-/// Friendly, actionable replacement for the raw git stderr surfaced when a
-/// pull/rebase hits a missing commit identity — the raw message tells the
-/// user to run `git config --global …`, which contradicts Getman's
-/// no-config-file approach (identity is stored in Getman only).
+/// The interval starts after the previous attempt finishes. One expired tick
+/// can wait for the next foreground session, regardless of time away.
+const kAutoFetchInterval = Duration(minutes: 5);
+
 const _missingIdentityMessage =
     'Set your commit identity (your name and email) in Settings → '
     'Workspace, then try again.';
 
-/// Drives branch + sync over [BranchService]. Errors are surfaced in state
-/// (never only logged) — a silent failure here looks like a no-op to the user.
-///
-/// Every working-tree op on [BranchService] flushes the pending Hive → disk
-/// mirror first and throws when that write failed (workspace not writable), so
-/// those failures land in the error state through the same paths as git's own.
+class _PollDue extends GitSyncEvent {
+  const new(this.connection);
+  final int connection;
+
+  @override
+  List<Object?> get props => [connection];
+}
+
+/// Operations on [BranchService] keep their normal mirror flush and suspension
+/// guards. Only an explicit operation can surface a dialog-worthy error.
 class GitSyncBloc extends Bloc<GitSyncEvent, GitSyncState> {
   new({required this._service}) : super(const GitSyncState()) {
-    on<LoadBranchStatus>(_onLoad);
-    on<SwitchBranch>(_onSwitch);
-    on<CreateBranch>(_onCreate);
-    on<PullChanges>(_onPull);
-    on<PushChanges>(_onPush);
-    on<StashChanges>(_onStash);
-    on<PopStash>(_onPop);
-    on<DropStash>(_onDrop);
-    on<FetchRemote>(_onFetch);
-    on<ConflictsResolved>(_onResolved);
+    on<GitWorkspaceChanged>(_onWorkspace);
+    on<BranchPollingChanged>(_onPolling);
+    on<_PollDue>(_onTick);
+    on<GitOperation>(_onOperation);
   }
 
   final BranchService _service;
 
-  /// True while another handler holds the bloc — the single definition of
-  /// "in flight" shared by [_dropWhileBusy] and [_onResolved]'s bump-only
-  /// path. `loading` counts too: a status load runs git subprocesses of its
-  /// own.
-  bool get _opInFlight =>
-      state.status == GitSyncStatus.busy ||
-      state.status == GitSyncStatus.loading;
+  // The CLI cannot be cancelled. A quick reconnect to the same root must
+  // wait for its previous process, even though its result is now obsolete.
+  final _inFlight = <String, Completer<void>>{};
+  Timer? _cooldown;
+  final _watchers = <Object>{};
+  bool get _visible => _watchers.isNotEmpty;
+  bool _statusPending = false;
+  bool _resumePending = false;
+  bool _running = false;
+  GitOperation? _nextAction;
+  BranchStatus? _queuedTarget;
+  bool _targetUnverified = false;
 
-  /// Drops an event while another op is in flight — the bloc is effectively
-  /// droppable. A second op would run git against a working tree the first one
-  /// is mid-way through changing, and whichever finished last would overwrite
-  /// the other's terminal state. `loading` counts as in-flight too: a status
-  /// load runs several git subprocesses, and a mutating op started under it
-  /// would race them — and the load's late `ready` emission would clear the
-  /// op's `busy` mid-run, re-enabling the UI. Every handler always emits a
-  /// terminal (ready/error) state in a try/catch, so neither status can
-  /// deadlock.
-  bool _dropWhileBusy(String op) {
-    if (!_opInFlight) return false;
-    log('$op ignored: another operation is in flight', name: 'GitSyncBloc');
-    return true;
+  @override
+  Future<void> close() {
+    _cooldown?.cancel();
+    return super.close();
   }
 
-  Future<void> _onLoad(
-    LoadBranchStatus event,
+  void _onWorkspace(GitWorkspaceChanged event, Emitter<GitSyncState> emit) {
+    final root = event.root?.isEmpty == true ? null : event.root;
+    if (state.root == root && state.connection != 0) return;
+    _cooldown?.cancel();
+    _cooldown = null;
+    _watchers.clear();
+    _statusPending = true;
+    _resumePending = false;
+    _running = false;
+    _nextAction = null;
+    _queuedTarget = null;
+    _targetUnverified = false;
+    emit(
+      GitSyncState(
+        root: root,
+        connection: state.connection + 1,
+        // Counters never reset: resetting is itself an edge to a listener.
+        reloadToken: state.reloadToken,
+        conflictToken: state.conflictToken,
+      ),
+    );
+  }
+
+  Future<void> _onPolling(
+    BranchPollingChanged event,
     Emitter<GitSyncState> emit,
   ) async {
-    if (_dropWhileBusy('load')) return;
-    emit(state.copyWith(status: GitSyncStatus.loading));
-    await _refresh(event.root, emit);
+    if (event.root != state.root) return;
+    if (!event.enabled) {
+      // The user can switch branches or start a rebase in another app.
+      // A manual operation finishing while hidden may read status, but
+      // it cannot tell us which branch will be current on return.
+      if (_watchers.remove(event.owner) && !_visible) _resumePending = true;
+      return;
+    }
+    if (!_watchers.add(event.owner)) return;
+    if (_resumePending) {
+      _resumePending = false;
+      _statusPending = true;
+    }
+    await _drain(event.root, emit);
   }
 
-  /// Re-reads git state.
+  Future<void> _onTick(_PollDue event, Emitter<GitSyncState> emit) async {
+    final root = state.root;
+    if (root == null ||
+        state.connection != event.connection ||
+        (_cooldown?.isActive ?? false)) {
+      return;
+    }
+    _cooldown = null;
+    // Eligibility for remote work must come from a local read this cycle.
+    _statusPending = true;
+    if (_visible) await _drain(root, emit);
+  }
+
+  void _scheduleNext() {
+    final connection = state.connection;
+    _cooldown?.cancel();
+    _cooldown = Timer(kAutoFetchInterval, () {
+      if (!isClosed) add(_PollDue(connection));
+    });
+  }
+
+  bool get _canFetch =>
+      state.branch.isRepo &&
+      state.branch.hasRemote &&
+      !state.branch.rebaseInProgress;
+
+  GitOperation? _next(String root) {
+    final action = _nextAction;
+    _nextAction = null;
+    if (action != null) return action;
+    if (!_visible) return null;
+    if (_statusPending || (_cooldown == null && !_canFetch)) {
+      return LoadBranchStatus(root, silent: true);
+    }
+    if (_cooldown == null) return FetchRemote(root, silent: true);
+    return null;
+  }
+
+  Future<void> _onOperation(
+    GitOperation event,
+    Emitter<GitSyncState> emit,
+  ) async {
+    // Before the coordinator is mounted the first direct operation may
+    // supply the root. A disconnected workspace must stay disconnected.
+    if (state.root != event.root &&
+        (state.root != null || state.connection != 0)) {
+      return;
+    }
+    if (event is LoadBranchStatus && event.silent) {
+      // Coalesce mirror notifications while hidden or while reading git.
+      _statusPending = true;
+    } else if (_running) {
+      if (event is ConflictsResolved) {
+        // Never swallow the signal that the merged tree is on disk. Keep
+        // the busy guard until the operation's own subprocess finishes.
+        emit(state.copyWith(reloadToken: state.reloadToken + 1));
+        _statusPending = true;
+      } else if (event is LoadBranchStatus) {
+        _statusPending = true;
+      } else if (_nextAction == null && !state.isBusy && !_silent(event)) {
+        // The quiet work may still be waiting for a process from an
+        // earlier connection to this same root.
+        _queueForVerification(event, emit);
+      }
+      return;
+    } else if (_targetUnverified &&
+        event is! LoadBranchStatus &&
+        event is! ConflictsResolved &&
+        (event is! FetchRemote || event.addRemoteUrl != null)) {
+      // Keep the last chip available after a failed read, but retry the
+      // check before another mutation. Explicit FETCH without a new remote
+      // remains available to diagnose a failed automatic refresh.
+      _queueForVerification(event, emit);
+    } else {
+      _nextAction = event;
+    }
+    await _drain(event.root, emit);
+  }
+
+  void _queueForVerification(GitOperation event, Emitter<GitSyncState> emit) {
+    _nextAction = event;
+    _queuedTarget = state.branch;
+    emit(state.copyWith(status: GitSyncStatus.busy, background: false));
+  }
+
+  bool _silent(GitOperation event) => switch (event) {
+    LoadBranchStatus(:final silent) || FetchRemote(:final silent) => silent,
+    _ => false,
+  };
+
+  Future<void> _drain(String root, Emitter<GitSyncState> emit) async {
+    if (_running || (!_visible && _nextAction == null)) return;
+    _running = true;
+    final connection = state.connection;
+    bool current() =>
+        !isClosed && !emit.isDone && state.connection == connection;
+
+    final previous = _inFlight[root];
+    final done = Completer<void>();
+    _inFlight[root] = done;
+    try {
+      if (previous != null) await previous.future;
+      while (current()) {
+        // A silent fetch or an earlier process can finish without a local
+        // status result. Verify before handing a queued action to Git.
+        if (_queuedTarget != null) {
+          await _refresh(root, emit, current, quiet: true);
+          continue;
+        }
+        final action = _next(root);
+        if (action == null) return;
+        await _execute(action, emit, current);
+      }
+    } finally {
+      if (current()) _running = false;
+      if (identical(_inFlight[root], done)) _inFlight.remove(root);
+      done.complete();
+    }
+  }
+
+  bool _validStash(GitOperation action, StashInfo stash) {
+    final branch = state.branch;
+    if (!branch.hasStash(stash)) return false;
+    if (action is! PopStash) return true;
+    return action.expectedBranch == branch.current && !branch.rebaseInProgress;
+  }
+
+  Future<void> _execute(
+    GitOperation event,
+    Emitter<GitSyncState> emit,
+    bool Function() current,
+  ) async {
+    final root = event.root;
+    final quiet = _silent(event);
+    emit(
+      state.copyWith(
+        root: root,
+        status: event is LoadBranchStatus
+            ? GitSyncStatus.loading
+            : GitSyncStatus.busy,
+        background: quiet,
+      ),
+    );
+
+    PullOutcome? pull;
+    try {
+      final url = switch (event) {
+        PullChanges(:final addRemoteUrl) ||
+        PushChanges(:final addRemoteUrl) ||
+        FetchRemote(:final addRemoteUrl) => addRemoteUrl?.trim(),
+        _ => null,
+      };
+      if (url != null && url.isNotEmpty) {
+        await _service.addRemote(root, 'origin', url);
+        if (!current()) return;
+      }
+      switch (event) {
+        case SwitchBranch(:final branch):
+          final dirty = await _service.isDirty(root);
+          if (!current()) return;
+          if (dirty) {
+            _fail('You have uncommitted changes', emit);
+            return;
+          }
+          await _service.switchTo(root, branch);
+        case CreateBranch(:final branch):
+          await _service.create(root, branch);
+        case PullChanges():
+          pull = await _service.pull(
+            root,
+            authorName: event.authorName,
+            authorEmail: event.authorEmail,
+          );
+        case PushChanges():
+          await _service.push(root);
+        case StashChanges(:final message):
+          await _service.stash(root, message);
+        case PopStash(:final stash) || DropStash(:final stash):
+          if (!_validStash(event, stash)) {
+            emit(state.copyWith(status: GitSyncStatus.stashChanged));
+            return;
+          }
+          if (event is PopStash) {
+            await _service.popStash(
+              root,
+              stash,
+              expectedBranch: event.expectedBranch,
+            );
+          } else {
+            await _service.dropStash(root, stash);
+          }
+        case FetchRemote(silent: true):
+          await _service.fetchInBackground(root);
+        case FetchRemote():
+          await _service.fetch(root);
+        case LoadBranchStatus() || ConflictsResolved():
+          break;
+      }
+    } on StashChangedException {
+      if (!current()) return;
+      // No stash was applied. Refresh the rows, never the collection tree.
+      await _refresh(root, emit, current, quiet: false, stashChanged: true);
+      return;
+    } on Object catch (e) {
+      if (!current()) return;
+      if (!quiet) {
+        // An explicit FETCH already made the attempt. Do not immediately
+        // repeat it if the timer expired while waiting for the remote.
+        if (event is FetchRemote) _scheduleNext();
+        final missingIdentity =
+            event is PullChanges &&
+            e is GitException &&
+            GitException.isMissingIdentity(e.message);
+        _fail(missingIdentity ? _missingIdentityMessage : e.toString(), emit);
+        return;
+      }
+      // Offline is routine. Still read the local branch if the view is active.
+      log('Automatic fetch failed', name: 'GitSyncBloc');
+    }
+    if (!current()) return;
+
+    // Signal disk changes before reading status: a failing status() must
+    // never prevent a reload. A paused rebase has no clean tree to import.
+    if (pull == PullOutcome.conflicted) {
+      emit(state.copyWith(conflictToken: state.conflictToken + 1));
+    } else if (pull != null ||
+        event is SwitchBranch ||
+        event is StashChanges ||
+        event is PopStash ||
+        event is ConflictsResolved) {
+      emit(state.copyWith(reloadToken: state.reloadToken + 1));
+    }
+
+    if (event is FetchRemote) {
+      _scheduleNext();
+      if (quiet && _nextAction != null) return;
+      if (quiet && !_visible && state.connection != 0) {
+        _statusPending = true;
+        emit(state.copyWith(status: GitSyncStatus.ready, background: false));
+        return;
+      }
+    }
+    await _refresh(root, emit, current, quiet: quiet);
+    if (current() && pull == PullOutcome.cleanEditsStashed) {
+      _fail(
+        'Pulled, but your uncommitted local edits conflicted with the '
+        'pulled changes. They were kept in the git stash — open '
+        'STASHES in the branch menu to re-apply or drop them.',
+        emit,
+      );
+    }
+  }
+
   Future<void> _refresh(
     String root,
-    Emitter<GitSyncState> emit, {
+    Emitter<GitSyncState> emit,
+    bool Function() current, {
+    required bool quiet,
     bool stashChanged = false,
   }) async {
+    // A read begun now also covers any mirror that completed during the
+    // command. A later mirror sets the flag again for one more read.
+    _statusPending = false;
+    final verifying = _queuedTarget != null;
     try {
       final branch = await _service.status(root);
+      if (!current()) return;
+      _targetUnverified = false;
+      final target = _queuedTarget;
+      if (target != null) {
+        // A read that started before the click can disprove the target,
+        // but only a fresh read can approve it.
+        if (!_sameTarget(_nextAction!, target, branch)) {
+          _cancelQueued(emit, branch);
+        } else if (verifying && !_statusPending) {
+          _queuedTarget = null;
+        }
+        return;
+      }
       emit(
         state.copyWith(
           status: stashChanged
               ? GitSyncStatus.stashChanged
               : GitSyncStatus.ready,
           branch: branch,
+          background: false,
         ),
       );
+      if (_cooldown == null && !_canFetch) _scheduleNext();
     } on Object catch (e) {
-      _fail(e, emit, 'status');
-    }
-  }
-
-  /// Adds [url] as the `origin` remote when non-null/non-blank — set from the
-  /// add-remote prompt when a pull/push/fetch was invoked on a repo with no
-  /// remote configured yet. Runs before the action it is paired with, inside
-  /// the same try/catch, so a failure here surfaces as the normal error state
-  /// instead of a distinct code path.
-  Future<void> _maybeAddRemote(String root, String? url) async {
-    final trimmed = url?.trim();
-    if (trimmed == null || trimmed.isEmpty) return;
-    await _service.addRemote(root, 'origin', trimmed);
-  }
-
-  void _fail(Object e, Emitter<GitSyncState> emit, String op) {
-    log('$op failed: $e', name: 'GitSyncBloc');
-    emit(
-      state.copyWith(status: GitSyncStatus.error, errorMessage: e.toString()),
-    );
-  }
-
-  /// Runs [action], then refreshes.
-  ///
-  /// When [changedDisk] is true, [GitSyncState.reloadToken] is bumped as soon
-  /// as [action] returns — git has already rewritten the working tree at that
-  /// point, so the reload must not hinge on the follow-up status() read (which
-  /// can fail on e.g. `.git/index.lock` contention right after a checkout).
-  Future<void> _run(
-    String root,
-    Emitter<GitSyncState> emit,
-    String op,
-    Future<void> Function() action, {
-    bool changedDisk = false,
-  }) async {
-    emit(state.copyWith(status: GitSyncStatus.busy));
-    try {
-      await action();
-    } on StashChangedException {
-      // The final CLI check rejected the operation. Update the list in
-      // place without signaling a change to working-tree files.
-      await _refresh(root, emit, stashChanged: true);
-      return;
-    } on Object catch (e) {
-      _fail(e, emit, op);
-      return;
-    }
-    if (changedDisk) {
-      emit(
-        state.copyWith(
-          status: GitSyncStatus.busy,
-          reloadToken: state.reloadToken + 1,
-        ),
-      );
-    }
-    await _refresh(root, emit);
-  }
-
-  Future<void> _onSwitch(SwitchBranch event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('switch')) return;
-    emit(state.copyWith(status: GitSyncStatus.busy));
-    final bool dirty;
-    try {
-      dirty = await _service.isDirty(event.root);
-    } on Object catch (e) {
-      _fail(e, emit, 'switch');
-      return;
-    }
-    if (dirty) {
-      // Refuse rather than clobber. The widget offers commit or stash.
-      emit(
-        state.copyWith(
-          status: GitSyncStatus.error,
-          errorMessage: 'You have uncommitted changes',
-        ),
-      );
-      return;
-    }
-    await _run(
-      event.root,
-      emit,
-      'switch',
-      () => _service.switchTo(event.root, event.branch),
-      changedDisk: true,
-    );
-  }
-
-  Future<void> _onCreate(CreateBranch event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('create')) return;
-    await _run(
-      event.root,
-      emit,
-      'create',
-      () => _service.create(event.root, event.branch),
-    );
-  }
-
-  /// Unlike the other mutating ops, `pull` doesn't go through the uniform
-  /// [_run] helper: it needs the [PullOutcome] to decide *which* token to
-  /// bump. A clean pull behaves like every other disk-changing op
-  /// (`reloadToken`); a conflicted pull leaves the tree mid-rebase — it must
-  /// NOT bump `reloadToken` (nothing to reload yet, the rebase is paused) and
-  /// instead bumps `conflictToken` so the widget layer opens the resolver.
-  /// Either way a terminal `ready` state is always emitted so the bloc is
-  /// never left stuck on `busy`.
-  Future<void> _onPull(PullChanges event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('pull')) return;
-    emit(state.copyWith(status: GitSyncStatus.busy));
-    final PullOutcome outcome;
-    try {
-      await _maybeAddRemote(event.root, event.addRemoteUrl);
-      outcome = await _service.pull(
-        event.root,
-        authorName: event.authorName,
-        authorEmail: event.authorEmail,
-      );
-    } on Object catch (e) {
-      log('pull failed: $e', name: 'GitSyncBloc');
-      if (e is GitException && GitException.isMissingIdentity(e.message)) {
-        emit(
-          state.copyWith(
-            status: GitSyncStatus.error,
-            errorMessage: _missingIdentityMessage,
-          ),
-        );
+      if (!current()) return;
+      _targetUnverified = state.branch.isRepo;
+      if (_queuedTarget != null) {
+        _cancelQueued(emit, state.branch);
+      } else if (quiet) {
+        if (_cooldown == null) _scheduleNext();
+        if (_nextAction == null) {
+          emit(state.copyWith(status: GitSyncStatus.ready, background: false));
+        }
+        log('Automatic branch status failed', name: 'GitSyncBloc');
       } else {
-        emit(state.copyWith(status: GitSyncStatus.error, errorMessage: '$e'));
+        _fail(e.toString(), emit);
       }
-      return;
     }
+  }
+
+  // Counts and unselected branches can change after a fetch. Compare only
+  // the target of the chosen action. The initial status may still be loading
+  // when another UI (e.g. Review) queues its first action on this workspace.
+  bool _sameTarget(
+    GitOperation action,
+    BranchStatus shown,
+    BranchStatus current,
+  ) {
+    if (!current.isRepo || current.rebaseInProgress) return false;
+    if (shown.isRepo && shown.current != current.current) return false;
+    return switch (action) {
+      PullChanges() || PushChanges() || FetchRemote() =>
+        !shown.isRepo ||
+            (shown.hasRemote == current.hasRemote &&
+                const ListEquality<String>().equals(
+                  shown.remoteNames,
+                  current.remoteNames,
+                )),
+      PopStash() || DropStash() => const ListEquality<StashInfo>().equals(
+        shown.stashes,
+        current.stashes,
+      ),
+      SwitchBranch(:final branch) => current.branches.contains(branch),
+      _ => true,
+    };
+  }
+
+  void _cancelQueued(Emitter<GitSyncState> emit, BranchStatus branch) {
+    final stash = _nextAction is PopStash || _nextAction is DropStash;
+    _queuedTarget = null;
+    _nextAction = null;
+    if (_cooldown == null) _scheduleNext();
     emit(
       state.copyWith(
-        status: GitSyncStatus.busy,
-        // cleanEditsStashed reloads too: the working tree IS the clean
-        // pulled state (the conflicting local edits were parked in the
-        // stash).
-        reloadToken: outcome != PullOutcome.conflicted
-            ? state.reloadToken + 1
-            : null,
-        conflictToken: outcome == PullOutcome.conflicted
-            ? state.conflictToken + 1
-            : null,
+        branch: branch,
+        status: stash
+            ? GitSyncStatus.stashChanged
+            : GitSyncStatus.targetChanged,
+        background: false,
       ),
     );
-    await _refresh(event.root, emit);
-    if (outcome == PullOutcome.cleanEditsStashed) {
-      emit(
-        state.copyWith(
-          status: GitSyncStatus.error,
-          errorMessage:
-              'Pulled, but your uncommitted local edits conflicted with the '
-              'pulled changes. They were kept in the git stash — open '
-              'STASHES in the branch menu to re-apply or drop them.',
-        ),
-      );
-    }
   }
 
-  Future<void> _onFetch(FetchRemote event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('fetch')) return;
-    emit(state.copyWith(status: GitSyncStatus.busy));
-    try {
-      await _maybeAddRemote(event.root, event.addRemoteUrl);
-      await _service.fetch(event.root);
-    } on Object catch (e) {
-      if (event.silent) {
-        // Auto-fetch runs unattended every few minutes — being offline is
-        // normal, not an error. Log only and fall through to the refresh so
-        // the bloc still lands on a terminal `ready` state.
-        log('fetch (silent) failed: $e', name: 'GitSyncBloc');
-      } else {
-        _fail(e, emit, 'fetch');
-        return;
-      }
-    }
-    await _refresh(event.root, emit);
-  }
-
-  /// The conflict resolver finished a rebase (RESOLVE & CONTINUE reached
-  /// `RebaseStep.done`). Nothing here touches git directly — the resolved
-  /// files are already on disk — this only needs to bump `reloadToken` so
-  /// `BranchSyncListener` reloads the merged tree: via the same
-  /// `changedDisk: true` [_run] pattern as every other disk-changing op when
-  /// the bloc is idle, or as a bare token bump when another op is in flight.
-  Future<void> _onResolved(
-    ConflictsResolved event,
-    Emitter<GitSyncState> emit,
-  ) async {
-    // Deliberately NOT guarded by _dropWhileBusy: this event is the only
-    // signal that the just-merged tree must be reloaded into Hive. Dropping
-    // it because e.g. the 5-minute auto-fetch happened to hold `busy` would
-    // leave Hive on the pre-pull forest — and the next mirror would silently
-    // revert the merge on disk. But "never drop" must not mean "run the full
-    // pipeline": _run ends in a terminal `ready`, and emitting that while
-    // another op's git subprocess is still in flight would clear its `busy`
-    // mid-run — re-enabling the UI and defeating _dropWhileBusy, letting a
-    // third op (e.g. a branch switch) race the first over `.git`. So while
-    // an op is in flight, bump `reloadToken` only — the load-bearing signal:
-    // BranchSyncListener listens on the token, never on the status — and
-    // leave the in-flight op's status untouched. That op's own pipeline
-    // still ends in a terminal state, and its follow-up status() read runs
-    // after the merge landed on disk, so nothing else is lost.
-    if (_opInFlight) {
-      log(
-        'resolved during an in-flight op: reloadToken bumped, status left '
-        'to the in-flight op',
-        name: 'GitSyncBloc',
-      );
-      emit(state.copyWith(reloadToken: state.reloadToken + 1));
-      return;
-    }
-    await _run(event.root, emit, 'resolved', () async {}, changedDisk: true);
-  }
-
-  Future<void> _onPush(PushChanges event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('push')) return;
-    await _run(event.root, emit, 'push', () async {
-      await _maybeAddRemote(event.root, event.addRemoteUrl);
-      await _service.push(event.root);
-    });
-  }
-
-  Future<void> _onStash(StashChanges event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('stash')) return;
-    await _run(
-      event.root,
-      emit,
-      'stash',
-      () => _service.stash(event.root, event.message),
-      changedDisk: true,
-    );
-  }
-
-  bool _acceptStash(StashInfo stash, Emitter<GitSyncState> emit) {
-    if (state.branch.hasStash(stash)) return true;
-    emit(state.copyWith(status: GitSyncStatus.stashChanged));
-    return false;
-  }
-
-  Future<void> _onPop(PopStash event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('pop stash') || !_acceptStash(event.stash, emit)) {
-      return;
-    }
-    await _run(
-      event.root,
-      emit,
-      'pop stash',
-      () => _service.popStash(event.root, event.stash),
-      changedDisk: true,
-    );
-  }
-
-  Future<void> _onDrop(DropStash event, Emitter<GitSyncState> emit) async {
-    if (_dropWhileBusy('drop stash') || !_acceptStash(event.stash, emit)) {
-      return;
-    }
-    await _run(
-      event.root,
-      emit,
-      'drop stash',
-      () => _service.dropStash(event.root, event.stash),
+  void _fail(String message, Emitter<GitSyncState> emit) {
+    emit(
+      state.copyWith(
+        status: GitSyncStatus.error,
+        errorMessage: message,
+        background: false,
+      ),
     );
   }
 }

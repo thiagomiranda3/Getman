@@ -1,7 +1,7 @@
 name: getman
 description: "A fast and nice http program"
 publish_to: 'none'
-version: 1.22.0+16
+version: 1.23.0+17
 
 environment:
   sdk: ^3.14.0
@@ -95,6 +95,13 @@ flutter:
   generate: true
   uses-material-design: true
   fonts:
+    # Very small glyph sets for keyboard hints before theme fonts load.
+    - family: GetmanShortcuts
+      fonts:
+        - asset: assets/ui_symbols/input-symbols.ttf
+    - family: GetmanMarks
+      fonts:
+        - asset: assets/ui_symbols/menu-marks.ttf
     - family: QuestGrid
       fonts:
         - asset: assets/QuestGrid.ttf
@@ -110,7 +117,7 @@ flutter:
       platforms: [web]
     - path: assets/scripting/quickjs-emscripten-LICENSE
       platforms: [web]
-    # Pre-bundled Google Fonts (named per google_fonts' asset convention) so
-    # no font is ever fetched over HTTP at runtime. Licenses live alongside
-    # in assets/google_fonts/licenses/ (OFL).
+    # Local theme fonts and the licenses for their two UI glyph subsets.
+    - assets/google_fonts/licenses/OFL_inter.txt
+    - assets/google_fonts/licenses/OFL_jetbrainsmono.txt
     - assets/google_fonts/

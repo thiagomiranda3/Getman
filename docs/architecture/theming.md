@@ -71,7 +71,7 @@ A shared `defaultAppComponents()` (`app_components_defaults.dart`) reproduces th
 - **Liquid Glass** opaque documents, tonal badges, Cupertino switches and activity indicators (`glass_components.dart`).
 - **Editorial** static magazine article-panels/typographic-tags/dispatch-log (`editorial_components.dart`).
 - **Dracula** neon dev-console panels/capsules/REPL-log (`dracula_components.dart`).
-- **Matrix** uses beveled actions, terminal tags and a segmented activity cursor. Its rain painter shares vector glyphs across streams. The scaffold and panels tint the rain while editor backgrounds stay opaque. Reduced effects and the system motion preference freeze the rain and cursor.
+- **Matrix** uses beveled actions, terminal tags and a segmented activity cursor. Its rain painter shares vector glyphs across streams. It skips streams below the canvas and stops at the first fully transparent glyph because fade and attenuation both decrease toward the tail. Preserve the individual translations before visible glyphs, including at fractional scale. Combining them changes pixel rounding. The scaffold and panels tint the rain while editor backgrounds stay opaque. Reduced effects and the system motion preference freeze the rain and cursor.
 - **Classic** clips editor contents to the panel radius and uses tonal HTTP method tags. Its section tabs use the indicator and label colors from `TabBarThemeData` via `AppDecoration.useTabBarTheme`.
 
 Three rules apply to every bespoke set (learned from AURIS): `surface` must fill (it lives in an `Expanded`); `logView` sizes to a bounded height; `metric` is a compact inline chip (it sits in the metadata `Wrap`). Animated slots (rpg summoning-ring, dracula blinking-cursor) build the painter once + drive it via `CustomPainter(repaint:)` (no per-frame alloc) and degrade to static under `reduceEffects`. Each theme has a `<name>_components_test.dart` (per-slot smoke + ResponseSection/RealtimePanel overflow guards). Widgets consume slots uniformly — adding a theme needs no widget edits.
@@ -156,6 +156,24 @@ Method badges use `context.appPalette.methodColor(method)`; status-code bands us
 
 ### Typography
 
+On web, Material can measure keyboard shortcuts while Google Fonts is
+still loading the local theme files. `resolveThemeData` appends two small
+subsets to the theme's existing body font fallbacks. Tooltips, keyboard
+hints and the compact tabs menu can then render without downloading a font
+to show a single symbol. This does not disable fallback for arbitrary
+Unicode in requests or responses. Native platforms keep their own fonts.
+
+Regenerate the subsets from the checked-in fonts using the pinned SDK's
+`bin/cache/artifacts/engine/<host>/font-subset` executable as `FONT_SUBSET`.
+Both original OFL licenses are included in the asset bundle.
+
+```sh
+printf '0x2318 0x21E7 0x2325 0x2303 0x21A9 0x2192\n' | \
+  "$FONT_SUBSET" assets/ui_symbols/input-symbols.ttf assets/google_fonts/Inter-Regular.ttf
+printf '0x25BE 0x258B\n' | \
+  "$FONT_SUBSET" assets/ui_symbols/menu-marks.ttf assets/google_fonts/JetBrainsMono-Regular.ttf
+```
+
 `context.appTypography.displayWeight` (brutalist = `w900`) for headlines/buttons/badges; `.titleWeight` (`w700` / `FontWeight.bold`) for titles and dialog actions; `.bodyWeight` (`w500`) for body text. Widget-specific weights that aren't display/title/body (e.g. a one-off `w600`) may stay as literals. Code editors read `context.appTypography.codeFontFamily` and `context.appPalette.codeBackground`.
 
 ### Decorations
@@ -206,6 +224,12 @@ The common helpers live in `lib/core/theme/motion/`.
   `AmbientFrame` with integer frame indices, normalized pointer position,
   press contact and idle progress. Periodic scenes paint at 20 or 30 Hz.
   A zero period supports reactive lighting and stops when it settles.
+- Matrix opts into `paceIdleFrames`. After pointer and contact settle,
+  the ticker sleeps until the display refresh that can show the next
+  rain step. Keep the original elapsed phase. Round display boundaries
+  separately for the first pointer sample after a nap. An interaction
+  cancels the pending timer. [Idle trials](../PERFORMANCE.md#matrix-idle-scheduling--2027-01-01)
+  record frame counts and CPU for the three versions of the clock.
 - Keyboard input, focused text changes, selection, rapid pointer presses,
   dragging and scrolling stop the wallpaper. After two quiet seconds its
   speed ramps back over 400 ms. The observer only subscribes to the focused

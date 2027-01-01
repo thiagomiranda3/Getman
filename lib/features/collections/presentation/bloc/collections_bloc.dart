@@ -746,6 +746,11 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     ReplaceCollections event,
     Emitter<CollectionsState> emit,
   ) {
+    if (event.expected != null &&
+        !identical(event.expected, state.collections)) {
+      event.applied?.complete(null);
+      return Future.value();
+    }
     // Harvest the OUTGOING forest before it is replaced, then overlay the
     // store onto the incoming one for nodes the caller's own
     // overlayLocalOnly (run against the live forest) couldn't cover — the
@@ -756,7 +761,11 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       _localOnlyStore,
     );
     _pruneLocalOnlyStore(next);
-    return _commitNow(emit, next);
+    final written = _commitNow(emit, next);
+    // _commitNow emits synchronously. A later edit must not be mistaken
+    // for this import while waiting for the write or stream listeners.
+    event.applied?.complete(state.collections);
+    return written;
   }
 
   /// Merges the live forest's app-only data into [_localOnlyStore]. A fresh
