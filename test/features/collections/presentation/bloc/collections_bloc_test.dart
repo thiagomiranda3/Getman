@@ -529,6 +529,52 @@ void main() {
     });
   });
 
+  for (final failure in ['trash', 'tree']) {
+    test('a recapture is recoverable when the $failure write fails', () async {
+      final old = leaf('R', 'Previous');
+      final next = leaf('R', 'Latest');
+      // Another branch can bring the same request ID back into the tree
+      // while the previous branch's local capture remains in Trash.
+      var trash = const CollectionLibrary().capture([old], old);
+      var live = [next];
+      final writes = <String>[];
+      var fail = true;
+      final library = _Library();
+      when(library.load).thenAnswer((_) async => trash);
+      when(() => repo.getCollections()).thenAnswer((_) async => live);
+      when(() => library.save(any())).thenAnswer((call) async {
+        writes.add('trash');
+        if (fail && failure == 'trash') throw const PersistenceFailure('trash');
+        trash = call.positionalArguments.single as CollectionLibrary;
+      });
+      when(() => repo.saveCollections(any())).thenAnswer((call) async {
+        writes.add('tree');
+        if (fail && failure == 'tree') throw const PersistenceFailure('tree');
+        live = call.positionalArguments.single as List<CollectionNodeEntity>;
+      });
+      final bloc = CollectionsBloc(
+        getCollectionsUseCase: GetCollectionsUseCase(repo),
+        saveCollectionsUseCase: SaveCollectionsUseCase(repo),
+        library: library,
+      )..add(const LoadCollections());
+      addTearDown(bloc.close);
+      await bloc.stream.firstWhere((state) => !state.isLoading);
+      bloc.add(const DeleteNode('R'));
+      await bloc.stream.firstWhere((state) => state.saveFailed);
+      expect(writes, ['trash', if (failure == 'tree') 'tree']);
+      expect(live, [next]);
+      expect(trash.trash['R']?.node, failure == 'tree' ? next : old);
+      expect(bloc.state.library.trash['R']?.node, next);
+      fail = false;
+      writes.clear();
+      await bloc.flushPendingSaves();
+      expect(writes, [if (failure == 'trash') 'trash', 'tree']);
+      expect(bloc.state.saveFailed, isFalse);
+      expect(live, isEmpty);
+      expect(trash.trash.values.single.node, next);
+    });
+  }
+
   group('undo restore (A1)', () {
     test('DeleteNode then RestoreNodeSubtree puts the leaf back under its '
         'parent, deep-equal', () async {

@@ -35,7 +35,7 @@ extension _SearchCommands on _Editor {
     );
   }
 
-  AgentJson _organize() {
+  Future<AgentJson> _organize() async {
     final library = collections.state.library;
     switch (action) {
       case 'tags':
@@ -46,21 +46,31 @@ extension _SearchCommands on _Editor {
       case 'smart':
         return {'smart': library.smart};
       case 'save_smart':
-        collections.add(SaveSmartCollection(name, args.require('query')));
+        final label = name.trim();
+        final saved = await applySmartFilter(
+          collections,
+          label,
+          expected: library.smart[label],
+          query: args.require('query'),
+          canApply: () => active() && ctx.mounted,
+        );
+        guard();
+        if (!saved) throw const FormatException('Smart collection changed');
       case 'remove_smart':
         final label = name;
         final filter = library.smart[label];
         if (filter == null) {
           throw const FormatException('Unknown smart collection');
         }
-        final bloc = collections..add(SaveSmartCollection(label, null));
-        showAppSnackBar(
+        final removed = await deleteSmartCollectionWithUndo(
           ctx,
-          ctx.l10n.deletedNamed(label),
-          actionLabel: ctx.l10n.undo,
-          duration: const Duration(seconds: 5),
-          onAction: () => bloc.add(SaveSmartCollection(label, filter)),
+          collections,
+          label,
+          filter,
+          canApply: () => active() && ctx.mounted,
         );
+        guard();
+        if (!removed) throw const FormatException('Smart collection changed');
       case 'trash':
         return {
           'trash': [
@@ -74,16 +84,23 @@ extension _SearchCommands on _Editor {
         };
       case 'restore':
         final t = library.trash[args.require('node')];
-        if (t == null || !canRestore(collections.state.collections, t.node)) {
+        if (t == null) {
           throw const FormatException('Missing or conflicting deleted item');
         }
+        final origin = CollectionActionOrigin.capture(ctx, collections);
+        final accepted = Completer<bool>();
         collections.add(
-          RestoreNodeSubtree(
-            node: t.node,
-            ancestorIds: t.ancestors,
-            siblingIndex: t.index,
+          RestoreNodeSubtree.fromTrash(
+            t,
+            canApply: () => active() && ctx.mounted && origin.current(),
+            accepted: accepted,
           ),
         );
+        final restored = await accepted.future;
+        guard();
+        if (!restored) {
+          throw const FormatException('Missing or conflicting deleted item');
+        }
     }
     return _Editor.ok;
   }

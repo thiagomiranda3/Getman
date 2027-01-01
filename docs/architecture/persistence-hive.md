@@ -245,8 +245,11 @@ start empty. Tags, smart queries and trash are local and included in encrypted
 backups. There are no new Hive type IDs or fields.
 
 The serialized tree save queue flushes deletion, restore and permanent removal
-immediately. It writes newly trashed subtrees before removing live nodes and
-retains earlier trash until the tree is saved. Restoring therefore writes
+immediately. A fresh deletion of an existing ID also counts as a new
+capture. Each receipt is local to the running process. Decoding the same
+JSON creates a new receipt, leaving the file and backup formats unchanged.
+Write new captures before removing live nodes. Retain other entries until
+the tree is saved. Restoring therefore writes
 the recovered tree before dropping the snapshot. MCP pairing lives outside
 the boxes and stays out of backups.
 

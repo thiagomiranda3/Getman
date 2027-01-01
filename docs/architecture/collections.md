@@ -349,6 +349,13 @@ private library. `SetSharedTags` writes direct labels on the collection node
 for Git sync. Inherited labels are calculated during search. The debounced dialog discards
 stale compute results and resolves IDs against the current state on open.
 Smart collections store a name and query and search only saved requests.
+Keep the selected name and original query while editing. When saving to
+another name, compare with that name's value when the prompt opened.
+`applySmartFilter` checks the trimmed name in event order. An already
+applied query succeeds without changing list order. A conflict keeps the
+name editable. Offer Undo only after accepting a removal. Restoring never
+overwrites a name that has been reused. `showDialogWithFeedback` keeps
+the notice above the dialog and the current search across resizes.
 Changes to the collections tree, workspace opening or annotations refresh
 an open search. Key each result by the query generation and its position
 within that generation. Before opening a collection hit or editing its
@@ -359,5 +366,10 @@ This covers a release before the first frame of a workspace switch.
 subtree, ancestors, sibling index and time. Only explicit node deletes go
 into Trash. Replacing a Git tree and deleting an individual example do
 not populate it. Restore and UNDO share the ancestor fallback and reject
-ID collisions anywhere in the subtree. Purging drops the snapshot and
-orphaned tags. See [storage ordering](persistence-hive.md).
+ID collisions anywhere in the subtree. A transient receipt identifies
+each deletion. Use it in row keys, Restore, Undo and purge confirmations
+even if the ID, content and timestamp match an earlier item. Check the
+entire selection in event order before changing it. Entries added after
+the confirmation opened are outside that selection. Keep annotations
+and source order for IDs still present in the tree or any retained
+subtree. See [storage ordering](persistence-hive.md).

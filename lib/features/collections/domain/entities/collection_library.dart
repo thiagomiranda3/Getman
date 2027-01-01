@@ -5,6 +5,8 @@ import 'package:getman/features/collections/domain/entities/collection_node_enti
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
 
 typedef TrashedNode = ({
+  // New for each deletion or load, even at the same millisecond. Not stored.
+  Object receipt,
   CollectionNodeEntity node,
   List<String> ancestors,
   int index,
@@ -82,6 +84,7 @@ class CollectionLibrary extends Equatable {
       trash: Map.unmodifiable({
         ...trash,
         node.id: (
+          receipt: Object(),
           node: node,
           ancestors: CollectionsTreeHelper.ancestorFolderIds(roots, node.id),
           index: CollectionsTreeHelper.siblingIndexOf(roots, node.id),
@@ -91,31 +94,71 @@ class CollectionLibrary extends Equatable {
     );
   }
 
+  bool containsCapture(String id, Object receipt) =>
+      identical(trash[id]?.receipt, receipt);
+
+  bool containsCaptures(Map<String, Object> captures) => captures.entries.every(
+    (entry) => containsCapture(entry.key, entry.value),
+  );
+
   CollectionLibrary removeTrash(
     String id, {
     List<CollectionNodeEntity>? purgeAgainst,
   }) {
-    final item = trash[id];
-    if (item == null) return this;
-    final labels = {...tags};
-    final links = {...operations};
-    final positions = {...sourceOrder};
-    void clear(CollectionNodeEntity node) {
-      if (purgeAgainst != null &&
-          CollectionsTreeHelper.findNode(purgeAgainst, node.id) == null) {
-        labels.remove(node.id);
-        links.remove(node.id);
-        positions.remove(node.id);
+    if (!trash.containsKey(id)) return this;
+    if (purgeAgainst != null) return purgeTrash([id], purgeAgainst);
+    return copyWith(trash: Map.unmodifiable({...trash}..remove(id)));
+  }
+
+  /// An ID can still occur inside another capture from a different branch.
+  /// Consider only metadata belonging to this batch and scan survivors once.
+  CollectionLibrary purgeTrash(
+    Iterable<String> ids,
+    Iterable<CollectionNodeEntity> live,
+  ) {
+    final remaining = {...trash};
+    final orphans = <String>{};
+    void collect(CollectionNodeEntity node) {
+      final id = node.id;
+      if (tags.containsKey(id) ||
+          operations.containsKey(id) ||
+          sourceOrder.containsKey(id)) {
+        orphans.add(id);
       }
-      node.children.forEach(clear);
+      node.children.forEach(collect);
     }
 
-    if (purgeAgainst != null) clear(item.node);
-    return copyWith(
-      tags: Map.unmodifiable(labels),
-      operations: Map.unmodifiable(links),
-      sourceOrder: Map.unmodifiable(positions),
-      trash: Map.unmodifiable({...trash}..remove(id)),
+    final annotated =
+        tags.isNotEmpty || operations.isNotEmpty || sourceOrder.isNotEmpty;
+    for (final id in ids) {
+      final removed = remaining.remove(id);
+      if (annotated && removed != null) collect(removed.node);
+    }
+    if (remaining.length == trash.length) return this;
+    final next = copyWith(trash: Map.unmodifiable(remaining));
+    if (orphans.isEmpty) return next;
+
+    void retain(Iterable<CollectionNodeEntity> nodes) {
+      for (final node in nodes) {
+        if (orphans.isEmpty) break;
+        orphans.remove(node.id);
+        retain(node.children);
+      }
+    }
+
+    retain(live);
+    retain(remaining.values.map((item) => item.node));
+    if (orphans.isEmpty) return next;
+
+    Map<String, T> kept<T>(Map<String, T> data) => data.isEmpty
+        ? data
+        : Map.unmodifiable(
+            {...data}..removeWhere((id, _) => orphans.contains(id)),
+          );
+    return next.copyWith(
+      tags: kept(tags),
+      operations: kept(operations),
+      sourceOrder: kept(sourceOrder),
     );
   }
 }

@@ -1,5 +1,7 @@
 // Same production persistence contract on the native worker and browser Hive.
 // The caller supplies the isolated profile and resets DI in test cleanup.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -103,20 +105,37 @@ Future<void> checkWorkspaceStorage(Future<void> Function() boot) async {
   // removes the original parent, so restore must find the surviving ancestor.
   await change(const DeleteNode('payments'));
   await change(const DeleteNode('accounts'));
+  final previous = tree.state.library.trash['payments']!.receipt;
   await restart();
   final trash = tree.state.library.trash;
   expect(trash.keys, unorderedEquals(['payments', 'accounts']));
   final item = trash['payments']!;
   expect(item.ancestors, ['shop', 'accounts']);
   expect(item.node, payments);
-  await change(
-    RestoreNodeSubtree(
-      node: item.node,
-      ancestorIds: item.ancestors,
-      siblingIndex: item.index,
-    ),
+  expect(item.receipt, isNot(same(previous)));
+  await change(RestoreNodeSubtree.fromTrash(item));
+  expect(tree.state.collections.single.children.single, payments);
+
+  // A stale confirmation may target the same ID and the same payload.
+  // Reject the whole batch, including the unchanged sibling.
+  await change(const DeleteNode('payments'));
+  final current = tree.state.library.trash['payments']!;
+  final accounts = trash['accounts']!.receipt;
+  final accepted = Completer<bool>();
+  tree.add(
+    PurgeTrash({
+      'payments': item.receipt,
+      'accounts': accounts,
+    }, accepted: accepted),
   );
-  await change(const PurgeTrash({'accounts'}));
+  expect(await accepted.future.timeout(const Duration(seconds: 5)), isFalse);
+  expect(tree.state.library.containsCapture('accounts', accounts), isTrue);
+  expect(
+    tree.state.library.containsCapture('payments', current.receipt),
+    isTrue,
+  );
+  await change(RestoreNodeSubtree.fromTrash(current));
+  await change(PurgeTrash({'accounts': accounts}));
   await restart();
   final state = tree.state;
   expect(state.library.trash, isEmpty);

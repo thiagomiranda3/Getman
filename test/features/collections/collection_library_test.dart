@@ -88,4 +88,62 @@ void main() {
       'leaf',
     ]);
   });
+
+  final both = library
+      .copyWith(
+        operations: const {'folder': 'orders', 'leaf': 'pay'},
+        sourceOrder: const {'folder': 1, 'leaf': 2},
+      )
+      .capture([folder], folder)
+      .capture([leaf], leaf);
+
+  for (final folderFirst in [true, false]) {
+    test(
+      'keep shared metadata until last purge, folder first $folderFirst',
+      () {
+        final first = folderFirst ? folder : leaf;
+        final last = folderFirst ? leaf : folder;
+        final kept = both.removeTrash(first.id, purgeAgainst: []);
+        expect(kept.trash.keys, [last.id]);
+        expect(kept.tags, {
+          if (!folderFirst) 'folder': {'team a'},
+          'leaf': {'pay'},
+        });
+        expect(kept.operations, {
+          if (!folderFirst) 'folder': 'orders',
+          'leaf': 'pay',
+        });
+        expect(kept.sourceOrder, {if (!folderFirst) 'folder': 1, 'leaf': 2});
+        final empty = kept.removeTrash(last.id, purgeAgainst: []);
+        expect(empty.trash, isEmpty);
+        expect(empty.tags, isEmpty);
+        expect(empty.operations, isEmpty);
+        expect(empty.sourceOrder, isEmpty);
+      },
+    );
+  }
+
+  test('bulk purge scans live roots once and keeps unrelated annotations', () {
+    var scans = 0;
+    Iterable<CollectionNodeEntity> live() sync* {
+      scans++;
+      yield CollectionNodeEntity(id: 'new', name: 'New', children: [leaf]);
+    }
+
+    final tagged = both.tag('other', ['personal']);
+    final after = tagged.purgeTrash(both.trash.keys, live());
+    expect(scans, 1);
+    expect(after.trash, isEmpty);
+    expect(after.tags, {
+      'other': {'personal'},
+      'leaf': {'pay'},
+    });
+    expect(after.operations, {'leaf': 'pay'});
+    expect(after.sourceOrder, {'leaf': 2});
+    final empty = both.purgeTrash(both.trash.keys, []);
+    expect(empty.tags, isEmpty);
+    expect(empty.operations, isEmpty);
+    expect(empty.sourceOrder, isEmpty);
+    expect(both.trash, hasLength(2));
+  });
 }

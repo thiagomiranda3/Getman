@@ -16,7 +16,6 @@ import 'package:getman/core/utils/code_gen_service.dart';
 import 'package:getman/core/utils/environment_resolver.dart';
 import 'package:getman/core/utils/postman/postman_collection_mapper.dart';
 import 'package:getman/core/utils/request_conversion.dart';
-import 'package:getman/features/collections/domain/entities/collection_library.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/domain/logic/collections_tree_helper.dart';
@@ -24,7 +23,9 @@ import 'package:getman/features/collections/domain/logic/credential_review.dart'
 import 'package:getman/features/collections/domain/logic/workspace_search.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
+import 'package:getman/features/collections/presentation/widgets/smart_collection_actions.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
 import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
@@ -200,7 +201,7 @@ class _Editor {
       case AgentCommand.search:
         return await _search();
       case AgentCommand.organize:
-        return _organize();
+        return await _organize();
       case AgentCommand.ui:
       case AgentCommand.screen:
       case AgentCommand.pointer:

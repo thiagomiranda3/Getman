@@ -5,6 +5,22 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.2] - 2027-01-01
+
+### Fixed
+
+- **Delete permanently**, **CLEAR ALL**, **Restore** and **UNDO** act on
+  the items you reviewed in Trash. If a selected item is restored and
+  deleted again during confirmation, review the list before trying again.
+  Items added later stay in Trash.
+- Deleting a request again saves its latest copy before updating the
+  collection on disk. Removing another copy from Trash keeps the tags
+  and ordering of items still in the collection or in Trash.
+- Saving an older smart collection no longer replaces a newer query
+  silently. Keep your edits and choose another name when prompted.
+  **UNDO** stays inside the dialog and respects a new filter using
+  the same name.
+
 ## [1.30.1] - 2027-01-01
 
 ### Fixed

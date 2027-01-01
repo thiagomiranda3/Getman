@@ -189,4 +189,7 @@ See [collection mutations](collections.md#pure-tree-mutations).
   `agent_window.dart` checks session and dialog availability across the
   frame boundary. The cursor overlay owns the temporary semantics handle.
   `getman_search` and `getman_organize` share [collection logic](collections.md)
-  with the UI. Permanent purges require the normal confirmation dialog.
+  with the UI. For a restore, save or removal of a smart filter,
+  wait for the collection event's decision before reporting success.
+  Restores check the exact Trash entry. Filter edits check the name and
+  previous query. Permanent purges require the normal confirmation dialog.
