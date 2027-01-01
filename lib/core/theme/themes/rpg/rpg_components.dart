@@ -343,8 +343,8 @@ class RunestoneChip extends StatelessWidget {
         border: Border.all(color: borderColor, width: layout.borderThin),
         borderRadius: BorderRadius.circular(context.appShape.panelRadius / 2),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
             '${label.toUpperCase()}: ',

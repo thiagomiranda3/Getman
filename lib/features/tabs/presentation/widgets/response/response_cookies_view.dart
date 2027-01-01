@@ -3,7 +3,7 @@
 // (ResponseRowFilterBar) matching name+value case-insensitive contains — C1
 // "find everywhere" for the table modes — and a COPY ALL button sharing that
 // toolbar row (C3) that copies every cookie as an unfiltered
-// `name: value[; attributes]` line. Gates its BlocBuilder on response
+// `name: value[; attributes]` line. Selects the displayed response by
 // identity, not a headers map compare, since the response is replaced
 // wholesale on every send; the filter is local widget state and never
 // widens that gate.
@@ -13,9 +13,9 @@ import 'package:getman/core/theme/extensions/app_theme_access.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/utils/cookie_parser.dart';
-import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_row_filter_bar.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -35,17 +35,10 @@ class ResponseCookiesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) {
-        // response is replaced wholesale on each send, so a reference check is
-        // an O(1) gate — no MapEquality over headers on every state emission.
-        return !identical(
-          prev.tabs.byId(tabId)?.response,
-          next.tabs.byId(tabId)?.response,
-        );
-      },
-      builder: (context, state) {
-        final headers = state.tabs.byId(tabId)?.response?.headers;
+    return BlocSelector<TabsBloc, TabsState, ResponseActionTarget>(
+      selector: (state) => responseActionTarget(state, tabId),
+      builder: (context, target) {
+        final headers = target.value?.headers;
         if (headers == null) return const SizedBox();
 
         String? setCookie;
@@ -66,6 +59,7 @@ class ResponseCookiesView extends StatelessWidget {
 
         return ResponseRowFilterBar(
           key: ValueKey(tabId),
+          target: target,
           rows: cookies,
           copyKey: const ValueKey('cookies_copy_all_button'),
           copiedLabel: context.l10n.cookiesCopied,

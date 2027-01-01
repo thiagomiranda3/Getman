@@ -716,6 +716,16 @@ There is no background timer. Manual saves outside the cache are independent.
 and Copy as bug report. Comparison targets are resolved when the menu opens
 and refreshed on selection to avoid scanning history on each editor rebuild.
 
+`ResponseActionTarget` records the tab opening, timeline entry and
+response identity. Check it in the original menu entry and again on
+button activation, including the interval between a state change and a
+frame. A visible split pane can be clicked before it gains focus.
+`Compare response` also checks the route and tab selection after the
+picker and the diff. Once the example prompt opens, it owns the snapshot.
+Header and cookie rows pass the original row index through `RowCopyScope`
+to `HoverCopyRow` so a held tap cannot follow a filtered list position.
+Keep response text and cookie values out of widget keys.
+
 - **Find everywhere**: `ResponseBodyControls` — the shared find/copy/copy-as-bug-report/save-to-file/compare/save-as-example action row used by both the small and large body views — only renders FIND when the caller passes `onFind`, because dispatch is per-mode. PRETTY/RAW text bodies under `kLargeResponseViewerChars` route FIND to the editor's `CodeFindPanel`; TREE mode focuses the toolbar's filter field, backed by `json_tree_filter.dart`'s pure `filterJsonTree` (auto-expands matches + ancestors, capped at `kTreeFilterMaxRevealedNodes` revealed nodes) and `planExpandAll` (falls back to a depth cap on trees over `kTreeExpandAllMaxNodes` so EXPAND ALL can never freeze the UI); large plain-text bodies get `LargeBodyFindView` — match offsets are scanned off the UI isolate (`compute` over `plain_text_find.dart`'s helpers) and only a `kPlainTextFindWindowChars` window around the current match renders highlight spans, so per-navigation rendering is bounded; the initial scan still scales with body size. HEADERS/COOKIES tables get their own `ResponseRowFilterBar` (a magnifier that expands into a filter `TextField`), since `ResponseBodyControls` only renders on the BODY tab. The query and field belong to the same table instance, keyed by tab ID. Escape closes the focused filter, and an empty response unmounts it. Filtering reuses parsed rows and leaves COPY ALL unfiltered. Highlight colors are `AppPalette.findMatchHighlight` / `findMatchActiveHighlight` (all themes).
 - **Word wrap**: a text-modes-only toggle in `response_body_view.dart` (PRETTY/RAW); TREE and the media viewers are unaffected.
 - **Media action cluster (C4)**: `ResponseMediaPanel` (image/video/audio/pdf/csv/html/binary) carries the same `ResponseBodyControls` cluster as text bodies — SAVE TO FILE (raw bytes), SAVE AS EXAMPLE, COMPARE, and COPY (gated to csv/html, the only text-representable media kinds).
