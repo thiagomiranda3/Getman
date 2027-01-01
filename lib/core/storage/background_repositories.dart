@@ -233,6 +233,7 @@ HttpRequestTabEntity _storageTab(HttpRequestTabEntity tab) =>
       response: _storageResponse(tab.responseForStorage),
       isSending: tab.isSending,
       isPinned: tab.isPinned,
+      hasSampleBaseline: tab.hasSampleBaseline,
       collectionNodeId: tab.collectionNodeId,
       collectionName: tab.collectionName,
       responseHistory: tab.responseHistory

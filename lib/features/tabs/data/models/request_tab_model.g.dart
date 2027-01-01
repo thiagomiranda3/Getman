@@ -24,7 +24,8 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
         field8,
         field9,
         field10,
-        field11;
+        field11,
+        field12;
     for (var i = 0; i < numOfFields; i++) {
       switch (reader.readByte()) {
         case 0:
@@ -51,6 +52,8 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
           field10 = reader.read();
         case 11:
           field11 = reader.read();
+        case 12:
+          field12 = reader.read();
         default:
           reader.read();
       }
@@ -64,6 +67,7 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
       isSending: field5 == null ? false : field5 as bool,
       isPinned: field10 == null ? false : field10 as bool,
       timingUs: (field11 as List?)?.cast<int>(),
+      hasSampleBaseline: field12 == null ? false : field12 as bool,
       collectionNodeId: field6 as String?,
       collectionName: field7 as String?,
       tabId: field8 as String?,
@@ -74,7 +78,7 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
   @override
   void write(BinaryWriter writer, HttpRequestTabModel obj) {
     writer
-      ..writeByte(12)
+      ..writeByte(13)
       ..writeByte(0)
       ..write(obj.config)
       ..writeByte(1)
@@ -98,7 +102,9 @@ class HttpRequestTabModelAdapter extends TypeAdapter<HttpRequestTabModel> {
       ..writeByte(10)
       ..write(obj.isPinned)
       ..writeByte(11)
-      ..write(obj.timingUs);
+      ..write(obj.timingUs)
+      ..writeByte(12)
+      ..write(obj.hasSampleBaseline);
   }
 
   @override

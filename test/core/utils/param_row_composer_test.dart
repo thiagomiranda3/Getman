@@ -259,6 +259,27 @@ void main() {
       },
     );
 
+    test('only existing unnamed parked rows survive a canonical edit', () {
+      final result = ParamRowComposer.decompose(
+        rows: [
+          ('', 'stored'),
+          ('next', 'changed'),
+          ('', 'draft'),
+          ('', 'stored'),
+          ('', 'stored'),
+          ('z', 'off'),
+        ],
+        parked: [p('', 'stored', 0), p('', 'stored', 2), p('z', 'off', 3)],
+        preserveUnnamedParked: true,
+      );
+      expect(result.params, [q('next', 'changed')]);
+      expect(result.parked, [
+        p('', 'stored', 0),
+        p('', 'stored', 2),
+        p('z', 'off', 3),
+      ]);
+    });
+
     test('empty-key rows are dropped and take no display slot', () {
       final result = ParamRowComposer.decompose(
         rows: [('a', '1'), ('', 'orphan'), ('b', '2')],

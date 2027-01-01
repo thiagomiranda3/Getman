@@ -80,7 +80,7 @@ tests exercise the actual native owner against temporary real Hive files.
 |---|---|---|---|
 | 0 | `SettingsModel` | `settings` | Single key `'current'`; box open awaited before `runApp`, then synchronous snapshot read |
 | 1 | `HttpRequestConfig` | `history` | Shared between history and collection nodes; `List<ParkedParamModel>? disabledParams` at `HiveField(16)` + `List<String>? disabledHeaderKeys` at `HiveField(17)` (B1 per-row disable); `DateTime? sentAt` at `HiveField(18)` (nullable — stamped by the history repository at send time, drives the HISTORY day-group headers, excluded from the dedup `==`/`hashCode`) `Map<String, dynamic>? scripts` at `HiveField(19)` stores only API version, source and enablement for each stage; missing maps read as empty v1 bundles, unknown versions are preserved (next free: 20) |
-| 2 | `HttpRequestTabModel` | `tabs` | Tab state including response cache; `List<StoredResponseModel> responseHistory` at `HiveField(9)` — time-travel history (next free: 10) |
+| 2 | `HttpRequestTabModel` | `tabs` | Tab state including response cache. Fields 9–12 store response history, pin, timing boundaries and the first-run sample marker (next free: 13). |
 | 3 | `CollectionNode` | `collections` | Nested (children list stored as `HiveField(3)`); `String? description` at `HiveField(6)`; `List<SavedExampleModel> examples` at `HiveField(7)`; `Map<String,String> variables` at `HiveField(8)`; `List<String> secretKeys` at `HiveField(9)`, nullable `String defaultsJson` at `HiveField(10)` for folder HTTP defaults, nullable `List<String> sharedTags` at `HiveField(11)` for direct Git tags (next free 12) |
 | 4 | `EnvironmentModel` | `environments` | Flat list; `variables` is `Map<String, String>` at `HiveField(2)`; `List<String> secretKeys` at `HiveField(3)`, nullable `String restrictedJson` at `HiveField(4)` (next free: 5) |
 | 5 | `MultipartFieldModel` | (embedded) | Multipart/form-data field; nested inside `HttpRequestConfig` |
@@ -100,6 +100,12 @@ tests exercise the actual native owner against temporary real Hive files.
 `HttpRequestTabModel` fields 10 and 11 store the pin and timing boundaries
 in microseconds. `StoredResponseModel` field 6 carries the same boundaries
 for the timeline. Old records load unpinned with empty timing data.
+
+Field 12 (`hasSampleBaseline`) belongs only to the tab created on first run.
+It survives edits, restarts and portable backup so Undo can restore the
+original sample. Compare the entire request before treating it as clean.
+Copies and linked requests lose the marker. Older records default to false
+because an identical URL could be a user's draft.
 
 The UI owns the optional `pending_restore` box only for a queued restore.
 Its verified snapshot has the same local storage protection as other Hive

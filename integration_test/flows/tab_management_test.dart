@@ -16,23 +16,25 @@ void main() {
   patrolWidgetTest('duplicate via context menu adds a tab', ($) async {
     await bootGetman($);
     expect(tabCount($), 1);
+    expect($('*'), findsNothing);
 
     await openTabMenu($, 0);
     await $('DUPLICATE').tap();
     await $.pumpAndSettle();
 
     expect(tabCount($), 2);
+    expect($('*'), findsOneWidget, reason: 'Only the duplicate is a draft');
     expect($('Tab duplicated'), findsWidgets);
   });
 
   patrolWidgetTest('close others keeps only the targeted tab', ($) async {
     await bootGetman($);
+    await enterUrl($, 'https://edited.invalid/');
     await newTab($);
     await newTab($);
     expect(tabCount($), 3);
 
-    // The first-run seed tab (httpbin URL, unlinked) counts as unsaved work,
-    // so the bulk close is gated behind the UNSAVED CHANGES confirm (D6).
+    // Closing the edited sample must include it in the unsaved review.
     await openTabMenu($, 1);
     await $('CLOSE OTHERS').tap();
     await $.pumpAndSettle();
@@ -47,7 +49,7 @@ void main() {
     $,
   ) async {
     await bootGetman($);
-    await enterUrl($, ''); // blank the seed URL so every tab is pristine
+    expect(activeUrl($), 'https://httpbin.org/get');
     await newTab($);
     await newTab($);
     expect(tabCount($), 3);

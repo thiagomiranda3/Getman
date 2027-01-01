@@ -507,6 +507,15 @@ class _KeyValueListEditorState<T extends Object>
     super.dispose();
   }
 
+  // Only request hosts have decoded nameless rows. Keep their original
+  // slots, while drafts (including the value-first insertion row) never
+  // enter a request codec or compete with a stored empty map key.
+  List<(String, String)> _rowsForHost(int endExclusive) => [
+    for (var i = 0; i < endExclusive; i++)
+      if (widget.onDeleteRow == null || !_localDraft(_keyControllers[i]))
+        (_keyControllers[i].text, _valControllers[i].text),
+  ];
+
   void _emit() {
     final report = widget.onVariableConflictChanged;
     if (report != null) {
@@ -521,14 +530,10 @@ class _KeyValueListEditorState<T extends Object>
         return;
       }
     }
-    final rows = [
-      for (int i = 0; i < _keyControllers.length; i++)
-        (_keyControllers[i].text, _valControllers[i].text),
-    ];
-    final value = widget.encode(rows);
-    // Both request codecs omit empty keys on a text edit. Any remaining
-    // nameless field is now a draft and no longer offsets host actions.
-    _unnamedInHost.clear();
+    // Once the user names an imported row, clearing it again creates an
+    // ordinary draft. Editing a sibling must never demote the stored row.
+    _unnamedInHost.removeWhere((row) => row.text.isNotEmpty);
+    final value = widget.encode(_rowsForHost(_keyControllers.length));
     _lastEmitted = value;
     final variables = widget.onVariablesChanged;
     if (variables != null) {
@@ -659,13 +664,8 @@ class _KeyValueListEditorState<T extends Object>
   /// [_useMapHostIndexing] (map encodes are pure row functions; see
   /// [KeyValueHostIndexing.map]).
   int _canonicalPrefixCount(int endExclusive) {
-    final prefix = [
-      for (var i = 0; i < endExclusive; i++)
-        if (!_unnamedInHost.contains(_keyControllers[i]))
-          (_keyControllers[i].text, _valControllers[i].text),
-    ];
-    final stored = endExclusive - prefix.length;
-    return stored + widget.decode(widget.encode(prefix)).length;
+    final prefix = _rowsForHost(endExclusive);
+    return widget.decode(widget.encode(prefix)).length;
   }
 
   /// Translates an editor row index into the host's decoded-row space by

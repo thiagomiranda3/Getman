@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/features/history/data/models/request_config_model.dart';
+import 'package:getman/features/home/domain/usecases/tab_dirty_checker.dart';
 import 'package:getman/features/tabs/data/datasources/tabs_local_data_source.dart';
 import 'package:getman/features/tabs/data/models/request_tab_model.dart';
+import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:hive_ce/hive.dart';
 
 void main() {
@@ -40,6 +42,56 @@ void main() {
   );
 
   group('legacy migration', () {
+    test(
+      'an old draft matching the sample stays protected after upgrade',
+      () async {
+        final sample = HttpRequestTabEntity.sample('original');
+        await tabsBox.close();
+        Hive.registerAdapter(_LegacyTabAdapter(), override: true);
+        try {
+          final old = await Hive.openBox<HttpRequestTabModel>(HiveBoxes.tabs);
+          await old.put(sample.tabId, HttpRequestTabModel.fromEntity(sample));
+          await old.close();
+        } finally {
+          Hive.registerAdapter(HttpRequestTabModelAdapter(), override: true);
+        }
+        tabsBox = await Hive.openBox<HttpRequestTabModel>(HiveBoxes.tabs);
+        final draft = tabsBox.get(sample.tabId)!.toEntity();
+        expect(draft.config, sample.config);
+        expect(draft.isPinned, isTrue);
+        expect(draft.response!.timingUs, [1200, 3000]);
+        expect(draft.hasSampleBaseline, isFalse);
+        expect(
+          const TabDirtyChecker()(tab: draft, savedConfigs: const {}),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'a restarted edit stays dirty until restored to the complete sample',
+      () async {
+        final sample = HttpRequestTabEntity.sample('sample');
+        final edited = sample.copyWith(
+          config: sample.config.copyWith(method: 'POST'),
+        );
+        await dataSource.putTab(HttpRequestTabModel.fromEntity(edited));
+        await tabsBox.close();
+        tabsBox = await Hive.openBox<HttpRequestTabModel>(HiveBoxes.tabs);
+        final restored = (await dataSource.getTabs()).single.toEntity();
+        const dirty = TabDirtyChecker();
+        expect(restored, edited);
+        expect(dirty(tab: restored, savedConfigs: const {}), isTrue);
+        expect(
+          dirty(
+            tab: restored.copyWith(config: sample.config),
+            savedConfigs: const {},
+          ),
+          isFalse,
+        );
+      },
+    );
+
     test(
       're-keys an int-keyed box by tabId preserving insertion order',
       () async {
@@ -136,4 +188,31 @@ void main() {
       },
     );
   });
+}
+
+// Frozen type 2 layout from before the first-run marker.
+class _LegacyTabAdapter extends HttpRequestTabModelAdapter {
+  @override
+  void write(BinaryWriter writer, HttpRequestTabModel obj) {
+    final fields = <Object?>[
+      obj.config,
+      'ok',
+      null,
+      200,
+      3,
+      false,
+      null,
+      null,
+      obj.tabId,
+      null,
+      true,
+      [1200, 3000],
+    ];
+    writer.writeByte(fields.length);
+    for (final (index, value) in fields.indexed) {
+      writer
+        ..writeByte(index)
+        ..write(value);
+    }
+  }
 }

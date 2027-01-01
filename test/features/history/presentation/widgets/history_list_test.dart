@@ -9,6 +9,7 @@
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -402,6 +403,13 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('NO RESULTS FOUND'), findsNothing);
+    await tester.enterText(
+      find.byKey(const ValueKey('history_search_field')),
+      'GET',
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('No requests in history'), findsOneWidget);
+    expect(find.text('NO RESULTS FOUND'), findsNothing);
   });
 
   testWidgets('shows loading indicator when state is loading with no history', (
@@ -435,6 +443,14 @@ void main() {
 
     expect(find.text('NO RESULTS FOUND'), findsOneWidget);
     expect(find.text('No requests in history'), findsNothing);
+    expect(
+      find.text('Try a URL, method or status code.').hitTestable(),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.text('https://example.com/only').hitTestable(), findsOneWidget);
+    expect(find.text('NO RESULTS FOUND'), findsNothing);
   });
 
   testWidgets('rows group under TODAY / YESTERDAY day headers', (tester) async {

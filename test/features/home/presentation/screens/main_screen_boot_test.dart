@@ -1403,6 +1403,84 @@ void main() {
       expect(_chipTabIds(tester), seededIds);
     });
 
+    testWidgets('the untouched sample opens and closes without sending '
+        'or asking to discard changes', (tester) async {
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      final sample = di.sl<TabsBloc>().state.tabs.single;
+      expect(sample.config.method, 'GET');
+      expect(sample.config.url, 'https://httpbin.org/get');
+      expect(find.text('*'), findsNothing);
+      expect(execute.sent, isEmpty);
+
+      await tester.tap(find.byKey(ValueKey('tab_close_${sample.tabId}')));
+      await _pumpBounded(tester, rounds: 12);
+      expect(find.text('UNSAVED CHANGES'), findsNothing);
+      expect(find.byType(EmptyTabsPlaceholder), findsOneWidget);
+      expect(execute.sent, isEmpty);
+    });
+
+    testWidgets('undoing the sample URL edit removes its dirty star', (
+      tester,
+    ) async {
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      final field = find.byKey(const ValueKey('url_field'));
+      await tester.showKeyboard(field);
+      await tester.pump(const Duration(milliseconds: 600));
+      tester.testTextInput.enterText('https://draft.invalid');
+      await tester.pump();
+      expect(find.text('*'), findsOneWidget);
+      tester
+          .state<UndoHistoryState<TextEditingValue>>(
+            find.descendant(
+              of: field,
+              matching: find.byType(UndoHistory<TextEditingValue>),
+            ),
+          )
+          .undo();
+      await tester.pump();
+      expect(
+        di.sl<TabsBloc>().state.activeTab!.config.url,
+        'https://httpbin.org/get',
+      );
+      expect(find.text('*'), findsNothing);
+      expect(execute.sent, isEmpty);
+    });
+
+    testWidgets('the sample can still be explicitly saved without edits', (
+      tester,
+    ) async {
+      final execute = _RecordSends();
+      await _bootGetman(tester, execute: execute);
+      final tabs = di.sl<TabsBloc>();
+      final config = tabs.state.activeTab!.config;
+      final save = find.byKey(const ValueKey('save_request_button'));
+      final name = find.byKey(const ValueKey('name_prompt_field'));
+      await tester.tap(save);
+      await _pumpBounded(tester);
+      expect(name.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _pumpBounded(tester);
+      expect(tabs.state.activeTab!.collectionNodeId, isNull);
+      expect(find.text('*'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('url_field')));
+      await _pressCtrl(tester, LogicalKeyboardKey.keyS);
+      await _pumpBounded(tester);
+      await tester.enterText(name, 'Example');
+      await tester.tap(find.text('SAVE').hitTestable());
+      await _pumpBounded(tester);
+      final linked = tabs.state.activeTab!;
+      expect(linked.collectionNodeId, isNotNull);
+      expect(
+        di.sl<CollectionsBloc>().state.configById[linked.collectionNodeId],
+        config,
+      );
+      expect(find.text('*'), findsNothing);
+      expect(execute.sent, isEmpty);
+    });
+
     testWidgets('Ctrl+W confirmation belongs to its original opening', (
       tester,
     ) async {
@@ -1430,13 +1508,17 @@ void main() {
       expect(tabs.canReopenClosedTab, isFalse);
     });
 
-    testWidgets('closing the dirty seeded tab asks for confirmation and '
+    testWidgets('an edited sample asks for confirmation and '
         'CLOSE ANYWAY leads to the empty placeholder', (tester) async {
       await _bootGetman(tester);
       final seededId = _chipTabIds(tester).single;
 
-      // The seeded tab carries a URL, so it differs from a pristine config —
-      // TabDirtyChecker flags it dirty and the close must confirm first.
+      await tester.enterText(
+        find.byKey(const ValueKey('url_field')),
+        'https://edited.invalid/',
+      );
+      await tester.pump();
+      expect(find.text('*'), findsOneWidget);
       await tester.tap(find.byKey(ValueKey('tab_close_$seededId')));
       await _pumpBounded(tester);
       expect(find.text('UNSAVED CHANGES'), findsOneWidget);

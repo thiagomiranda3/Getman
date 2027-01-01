@@ -60,6 +60,10 @@ class ResponseSection extends StatelessWidget {
             p.isSending != n.isSending ||
             p.executionId != n.executionId ||
             !identical(p.response, n.response) ||
+            (n.response == null &&
+                n.scriptExecutionResult == null &&
+                !identical(p.config.url, n.config.url) &&
+                p.config.url.trim().isEmpty != n.config.url.trim().isEmpty) ||
             p.inspection != n.inspection ||
             p.playground != n.playground ||
             p.config.id != n.config.id ||
@@ -287,11 +291,17 @@ class _FirstResponseState extends State<_FirstResponse> {
       );
     }
     if (!_showProgress) {
+      final needsUrl = widget.tab.config.url.trim().isEmpty;
       return PaneEmptyState(
         icon: Icons.bolt_outlined,
         art: context.appDecoration.responseArt,
-        title: context.appCopy.emptyResponse(context.l10n),
-        footer: context.isPhone ? null : const _SendHint(),
+        // Some themed titles ask the user to send. Offer that step only
+        // once the request has an address.
+        title: needsUrl
+            ? context.l10n.noResponse
+            : context.appCopy.emptyResponse(context.l10n),
+        hint: needsUrl ? context.l10n.firstRequestUrl : null,
+        footer: needsUrl || context.isPhone ? null : const _SendHint(),
       );
     }
     return context.appComponents.surface(

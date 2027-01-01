@@ -207,7 +207,9 @@ void saveFromShell(BuildContext context, HttpRequestTabEntity tab) {
     collections.state.configById,
     context.read<TabDirtyChecker>(),
   );
-  if (plan.skippedCount > 0) {
+  // Save all ignores the built-in sample, but an explicit Save can still
+  // add it to a collection from the editor.
+  if (plan.skippedCount > 0 || tab.matchesSample) {
     showAppSnackBar(context, context.l10n.focusFirst);
   } else if (collections.state.configById.containsKey(tab.collectionNodeId)) {
     // Even a clean tab can have its first edit waiting in the tab queue.

@@ -19,6 +19,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
@@ -400,18 +401,20 @@ class _CollectionsListState extends State<CollectionsList> {
         buildWhen: (p, n) =>
             p.workspaceOpening != n.workspaceOpening ||
             p.isLoading != n.isLoading ||
+            (n.collections.isEmpty && p.saveFailed != n.saveFailed) ||
             p.collections.isEmpty != n.collections.isEmpty,
         builder: (context, state) {
           if (state.isLoading && state.collections.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
           if (state.collections.isEmpty) {
-            return _buildEmptyState(context);
+            return _buildEmptyState(context, state);
           }
           if (_query.isNotEmpty && _tree.isEmpty) {
             return PaneEmptyState(
               icon: Icons.search_off,
               title: context.l10n.noResults,
+              hint: context.l10n.collectionsSearchMiss,
             );
           }
           // Rows have unbounded cross-axis width in the 2D TreeView, so
@@ -529,11 +532,44 @@ class _CollectionsListState extends State<CollectionsList> {
         },
       );
 
-  Widget _buildEmptyState(BuildContext context) => PaneEmptyState(
-    icon: Icons.folder_open_outlined,
-    title: context.l10n.noCollections,
-    hint: context.l10n.collectionsHint,
-  );
+  Widget _buildEmptyState(BuildContext context, CollectionsState state) {
+    final strings = context.l10n;
+    if (!state.saveFailed) {
+      return PaneEmptyState(
+        icon: Icons.folder_open_outlined,
+        title: strings.noCollections,
+        hint: strings.collectionsHint,
+      );
+    }
+    return PaneEmptyState(
+      icon: Icons.folder_off_outlined,
+      title: strings.collectionsUnconfirmed,
+      // A modal drawer covers the workspace Retry button. Retry just
+      // this store here, keeping the query and drawer session mounted.
+      footer: Scaffold.hasDrawer(context)
+          ? TextButton.icon(
+              icon: Icon(Icons.refresh, size: context.appLayout.smallIconSize),
+              label: Text(strings.persistenceRetry),
+              onPressed: _retrying ? null : _retryCollections,
+            )
+          : null,
+    );
+  }
+
+  bool _retrying = false;
+
+  Future<void> _retryCollections() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      // This covers both an unread tree and an unconfirmed last deletion.
+      await context.read<CollectionsBloc>().flushPendingSaves();
+    } on PersistenceFailure {
+      // The bloc keeps the recovery prompt visible.
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
 }
 
 /// TreeView content: either a collection node or one of a leaf's saved

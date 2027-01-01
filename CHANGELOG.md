@@ -5,6 +5,29 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.0] - 2027-01-01
+
+### Changed
+
+- Close the original GET sample without a warning or skip it in **Save
+  all**. Editing it still protects your work. The original can still be
+  saved to a collection on its own. A copy, a manually entered address
+  or an existing tab from an older version keeps the usual checks.
+- An empty response pane asks for an address before suggesting Send.
+  Empty panels keep **NEW REQUEST** and available recovery actions
+  reachable with large text. On the web and in phone layouts the New Tab
+  controls no longer advertise a desktop shortcut.
+- The command palette keeps the search box in place as results change.
+  Empty searches suggest what to try in the palette, collections or
+  history. If Getman cannot verify an empty collection list, it explains
+  the problem and makes Retry available in the drawer.
+
+### Fixed
+
+- Editing a neighboring field keeps imported headers and disabled
+  parameters that have no name. Entering a value before its name still
+  keeps the draft local until you give it a name.
+
 ## [1.36.0] - 2027-01-01
 
 ### Fixed

@@ -16,6 +16,7 @@ import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
+import 'package:getman/core/ui/widgets/pane_empty_state.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/core/utils/debouncer.dart';
 import 'package:getman/core/utils/fuzzy_matcher.dart';
@@ -376,6 +377,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget _buildScaffold(BuildContext context) {
     final layout = context.appLayout;
     return ResponsiveDialogScaffold(
+      contentHandlesScroll: true,
       title: Semantics(
         liveRegion: _updated,
         child: DialogHeading(
@@ -412,10 +414,10 @@ class _CommandPaletteState extends State<CommandPalette> {
               // pointer down must leave arrows routed to the palette.
               child: TextFieldTapRegion(
                 groupId: _query,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: layout.quickListMaxHeight,
-                  ),
+                // Keep the search field anchored as matches come and go.
+                // Flexible still gives space back to the on-screen keyboard.
+                child: SizedBox(
+                  height: layout.quickListMaxHeight,
                   child: ValueListenableBuilder<List<_Command>>(
                     valueListenable: _resultsList,
                     builder: (context, results, _) =>
@@ -431,18 +433,13 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 
   Widget _results(BuildContext context, List<_Command> results) {
-    final layout = context.appLayout;
     if (results.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.all(layout.pagePadding),
-        child: Text(
-          context.l10n.noMatches,
-          style: TextStyle(
-            fontWeight: context.appTypography.titleWeight,
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.6),
-          ),
-        ),
+      return PaneEmptyState(
+        icon: Icons.search_off,
+        title: context.l10n.noMatches,
+        hint: _renderedQuery?.startsWith('>') ?? false
+            ? context.l10n.paletteActionsMiss
+            : context.l10n.paletteSearchMiss,
       );
     }
 
@@ -460,7 +457,6 @@ class _CommandPaletteState extends State<CommandPalette> {
       },
       child: ListView.builder(
         controller: _resultsScrollController,
-        shrinkWrap: true,
         padding: EdgeInsets.zero,
         prototypeItem: _tile(context),
         itemCount: results.length,

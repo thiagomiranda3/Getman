@@ -50,12 +50,29 @@ class HttpRequestTabEntity extends Equatable {
     this.scriptSecretValues = const {},
     this.isSending = false,
     this.isPinned = false,
+    bool hasSampleBaseline = false,
     this.playground,
     this.collectionNodeId,
     this.collectionName,
     this.responseHistory = const [],
     this.viewedHistoryEntryId,
-  });
+  }) : hasSampleBaseline =
+           hasSampleBaseline && collectionNodeId == null && playground == null;
+
+  factory sample(String tabId) => HttpRequestTabEntity(
+    tabId: tabId,
+    config: _sampleConfig(tabId),
+    hasSampleBaseline: true,
+  );
+
+  static HttpRequestConfigEntity _sampleConfig(String id) =>
+      HttpRequestConfigEntity(id: id, url: 'https://httpbin.org/get');
+
+  /// Only the first-run tab has this extra clean baseline. Keep its origin
+  /// through edits so Undo works, but never pass it on to another request.
+  final bool hasSampleBaseline;
+  bool get matchesSample => hasSampleBaseline && config == _sampleConfig(tabId);
+
   final HttpRequestConfigEntity config;
 
   /// A cancellation before HTTP finishes keeps the earlier result, if any.
@@ -157,6 +174,10 @@ class HttpRequestTabEntity extends Equatable {
           : response as HttpResponseEntity?,
       isSending: isSending ?? this.isSending,
       isPinned: isPinned ?? this.isPinned,
+      hasSampleBaseline:
+          hasSampleBaseline &&
+          (tabId == null || tabId == this.tabId) &&
+          (config == null || config.id == this.config.id),
       playground: identical(playground, _unset)
           ? this.playground
           : playground as PlaygroundSource?,
@@ -192,6 +213,7 @@ class HttpRequestTabEntity extends Equatable {
     networkFailure,
     isSending,
     isPinned,
+    hasSampleBaseline,
     playground,
     executionId,
     scriptExecutionPhase,

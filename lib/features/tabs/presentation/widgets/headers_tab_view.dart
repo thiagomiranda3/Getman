@@ -81,8 +81,9 @@ class HeadersTabView extends StatelessWidget {
           ..removeWhere((k, _) => headerKeys.any((h) => h.toLowerCase() == k));
 
         Map<String, String> encode(List<(String, String)> rows) => {
-          for (final (key, value) in rows)
-            if (key.isNotEmpty) key: value,
+          // The editor excludes local drafts before encoding. An empty
+          // key here belongs to an existing imported header.
+          for (final (key, value) in rows) key: value,
         };
         List<(String, String)> decode(Map<String, String> headers) => [
           for (final e in headers.entries) (e.key, e.value),

@@ -62,6 +62,7 @@ class ParamsTabView extends StatelessWidget {
         List<ParamRow> encode(List<(String, String)> rows) {
           final result = ParamRowComposer.decompose(
             rows: rows,
+            preserveUnnamedParked: true,
             parked: [
               for (final (i, row) in previous.indexed)
                 if (!row.enabled)
