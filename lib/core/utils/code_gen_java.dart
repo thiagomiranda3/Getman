@@ -24,7 +24,6 @@ String _javaOkHttp(_Effective e) {
     case BodyType.urlencoded:
       b.write('RequestBody body = new FormBody.Builder()\n');
       for (final f in e.formFields) {
-        if (f.isFile || f.name.isEmpty) continue;
         b.write('  .add(${_dqString(f.name)}, ${_dqString(f.value)})\n');
       }
       b.write('  .build();\n\n');
@@ -35,11 +34,11 @@ String _javaOkHttp(_Effective e) {
         'new MultipartBody.Builder().setType(MultipartBody.FORM)\n',
       );
       for (final f in e.formFields) {
-        if (f.name.isEmpty) continue;
         if (f.isFile) {
+          final path = _dq(f.filePath ?? '');
           b.write(
-            '  // .addFormDataPart(${_dqString(f.name)}, "${f.filePath ?? ''}", '
-            'RequestBody.create(new File("${f.filePath ?? ''}"), null))\n',
+            '  // .addFormDataPart("${_dq(f.name)}", "$path", '
+            'RequestBody.create(new File("$path"), null))\n',
           );
         } else {
           b.write(
@@ -53,7 +52,7 @@ String _javaOkHttp(_Effective e) {
     case BodyType.binary:
       b
         ..write(
-          '// Read the file at ${e.binaryPath ?? ''} into a RequestBody '
+          '// Read the file at ${_singleLine(e.binaryPath ?? '')} into a RequestBody '
           '(RequestBody.create(new File(...), mediaType)).\n',
         )
         ..write('RequestBody body = null;\n\n');

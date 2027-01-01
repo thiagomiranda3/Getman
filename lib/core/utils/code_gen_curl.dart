@@ -13,17 +13,20 @@ String _curl(_Effective e) {
     case BodyType.raw:
     case BodyType.graphql:
       if (e.rawBody.isNotEmpty) {
-        b.write(" \\\n  --data '${_shellSq(e.rawBody)}'");
+        // A leading @ in an editor is text, never an instruction to read
+        // a file. Keep the binary branch's explicit reference separate.
+        final flag = e.rawBody.startsWith('@') ? '--data-raw' : '--data';
+        b.write(" \\\n  $flag '${_shellSq(e.rawBody)}'");
       }
     case BodyType.urlencoded:
       b.write(" \\\n  --data '${_shellSq(_urlEncodedString(e.formFields))}'");
     case BodyType.multipart:
       for (final f in e.formFields) {
-        if (f.name.isEmpty) continue;
         if (f.isFile) {
-          b.write(
-            " \\\n  --form '${_shellSq('${f.name}=@${f.filePath ?? ''}')}'",
-          );
+          final path = f.filePath;
+          if (path == null || path.isEmpty) continue;
+          final spec = '${f.name}=@${_curlFormPath(path)}';
+          b.write(" \\\n  --form '${_shellSq(spec)}'");
         } else {
           // --form-string, not --form: curl reinterprets a leading @/< as
           // a file reference and a `;type=`/`;filename=` suffix as a hint
@@ -33,7 +36,18 @@ String _curl(_Effective e) {
         }
       }
     case BodyType.binary:
-      b.write(" \\\n  --data-binary '@${_shellSq(e.binaryPath ?? '')}'");
+      final path = e.binaryPath;
+      if (path != null && path.isNotEmpty) {
+        b.write(" \\\n  --data-binary '@${_shellSq(path)}'");
+      }
   }
   return b.toString();
+}
+
+// Multipart has its own quoting inside the shell argument. A comma would
+// separate files and a semicolon would start per-field metadata.
+String _curlFormPath(String path) {
+  if (!path.contains(RegExp('[,;"]')) && path.trim() == path) return path;
+  final escaped = path.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+  return '"$escaped"';
 }

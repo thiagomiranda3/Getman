@@ -54,7 +54,7 @@ class SmartPaste {
   static SmartPaste? parse(String input) {
     final text = input.trim();
     if (text.isEmpty) return null;
-    if (RegExp(r'^curl\s', caseSensitive: false).hasMatch(text)) {
+    if (CurlUtils.looksLikeCommand(text)) {
       return SmartPaste(PasteKind.curl, text);
     }
     if (text.startsWith('{') || text.startsWith('[')) {

@@ -108,31 +108,43 @@ class CodeGenService {
     // values flow through the same resolver. hasQueryParam checks the
     // effective (resolved) URL's own query so a hand-written same-name param
     // wins over a query-located api-key — mirroring the send path's skip.
-    final existingParams = UrlQueryUtils.parseQuery(url);
+    final parts = UrlQueryUtils.parse(url);
     final auth = resolveAuthApplication(
       auth: config.authConfig,
       currentHeaders: headers,
       resolve: resolve,
-      hasQueryParam: (name) => existingParams.any((p) => p.key == name),
+      hasQueryParam: (name) => parts.params.any((p) => p.key == name),
     );
     headers.addAll(auth.headers);
     final apiKeyQuery = auth.queryParam;
     if (apiKeyQuery != null) {
-      final sep = url.contains('?') ? '&' : '?';
+      // Insert before the fragment. Rebuilding the existing query would
+      // rewrite bare flags, plus signs and percent-encoded characters.
+      final end = parts.fragment == null ? url.length : url.indexOf('#');
+      final query = url.substring(parts.base.length, end);
+      final sep = switch (query) {
+        '' => '?',
+        '?' => '',
+        _ when query.endsWith('&') => '',
+        _ => '&',
+      };
       final name = Uri.encodeComponent(apiKeyQuery.key);
       final value = Uri.encodeComponent(apiKeyQuery.value);
-      url += '$sep$name=$value';
+      url = url.replaceRange(end, end, '$sep$name=$value');
     }
 
-    // Mirror the send pipeline's content-type handling. An EMPTY raw body
-    // sends no data, so Dio implies no Content-Type for it — skip the raw rule
-    // then. multipart: the wire carries `multipart/form-data; boundary=…`
-    // (Dio), so the effective map carries the boundary-less type; emitters
-    // whose form encoder would be broken by an explicit header drop it.
-    if (config.bodyType != BodyType.raw || config.body.isNotEmpty) {
-      BodyTypeUtils.applyContentType(headers, config.bodyType);
+    // A binary panel with no selected path sends no data. An existing
+    // explicit header still belongs to the user in that case.
+    final type =
+        config.bodyType == BodyType.binary &&
+            (config.bodyFilePath ?? '').isEmpty
+        ? BodyType.none
+        : config.bodyType;
+    if (type != BodyType.raw || config.body.isNotEmpty) {
+      BodyTypeUtils.applyContentType(headers, type);
     }
-    if (config.bodyType == BodyType.multipart) {
+    if (type == BodyType.multipart) {
+      // Form encoders omit this header and supply their own boundary.
       HeaderUtils.setHeader(
         headers,
         BodyTypeUtils.contentTypeHeader,
@@ -140,23 +152,30 @@ class CodeGenService {
       );
     }
 
-    // Resolve form-field names + values (binary file paths stay local).
+    // Match RequestSerializer before resolving names. A real row whose
+    // template resolves to an empty key is distinct from the spare row.
     final formFields = [
       for (final f in config.activeFormFields)
-        f.copyWith(name: resolve(f.name), value: resolve(f.value)),
+        if (f.name.isNotEmpty && (!f.isFile || (f.filePath ?? '').isNotEmpty))
+          f.copyWith(
+            name: resolve(f.name),
+            value: f.isFile ? '' : resolve(f.value),
+          ),
     ];
 
     return _Effective(
       method: config.method,
       url: url,
       headers: headers,
-      bodyType: config.bodyType,
-      rawBody: config.bodyType == BodyType.graphql
-          ? _graphqlEnvelope(
-              resolve(config.body),
-              resolve(config.graphqlVariables),
-            )
-          : resolve(config.body),
+      bodyType: type,
+      rawBody: switch (type) {
+        BodyType.graphql => _graphqlEnvelope(
+          resolve(config.body),
+          resolve(config.graphqlVariables),
+        ),
+        BodyType.raw => resolve(config.body),
+        _ => '',
+      },
       formFields: formFields,
       binaryPath: config.bodyFilePath,
     );
@@ -190,9 +209,17 @@ class CodeGenService {
 void _writeHeaders(
   StringBuffer buffer,
   Map<String, String> headers,
-  String indent,
-) {
-  headers.forEach((k, v) => buffer.write("$indent'${_sq(k)}': '${_sq(v)}',\n"));
+  String indent, {
+  bool javaScript = false,
+}) {
+  headers.forEach((k, v) {
+    // A computed JS key stores __proto__ as a regular header. Even a
+    // quoted key would be interpreted as a prototype setter here.
+    final key = javaScript && k == '__proto__'
+        ? "['__proto__']"
+        : "'${_sq(k)}'";
+    buffer.write("$indent$key: '${_sq(v)}',\n");
+  });
 }
 
 String _contentTypeOf(Map<String, String> headers, String fallback) {
@@ -210,37 +237,55 @@ String _urlEncodedString(List<MultipartFieldEntity> fields) {
   String pair(MultipartFieldEntity f) =>
       '${Uri.encodeQueryComponent(f.name)}'
       '=${Uri.encodeQueryComponent(f.value)}';
-  return [
-    for (final f in fields)
-      if (!f.isFile && f.name.isNotEmpty) pair(f),
-  ].join('&');
+  return fields.map(pair).join('&');
 }
 
-String _jsObject(List<MultipartFieldEntity> fields) {
+/// Check the resolved names. Distinct templates can become the same field,
+/// and an object or dict would then keep only the last value. In JS, avoid
+/// prototype keys and the integer-key sorting of object enumeration too.
+bool _needsFormPairs(
+  List<MultipartFieldEntity> fields, {
+  bool javaScript = false,
+}) {
+  final names = <String>{};
+  for (final field in fields) {
+    final name = field.name;
+    if (!names.add(name)) return true;
+    if (javaScript &&
+        (_jsPrototypeKeys.contains(name) || _numericKey.hasMatch(name))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const _jsPrototypeKeys = {'__proto__', 'constructor', 'prototype'};
+final _numericKey = RegExp(r'^[0-9]+$');
+
+String _jsSearchParams(List<MultipartFieldEntity> fields) {
+  final pairs = _needsFormPairs(fields, javaScript: true);
   final entries = [
     for (final f in fields)
-      if (!f.isFile && f.name.isNotEmpty) "'${_sq(f.name)}': '${_sq(f.value)}'",
+      if (pairs)
+        "['${_sq(f.name)}', '${_sq(f.value)}']"
+      else
+        "'${_sq(f.name)}': '${_sq(f.value)}'",
   ];
-  return '{ ${entries.join(', ')} }';
+  final values = entries.join(', ');
+  return pairs ? '[$values]' : '{ $values }';
 }
 
-String _pyObject(List<MultipartFieldEntity> fields) {
-  final entries = [
-    for (final f in fields)
-      if (!f.isFile && f.name.isNotEmpty) "'${_sq(f.name)}': '${_sq(f.value)}'",
-  ];
-  return '{${entries.join(', ')}}';
-}
-
-/// Shared escaper: backslash first (so it isn't double-processed), then
-/// newline, then the delimiting [quote] character.
-String _escape(String v, String quote) => v
+/// Keep literals and commented file hints on a single source line. Escape
+/// backslashes before adding escapes, including for JS line separators.
+String _singleLine(String v) => v
     .replaceAll(r'\', r'\\')
+    .replaceAll('\r', r'\r')
     .replaceAll('\n', r'\n')
-    .replaceAll(quote, '\\$quote');
+    .replaceAll('\u2028', r'\u2028')
+    .replaceAll('\u2029', r'\u2029');
 
 /// Escapes a value for embedding inside a `'...'` literal in JS/Python.
-String _sq(String v) => _escape(v, "'");
+String _sq(String v) => _singleLine(v).replaceAll("'", r"\'");
 
 /// POSIX single-quote escaping for shell (curl): a literal `'` becomes the
 /// `'\''` idiom (close, escaped quote, reopen). Newlines are literal inside
@@ -263,7 +308,7 @@ String _pyString(String v) => v.contains('\n') ? jsonEncode(v) : "'${_sq(v)}'";
 String _dqString(String v) => v.contains('\n') ? jsonEncode(v) : '"${_dq(v)}"';
 
 /// Escapes a value for embedding inside a `"..."` literal.
-String _dq(String v) => _escape(v, '"');
+String _dq(String v) => _singleLine(v).replaceAll('"', r'\"');
 
 class _Effective {
   new({

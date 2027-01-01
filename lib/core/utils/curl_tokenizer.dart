@@ -2,15 +2,15 @@
 // string so long payloads need no full copy as a list of code points.
 // Only ASCII delimiters are special. UTF-16 pairs pass through intact.
 
-Iterable<String> tokenizeCurl(String input) sync* {
-  yield* _CurlTokenizer(input).tokens();
+Iterable<String> tokenizeCurl(String input, {int start = 0}) sync* {
+  yield* _CurlTokenizer(input, start).tokens();
 }
 
 class _CurlTokenizer {
-  new(this.input);
+  new(this.input, this._index);
   final String input;
   final _buffer = StringBuffer();
-  int _index = 0;
+  int _index;
   bool _started = false;
   static const _slash = 0x5c;
   static const _single = 0x27;

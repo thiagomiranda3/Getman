@@ -113,6 +113,73 @@ void main() {
     });
   });
 
+  group('query parameters and header names in snippets', () {
+    const base = 'https://example.invalid/items';
+    const pair = 'demo%20field=a%20%2B%20b%23%3F%25';
+    const config = HttpRequestConfigEntity(
+      id: 'demo',
+      url: base,
+      auth: {
+        'type': 'apikey',
+        'key': 'demo field',
+        'value': 'a + b#?%',
+        'addTo': 'query',
+      },
+    );
+
+    for (final target in CodeGenTarget.values) {
+      test('${target.label} appends a query parameter before the fragment', () {
+        for (final (suffix, expected) in [
+          ('#section?x=1', '?$pair#section?x=1'),
+          ('?#section', '?$pair#section'),
+          ('?tag=1&#', '?tag=1&$pair#'),
+          ('?message=why?#part', '?message=why?&$pair#part'),
+          (
+            '?tag=a+b&tag=%2f&flag#preview',
+            '?tag=a+b&tag=%2f&flag&$pair#preview',
+          ),
+        ]) {
+          final out = CodeGenService.generate(
+            config.copyWith(url: '$base$suffix'),
+            target,
+          );
+          expect(out, contains('$base$expected'), reason: suffix);
+        }
+      });
+    }
+
+    test('an explicit parameter still wins even with a fragment', () {
+      const url = '$base?demo+field=custom#section';
+      final out = CodeGenService.generate(
+        config.copyWith(url: url),
+        CodeGenTarget.jsFetch,
+      );
+      expect(out, contains("fetch('$url',"));
+      expect(out, isNot(contains(pair)));
+    });
+
+    for (final target in [CodeGenTarget.jsFetch, CodeGenTarget.nodeAxios]) {
+      test(
+        '${target.label} writes a literal __proto__ header as an own key',
+        () {
+          const request = HttpRequestConfigEntity(
+            id: 'names',
+            url: base,
+            headers: {'__proto__': 'sample', 'X-Label': 'demo'},
+          );
+          final out = CodeGenService.generate(request, target);
+          expect(out, contains("['__proto__']: 'sample',"));
+          expect(out, contains("'X-Label': 'demo',"));
+          final python = CodeGenService.generate(
+            request,
+            CodeGenTarget.pythonRequests,
+          );
+          expect(python, contains("'__proto__': 'sample',"));
+        },
+      );
+    }
+  });
+
   group('cURL', () {
     test('reflects bearer auth and the body', () {
       final out = CodeGenService.generate(bearerJson, CodeGenTarget.curl);

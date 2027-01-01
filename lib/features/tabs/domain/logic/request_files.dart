@@ -3,8 +3,11 @@
 import 'dart:convert';
 
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/network/http_methods.dart';
+import 'package:getman/core/utils/body_type_utils.dart';
+import 'package:getman/features/tabs/domain/logic/http_file_form.dart';
 import 'package:uuid/uuid.dart';
 
 typedef ImportedRequest = ({String name, HttpRequestConfigEntity config});
@@ -23,8 +26,9 @@ ImportedRequests readRequests(RequestFile file) {
     String method,
     String url,
     Map<String, String> headers,
-    String body,
-  ) {
+    String body, {
+    List<MultipartFieldEntity>? formFields,
+  }) {
     if (!HttpMethods.all.contains(method) ||
         url.isEmpty ||
         url.contains(RegExp(r'[\r\n]'))) {
@@ -56,12 +60,14 @@ ImportedRequests readRequests(RequestFile file) {
             : url,
         method: method,
         headers: headers,
-        body: body,
+        body: formFields == null ? body : '',
+        bodyType: formFields == null ? BodyType.raw : BodyType.urlencoded,
+        formFields: formFields ?? const [],
       ),
     ));
   }
 
-  final text = file.text.replaceAll('\r\n', '\n');
+  final text = file.text;
   final malformed = file.har
       ? _readHar(text, file.sensitive, add)
       : _readHttp(text, add);
@@ -73,8 +79,9 @@ typedef _AddRequest = void Function(
   String method,
   String url,
   Map<String, String> headers,
-  String body,
-);
+  String body, {
+  List<MultipartFieldEntity>? formFields,
+});
 
 int _readHar(String text, bool sensitive, _AddRequest add) {
   var skipped = 0;
@@ -146,6 +153,36 @@ int _readHar(String text, bool sensitive, _AddRequest add) {
   return skipped;
 }
 
+final _externalBody = RegExp(r'^(?:< |> |<\s*%|>\s*%)', multiLine: true);
+
+// One line break separates external requests. Getman writes two. Consume
+// only this boundary and leave the body's own line endings intact.
+String _inlineBody(List<String> lines, int start, {required bool last}) {
+  final body = lines.skip(start).join('\n');
+  if (last) return body;
+  for (final boundary in ['\r\n\r\n', '\n\n', '\r\n', '\n']) {
+    if (body.endsWith(boundary)) {
+      return body.substring(0, body.length - boundary.length);
+    }
+  }
+  return body;
+}
+
+// An ampersand can start a header name. A colon inside a query value
+// (e.g. &next=https://...) is part of the URL, not a header delimiter.
+final _ampersandHeader = RegExp(r'^&[^:=\s]*:(?:\s|$)');
+
+bool _queryContinuation(String line) =>
+    line.startsWith('?') ||
+    (line.startsWith('&') && !_ampersandHeader.hasMatch(line));
+
+bool _ambiguousHeader(String key) =>
+    key.isEmpty ||
+    key != key.trim() ||
+    key.contains(':') ||
+    key.startsWith('###') ||
+    _queryContinuation('$key:');
+
 int _readHttp(String text, _AddRequest add) {
   var skipped = 0;
 
@@ -188,7 +225,7 @@ int _readHttp(String text, _AddRequest add) {
     var valid = true;
     while (row < lines.length && lines[row].trim().isNotEmpty) {
       final h = lines[row++].trim();
-      if (h.startsWith('?') || h.startsWith('&')) {
+      if (_queryContinuation(h)) {
         url += h;
         continue;
       }
@@ -199,16 +236,26 @@ int _readHttp(String text, _AddRequest add) {
       }
       headers[h.substring(0, at).trim()] = expand(h.substring(at + 1).trim());
     }
-    final body = lines
-        .skip(row + 1)
-        .join('\n')
-        .replaceFirst(RegExp(r'\n+$'), '');
-    if (!valid ||
-        RegExp(r'^(?:< |> |<\s*%|>\s*%)', multiLine: true).hasMatch(body)) {
+    final body = _inlineBody(lines, row + 1, last: i == blocks.length - 1);
+    if (!valid || _externalBody.hasMatch(body)) {
       skipped++;
       continue;
     }
-    add(name, first[1]!.toUpperCase(), expand(url), headers, expand(body));
+    final form = headers.entries.any(
+      (e) =>
+          e.key.toLowerCase() == 'content-type' &&
+          e.value.toLowerCase() ==
+              BodyTypeUtils.defaultContentType(BodyType.urlencoded),
+    );
+    final fields = form ? readHttpForm(body, expand) : null;
+    add(
+      name,
+      first[1]!.toUpperCase(),
+      expand(url),
+      headers,
+      fields == null ? expand(body) : '',
+      formFields: fields,
+    );
   }
   return skipped;
 }
@@ -224,24 +271,29 @@ String writeHttp(Iterable<ImportedRequest> requests) => requests
           if (c.graphqlVariables.trim().isNotEmpty)
             'variables': jsonDecode(c.graphqlVariables),
         }),
-        BodyType.urlencoded => [
-          for (final f in c.activeFormFields)
-            if (f.name.isNotEmpty) _encodedPair(f.name, f.value),
-        ].join('&'),
+        BodyType.urlencoded => writeHttpForm(c.activeFormFields),
         _ => throw const FormatException(),
       };
-      if (RegExp('^###', multiLine: true).hasMatch(body) ||
+      final headers = Map.of(c.enabledHeaders);
+      if (c.bodyType == BodyType.urlencoded || c.bodyType == BodyType.graphql) {
+        BodyTypeUtils.applyContentType(headers, c.bodyType);
+      }
+      if (!HttpMethods.all.contains(c.method) ||
+          c.url.trim().isEmpty ||
+          headers.keys.any(_ambiguousHeader) ||
+          _externalBody.hasMatch(body) ||
+          RegExp('^###', multiLine: true).hasMatch(body) ||
           [
             c.url,
-            ...c.enabledHeaders.keys,
-            ...c.enabledHeaders.values,
+            ...headers.keys,
+            ...headers.values,
           ].any((v) => v.contains(RegExp(r'[\r\n]')))) {
         throw const FormatException();
       }
       return [
         '### ${item.name.replaceAll(RegExp(r'[\r\n]'), ' ')}',
         '${c.method} ${c.url}',
-        for (final e in c.enabledHeaders.entries) '${e.key}: ${e.value}',
+        for (final e in headers.entries) '${e.key}: ${e.value}',
         '',
         body,
       ].join('\n');

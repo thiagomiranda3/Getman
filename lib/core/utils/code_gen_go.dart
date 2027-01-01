@@ -29,7 +29,7 @@ String _goNetHttp(_Effective e) {
       );
     case BodyType.binary:
       comments.write(
-        '\t// Open the file at ${e.binaryPath ?? ''} and pass it as the request body.\n',
+        '\t// Open the file at ${_singleLine(e.binaryPath ?? '')} and pass it as the request body.\n',
       );
   }
 

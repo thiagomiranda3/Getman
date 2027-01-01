@@ -3,9 +3,16 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
+import 'package:getman/core/domain/entities/parked_param_entity.dart';
+import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/utils/code_gen_service.dart';
 import 'package:getman/core/utils/curl_utils.dart';
+import 'package:getman/core/utils/request_conversion.dart';
+import 'package:getman/core/utils/smart_paste.dart';
 
 void main() {
+  group('Generated cURL', _copyTests);
   group('CurlUtils.parse', () {
     test('keeps Unicode and malformed escapes across adjacent quotes', () {
       final config = CurlUtils.parse(
@@ -815,5 +822,276 @@ curl --location 'http://test.com/dynamics/websocket-metric' \
       final c = CurlUtils.parse('curl https://api.dev', id: 'a');
       expect(c!.headers.containsKey('Content-Type'), isFalse);
     });
+  });
+}
+
+// Only the local string conversions. No clipboard, process or file access.
+void _copyTests() {
+  const source = HttpRequestConfigEntity(
+    id: 'source',
+    method: 'PATCH',
+    url: 'https://gallery.invalid/items?tag=a+b&tag=%2B&empty=&q=%2520#part',
+    headers: {'Accept': 'text/plain', 'X-Empty': '', 'X-Omitted': 'inactive'},
+    disabledHeaderKeys: {'X-Omitted'},
+    disabledParams: [
+      ParkedParamEntity(key: 'tag', value: 'inactive', rowIndex: 1),
+    ],
+  );
+  const target = HttpRequestConfigEntity(
+    id: 'target',
+    url: 'https://previous.invalid',
+    body: 'old',
+  );
+
+  HttpRequestConfigEntity copy(HttpRequestConfigEntity config) {
+    final text = CurlUtils.generate(config);
+    expect(text, isNot(contains('inactive')));
+    final paste = SmartPaste.parse(text);
+    expect(paste?.kind, PasteKind.curl);
+    final result = paste!.apply(target)!;
+    expect(result.id, target.id);
+    expect(result.method, config.method);
+    expect(result.url, config.url);
+    expect(result.params, config.params);
+    expect(result.disabledParams, isEmpty);
+    expect(result.headers, containsPair('Accept', 'text/plain'));
+    expect(result.headers, containsPair('X-Empty', ''));
+    expect(result.headers, isNot(contains('X-Omitted')));
+    return result;
+  }
+
+  test('retains interleaved multipart text and file references', () {
+    const rows = [
+      MultipartFieldEntity(name: 'photo', value: '@literal'),
+      MultipartFieldEntity(
+        name: 'files',
+        isFile: true,
+        filePath: "A's image.png",
+      ),
+      MultipartFieldEntity(name: 'photo', value: '<memo;type=text/plain'),
+      MultipartFieldEntity(name: 'blank'),
+      MultipartFieldEntity(name: 'photo', value: "O'Brien=🌿\r\n--next"),
+    ];
+    final config = source.copyWith(
+      bodyType: BodyType.multipart,
+      formFields: [
+        ...rows,
+        const MultipartFieldEntity(name: '', value: 'inactive'),
+      ],
+    );
+    final imported = copy(config);
+    expect(imported.bodyType, BodyType.multipart);
+    expect(imported.formFields, rows);
+    expect(CurlUtils.generate(imported), CurlUtils.generate(config));
+  });
+
+  test('keeps literal form values even without any file row', () {
+    const fields = [
+      MultipartFieldEntity(name: 'greeting', value: '@hello=there'),
+      MultipartFieldEntity(name: 'greeting', value: '<morning'),
+      MultipartFieldEntity(name: 'greeting'),
+    ];
+    final config = source.copyWith(
+      bodyType: BodyType.multipart,
+      formFields: fields,
+    );
+    final result = copy(config);
+    expect(result.bodyType, BodyType.multipart);
+    expect(result.formFields, fields);
+    expect(result.bodyFilePath, isNull);
+  });
+
+  test('decodes spaces, pluses, UTF-8 and literal escapes exactly once', () {
+    const rows = [
+      MultipartFieldEntity(name: 'tag +', value: '  C++ & café = 🌿  '),
+      MultipartFieldEntity(name: 'other', value: '%20+%2B;='),
+      MultipartFieldEntity(name: 'tag +'),
+      MultipartFieldEntity(name: 'tag +', value: '\t+\r\n'),
+    ];
+    final config = source.copyWith(
+      bodyType: BodyType.urlencoded,
+      formFields: [
+        ...rows,
+        const MultipartFieldEntity(
+          name: 'parked',
+          isFile: true,
+          filePath: 'inactive',
+        ),
+      ],
+    );
+    final imported = copy(config);
+    expect(imported.bodyType, BodyType.urlencoded);
+    expect(imported.formFields, rows);
+    expect(CurlUtils.generate(imported), CurlUtils.generate(config));
+  });
+
+  test('remembers an explicitly empty encoded form', () {
+    final imported = copy(source.copyWith(bodyType: BodyType.urlencoded));
+    expect(imported.bodyType, BodyType.urlencoded);
+    expect(imported.formFields, isEmpty);
+  });
+
+  test('an encoded content type alone does not create a body', () {
+    for (final flags in ['', "-G -d 'tag=C%2B%2B'"]) {
+      final result = CurlUtils.parse(
+        'curl https://gallery.invalid $flags '
+        "-H 'Content-Type: application/x-www-form-urlencoded'",
+        id: 'sample',
+      );
+      expect(result!.method, 'GET');
+      expect(result.bodyType, BodyType.none);
+      expect(result.formFields, isEmpty);
+    }
+  });
+
+  test('decodes inline Unicode mixed with encoded form text', () {
+    final imported = CurlUtils.parse(
+      "curl https://gallery.invalid -d 'q=naïve+🌿%20tea&ok=%C3%A9'",
+      id: 'target',
+    );
+    expect(imported!.formFields.map((row) => row.value), ['naïve 🌿 tea', 'é']);
+  });
+
+  test('keeps file reference punctuation separate from form hints', () {
+    const fields = [
+      MultipartFieldEntity(
+        name: 'photo',
+        isFile: true,
+        filePath: r'album\spring;01, "green".png',
+      ),
+      MultipartFieldEntity(name: 'title', value: '@spring;type=text/plain'),
+    ];
+    final result = copy(
+      source.copyWith(bodyType: BodyType.multipart, formFields: fields),
+    );
+    expect(result.formFields, fields);
+    final standard = CurlUtils.parse(
+      "curl https://gallery.invalid -F 'photo=@image.png;type=image/png'",
+      id: 'sample',
+    );
+    expect(standard!.formFields.single.filePath, 'image.png');
+  });
+
+  test('omits incomplete file rows alongside enabled blank text', () {
+    const text = MultipartFieldEntity(name: 'caption');
+    final result = copy(
+      source.copyWith(
+        bodyType: BodyType.multipart,
+        formFields: const [
+          MultipartFieldEntity(name: 'emptyFile', isFile: true),
+          text,
+          MultipartFieldEntity(name: 'another', isFile: true, filePath: ''),
+        ],
+      ),
+    );
+    expect(result.formFields, const [text]);
+  });
+
+  test('the large conversion path returns the same literal body', () async {
+    const line = "O'Brien 🌿 = 1\r\n";
+    final body = '@${line * 6000}end\n';
+    final config = source.copyWith(body: body);
+    final generated = await generateRequestSnippet(
+      config,
+      CodeGenTarget.curl,
+      inheritedScripts: true,
+    );
+    final paste = SmartPaste.parse(generated)!;
+    expect(paste.kind, PasteKind.curl);
+    // Pass the whole snippet on to the worker. Classification only checks
+    // its prefix, it must not copy a large body just to skip the notice.
+    expect(paste.text.length, generated.length);
+    final result = await importCurl(paste.text, target.id);
+    expect(result!.bodyType, BodyType.raw);
+    expect(result.bodyFilePath, isNull);
+    expect(result.body, body);
+  });
+
+  test('keeps malformed encoded values readable without losing other rows', () {
+    final imported = CurlUtils.parse(
+      "curl https://gallery.invalid -d 'a=%FF&b=%C3&c=%zz&ok=a+b%2Bc'",
+      id: 'target',
+    );
+    expect(imported!.formFields.map((row) => row.value), [
+      '%FF',
+      '%C3',
+      '%zz',
+      'a b+c',
+    ]);
+  });
+
+  test('keeps a leading @ in raw text and binary references distinct', () {
+    const value = "@note\r\nO'Brien\\🦊\n";
+    final config = source.copyWith(body: value);
+    final result = copy(config);
+    expect(result.bodyType, BodyType.raw);
+    expect(result.bodyFilePath, isNull);
+    expect(result.body, value);
+    expect(CurlUtils.generate(config), contains('--data-raw '));
+    final binary = copy(
+      source.copyWith(bodyType: BodyType.binary, bodyFilePath: "O'Brien.bin"),
+    );
+    expect(binary.bodyType, BodyType.binary);
+    expect(binary.bodyFilePath, "O'Brien.bin");
+  });
+
+  test('a missing binary selection does not create a file reference', () {
+    for (final path in [null, '']) {
+      final request = source.copyWith(
+        bodyType: BodyType.binary,
+        bodyFilePath: path,
+      );
+      final result = copy(request);
+      expect(result.bodyType, BodyType.none);
+      expect(result.bodyFilePath, isNull);
+      expect(CurlUtils.generate(request), isNot(contains('--data-binary')));
+    }
+  });
+
+  test('a text content type keeps assignment-shaped text raw', () {
+    const text = 'tag=one+two&tag=three%2B&empty=';
+    final result = copy(
+      source.copyWith(
+        body: text,
+        headers: {
+          ...source.headers,
+          'content-type': 'text/plain; charset=utf-8',
+        },
+      ),
+    );
+    expect(result.bodyType, BodyType.raw);
+    expect(result.body, text);
+    expect(result.formFields, isEmpty);
+  });
+
+  test('recognizes only the generated script notice on its own line', () async {
+    final config = source.copyWith(body: '{"message":"ok"}');
+    final text = await generateRequestSnippet(
+      config,
+      CodeGenTarget.curl,
+      inheritedScripts: true,
+    );
+    const warning = '# ${CodeGenService.scriptsOmittedWarning}';
+    expect(text, startsWith('$warning\ncurl --request '));
+    for (final variant in [text, text.replaceAll('\n', '\r\n')]) {
+      final paste = SmartPaste.parse(variant);
+      expect(paste?.kind, PasteKind.curl);
+      final pasted = paste!.apply(target)!;
+      expect(pasted.body, config.body);
+      expect(pasted.scripts.isEmpty, isTrue);
+      expect(CurlUtils.parse(variant, id: target.id), pasted);
+    }
+    final command = CurlUtils.generate(config);
+    for (final other in [
+      '# another note\n$command',
+      '$warning $command',
+      '$warning\n# extra\n$command',
+      '$warning\nplain text\n$command',
+      '$warning\ncurl https://gallery.invalid',
+      '$warning\ncurl --request GET \\\n  --url https://gallery.invalid',
+    ]) {
+      expect(SmartPaste.parse(other), isNull);
+      expect(CurlUtils.parse(other, id: target.id), isNull);
+    }
   });
 }

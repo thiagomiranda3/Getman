@@ -19,25 +19,13 @@ String _python(_Effective e) {
         extra.add('data=data');
       }
     case BodyType.urlencoded:
-      b.write('data = ${_pyObject(e.formFields)}\n');
+      _writePythonForm(b, e);
       extra.add('data=data');
     case BodyType.multipart:
       b.write(
-        '# Content-Type (with the multipart boundary) is set by requests.\n'
-        'files = {\n',
+        '# Content-Type (with the multipart boundary) is set by requests.\n',
       );
-      for (final f in e.formFields) {
-        if (f.name.isEmpty) continue;
-        if (f.isFile) {
-          b.write(
-            "    '${_sq(f.name)}': open('${_sq(f.filePath ?? '')}', "
-            "'rb'),\n",
-          );
-        } else {
-          b.write("    '${_sq(f.name)}': (None, '${_sq(f.value)}'),\n");
-        }
-      }
-      b.write('}\n');
+      _writePythonForm(b, e);
       extra.add('files=files');
     case BodyType.binary:
       b.write("data = open('${_sq(e.binaryPath ?? '')}', 'rb')\n");
@@ -51,4 +39,34 @@ String _python(_Effective e) {
     )
     ..write('print(response.text)');
   return b.toString();
+}
+
+/// requests accepts ordered pairs for both data and files. Keep text parts
+/// in files as (None, value) so they can share names and order with uploads.
+void _writePythonForm(StringBuffer b, _Effective e) {
+  final multipart = e.bodyType == BodyType.multipart;
+  final pairs = _needsFormPairs(e.formFields);
+  b
+    ..write(multipart ? 'files = ' : 'data = ')
+    ..write(pairs ? '[' : '{');
+  if (multipart) b.writeln();
+  var first = true;
+  for (final f in e.formFields) {
+    final key = "'${_sq(f.name)}'";
+    final value = switch (e.bodyType) {
+      BodyType.multipart when f.isFile =>
+        "open('${_sq(f.filePath ?? '')}', 'rb')",
+      BodyType.multipart => "(None, '${_sq(f.value)}')",
+      _ => "'${_sq(f.value)}'",
+    };
+    if (multipart) {
+      b.write('    ');
+    } else if (!first) {
+      b.write(', ');
+    }
+    b.write(pairs ? '($key, $value)' : '$key: $value');
+    if (multipart) b.writeln(',');
+    first = false;
+  }
+  b.writeln(pairs ? ']' : '}');
 }
