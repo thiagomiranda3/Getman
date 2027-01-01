@@ -34,6 +34,7 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q136 | Keep both stash actions and the selection warning usable in narrow windows, in Portuguese and Spanish, with long labels and large text. Reproduce the ListTile assertion on the browser renderer and validate natively. | StashListBody | S |
 | Q137 | Exercise a real delayed paste into the URL during a pointer hold under the browser input model. Keep a meaningful revision assertion in both browser and native suites. | UrlBar and clipboard test harness | S |
+| Q138 | Direct all macOS integration player files to the throwaway test profile. Prove an existing media session outside the profile stays untouched. | Boot harness and media temporary directory | S |
 
 ### M6 — Predictable saves and workspace choices
 
@@ -52,6 +53,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q100 | Save during closing should wait for a local write before retiring the only persisted tab copy. Leave a failed or edited request open. Verify recovery in a fresh store and Retry. | SaveRequestCoordinator, panel close, CollectionsBloc | M |
 | Q102 | Regular Close and Close saved tabs must not mistake an in-memory update for a saved copy. Preserve the existing quick close and recovery behavior for unrelated drafts and previews. | Tab close actions, CollectionsBloc | M |
 | Q134 | Investigate the intermittent macOS raster crash during real window resizes after MP4 playback. Reproduce with isolated synthetic media, separate debug harness timing from product behavior, and rerun the exact desktop → phone → desktop sequence. Preserve the real breakpoints. | Native integration harness and media preview | M |
+| Q139 | Simultaneous audio or video previews must keep distinct files even in one millisecond. Opening a second app instance must leave live files alone. Release the player before removing its file and clean abandoned previews safely. | MediaResponseView and media temp storage | M |
 
 ### M7 — Quiet workspaces and idle efficiency
 
@@ -93,6 +95,7 @@ and pointer, in translated layouts and with reduced motion.
 | Q111 | A late Smart Paste or preflight warning must not interrupt a Ctrl+Tab preview or survive over the next tab. Preserve focus, drafts and deliberate foreground actions. | QuickSwitcher, SmartPaste, request dispatch | M |
 | Q131 | A delayed clipboard result must not open Smart Paste on top of a different editor that has taken focus. Preserve text, selection and new focus, keeping the explicit Send interaction intact. | URL field and SmartPasteAction | S |
 | Q133 | When a prompt is interrupted, keep its no-send explanation visible in the originating tab even in a unified panel with no prior response or an older response selected. Preserve the section, timeline and deliberate cancellation behavior. | UnifiedRequestPanel and response origin | M |
+| Q140 | Check how a real browser paste reaches Smart Paste. Preserve explicit review for structured headers and JSON without reading the clipboard outside a user gesture. Cover IME input, URL selection, regular pasting and a stale focus. | UrlField, Smart Paste and browser tests | M |
 
 ### M10 — Trustworthy command and collection navigation
 

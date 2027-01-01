@@ -11,6 +11,8 @@ import 'package:getman/main.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patrol_finders/patrol_finders.dart';
 
+import 'test_profile_paths.dart';
+
 /// Default window size the E2E flows boot at — a real desktop size (inline side
 /// menu + split-pane request/response, so the `reqtab_*` / `resptab_*` /
 /// `menutab_*` anchors exist and the side-menu buttons show). Wide enough that
@@ -121,6 +123,7 @@ Future<Directory> bootGetman(
   }
 
   final tempDir = await Directory.systemTemp.createTemp('getman_e2e');
+  useTestProfilePaths(tempDir);
   addTearDown(() async {
     await di.reset();
     if (tempDir.existsSync()) {

@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/viewers/media_temp_file_io.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
+import '../../../../../../integration_test/support/test_profile_paths.dart';
+
 class _FakePathProvider extends PathProviderPlatform {
   new(this.tempPath);
 
@@ -42,6 +44,19 @@ void main() {
   });
 
   Directory mediaDir() => Directory('${tempDir.path}/getman_media');
+
+  test('an integration profile cannot purge a different session', () async {
+    final live = File('${mediaDir().path}/getman_media_live.mp4')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('other session');
+    final profile = tempDir.createTempSync('isolated');
+    useTestProfilePaths(profile);
+    final path = await writeMediaTempFile(Uint8List.fromList([1, 2]), 'mp4');
+    expect(path, startsWith('${profile.path}/getman_media/'));
+    expect(live.readAsStringSync(), 'other session');
+    await deleteMediaTempFile(path);
+    expect(live.readAsStringSync(), 'other session');
+  });
 
   test(
     'writes into the getman_media subdirectory and returns the path',
