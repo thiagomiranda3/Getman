@@ -5,6 +5,18 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.3] - 2027-01-01
+
+### Fixed
+
+- Saving a linked request or editing a collection while Git changes the
+  workspace keeps your edit in Getman. Sync pauses before an automatic
+  reload could overwrite it. The files in the folder stay separate until
+  you choose which copy to keep.
+- If Git is rewriting the workspace, Getman asks you to try choosing or
+  reloading a folder again later. Switching branches during an import
+  also leaves the folder and import untouched.
+
 ## [1.19.2] - 2026-12-31
 
 ### Fixed

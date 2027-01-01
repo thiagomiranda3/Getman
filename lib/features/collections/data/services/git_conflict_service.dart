@@ -38,7 +38,7 @@ class GitConflictService implements ConflictService {
     String root, {
     String? authorName,
     String? authorEmail,
-  }) => _sync.withMirroringSuspended(() async {
+  }) => _sync.withGitTreeChange(root, () async {
     await _git.rebaseContinue(
       root,
       authorName: authorName,
@@ -136,7 +136,7 @@ class GitConflictService implements ConflictService {
 
   @override
   Future<void> resolve(String root, List<FileResolution> resolutions) =>
-      _sync.withMirroringSuspended(() async {
+      _sync.withGitTreeChange(root, () async {
         for (final res in resolutions) {
           if (res.wholeFile != null) {
             await _resolveWholeFile(root, res);

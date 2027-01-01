@@ -22,6 +22,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:getman/core/git/git_service.dart';
 import 'package:getman/features/collections/data/datasources/workspace_collections_data_source.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/logic/credential_review.dart';
@@ -125,6 +126,11 @@ class WorkspaceSyncService {
   /// scope still holds.
   int _suspendCount = 0;
 
+  // A mirror notification while Git rewrites the tree represents a local
+  // edit. During an ordinary disk import the same notification is the
+  // import's own echo. Track only the former, scoped to this connection.
+  (String, int)? _gitChange;
+
   /// Whether mirroring is currently gated off. See [suspendMirroring].
   bool get isMirroringSuspended => _suspendCount > 0;
 
@@ -161,8 +167,8 @@ class WorkspaceSyncService {
   /// Two callers need this, both for the same reason — Hive must not be
   /// mirrored back onto a tree that something else owns right now:
   ///
-  /// * git working-tree ops (switch/create/pull/stash/pop): an edit made *while*
-  ///   the checkout runs would fire its debounce afterwards and write the old
+  /// * Git changes (switch/pull/stash/pop or conflict resolution): an edit
+  ///   during checkout would fire its debounce afterwards and write the old
   ///   branch's tree onto the new branch. ([flushPending] closes the same race
   ///   from the other side — the write armed *before* the op — so the order is
   ///   always flush, then suspend, then run git.)
@@ -171,7 +177,8 @@ class WorkspaceSyncService {
   ///   listener would happily mirror straight back to disk — a reload → mirror
   ///   → reload loop over files git just checked out.
   ///
-  /// Prefer [withMirroringSuspended], which cannot leak the gate on a throw.
+  /// Use [withGitTreeChange] for Git writes or [withMirroringSuspended]
+  /// for an import. Both release their suspension on failure.
   void suspendMirroring() {
     _suspendCount++;
     _cancelPending();
@@ -199,11 +206,48 @@ class WorkspaceSyncService {
     }
   }
 
+  /// Keep local edits made during a checkout or conflict resolution even
+  /// when the command fails or leaves a paused rebase without a reload.
+  Future<T> withGitTreeChange<T>(
+    String root,
+    Future<T> Function() action,
+  ) async {
+    // A manual import or a previous reload already owns the folder.
+    // A checkout here could replace the files halfway through that read.
+    if (isMirroringSuspended) {
+      throw GitException('Workspace busy. Try again in a moment.');
+    }
+    _gitChange = (root, _connection);
+    protectPendingEdit(root);
+    suspendMirroring();
+    try {
+      return await action();
+    } finally {
+      // The collections stream delivers an edit asynchronously. Hold the
+      // guard through its microtasks even if the command finished in the
+      // same turn. Otherwise the reload can already see the edited state
+      // before the mirror listener sees its notification.
+      await Future<void>.delayed(Duration.zero);
+      _gitChange = null;
+      resumeMirroring();
+    }
+  }
+
+  /// An edit can also arrive in the handoff after the initial flush, or
+  /// between Git returning and the automatic reload taking ownership.
+  void protectPendingEdit(String root) {
+    if (_pendingRoot == root) pauseWorkspace(root);
+  }
+
   /// Debounced Hive → disk mirror. Coalesces bursts of mutations into one
   /// write. A no-op while mirroring is suspended — the forest it carries is
   /// about to be (or has just been) invalidated by git, so it is dropped
   /// rather than deferred.
   void scheduleMirror(String root, List<CollectionNodeEntity> forest) {
+    if (_gitChange == (root, _connection)) {
+      pauseWorkspace(root);
+      return;
+    }
     if (isMirroringSuspended) {
       _cancelPending();
       return;
