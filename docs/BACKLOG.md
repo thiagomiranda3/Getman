@@ -27,6 +27,18 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
+### Q213 — Confirm the same items in Trash
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q213 | Confirm a removal after restoring and deleting the same item again. An earlier press, confirmation, restore or Undo must not delete, move or replace a newer Trash entry with the same ID. Check one item and Clear All in the UI and again in event order. Preserve intentional restores and leave unrelated new items untouched. | Trash, collection events and undo | M |
+
+### Q214 — Preserve newer smart collection filters
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q214 | Change a saved query while editing, naming, deleting or restoring it. Preserve a later query with the same trimmed name. Keep the draft available, allow an intentional update and do not show Undo for a rejected deletion. Verify keyboard, pointer and queued actions. | Smart collections and collection events | M |
+
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
