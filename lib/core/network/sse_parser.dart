@@ -49,10 +49,17 @@ class SseParser {
   /// Adds a decoded text [chunk], returning any events completed by it.
   List<String> addChunk(String chunk) {
     final events = <String>[];
+    forEachEvent(chunk, events.add);
+    return events;
+  }
+
+  /// Delivers complete events as the chunk is scanned, without retaining
+  /// an intermediate list. [onEvent] must not re-enter this parser.
+  void forEachEvent(String chunk, void Function(String) onEvent) {
     var start = 0;
     if (_heldCr && chunk.isNotEmpty) {
       _heldCr = false;
-      _consumeLine('', events);
+      _consumeLine('', onEvent);
       if (chunk.codeUnitAt(0) == _lf) start = 1;
     }
 
@@ -65,7 +72,7 @@ class SseParser {
           _heldCr = true;
           break;
         }
-        _consumeLine(chunk.substring(start, i), events);
+        _consumeLine(chunk.substring(start, i), onEvent);
         if (code == _cr && chunk.codeUnitAt(i + 1) == _lf) i++;
         start = i + 1;
       }
@@ -79,7 +86,7 @@ class SseParser {
       _heldCr = false;
       _data.clear();
       _hasData = false;
-      events.add(
+      onEvent(
         '[SSE event exceeded ${formatBytes(_maxBufferedChars)} — '
         'stream truncated]',
       );
@@ -92,7 +99,6 @@ class SseParser {
           : chunk.substring(start, i);
       (_partial ??= StringBuffer()).write(tail);
     }
-    return events;
   }
 
   /// Flushes any buffered event when the stream ends without a trailing blank
@@ -102,7 +108,7 @@ class SseParser {
     final events = <String>[];
     if (_partial != null || _heldCr) {
       _heldCr = false;
-      _consumeLine('', events);
+      _consumeLine('', events.add);
     }
     if (_hasData) {
       events.add(_data.toString());
@@ -112,7 +118,7 @@ class SseParser {
     return events;
   }
 
-  void _consumeLine(String suffix, List<String> events) {
+  void _consumeLine(String suffix, void Function(String) onEvent) {
     var line = suffix;
     final prefix = _partial;
     if (prefix != null) {
@@ -122,7 +128,7 @@ class SseParser {
     }
     if (line.isEmpty) {
       if (_hasData) {
-        events.add(_data.toString());
+        onEvent(_data.toString());
         _data.clear();
         _hasData = false;
       }

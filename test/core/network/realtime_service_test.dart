@@ -31,6 +31,27 @@ class _CloseSpyAdapter implements HttpClientAdapter {
   void close({bool force = false}) => closed = true;
 }
 
+// Keep the real Dio stream handler in the test. Closing its downstream
+// subscription alone does not stop reads from this adapter.
+class _EventStreamAdapter implements HttpClientAdapter {
+  new(this.body);
+  final ResponseBody body;
+  late CancelToken token;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    token = options.cancelToken!;
+    return body;
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 class _MockWsChannel extends Mock implements WebSocketChannel;
 
 class _MockWsSink extends Mock implements WebSocketSink;
@@ -131,7 +152,8 @@ void main() {
 
     test('a non-2xx response emits an error + close frame instead of parsing '
         'the stream', () async {
-      final body = StreamController<Uint8List>();
+      var released = 0;
+      final body = StreamController<Uint8List>(onCancel: () => released++);
       final dio = _MockDio();
       when(
         () => dio.get<ResponseBody>(
@@ -167,11 +189,146 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(frames.any((f) => f.text.contains('nope')), isFalse);
 
-      // Deliberately not awaited: it was never listened to (the fix
-      // returns before subscribing), and a single-subscription
-      // StreamController's `close()` future only resolves once a listener
-      // has drained it — awaiting it here would hang the test.
-      unawaited(body.close());
+      expect(released, 1);
+      await body.close();
+      await conn.close();
+      expect(released, 1);
+    });
+
+    test('a cleanup error cannot replace a rejected status', () async {
+      final body = StreamController<Uint8List>(
+        onCancel: () async => throw StateError('release failed'),
+      );
+      final dio = _MockDio();
+      when(
+        () => dio.get<ResponseBody>(
+          any(),
+          options: any(named: 'options'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) async => Response<ResponseBody>(
+          data: ResponseBody(body.stream, 429),
+          requestOptions: RequestOptions(path: '/'),
+        ),
+      );
+      final conn = RealtimeService(dio: dio).connectSse('https://sse.invalid');
+      final frames = <RealtimeFrame>[];
+      conn.frames.listen(frames.add);
+      await Future<void>.delayed(Duration.zero);
+      await conn.close();
+      expect(frames.map((f) => f.direction), [
+        RealtimeDirection.open,
+        RealtimeDirection.error,
+        RealtimeDirection.close,
+      ]);
+      expect(frames[1].text, 'HTTP 429');
+      expect(body.hasListener, isFalse);
+      await body.close();
+    });
+
+    test('a rejected SSE response stops the real Dio adapter', () async {
+      var released = 0;
+      final source = StreamController<Uint8List>(onCancel: () => released++);
+      final adapter = _EventStreamAdapter(ResponseBody(source.stream, 403));
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      final conn = RealtimeService(dio: dio).connectSse('https://sse.invalid');
+      addTearDown(conn.close);
+      final frames = <RealtimeFrame>[];
+      final ended = Completer<void>();
+      conn.frames.listen((frame) {
+        frames.add(frame);
+        if (frame.direction == RealtimeDirection.close) ended.complete();
+      });
+      await ended.future;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(frames.map((f) => f.direction), [
+        RealtimeDirection.open,
+        RealtimeDirection.error,
+        RealtimeDirection.close,
+      ]);
+      expect(frames[1].text, contains('HTTP 403'));
+      expect(adapter.token.isCancelled, isTrue);
+      expect(source.hasListener, isFalse);
+      expect(released, 1);
+      await source.close();
+    });
+
+    for (final status in [200, 401]) {
+      test('late HTTP $status is released after disconnect', () async {
+        final headers = Completer<Response<ResponseBody>>();
+        final body = StreamController<Uint8List>();
+        var released = 0;
+        body.onCancel = () => released++;
+        final dio = _MockDio();
+        when(
+          () => dio.get<ResponseBody>(
+            any(),
+            options: any(named: 'options'),
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer((_) => headers.future);
+        final conn = RealtimeService(dio: dio)
+            .connectSse('https://sse.invalid');
+        final frames = <RealtimeFrame>[];
+        conn.frames.listen(frames.add);
+        await conn.close();
+        headers.complete(
+          Response<ResponseBody>(
+            data: ResponseBody(body.stream, status),
+            requestOptions: RequestOptions(path: '/'),
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(body.hasListener, isFalse);
+        expect(released, 1);
+        expect(
+          frames.where((f) => f.direction != RealtimeDirection.open),
+          isEmpty,
+        );
+        await body.close();
+      });
+    }
+
+    test('a body error ends the source and discards partial data', () async {
+      final source = StreamController<Uint8List>();
+      final dio = _MockDio();
+      late CancelToken token;
+      when(
+        () => dio.get<ResponseBody>(
+          any(),
+          options: any(named: 'options'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((invocation) async {
+        token = invocation.namedArguments[#cancelToken]! as CancelToken;
+        return Response<ResponseBody>(
+          data: ResponseBody(source.stream, 200),
+          requestOptions: RequestOptions(path: '/'),
+        );
+      });
+      final conn = RealtimeService(dio: dio).connectSse('https://sse.invalid');
+      addTearDown(conn.close);
+      final frames = <RealtimeFrame>[];
+      conn.frames.listen(frames.add);
+      source
+        ..add(utf8.encode('data: good\n\ndata: partial'))
+        ..addError(StateError('dropped'))
+        ..add(utf8.encode(' leaked\n\n'));
+      await Future<void>.delayed(Duration.zero);
+      expect(source.hasListener, isFalse);
+      expect(token.isCancelled, isTrue);
+      await source.close();
+      expect(frames.map((f) => f.direction), [
+        RealtimeDirection.open,
+        RealtimeDirection.incoming,
+        RealtimeDirection.error,
+      ]);
+      expect(frames[1].text, 'good');
+      expect(frames.last.text, contains('dropped'));
     });
 
     test(

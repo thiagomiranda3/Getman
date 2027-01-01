@@ -166,7 +166,10 @@ WebSocket rides on `web_socket_channel`; SSE rides on a `dio` response stream vi
 
 - `RealtimeService` takes an optional `webSocketFactory` (defaults to `connectWebSocketChannel`, signature `(Uri, headers, NetworkConfig)`) so WS teardown and config plumbing are unit-testable with a fake channel.
 - The SSE Dio is built via `RealtimeService.buildSseDio(NetworkConfig, [cookieInterceptor])` — same verify-SSL / proxy / mTLS adapter, connect timeout, and cookie jar as the main client (receive timeout stays unlimited — long-lived stream).
-- SSE surfaces non-2xx connects as an `HTTP <code>` error frame (it never silently streams an error body).
+- An SSE non-2xx response surfaces the HTTP status. Cancel the Dio token
+  to stop its adapter and cancel the downstream subscription to release
+  unread bytes. Do the same for headers arriving after disconnect. Only
+  a successful end of the stream flushes an unfinished event.
 - Binary WS frames log as a `[binary frame · N bytes]` placeholder.
 - WS connects honor verify-SSL / proxy / mTLS / connect timeout on dart:io via `IOWebSocketChannel.connect(customClient:, connectTimeout:)` — see the adapter section above.
 
@@ -188,8 +191,16 @@ socket must not keep unrelated sessions open.
 A unique object identifies each connection. Transfer ownership synchronously
 before awaiting teardown. Queued batches, sends and connection callbacks
 must still belong to the current session. Disconnect flushes the last batch
-and disables sending immediately. A terminal frame also stops sends while
-publication is pending.
+and disables sending immediately. The first terminal frame stops sends
+and ends the session. Ignore later events, including a close following an
+error, so the user can still read the reason. A failed final close is
+logged by type only and cannot replace the original error.
+
+Each pending queue holds up to 500 entries, just like the visible log.
+Drop the oldest on arrival, before the timer has a chance to run. SSE
+delivers events directly from the parser to the queue, so a large burst
+within one network chunk needs no second list of events or pending stream
+callbacks. Its synchronous broadcast is fed only by asynchronous sources.
 
 A WebSocket channel can exist before the upgrade succeeds. Reserve its
 `handshakeKey`, subscribe to the stream and pause delivery until

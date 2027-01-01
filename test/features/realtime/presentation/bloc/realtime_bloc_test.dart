@@ -13,9 +13,13 @@ import 'package:web_socket_channel/adapter_web_socket_channel.dart';
 class MockRealtimeService extends Mock implements RealtimeService;
 
 class _FakeConnection implements RealtimeConnection {
-  final controller = StreamController<RealtimeFrame>.broadcast();
+  new({bool sync = false})
+    : controller = StreamController<RealtimeFrame>.broadcast(sync: sync);
+
+  final StreamController<RealtimeFrame> controller;
   final sent = <String>[];
   bool closed = false;
+  bool failOnClose = false;
 
   /// When set, [close] waits on it before completing — lets tests hold a
   /// teardown open while other handlers keep running.
@@ -36,6 +40,7 @@ class _FakeConnection implements RealtimeConnection {
     final gate = closeGate;
     if (gate != null) await gate.future;
     if (!controller.isClosed) await controller.close();
+    if (failOnClose) throw StateError('failed to release');
   }
 }
 
@@ -316,6 +321,83 @@ void main() {
       );
     },
   );
+
+  for (final terminal in [
+    RealtimeFrame.error('rejected'),
+    RealtimeFrame.close(),
+    null,
+  ]) {
+    test(
+      'a burst keeps the latest 500 through ${terminal?.direction}',
+      () async {
+        final source = _FakeConnection(sync: true);
+        when(() => service.connectWebSocket(any())).thenReturn(source);
+        await connect();
+        final emissions = <RealtimeSession>[];
+        final sub = bloc.stream.listen(
+          (s) => emissions.add(s.sessionFor('t1')),
+        );
+        addTearDown(sub.cancel);
+        for (var i = 0; i < 4096; i++) {
+          source.controller.add(RealtimeFrame.incoming('m$i'));
+        }
+        if (terminal == null) {
+          bloc.add(const Disconnect('t1'));
+        } else {
+          source.controller
+            ..add(terminal)
+            ..add(RealtimeFrame.incoming('late'))
+            ..add(RealtimeFrame.close());
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(source.closed, isTrue);
+        expect(source.controller.hasListener, isFalse);
+        final last = emissions.single;
+        expect(last.connected, isFalse);
+        expect(last.frames.map((f) => f.text), [
+          for (var i = terminal == null ? 3596 : 3597; i < 4096; i++) 'm$i',
+          if (terminal != null) terminal.text,
+        ]);
+        if (terminal != null) expect(last.frames.last, same(terminal));
+      },
+    );
+  }
+
+  test('a final cleanup failure preserves the peer error', () async {
+    await connect();
+    fake.failOnClose = true;
+    fake.controller.add(RealtimeFrame.error('connection lost'));
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.closed, isTrue);
+    expect(fake.controller.hasListener, isFalse);
+    expect(bloc.state.sessionFor('t1').frames.single.text, 'connection lost');
+    expect(bloc.state.sessionFor('t1').connected, isFalse);
+  });
+
+  test('a terminal source drains independently of a new connection', () async {
+    await connect();
+    final gate = fake.closeGate = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    fake.controller.add(RealtimeFrame.error('stopped'));
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.closed, isTrue);
+    expect(fake.controller.hasListener, isFalse);
+    final fresh = _FakeConnection();
+    when(() => service.connectWebSocket(any())).thenReturn(fresh);
+    await connect();
+    fake.controller.add(RealtimeFrame.incoming('old'));
+    fresh.controller.add(RealtimeFrame.incoming('fresh'));
+    gate.complete();
+    final state = await bloc.stream.firstWhere(
+      (s) => s.sessionFor('t1').frames.isNotEmpty,
+    );
+    final session = state.sessionFor('t1');
+    expect(session.frames.single.text, 'fresh');
+    expect(session.connected, isTrue);
+    expect(fresh.closed, isFalse);
+  });
 
   test('enforces the 500-frame cap, keeping the newest', () async {
     await connect();

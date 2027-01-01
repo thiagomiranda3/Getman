@@ -7,6 +7,22 @@ void main() {
     expect(p.addChunk('data: hello\n\n'), ['hello']);
   });
 
+  test('delivers an entire burst and leaves only an unfinished event', () {
+    final parser = SseParser();
+    final chunk = StringBuffer('data: first\r');
+    for (var i = 0; i < 4096; i++) {
+      chunk.write('\r\ndata: $i\n');
+    }
+    chunk.write('\ndata: tail');
+    var count = 0;
+    parser.forEachEvent(chunk.toString(), (event) {
+      expect(event, count == 0 ? 'first' : '${count - 1}');
+      count++;
+    });
+    expect(count, 4097);
+    expect(parser.flush(), ['tail']);
+  });
+
   test('joins multiple data lines within one event', () {
     final p = SseParser();
     expect(p.addChunk('data: line1\ndata: line2\n\n'), ['line1\nline2']);

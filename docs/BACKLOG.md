@@ -27,13 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### Q239 — Bound and release realtime streams
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q239 | Bound pending batches for a burst of thousands of realtime messages before paint. Preserve exactly the newest 500 frames in arrival order with a final close or error, including on disconnect or reconnect. | Realtime frame buffer and flush | S |
-| Q242 | Rejecting an SSE response or receiving its headers after disconnect must stop reading that body. Retire the source on a stream error and reject frames from a terminated session. Verify subscriptions, the last log entry and reconnect with synthetic transports. | SSE response and realtime teardown | M |
-
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
