@@ -5,6 +5,23 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/copy_feedback.dart';
 import 'package:getman/l10n/l10n.dart';
 
+/// Pass a table's current copy target through themed row builders without
+/// making individual themes responsible for validating a pending gesture.
+class RowCopyScope extends InheritedWidget {
+  const new({
+    required this.source,
+    required this.canCopy,
+    required super.child,
+    super.key,
+  });
+
+  final Object source;
+  final bool Function() canCopy;
+
+  @override
+  bool updateShouldNotify(RowCopyScope oldWidget) => source != oldWidget.source;
+}
+
 /// Wraps a data row (header/cookie) and reveals a copy icon on hover that
 /// copies [value] — always the row's VALUE, never the label — to the
 /// clipboard. Keep the button mounted while focus travels within this row.
@@ -28,6 +45,7 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
+    final scope = context.dependOnInheritedWidgetOfExactType<RowCopyScope>();
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -48,6 +66,8 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
                   child: Semantics(
                     container: true,
                     child: CopyFeedback(
+                      // A filter can replace a row at the same list index.
+                      key: ValueKey(scope?.source),
                       source: widget.value,
                       builder: (copy, status) => IconButton(
                         key: const ValueKey('row_copy_value_button'),
@@ -57,8 +77,11 @@ class _HoverCopyRowState extends State<HoverCopyRow> {
                           status ?? Icons.copy_outlined,
                           size: layout.smallIconSize,
                         ),
-                        onPressed: () =>
-                            copy(widget.value, context.l10n.valueCopied),
+                        onPressed: () {
+                          if (scope?.canCopy() ?? true) {
+                            copy(widget.value, context.l10n.valueCopied);
+                          }
+                        },
                       ),
                     ),
                   ),

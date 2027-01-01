@@ -34,6 +34,7 @@ import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_projection_dialog.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
@@ -134,9 +135,16 @@ class ResponseBodyControls extends StatelessWidget {
   static String _actionLabel(String action, String? notice) =>
       notice == null ? action : '$action\n$notice';
 
-  Widget _copyButton(BuildContext context, Object? response, String? notice) {
+  Widget _copyButton(
+    BuildContext context,
+    ResponseActionTarget target,
+    String? notice,
+  ) {
     return CopyFeedback(
-      source: response,
+      // Retire InkWell's held tap on a different result. The bloc can also
+      // move ahead of the frame, so verify again before reading any text.
+      key: ValueKey(('copy', target)),
+      source: target.value,
       builder: (copy, status) => IconButton(
         tooltip: copyEnabled || notice != null
             ? _actionLabel(context.l10n.copyResponse, notice)
@@ -148,6 +156,7 @@ class ResponseBodyControls extends StatelessWidget {
         ),
         onPressed: copyEnabled && notice == null
             ? () {
+                if (!target.isCurrent(context.read<TabsBloc>().state)) return;
                 final text = getCopyableText();
                 if (text.isNotEmpty) copy(text, context.l10n.responseCopied);
               }
@@ -225,13 +234,21 @@ class ResponseBodyControls extends StatelessWidget {
     );
   }
 
-  Widget _saveButton(BuildContext context, String? notice) {
+  Widget _saveButton(
+    BuildContext context,
+    ResponseActionTarget target,
+    String? notice,
+  ) {
     return IconButton(
+      key: ValueKey(('save', target)),
       tooltip: _actionLabel(context.l10n.saveResponseFile, notice),
       visualDensity: VisualDensity.compact,
       icon: Icon(Icons.save_outlined, size: context.appLayout.iconSize),
       onPressed: saveEnabled && notice == null
-          ? () => _saveBody(context)
+          ? () {
+              if (!target.isCurrent(context.read<TabsBloc>().state)) return;
+              unawaited(_saveBody(context));
+            }
           : null,
     );
   }
@@ -414,8 +431,20 @@ class ResponseBodyControls extends StatelessWidget {
     return out;
   }
 
-  Future<void> _compareResponse(BuildContext context) async {
-    final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
+  Future<void> _compareResponse(
+    BuildContext context,
+    ResponseActionTarget source,
+  ) async {
+    final tabs = context.read<TabsBloc>();
+    final tab = tabs.state.tabs.byId(tabId);
+    final visit = tabs.state.selectionRevision;
+    final route = ModalRoute.of(context);
+    // A tab can remain mounted offstage while the diff runs.
+    bool canPresent() =>
+        !tabs.isClosed &&
+        (route == null || route.isCurrent) &&
+        visit == tabs.state.selectionRevision &&
+        source.isCurrent(tabs.state);
     final current = tab?.response;
     if (tab == null || current == null || !_comparable(current)) return;
 
@@ -432,11 +461,10 @@ class ResponseBodyControls extends StatelessWidget {
         timeline: timeline,
       ),
     );
-    if (target == null) return;
-    if (!context.mounted) return;
+    if (target == null || !context.mounted || !canPresent()) return;
 
     final model = await ResponseDiffBuilder.build(current, target.response);
-    if (!context.mounted) return;
+    if (!context.mounted || !canPresent()) return;
 
     await showResponsiveDialog<void>(
       context,
@@ -448,12 +476,25 @@ class ResponseBodyControls extends StatelessWidget {
     );
   }
 
-  List<PopupMenuEntry<_ResponseAction>> _items(BuildContext context) {
-    final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
+  List<PopupMenuEntry<_ResponseAction>> _items(
+    BuildContext context,
+    ResponseActionTarget target,
+  ) {
+    final state = context.read<TabsBloc>().state;
+    if (!target.isCurrent(state)) return const [];
+    final tab = state.tabs.byId(tabId);
     final response = tab?.response;
     if (tab == null || response == null || !_comparable(response)) {
       return const [];
     }
+    // PopupMenuButton invokes the latest onSelected after a rebuild. Bind
+    // the guard to each original menu entry, before that callback can change.
+    _ResponseAction guard(_ResponseAction action) => (context) async {
+      if (target.isCurrent(context.read<TabsBloc>().state)) {
+        await action(context);
+      }
+    };
+
     final strings = context.l10n;
     final canCompare =
         _exampleTargets(context, tab.collectionNodeId).isNotEmpty ||
@@ -462,7 +503,7 @@ class ResponseBodyControls extends StatelessWidget {
     return [
       actionMenuItem(
         context,
-        _compareResponse,
+        guard((context) => _compareResponse(context, target)),
         strings.compareResponse,
         Icons.difference_outlined,
         key: const ValueKey('compare_response_button'),
@@ -472,7 +513,7 @@ class ResponseBodyControls extends StatelessWidget {
       if (copyEnabled && response.bodyIssue == null)
         actionMenuItem(
           context,
-          (context) => showJsonProjection(context, tabId),
+          guard((context) => showJsonProjection(context, tabId)),
           strings.editorProject,
           Icons.filter_alt_outlined,
           key: const ValueKey('jsonpath_projection_button'),
@@ -480,14 +521,14 @@ class ResponseBodyControls extends StatelessWidget {
       if (tab.collectionNodeId case final nodeId?)
         actionMenuItem(
           context,
-          _exampleAction(context, nodeId),
+          guard(_exampleAction(context, nodeId)),
           strings.saveExample,
           Icons.bookmark_add_outlined,
           key: const ValueKey('save_as_example_button'),
         ),
       actionMenuItem(
         context,
-        _copyBugReport,
+        guard(_copyBugReport),
         strings.copyBug,
         Icons.bug_report_outlined,
         key: const ValueKey('copy_bug_report_button'),
@@ -497,31 +538,24 @@ class ResponseBodyControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Identity avoids comparing entire response bodies on every edit.
-    final response = context
-        .select<TabsBloc, ObjectKey>(
-          (bloc) => ObjectKey(bloc.state.tabs.byId(tabId)?.response),
-        )
-        .value;
+    final target = context.select<TabsBloc, ResponseActionTarget>(
+      (bloc) => responseActionTarget(bloc.state, tabId),
+    );
+    final response = target.value;
     // Keep the controls in place when selecting an omitted timeline body.
     // Local diagnostics still allow copying and saving their explanation.
-    final notice = response is HttpResponseEntity
-        ? omittedBodyNotice(context.l10n, response)
-        : null;
+    final notice = omittedBodyNotice(context.l10n, response);
     // A genuinely empty result still has comparable headers and status.
-    final menuNotice =
-        response is HttpResponseEntity && response.hasCompleteBody
-        ? null
-        : notice;
+    final menuNotice = response?.hasCompleteBody == true ? null : notice;
     final layout = context.appLayout;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (onFind != null) _findButton(context),
         if (onToggleWordWrap != null) _wrapToggleButton(context),
-        _copyButton(context, response, notice),
-        _saveButton(context, notice),
-        if (response is HttpResponseEntity && response.statusCode != 0)
+        _copyButton(context, target, notice),
+        _saveButton(context, target, notice),
+        if (response != null && response.statusCode != 0)
           PopupMenuButton<_ResponseAction>(
             key: const ValueKey('response_more_actions'),
             enabled: menuNotice == null,
@@ -530,19 +564,8 @@ class ResponseBodyControls extends StatelessWidget {
             position: PopupMenuPosition.under,
             offset: Offset(0, layout.tabSpacing),
             menuPadding: EdgeInsets.symmetric(vertical: layout.tabSpacing),
-            itemBuilder: _items,
-            onSelected: menuNotice != null
-                ? null
-                : (action) {
-                    final current = context
-                        .read<TabsBloc>()
-                        .state
-                        .tabs
-                        .byId(tabId)
-                        ?.response;
-                    if (!identical(current, response)) return;
-                    unawaited(action(context));
-                  },
+            itemBuilder: (context) => _items(context, target),
+            onSelected: (action) => unawaited(action(context)),
           ),
       ],
     );

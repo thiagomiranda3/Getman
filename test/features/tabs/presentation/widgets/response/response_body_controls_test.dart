@@ -12,11 +12,16 @@ import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/compare_target_picker.dart';
+import 'package:getman/core/ui/widgets/copy_feedback.dart';
+import 'package:getman/core/ui/widgets/response_diff_view.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/domain/entities/saved_example_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_bloc.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_event.dart';
+import 'package:getman/features/environments/presentation/bloc/environments_state.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_event.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
@@ -29,6 +34,7 @@ import 'package:getman/features/tabs/domain/entities/response_history_entry.dart
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/json_projection_dialog.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_controls.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_failure_view.dart';
 
@@ -39,6 +45,8 @@ import '../../../../../support/test_file_picker.dart';
 // tests can assert on the SaveExampleToNode the dialog flow produced.
 class _FakeTabsBloc extends Bloc<TabsEvent, TabsState> implements TabsBloc {
   new(super._state);
+
+  void show(TabsState next) => emit(next);
 
   @override
   bool get canReopenClosedTab => false;
@@ -61,6 +69,14 @@ class _RecordingCollectionsBloc extends SavedCollectionsBloc {
 class _FakeHistoryBloc extends Bloc<HistoryEvent, HistoryState>
     implements HistoryBloc {
   new(super._state);
+}
+
+class _FakeEnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState>
+    implements EnvironmentsBloc {
+  new() : super(const EnvironmentsState());
+
+  @override
+  Future<void> flushPendingSaves() async {}
 }
 
 class _FakeSettingsBloc extends Bloc<SettingsEvent, SettingsState>
@@ -98,7 +114,7 @@ HttpRequestTabEntity _tabWith({
 Future<_RecordingCollectionsBloc> _pump(
   WidgetTester tester, {
   required HttpRequestTabEntity tab,
-  String copyableText = '{"a":1}',
+  String? copyableText,
   HistoryState history = const HistoryState(),
   CollectionsState? collections,
 }) async {
@@ -106,13 +122,13 @@ Future<_RecordingCollectionsBloc> _pump(
     collections ?? CollectionsState(),
   );
   addTearDown(collectionsBloc.close);
+  final tabs = _FakeTabsBloc(TabsState(tabs: [tab]));
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
-        BlocProvider<TabsBloc>(
-          create: (_) => _FakeTabsBloc(TabsState(tabs: [tab])),
-        ),
+        BlocProvider<TabsBloc>(create: (_) => tabs),
         BlocProvider<CollectionsBloc>.value(value: collectionsBloc),
+        BlocProvider<EnvironmentsBloc>(create: (_) => _FakeEnvironmentsBloc()),
         BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc(history)),
         BlocProvider<SettingsBloc>(
           create: (_) => _FakeSettingsBloc(
@@ -126,9 +142,21 @@ Future<_RecordingCollectionsBloc> _pump(
           isCompact: false,
         ),
         home: Scaffold(
-          body: ResponseBodyControls(
-            tabId: _tabId,
-            getCopyableText: () => copyableText,
+          body: BlocSelector<TabsBloc, TabsState, bool>(
+            selector: (state) => state.activeTab?.tabId == _tabId,
+            builder: (_, visible) => Offstage(
+              offstage: !visible,
+              child: TickerMode(
+                enabled: visible,
+                child: ResponseBodyControls(
+                  tabId: _tabId,
+                  getCopyableText: () =>
+                      copyableText ??
+                      tabs.state.tabs.byId(_tabId)?.response?.body ??
+                      '',
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -178,6 +206,21 @@ List<String> _mockClipboard(WidgetTester tester) {
   return clips;
 }
 
+_FakeTabsBloc _tabs(WidgetTester tester) =>
+    tester.element(find.byType(ResponseBodyControls)).read<TabsBloc>()
+        as _FakeTabsBloc;
+
+// Wait for the actual isolate and its fake-clock continuations.
+Future<void> _finishDiff(WidgetTester tester) async {
+  for (var i = 0; i < 3; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
   installTestFilePicker();
   for (final marker in [
@@ -221,6 +264,230 @@ void main() {
       },
     );
   }
+
+  group('held response actions', () {
+    final tab = _tabWith(response: _currentResponse);
+    final next = _currentResponse.copyWithBody('{"b":2}');
+
+    for (final save in [false, true]) {
+      final button = find.byTooltip(
+        save ? 'Save response to file' : 'Copy response',
+      );
+      for (final painted in [false, true]) {
+        testWidgets(
+          'retire a held ${save ? 'save' : 'copy'}, painted=$painted',
+          (tester) async {
+            final clips = _mockClipboard(tester);
+            final files = _mockFilePicker(tester);
+            await _pump(tester, tab: tab);
+            final tabs = _tabs(tester);
+            final press = await tester.startGesture(tester.getCenter(button));
+            await tester.pump();
+            tabs.show(
+              tabs.state.copyWith(tabs: [tab.copyWith(response: next)]),
+            );
+            if (painted) {
+              await tester.idle();
+              await tester.pump();
+            }
+            await press.up();
+            await tester.pumpAndSettle();
+            expect(clips, isEmpty);
+            expect(files, isEmpty);
+
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+            if (save) {
+              expect(
+                (files.single.arguments as Map)['bytes'],
+                utf8.encode(next.body),
+              );
+            } else {
+              expect(clips, [next.body]);
+            }
+            await tester.pump(const Duration(seconds: 3));
+          },
+        );
+      }
+    }
+
+    testWidgets('a held button survives a rebuild of the same response', (
+      tester,
+    ) async {
+      final clips = _mockClipboard(tester);
+      await _pump(tester, tab: tab);
+      final button = find.byTooltip('Copy response');
+      final press = await tester.startGesture(tester.getCenter(button));
+      tester.element(find.byType(ResponseBodyControls)).markNeedsBuild();
+      await tester.pump();
+      await press.up();
+      await tester.pump();
+      expect(clips, [_currentResponse.body]);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  group('open response menu', () {
+    final more = find.byKey(const ValueKey('response_more_actions'));
+    final project = find.byKey(const ValueKey('jsonpath_projection_button'));
+    final tab = _tabWith(
+      response: _currentResponse,
+      nodeId: 'node-1',
+      responseHistory: const [
+        ResponseHistoryEntry(
+          id: 'now',
+          response: _currentResponse,
+          capturedAt: 2,
+        ),
+        ResponseHistoryEntry(
+          id: 'old',
+          response: _currentResponse,
+          capturedAt: 1,
+        ),
+      ],
+    );
+
+    Future<_FakeTabsBloc> open(WidgetTester tester) async {
+      await _pump(tester, tab: tab);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(project.hitTestable(), findsOneWidget);
+      return _tabs(tester);
+    }
+
+    for (final action in [
+      'copy_bug_report_button',
+      'compare_response_button',
+      'jsonpath_projection_button',
+      'save_as_example_button',
+    ]) {
+      testWidgets('$action expires when a new complete response paints', (
+        tester,
+      ) async {
+        final clips = _mockClipboard(tester);
+        final tabs = await open(tester);
+        final next = _currentResponse.copyWithBody('{"b":2}');
+        tabs.show(tabs.state.copyWith(tabs: [tab.copyWith(response: next)]));
+        await tester.idle();
+        await tester.pump();
+        expect(
+          tester.widget<CopyFeedback>(find.byType(CopyFeedback)).source,
+          same(next),
+        );
+        await tester.tap(find.byKey(ValueKey(action)).hitTestable());
+        await tester.pumpAndSettle();
+        expect(clips, isEmpty);
+        expect(find.byType(CompareTargetPicker), findsNothing);
+        expect(find.byType(JsonProjectionDialog), findsNothing);
+        expect(find.byKey(const ValueKey('name_prompt_field')), findsNothing);
+
+        // The replacement has its own actions immediately.
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        await tester.tap(project);
+        await tester.pumpAndSettle();
+        final dialog = find.byType(JsonProjectionDialog);
+        expect(tester.widget<JsonProjectionDialog>(dialog).body, next.body);
+      });
+    }
+
+    testWidgets('a new response retires the menu before the next frame', (
+      tester,
+    ) async {
+      final tabs = await open(tester);
+      final next = _currentResponse.copyWithBody('{"b":2}');
+      tabs.show(tabs.state.copyWith(tabs: [tab.copyWith(response: next)]));
+      expect(
+        tester.widget<CopyFeedback>(find.byType(CopyFeedback)).source,
+        same(_currentResponse),
+      );
+      await tester.tap(project);
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonProjectionDialog), findsNothing);
+    });
+
+    for (final painted in [false, true]) {
+      testWidgets('same payload, different timeline entry, painted=$painted', (
+        tester,
+      ) async {
+        final tabs = await open(tester);
+        tabs.show(
+          tabs.state.copyWith(
+            tabs: [tab.copyWith(viewedHistoryEntryId: 'old')],
+          ),
+        );
+        if (painted) {
+          await tester.idle();
+          await tester.pump();
+        }
+        await tester.tap(project);
+        await tester.pumpAndSettle();
+        expect(find.byType(JsonProjectionDialog), findsNothing);
+      });
+    }
+
+    testWidgets('a diff finishing after switching requests stays closed', (
+      tester,
+    ) async {
+      final tabs = await open(tester);
+      await tester.tap(find.byKey(const ValueKey('compare_response_button')));
+      await tester.pumpAndSettle();
+      // Pick synchronously, then switch at the first async turn. Awaiting a
+      // full tap would let web compute finish before we leave the tab.
+      final option = find.ancestor(
+        of: find.text('HISTORY: #2'),
+        matching: find.byType(InkWell),
+      );
+      tester.widget<InkWell>(option.first).onTap!();
+      await Future<void>.value();
+      // The old tab is still mounted, as in the live editor stack.
+      tabs.show(
+        tabs.state.copyWith(
+          tabs: [
+            tab,
+            const HttpRequestTabEntity(
+              tabId: 'other',
+              config: HttpRequestConfigEntity(id: 'other'),
+            ),
+          ],
+          activeIndex: 1,
+        ),
+      );
+      await tester.idle();
+      await tester.pump();
+      expect(more.hitTestable(), findsNothing);
+      await _finishDiff(tester);
+      expect(find.byType(CompareTargetPicker), findsNothing);
+      expect(find.byType(ResponseDiffView), findsNothing);
+      tabs.show(tabs.state.copyWith(activeIndex: 0));
+      await tester.idle();
+      await tester.pump();
+      expect(more.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('a phone picker can return to the same response', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(480, 900);
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('compare_response_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('HISTORY: #2').hitTestable());
+      await _finishDiff(tester);
+      expect(find.byType(ResponseDiffView).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('an unrelated edit keeps the same menu usable', (tester) async {
+      final tabs = await open(tester);
+      tabs.show(tabs.state.copyWith(tabs: [tab.copyWith(requestRevision: 1)]));
+      await tester.pump();
+      await tester.tap(project);
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonProjectionDialog), findsOneWidget);
+    });
+  });
 
   group('save as example', () {
     testWidgets('hidden when the tab is not linked to a collection node', (
@@ -337,16 +604,7 @@ void main() {
         expect(find.text('COMPARE WITH'), findsOneWidget);
 
         await tester.tap(find.text('GET https://api.example.com/users'));
-        // ResponseDiffBuilder prettifies both bodies via compute() — two
-        // sequential isolate hops, each needing a real-async window
-        // (runAsync) followed by a fake-zone microtask flush (pump).
-        for (var i = 0; i < 3; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 60)),
-          );
-          await tester.pump();
-        }
-        await tester.pumpAndSettle();
+        await _finishDiff(tester);
 
         expect(find.text('This response'), findsOneWidget);
         expect(

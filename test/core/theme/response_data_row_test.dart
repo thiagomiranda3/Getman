@@ -56,6 +56,55 @@ void _checkInk(WidgetTester tester, Finder finder, Color surface, String id) {
 }
 
 void main() {
+  testWidgets('RPG timings wrap as a unit only when needed', (tester) async {
+    const label = 'TEMPO';
+    const value = '1234 ms';
+    final theme = resolveThemeData(
+      'rpg',
+      Brightness.dark,
+      isCompact: false,
+      reduceEffects: true,
+    );
+    Future<void> resize(double width) => tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.65)),
+            child: SizedBox(
+              width: width,
+              child: Builder(
+                builder: (context) => context.appComponents.metric(
+                  context,
+                  label: label,
+                  value: value,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final name = find.text('$label: ');
+    final timing = find.text(value);
+    await resize(180);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getBottomLeft(name).dy,
+      lessThanOrEqualTo(tester.getTopLeft(timing).dy),
+    );
+    expect(timing.hitTestable(), findsOneWidget);
+    expect(tester.getTopRight(timing).dx, lessThanOrEqualTo(180));
+
+    await resize(660);
+    expect(tester.takeException(), isNull);
+    expect(tester.getCenter(name).dy, closeTo(tester.getCenter(timing).dy, .1));
+    expect(
+      tester.getTopRight(name).dx,
+      lessThanOrEqualTo(tester.getTopLeft(timing).dx),
+    );
+  });
+
   const name = 'ACCESS-CONTROL-ALLOW-PRIVATE-NETWORK';
   const value =
       'https://api.example.org/very-long-identifier-1234567890\n'

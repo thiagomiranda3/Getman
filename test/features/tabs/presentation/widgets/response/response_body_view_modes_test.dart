@@ -1559,7 +1559,9 @@ void main() {
       );
       final raw = '{"new":2}${' ' * 8192}';
       harness.tabs.push(TabsState(tabs: [_tabWith(raw)]));
-      await tester.pump();
+      // Let the response listener run and paint the new Copy button.
+      // Its first click must work even before the new formatting completes.
+      await tester.pump(Duration.zero);
       expect(
         controller.text,
         '{\n    "old": 1\n}',

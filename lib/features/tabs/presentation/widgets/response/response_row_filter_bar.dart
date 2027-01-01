@@ -2,14 +2,19 @@
 // its field. Removing the table on an empty response drops both together.
 // The caller supplies the original rows for COPY ALL, even while filtering.
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/copy_feedback.dart';
+import 'package:getman/core/ui/widgets/hover_copy_row.dart';
 import 'package:getman/core/ui/widgets/pane_empty_state.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class ResponseRowFilterBar<T> extends StatefulWidget {
   const new({
+    required this.target,
     required this.rows,
     required this.matches,
     required this.rowBuilder,
@@ -19,6 +24,7 @@ class ResponseRowFilterBar<T> extends StatefulWidget {
     super.key,
   });
 
+  final ResponseActionTarget target;
   final List<T> rows;
   final bool Function(T row, String query) matches;
   final Widget Function(BuildContext context, T row) rowBuilder;
@@ -35,6 +41,8 @@ class _ResponseRowFilterBarState<T> extends State<ResponseRowFilterBar<T>> {
   // A null query means the field is closed.
   String? _query;
 
+  bool _canCopy() => widget.target.isCurrent(context.read<TabsBloc>().state);
+
   void _toggle() => setState(() => _query = _query == null ? '' : null);
 
   void _change(String raw) {
@@ -45,27 +53,39 @@ class _ResponseRowFilterBarState<T> extends State<ResponseRowFilterBar<T>> {
   @override
   Widget build(BuildContext context) {
     final query = _query ?? '';
-    final rows = query.isEmpty
-        ? widget.rows
-        : widget.rows.where((row) => widget.matches(row, query)).toList();
+    // Keep the original row index through filtering. Equal values can
+    // belong to different headers or cookies. Keep values out of keys.
+    final matches = query.isEmpty
+        ? null
+        : [
+            for (final (index, row) in widget.rows.indexed)
+              if (widget.matches(row, query)) index,
+          ];
+    final count = matches?.length ?? widget.rows.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LayoutBuilder(
           builder: (context, constraints) =>
-              _toolbar(context, constraints.maxWidth, rows.length),
+              _toolbar(context, constraints.maxWidth, count),
         ),
         Expanded(
-          child: rows.isEmpty
+          child: count == 0
               ? PaneEmptyState(
                   key: const ValueKey('row_filter_no_matches'),
                   icon: Icons.search_off,
                   title: context.l10n.noMatches,
                 )
               : ListView.builder(
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) =>
-                      widget.rowBuilder(context, rows[index]),
+                  itemCount: count,
+                  itemBuilder: (context, index) {
+                    final row = matches?[index] ?? index;
+                    return RowCopyScope(
+                      source: (widget.target, row),
+                      canCopy: _canCopy,
+                      child: widget.rowBuilder(context, widget.rows[row]),
+                    );
+                  },
                 ),
         ),
       ],
@@ -128,16 +148,21 @@ class _ResponseRowFilterBarState<T> extends State<ResponseRowFilterBar<T>> {
           ],
           SizedBox(width: gap),
           CopyFeedback(
-            source: widget.rows,
+            key: ValueKey(widget.target),
+            source: widget.target.value,
             builder: (copy, status) {
               final icon = Icon(
                 status ?? Icons.copy_all_outlined,
                 size: layout.smallIconSize,
               );
-              void copyAll() => copy(
-                widget.rows.map(widget.copyLine).join('\n'),
-                widget.copiedLabel,
-              );
+              void copyAll() {
+                if (!_canCopy()) return;
+                copy(
+                  widget.rows.map(widget.copyLine).join('\n'),
+                  widget.copiedLabel,
+                );
+              }
+
               if (narrow) {
                 return IconButton(
                   key: widget.copyKey,

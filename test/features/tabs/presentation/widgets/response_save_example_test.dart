@@ -28,6 +28,7 @@ import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/json_projection_dialog.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
@@ -200,6 +201,25 @@ void main() {
       }
       return blocs;
     }
+
+    testWidgets('an open projection menu cannot follow a reopened tab', (
+      tester,
+    ) async {
+      final (:tabs, collections: _) = await open(tester, prompt: false);
+      final opening = tabs.state.openings['tab1'];
+      final response = tabs.state.activeTab!.response;
+      tabs
+        ..add(const RemoveTab('tab1'))
+        ..add(const ReopenClosedTab());
+      await tester.pump();
+      expect(tabs.state.openings['tab1'], isNot(same(opening)));
+      expect(tabs.state.activeTab!.response, same(response));
+      await tester.tap(
+        find.byKey(const ValueKey('jsonpath_projection_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(JsonProjectionDialog), findsNothing);
+    });
 
     for (final change in ['workspace round trip', 'path change', 'relink']) {
       testWidgets('the open menu expires after a $change', (tester) async {

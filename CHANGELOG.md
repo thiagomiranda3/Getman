@@ -5,6 +5,22 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.3] - 2027-01-01
+
+### Fixed
+
+- A click held through a response change no longer copies or saves the
+  new result. Reopen **More actions** to act on the current response.
+  This also protects a response selected in the timeline and a tab
+  reopened with the same name.
+- **Compare response** no longer opens over another request if you
+  switch tabs while the comparison runs.
+- In **HEADERS** and **COOKIES**, releasing a copy button after filtering
+  no longer copies a different row. A refresh with the same result keeps
+  keyboard focus and scroll position.
+- The **ARCANE QUEST** theme lets a response measurement move below
+  its label when enlarged text needs the space.
+
 ## [1.30.2] - 2027-01-01
 
 ### Fixed
