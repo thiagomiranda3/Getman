@@ -42,6 +42,11 @@ match the first supported language in preference order, regardless of region.
 English is the fallback for an empty or unsupported list. A saved language
 overrides that list until the user picks **System default** again.
 
+The automatic panel name uses the same locale resolution. DI reads the
+current settings and platform locales when the name is needed, so a
+running session can follow a language change. Never translate an existing
+name while restoring a workspace.
+
 Use `context.l10n` from `package:getman/l10n/l10n.dart` for UI text. Capture
 the strings before asynchronous work that can outlive the widget. Keep stable
 IDs, user content, protocol values, script source, and stored data independent
@@ -82,6 +87,20 @@ state to `ExitFlushGuard`, including after the Settings route is gone.
 The updater can retry once the old restore is no longer scheduled.
 
 ## History
+
+`HistoryListSession` holds a reading position for the complete history
+and another for the active query. A position consists of IDs and measured
+coordinates for visible entries only. Never store request bodies in the
+drawer session. Keep the filtered rows in the mounted History widget while
+the source list, stream status, query, current day and language agree.
+
+`history_position.dart` uses a variable-height sliver because long status
+messages, translated dates and local clocks can wrap. Reattach rows by
+entry ID. A change to the off-screen prefix shifts the sliver and the
+viewport together before paint. When the original entry is gone, keep a
+visible neighbour. Return to the top when none survive. The top itself
+always follows new entries. Test clicks, focus and the first frame after
+each change in `history_position_test.dart`.
 
 The **Recent values** menu looks up up to eight distinct literal values on
 demand for allowlisted query parameters and headers on the same endpoint.
@@ -161,8 +180,13 @@ gate retries once after five minutes. Manual checks share an in-flight check
 or supersede a scheduled retry. They use both sources and surface a final error.
 Optional startup offers set `UpdateController.backgroundVersion`, visible
 as a dot on Settings and a version line in General. This never grants install
-consent. A manual check clears the dot and fetches a fresh result. Only
-explicit checks and mandatory signed offers open `UpdateDialog`. A repeated
+consent. A manual check clears the dot and requests a fresh result.
+`ManualUpdateCheck` tracks the latest initiating Settings view. Closing or
+covering it, switching sections or leaving the app withdraws the prompt.
+Keep an active text edit in front as well. Success without an update and
+check errors stay beside the button while the view is current. An optional
+offer after departure sets the dot. A required signed offer still opens
+`UpdateDialog` and needs consent before installation. A repeated
 manual check gives updat a frame to observe its checking state, so an
 immediate response with the same status still reaches its callback.
 Version eligibility lives in
@@ -397,7 +421,10 @@ Use the next increasing build number. The script configures the sandbox
 services, feed and signature checks in the exported tree. It builds with
 `--dart-define=GETMAN_SPARKLE=true`. Do not set this flag on an unconfigured
 runner. Never include a signing seed in a build. The startup toggle controls
-background checks. Manual checks use Sparkle's UI. The native updater handles
+background checks. Manual checks share a pending startup and verify the
+origin before calling `MacUpdates.check`. Once submitted, the interactive
+check belongs to Sparkle. Getman cannot recall its native UI.
+The native updater handles
 installation on quit and Getman's existing ExitFlushGuard handles shutdown
 persistence. No second check goes to the ordinary GitHub feed.
 

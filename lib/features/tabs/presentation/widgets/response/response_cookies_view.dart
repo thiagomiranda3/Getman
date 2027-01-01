@@ -16,6 +16,7 @@ import 'package:getman/core/utils/cookie_parser.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_reading_position.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_row_filter_bar.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -58,8 +59,9 @@ class ResponseCookiesView extends StatelessWidget {
         }
 
         return ResponseRowFilterBar(
-          key: ValueKey(tabId),
+          key: ValueKey((tabId, target.opening)),
           target: target,
+          position: ResponseReadingPosition.of(target)?.cookies,
           rows: cookies,
           copyKey: const ValueKey('cookies_copy_all_button'),
           copiedLabel: context.l10n.cookiesCopied,

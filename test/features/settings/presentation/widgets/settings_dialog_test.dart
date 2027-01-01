@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/domain/entities/client_certificate.dart';
 import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/in_memory_cookie_store.dart';
@@ -9,10 +12,12 @@ import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_settings_tile.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
+import 'package:getman/features/settings/presentation/widgets/git_identity_settings_tile.dart';
 import 'package:getman/features/settings/presentation/widgets/settings_dialog.dart';
 import 'package:getman/features/updates/domain/entities/release_info.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
@@ -33,13 +38,10 @@ class _FakeUpdateRepository implements UpdateRepository {
       null;
 }
 
-SettingsBloc _bloc() {
+SettingsBloc _bloc({SettingsEntity initial = const SettingsEntity()}) {
   final save = _MockSaveSettings();
   when(() => save(any())).thenAnswer((_) async {});
-  return SettingsBloc(
-    saveSettingsUseCase: save,
-    initialSettings: const SettingsEntity(),
-  );
+  return SettingsBloc(saveSettingsUseCase: save, initialSettings: initial);
 }
 
 /// Like [_bloc] but also returns the save-use-case mock so tests can assert
@@ -274,7 +276,23 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('settingstab_tab_WORKSPACE')));
     await tester.pumpAndSettle();
-    expect(find.text('CHOOSE FOLDER'), findsOneWidget);
+    final choose = find.text(english.chooseFolder);
+    if (kIsWeb) {
+      expect(choose, findsNothing);
+      expect(
+        find
+            .descendant(
+              of: find.byType(WorkspaceSettingsTile),
+              matching: find.text(english.nativeOnly),
+            )
+            .hitTestable(),
+        findsOneWidget,
+      );
+    } else {
+      expect(find.text(english.noWorkspace).hitTestable(), findsOneWidget);
+      expect(choose.hitTestable(), findsOneWidget);
+      expect(tester.getSemantics(choose), isSemantics(hasTapAction: true));
+    }
 
     await tester.tap(find.byKey(const ValueKey('settingstab_tab_SHORTCUTS')));
     await tester.pumpAndSettle();
@@ -285,12 +303,49 @@ void main() {
     expect(find.text('Jump to panel 1–9'), findsOneWidget);
   });
 
-  testWidgets('GENERAL tab shows the update settings section', (tester) async {
+  testWidgets('GENERAL offers update controls only on installed builds', (
+    tester,
+  ) async {
     final bloc = _bloc();
     addTearDown(bloc.close);
     await _open(tester, bloc);
 
-    expect(find.byKey(const ValueKey('check_updates_switch')), findsOneWidget);
+    final startup = find.byKey(const ValueKey('check_updates_switch'));
+    final manual = find.byKey(const ValueKey('check_updates_button'));
+    final updates = tester
+        .element(find.byType(SettingsDialog))
+        .read<UpdateController>();
+    var checks = 0;
+    updates.triggerCheck = () => checks++;
+
+    if (kIsWeb || const bool.fromEnvironment('GETMAN_PORTABLE')) {
+      expect(startup, findsNothing);
+      expect(manual, findsNothing);
+      expect(find.text(english.startupUpdate), findsNothing);
+      expect(find.text(english.checkUpdates), findsNothing);
+      // The preceding preference remains reachable at the end of General.
+      final large = find.byKey(const ValueKey('save_large_responses_switch'));
+      await tester.ensureVisible(large);
+      await tester.pumpAndSettle();
+      await tester.tap(large.hitTestable());
+      await tester.pump();
+      expect(bloc.state.settings.saveLargeResponsesInHistory, isFalse);
+      expect(bloc.state.settings.checkForUpdatesOnStartup, isTrue);
+      expect(checks, 0);
+    } else {
+      await tester.ensureVisible(startup);
+      await tester.pumpAndSettle();
+      await tester.tap(startup.hitTestable());
+      await tester.pump();
+      expect(bloc.state.settings.checkForUpdatesOnStartup, isFalse);
+      expect(checks, 0);
+      await tester.ensureVisible(manual);
+      await tester.pumpAndSettle();
+      await tester.tap(manual.hitTestable());
+      await tester.pump();
+      expect(checks, 1);
+      expect(bloc.state.settings.checkForUpdatesOnStartup, isFalse);
+    }
   });
 
   group('numeric settings fields commit on blur/submit, not per keystroke', () {
@@ -479,6 +534,103 @@ void main() {
     });
   });
 
+  // The browser owns its certificates. On web, CLEAR cookies below also
+  // exercises the messenger from inside the real NETWORK pane.
+  if (!kIsWeb) {
+    group('NETWORK certificate Undo', () {
+      const binding = ClientCertificate(
+        authority: 'example.test:443',
+        certificate: '/synthetic/cert.pem',
+        privateKey: '/synthetic/key.pem',
+      );
+      final undo = find.text(english.undo);
+      const wide = Size(1080, 800);
+      const narrow = Size(390, 800);
+      Future<SettingsBloc> remove(WidgetTester tester, Size size) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        final bloc = _bloc(
+          initial: const SettingsEntity(clientCertificates: [binding]),
+        );
+        addTearDown(bloc.close);
+        await _open(tester, bloc, initialTab: SettingsTab.network);
+        final delete = find.byIcon(Icons.delete_outline);
+        await tester.ensureVisible(delete);
+        await tester.pumpAndSettle();
+        await tester.tap(delete.hitTestable());
+        await tester.pump();
+        expect(bloc.state.settings.clientCertificates, isEmpty);
+        await tester.pumpAndSettle();
+        return bloc;
+      }
+
+      for (final size in [wide, narrow]) {
+        testWidgets('works above the barrier and after resizing from $size', (
+          tester,
+        ) async {
+          final bloc = await remove(tester, size);
+          final settings = find.byType(SettingsDialog);
+          final state = tester.state(settings);
+          expect(undo.hitTestable(), findsOneWidget);
+          expect(tester.getSemantics(undo), isSemantics(hasTapAction: true));
+          tester.view.physicalSize = size == wide ? narrow : wide;
+          await tester.pump();
+          expect(undo.hitTestable(), findsOneWidget);
+          expect(tester.state(settings), same(state));
+          await tester.tap(undo.hitTestable());
+          await tester.pumpAndSettle();
+          expect(bloc.state.settings.clientCertificates, [binding]);
+          expect(find.text(binding.authority), findsOneWidget);
+          expect(undo, findsNothing);
+        });
+      }
+
+      testWidgets(
+        'accessible navigation can Tab and confirm after five seconds',
+        (tester) async {
+          tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(accessibleNavigation: true);
+          addTearDown(
+            tester
+                .binding
+                .platformDispatcher
+                .clearAccessibilityFeaturesTestValue,
+          );
+          final bloc = await remove(tester, wide);
+          await tester.pump(const Duration(seconds: 7));
+          await tester.pumpAndSettle();
+          expect(undo.hitTestable(), findsOneWidget);
+          bool focused() => Focus.of(tester.element(undo)).hasFocus;
+          expect(focused(), isFalse);
+          for (var step = 0; step < 32 && !focused(); step++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+          }
+          expect(focused(), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(bloc.state.settings.clientCertificates, [binding]);
+          expect(find.byType(SettingsDialog), findsOneWidget);
+        },
+      );
+
+      testWidgets('closing Settings retires the pending Undo', (tester) async {
+        final bloc = await remove(tester, wide);
+        final lateUndo = tester
+            .widget<SnackBarAction>(find.byType(SnackBarAction))
+            .onPressed;
+        await tester.tapAt(const Offset(8, 8));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsDialog), findsNothing);
+        expect(undo, findsNothing);
+        lateUndo();
+        await tester.pump();
+        expect(bloc.state.settings.clientCertificates, isEmpty);
+      });
+    });
+  }
+
   testWidgets('network inputs announce their own localized names', (
     tester,
   ) async {
@@ -609,7 +761,7 @@ void main() {
         await tester.pumpAndSettle();
 
         verify(store.clear).called(1);
-        expect(find.text('Cookie jar cleared'), findsOneWidget);
+        expect(find.text('Cookie jar cleared').hitTestable(), findsOneWidget);
       },
     );
 
@@ -736,13 +888,57 @@ void main() {
   testWidgets('show(initialTab:) deep-links straight to the requested pane', (
     tester,
   ) async {
-    final bloc = _bloc();
+    const initial = SettingsEntity(
+      workspacePath: '/synthetic/workspace',
+      gitUserName: 'Sample Author',
+      gitUserEmail: 'author@example.test',
+    );
+    final bloc = _bloc(initial: initial);
     addTearDown(bloc.close);
     await _open(tester, bloc, initialTab: SettingsTab.workspace);
 
-    expect(find.text('CHOOSE FOLDER'), findsOneWidget);
-    expect(find.text('COMMIT IDENTITY'), findsOneWidget);
+    expect(find.text(english.commitIdentity), findsOneWidget);
     expect(find.byKey(const ValueKey('history_limit_field')), findsNothing);
+    final disconnect = find.text(english.disconnect);
+    if (kIsWeb) {
+      expect(find.text(english.chooseFolder), findsNothing);
+      expect(find.text(english.reloadDisk), findsNothing);
+      expect(disconnect, findsNothing);
+      expect(find.text(initial.workspacePath!), findsNothing);
+      expect(find.text(initial.gitUserName!), findsNothing);
+      expect(find.text(initial.gitUserEmail!), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(GitIdentitySettingsTile),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
+      expect(
+        find
+            .descendant(
+              of: find.byType(GitIdentitySettingsTile),
+              matching: find.text(english.nativeOnly),
+            )
+            .hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(english.close).hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsDialog), findsNothing);
+      expect(bloc.state.settings, initial);
+    } else {
+      expect(find.text(english.chooseFolder).hitTestable(), findsOneWidget);
+      expect(find.text(english.reloadDisk).hitTestable(), findsOneWidget);
+      expect(find.text(initial.workspacePath!), findsOneWidget);
+      await tester.tap(disconnect.hitTestable());
+      await tester.pumpAndSettle();
+      expect(bloc.state.settings.workspacePath, isNull);
+      expect(find.text(english.noWorkspace).hitTestable(), findsOneWidget);
+      expect(disconnect, findsNothing);
+      expect(find.text(initial.gitUserName!), findsOneWidget);
+      expect(find.text(initial.gitUserEmail!), findsOneWidget);
+    }
   });
 
   testWidgets('narrow viewports render the dialog as a full-screen page', (

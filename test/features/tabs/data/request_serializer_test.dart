@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/auth_config.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
@@ -261,77 +262,117 @@ void main() {
       },
     );
 
-    test('multipart reads a file row into FormData.files', () async {
-      final file = File('${Directory.systemTemp.path}/getman_test_upload.txt')
-        ..writeAsStringSync('hello');
-      addTearDown(() => file.existsSync() ? file.deleteSync() : null);
-
-      final data = await build(
-        cfg(
-          bodyType: BodyType.multipart,
-          formFields: [
-            MultipartFieldEntity(
-              name: 'doc',
-              isFile: true,
-              filePath: file.path,
+    if (kIsWeb) {
+      // A desktop path in an imported request cannot be read in a browser.
+      for (final type in [BodyType.multipart, BodyType.binary]) {
+        test('$type rejects an unavailable local file on the web', () async {
+          const path = '/fixtures/getman_test_upload.txt';
+          final request = type == BodyType.binary
+              ? cfg(bodyType: type, bodyFilePath: path)
+              : cfg(
+                  bodyType: type,
+                  formFields: const [
+                    MultipartFieldEntity(
+                      name: 'doc',
+                      isFile: true,
+                      filePath: path,
+                    ),
+                  ],
+                );
+          await expectLater(
+            build(request),
+            throwsA(
+              isA<FileBodyException>()
+                  .having((e) => e.path, 'path', path)
+                  .having((e) => e.cause, 'cause', isA<UnsupportedError>()),
             ),
-          ],
-        ),
-      ) as FormData;
+          );
+        });
+      }
+    } else {
+      File upload(String name) {
+        // Never overwrite or remove another test run's upload.
+        final dir = Directory.systemTemp.createTempSync('getman_upload_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        return File.fromUri(dir.uri.resolve(name));
+      }
 
-      expect(data.files, hasLength(1));
-      expect(data.files.first.key, 'doc');
-      expect(data.files.first.value.filename, 'getman_test_upload.txt');
-    });
-
-    test('multipart applies an explicit file row content type (L2)', () async {
-      // Extension is .bin (would otherwise infer octet-stream) so this asserts
-      // the explicit contentType wins, not filename inference.
-      final file = File('${Directory.systemTemp.path}/getman_test_typed.bin')
-        ..writeAsBytesSync([1, 2, 3]);
-      addTearDown(() => file.existsSync() ? file.deleteSync() : null);
-
-      final data = await build(
-        cfg(
-          bodyType: BodyType.multipart,
-          formFields: [
-            MultipartFieldEntity(
-              name: 'img',
-              isFile: true,
-              filePath: file.path,
-              contentType: 'image/png',
-            ),
-          ],
-        ),
-      ) as FormData;
-
-      expect(data.files.first.value.contentType?.mimeType, 'image/png');
-    });
-
-    test(
-      'binary reads file bytes and sets octet-stream over the JSON default',
-      () async {
-        final file = File('${Directory.systemTemp.path}/getman_test_binary.bin')
-          ..writeAsBytesSync([1, 2, 3]);
-        addTearDown(() => file.existsSync() ? file.deleteSync() : null);
+      test('multipart reads a file row into FormData.files', () async {
+        final file = upload('getman_test_upload.txt')
+          ..writeAsStringSync('hello');
 
         final data = await build(
-          cfg(bodyType: BodyType.binary, bodyFilePath: file.path),
+          cfg(
+            bodyType: BodyType.multipart,
+            formFields: [
+              MultipartFieldEntity(
+                name: 'doc',
+                isFile: true,
+                filePath: file.path,
+              ),
+            ],
+          ),
+        ) as FormData;
+
+        expect(data.files, hasLength(1));
+        expect(data.files.first.key, 'doc');
+        expect(
+          await data.files.first.value
+              .finalize()
+              .expand((chunk) => chunk)
+              .toList(),
+          utf8.encode('hello'),
         );
-        expect(data, [1, 2, 3]);
-        expect(headers['Content-Type'], 'application/octet-stream');
-      },
-    );
+        expect(data.files.first.value.filename, 'getman_test_upload.txt');
+      });
 
-    test('binary keeps a user-chosen content type', () async {
-      headers['Content-Type'] = 'image/png';
-      final file = File('${Directory.systemTemp.path}/getman_test_img.bin')
-        ..writeAsBytesSync([9]);
-      addTearDown(() => file.existsSync() ? file.deleteSync() : null);
+      test(
+        'multipart applies an explicit file row content type (L2)',
+        () async {
+          // The explicit type overrides the .bin extension's octet-stream.
+          final file = upload('getman_test_typed.bin')
+            ..writeAsBytesSync([1, 2, 3]);
 
-      await build(cfg(bodyType: BodyType.binary, bodyFilePath: file.path));
-      expect(headers['Content-Type'], 'image/png');
-    });
+          final data = await build(
+            cfg(
+              bodyType: BodyType.multipart,
+              formFields: [
+                MultipartFieldEntity(
+                  name: 'img',
+                  isFile: true,
+                  filePath: file.path,
+                  contentType: 'image/png',
+                ),
+              ],
+            ),
+          ) as FormData;
+
+          expect(data.files.first.value.contentType?.mimeType, 'image/png');
+        },
+      );
+
+      test(
+        'binary reads file bytes and sets octet-stream over the JSON default',
+        () async {
+          final file = upload('getman_test_binary.bin')
+            ..writeAsBytesSync([1, 2, 3]);
+
+          final data = await build(
+            cfg(bodyType: BodyType.binary, bodyFilePath: file.path),
+          );
+          expect(data, [1, 2, 3]);
+          expect(headers['Content-Type'], 'application/octet-stream');
+        },
+      );
+
+      test('binary keeps a user-chosen content type', () async {
+        headers['Content-Type'] = 'image/png';
+        final file = upload('getman_test_img.bin')..writeAsBytesSync([9]);
+
+        await build(cfg(bodyType: BodyType.binary, bodyFilePath: file.path));
+        expect(headers['Content-Type'], 'image/png');
+      });
+    }
 
     test('binary with no file path returns null', () async {
       expect(await build(cfg(bodyType: BodyType.binary)), isNull);

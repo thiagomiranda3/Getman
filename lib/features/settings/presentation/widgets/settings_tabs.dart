@@ -15,7 +15,9 @@ import 'package:getman/features/updates/presentation/widgets/update_settings_sec
 import 'package:getman/l10n/l10n.dart';
 
 class SettingsGeneralTab extends StatelessWidget {
-  const new({super.key});
+  const new({this.tabs, super.key});
+  final TabController? tabs;
+
   @override
   Widget build(BuildContext context) {
     final languageCode = context.select<SettingsBloc, String?>(
@@ -95,7 +97,7 @@ class SettingsGeneralTab extends StatelessWidget {
         value: saveLargeResponsesInHistory,
         onChanged: (v) => bloc.add(UpdateSaveLargeResponsesInHistory(value: v)),
       ),
-      const UpdateSettingsSection(),
+      UpdateSettingsSection(tabs: tabs),
     ]);
   }
 }

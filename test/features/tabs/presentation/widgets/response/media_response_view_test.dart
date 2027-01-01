@@ -18,11 +18,15 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 
 class _Source extends MediaPreviewSource {
   final writes = <Completer<String>>[];
+  int bytesWritten = 0;
+  Uint8List? lastBytes;
   final players = <_Player>[];
   final removed = <String>[];
 
   @override
   Future<String> write(Uint8List bytes, String extension) {
+    bytesWritten += bytes.length;
+    lastBytes = bytes;
     final write = Completer<String>();
     writes.add(write);
     return write.future;
@@ -236,6 +240,105 @@ Future<void> _letLoadFail(WidgetTester tester) async {
 
 void main() {
   group('playback visibility', () {
+    for (final video in [false, true]) {
+      testWidgets('unseen replies defer file and player work (video=$video)', (
+        tester,
+      ) async {
+        final preview = _Preview(video: video);
+        final source = preview.source;
+        // Start with no reply, leave this tab and receive four media replies.
+        await preview.pump(tester, wrap: (_) => const SizedBox.shrink());
+        await preview.pump(
+          tester,
+          activeIndex: 1,
+          wrap: (_) => const SizedBox.shrink(),
+        );
+        for (var i = 0; i < 4; i++) {
+          preview.bytes = Uint8List(256 * 1024)..[0] = i;
+          await preview.pump(tester, activeIndex: 1);
+          if (source.writes.length > i) {
+            source.writes[i].complete('/unused-$i');
+            await tester.pump();
+            source.players[i].opened.complete();
+            source.players[i].stopped.complete();
+            await tester.pump();
+          }
+        }
+        final hidden = (
+          source.writes.length,
+          source.bytesWritten,
+          source.players.length,
+        );
+        expect(hidden, (0, 0, 0));
+        await preview.open(tester);
+        expect(source.lastBytes, same(preview.bytes));
+        expect(source.bytesWritten, 256 * 1024);
+        expect(preview.player.plays, 0);
+        await preview.close(tester);
+      });
+    }
+
+    testWidgets('a pending write finishes hidden without opening a decoder', (
+      tester,
+    ) async {
+      final preview = _Preview();
+      await preview.pump(tester);
+      final source = preview.source;
+      await preview.pump(tester, activeIndex: 1);
+      source.writes.single.complete('/hidden.mp3');
+      await tester.pump();
+      expect(source.players, isEmpty);
+      expect(source.removed, ['/hidden.mp3']);
+      await preview.pump(tester);
+      expect(source.writes, hasLength(2));
+      source.writes.last.complete('/returned.mp3');
+      await tester.pump();
+      preview.player.opened.complete();
+      await tester.pump();
+      await preview.close(tester);
+      expect(source.removed, ['/hidden.mp3', '/returned.mp3']);
+    });
+
+    testWidgets(
+      'a reply on the frame that hides a tab never starts a new file',
+      (tester) async {
+        final preview = _Preview();
+        await preview.open(tester);
+        final old = preview.player;
+        preview.bytes = Uint8List(2);
+        await preview.pump(tester, activeIndex: 1);
+        expect(preview.source.writes, hasLength(1));
+        expect(old.disposals, 1);
+        old.stopped.complete();
+        await tester.pump();
+        expect(preview.source.removed, ['/fake.mp3']);
+        await preview.pump(tester, activeIndex: 1, raw: true);
+        await preview.pump(tester, raw: true);
+        expect(preview.source.writes, hasLength(1));
+        expect(preview.source.players, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'several replacements during window hide open only the latest on show',
+      (tester) async {
+        final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+        addTearDown(() => lifecycle(AppLifecycleState.resumed));
+        final preview = _Preview();
+        lifecycle(AppLifecycleState.inactive);
+        lifecycle(AppLifecycleState.hidden);
+        await preview.pump(tester);
+        preview.bytes = Uint8List(2);
+        await preview.pump(tester);
+        expect(preview.source.writes, isEmpty);
+        lifecycle(AppLifecycleState.inactive);
+        lifecycle(AppLifecycleState.resumed);
+        await preview.open(tester);
+        expect(preview.source.lastBytes, same(preview.bytes));
+        await preview.close(tester);
+      },
+    );
+
     testWidgets(
       'a split that collapses to phone width pauses only the hidden side',
       (tester) async {

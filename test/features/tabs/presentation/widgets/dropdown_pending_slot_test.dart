@@ -94,6 +94,7 @@ Future<void> _pump(
   required TabsBloc bloc,
   required String tabId,
   required CodeLineEditingController controller,
+  Duration elapsed = const Duration(milliseconds: 250),
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -108,20 +109,22 @@ Future<void> _pump(
             ),
             BlocProvider<HistoryBloc>(create: (_) => _FakeHistoryBloc()),
           ],
-          child: ResponseSection(
-            tabId: tabId,
-            responseController: controller,
-            showMetadata: false,
-          ),
+          child: ResponseSection(tabId: tabId, responseController: controller),
         ),
       ),
     ),
   );
-  // Keep the request in flight through the indicator's grace period.
+  // A quick send should never expose the deferred loading status.
   await tester.pump();
   expect(find.byType(BrutalPressIndicator), findsNothing);
-  await tester.pump(const Duration(milliseconds: 250));
+  expect(_liveLabels(), isEmpty);
+  await tester.pump(elapsed);
 }
+
+Iterable<String> _liveLabels() => find.semantics
+    .byPredicate((node) => node.flagsCollection.isLiveRegion)
+    .evaluate()
+    .map((node) => node.label);
 
 // A failed assertion must also release the mocked send before bloc.close().
 void _cancel(Completer<HttpResponseEntity> request) {
@@ -178,8 +181,7 @@ void main() {
   // -------------------------------------------------------------------------
 
   testWidgets(
-    'isSending tab renders pending skeleton via pendingIndicator slot '
-    '(no exception)',
+    'a slow send shows the themed indicator with one accessible status',
     (tester) async {
       const tabId = 'tabPending';
       final completer = Completer<HttpResponseEntity>();
@@ -216,23 +218,27 @@ void main() {
       final controller = CodeLineEditingController();
       addTearDown(controller.dispose);
 
-      await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
-
-      // The brutalist pendingIndicator slot renders BrutalPressIndicator
-      // (ink-press skeleton), not a Shimmer.
-      expect(find.byType(BrutalPressIndicator), findsOneWidget);
-      // No RenderFlex overflow or other exception.
-      expect(tester.takeException(), isNull);
-
-      // Complete the in-flight request before tearDown runs bloc.close() so
-      // the bloc can drain without hanging.
-      _cancel(completer);
-      // Let the error propagate through the bloc handler.
-      await tester.pump();
+      try {
+        await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
+        expect(find.byType(BrutalPressIndicator), findsOneWidget);
+        expect(find.text('PRINTING…').hitTestable(), findsOneWidget);
+        // The mock never advances beyond the initial script phase.
+        expect(_liveLabels(), ['Running pre-request script']);
+        expect(find.semantics.byLabel('PRINTING…'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(_liveLabels(), ['Running pre-request script']);
+        expect(tester.takeException(), isNull);
+      } finally {
+        // Finish under the tester clock before teardown closes the bloc.
+        _cancel(completer);
+        await tester.idle();
+        await tester.pump();
+      }
+      expect(_liveLabels(), isEmpty);
     },
   );
 
-  testWidgets('isSending tab pending skeleton has Semantics liveRegion label', (
+  testWidgets('a fast failure exposes only its localized guidance', (
     tester,
   ) async {
     const tabId = 'tabPendingSem';
@@ -268,16 +274,28 @@ void main() {
     final controller = CodeLineEditingController();
     addTearDown(controller.dispose);
 
-    await _pump(tester, bloc: bloc, tabId: tabId, controller: controller);
-
-    // Brutalist theme: BrutalPressIndicator wraps the skeleton in Semantics.
-    expect(find.byType(BrutalPressIndicator), findsOneWidget);
-    expect(
-      tester.getSemantics(find.byType(BrutalPressIndicator)),
-      matchesSemantics(label: 'PRINTING…', isLiveRegion: true),
-    );
-
-    _cancel(completer);
-    await tester.pump();
+    try {
+      await _pump(
+        tester,
+        bloc: bloc,
+        tabId: tabId,
+        controller: controller,
+        elapsed: const Duration(milliseconds: 80),
+      );
+      expect(_liveLabels(), isEmpty);
+    } finally {
+      completer.completeError(
+        const NetworkFailure(
+          'private',
+          type: NetworkFailureType.receiveTimeout,
+        ),
+      );
+      await tester.idle();
+      await tester.pump();
+    }
+    expect(_liveLabels(), ['Response timed out']);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(BrutalPressIndicator), findsNothing);
+    expect(_liveLabels(), ['Response timed out']);
   });
 }

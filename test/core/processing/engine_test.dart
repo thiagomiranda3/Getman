@@ -85,6 +85,44 @@ void main() {
     },
   );
   test(
+    'an expanded document keeps exact tokens and rejects a late error',
+    () async {
+      const row = r'{"n":1e+999,"n":-0,"v":"\u00a0🍐"}';
+      final source =
+          '${'[' * 128}${List.filled(256, row).join(',')}${']' * 128}';
+      final formatted = await processDocument<String>(
+        DocumentTask.pretty,
+        source,
+      );
+      expect(formatted, JsonUtils.formatChecked(source));
+      expect(
+        await processDocument<String>(DocumentTask.previewJson, source),
+        formatted,
+      );
+      expect(formatted!.length, greaterThan(source.length * 4));
+      expect(
+        await processDocument<String>(DocumentTask.minify, formatted),
+        source,
+      );
+      expect(await processDocument<List<int>>(DocumentTask.validate, source), [
+        1,
+      ]);
+
+      final bad = '$source!';
+      expect(
+        await processDocument<List<int>>(DocumentTask.validate, bad),
+        isNull,
+      );
+      expect(await processDocument<String>(DocumentTask.pretty, bad), isNull);
+      expect(
+        await processDocument<String>(DocumentTask.previewJson, bad),
+        isEmpty,
+      );
+      expect(await JsonUtils.prettify(bad), bad);
+    },
+  );
+
+  test(
     'native token reduction preserves the resolver grammar and order',
     () async {
       // Enumerate every eight-character sequence of opening braces, closing

@@ -1,7 +1,7 @@
 name: getman
 description: "A fast and nice http program"
 publish_to: 'none'
-version: 1.37.0+37
+version: 1.38.0+38
 
 environment:
   sdk: ^3.14.0
@@ -48,7 +48,8 @@ dependencies:
   path_provider: ^2.1.6
   pdfx: ^2.11.1
   provider: ^6.1.6
-  re_editor: ^0.10.0
+  re_editor:
+    path: packages/re_editor
   re_highlight: ^0.0.3
   shimmer: ^4.0.0
   two_dimensional_scrollables: ^0.5.9

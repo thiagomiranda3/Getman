@@ -363,18 +363,27 @@ void main() {
     tester,
   ) async {
     final controller = createJsonCodeController();
+    final focus = FocusNode();
     addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
 
     final theme = aurisTheme(Brightness.dark);
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
         home: Scaffold(
-          body: JsonCodeEditor(controller: controller, autofocus: false),
+          body: JsonCodeEditor(
+            controller: controller,
+            autofocus: false,
+            focusNode: focus,
+          ),
         ),
       ),
     );
 
+    focus.requestFocus();
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
     final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
     // Regression: previously used theme.primaryColor, which in AURIS dark is
     // the near-black surface default (the kit never sets primaryColor), so
@@ -382,5 +391,11 @@ void main() {
     // colorScheme.primary is the real (bright) brand accent.
     expect(editor.style!.cursorColor, theme.colorScheme.primary);
     expect(editor.style!.cursorColor, isNot(theme.primaryColor));
+    // The mobile cursor starts painting 100 ms after focus.
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(
+      find.byType(CodeEditorTapRegion),
+      paints..rrect(color: theme.colorScheme.primary),
+    );
   });
 }

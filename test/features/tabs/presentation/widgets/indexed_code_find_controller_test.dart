@@ -2,6 +2,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/utils/plain_text_find.dart';
+import 'package:getman/features/tabs/presentation/widgets/code_find_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
@@ -34,6 +36,82 @@ void main() {
     finder.dispose();
     editor.dispose();
   });
+
+  test(
+    'only a current unavailable worker triggers the literal fallback',
+    () async {
+      const input = PlainTextFindArgs(haystack: 'a 🚀A\r\na', query: 'a');
+      var fallbacks = 0;
+      for (final current in [false, true]) {
+        for (final reply in <List<int>?>[
+          null,
+          [0, 4, 7],
+        ]) {
+          final worker = Completer<List<int>?>();
+          var active = true;
+          final pending = resolveFindOffsets(
+            worker.future,
+            isCurrent: () => active,
+            fallback: () {
+              fallbacks++;
+              return findMatchOffsets(input);
+            },
+          );
+          active = current;
+          worker.complete(reply);
+          expect(await pending, current ? [0, 4, 7] : isEmpty);
+          expect(fallbacks, current ? 1 : 0);
+        }
+      }
+    },
+  );
+
+  test('pending editor search yields to the latest submitted input', () async {
+    final rows = List.filled(15000, 'first-word payload\n').join();
+    editor.value = CodeLineEditingValue(
+      codeLines: await indexCodeLines('${rows}newest newest'),
+    );
+    finder.findMode();
+    finder.findInputController.text = 'first-word';
+    finder.findInputController.text = 'newest';
+    await _finish(finder);
+    expect(finder.value!.result!.matches, hasLength(2));
+    expect(finder.currentMatchSelection!.startIndex, 15000);
+    finder.findInputController.text = 'first-word';
+    finder.close();
+    expect(finder.value, isNull);
+  });
+
+  test(
+    'a newer draft never selects the old response during recovery',
+    () async {
+      editor.text = 'saved saved next';
+      finder.dispose();
+      finder = IndexedCodeFindController(
+        editor,
+        resume: (
+          input: const TextEditingValue(text: 'saved'),
+          index: 1,
+          windowTop: null,
+        ),
+      );
+      final selected = <CodeLineSelection>[];
+      finder
+        ..addListener(() {
+          final match = finder.currentMatchSelection;
+          if (match != null) selected.add(match);
+        })
+        ..showPreview(focus: false, resume: true)
+        ..resumeEditor();
+      // The field changes before the debounce submits the new query.
+      finder.draft.text = 'next';
+      await _finish(finder);
+      expect(selected, isEmpty);
+      finder.findInputController.text = 'next';
+      await _finish(finder);
+      expect(selected.single.startOffset, 12);
+    },
+  );
 
   test(
     'a dense document has bounded painting and unbounded navigation',

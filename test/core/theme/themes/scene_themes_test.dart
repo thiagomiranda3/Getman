@@ -178,12 +178,20 @@ void main() {
         await tester.pump(const Duration(milliseconds: 125));
         expect(tester.takeException(), isNull);
       }
+      final timeline = tester.widget<SceneTimeline>(find.byType(SceneTimeline));
+      final frozen = timeline.frame.value;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(timeline.frame.value, frozen);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
       expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump();
+      expect(timeline.frame.value, frozen);
+      // The clock sleeps between updates. Check the first visible
+      // advance during its initial speed ramp.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(timeline.frame.value, greaterThan(frozen));
       await tester.pumpWidget(const SizedBox.shrink());
       expect(pulse.debugHasListeners, isFalse);
     },

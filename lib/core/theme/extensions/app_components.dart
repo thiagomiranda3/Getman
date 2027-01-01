@@ -18,9 +18,13 @@ enum AppLogLineKind { outgoing, incoming, open, close, error }
 
 @immutable
 class AppLogLine {
-  const new({required this.text, required this.kind});
+  const new({required this.text, required this.kind, this.source});
   final String text;
   final AppLogLineKind kind;
+
+  /// Identity of a frame in a rolling log. Static logs omit it. Equal text
+  /// and timestamps do not identify an event.
+  final Object? source;
 }
 
 @immutable

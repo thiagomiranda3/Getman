@@ -466,7 +466,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(AurisTerminal), findsOneWidget);
+    expect(find.byType(AurisPanel), findsOneWidget);
+    expect(find.byType(AurisTerminal), findsNothing);
+    expect(
+      tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((e) => e.data),
+      ['server hello', 'client ping'],
+    );
     expect(find.byType(AurisNotification), findsOneWidget);
   });
 

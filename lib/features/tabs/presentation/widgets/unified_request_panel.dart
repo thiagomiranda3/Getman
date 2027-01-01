@@ -7,16 +7,14 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/workspace_surface.dart';
-import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
-import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/body_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/headers_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart'
     show RequestConfigSection;
+import 'package:getman/features/tabs/presentation/widgets/request_editor_layout.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_pages.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
@@ -36,13 +34,15 @@ class UnifiedRequestPanel extends StatefulWidget {
     required this.tabId,
     required this.bodyController,
     required this.variablesController,
-    required this.responseController,
+    this.surfaceKey,
+    this.responseController,
     super.key,
   });
   final String tabId;
+  final GlobalKey? surfaceKey;
   final CodeLineEditingController bodyController;
   final CodeLineEditingController variablesController;
-  final CodeLineEditingController responseController;
+  final CodeLineEditingController? responseController;
 
   @override
   State<UnifiedRequestPanel> createState() => _UnifiedRequestPanelState();
@@ -172,53 +172,58 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
       ],
       child: Listener(
         onPointerDown: (_) => _keepSection = true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _StatusRibbon(tabId: widget.tabId),
-            BrandedTabBar(
-              controller: _tabController,
-              labels: [
-                context.l10n.params,
-                context.l10n.auth,
-                context.l10n.headers,
-                context.l10n.body,
-                context.l10n.scripts,
-                context.l10n.response,
-              ],
-              isScrollable: true,
-            ),
-            Expanded(
-              child: WorkspaceSurface(
-                child: TabBarView(
+        child: RequestEditorLayout(
+          // With a tall status ribbon, keep the section tabs at the edge of
+          // the editor. Scroll back to see the response measurements.
+          alignEnd: true,
+          minControlsHeight: context.appLayout.tabBarHeight,
+          reserve: 4 * context.appLayout.controlHeight,
+          controls: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _StatusRibbon(tabId: widget.tabId),
+              // Scrolled labels can sit to the left of the URL. Traverse the
+              // strip as a unit so Tab still reaches the first section.
+              FocusTraversalGroup(
+                policy: WidgetOrderTraversalPolicy(),
+                child: BrandedTabBar(
                   controller: _tabController,
-                  children: [
-                    ParamsTabView(tabId: widget.tabId),
-                    AuthTabView(tabId: widget.tabId),
-                    HeadersTabView(tabId: widget.tabId),
-                    BodyTabView(
-                      tabId: widget.tabId,
-                      controller: widget.bodyController,
-                      variablesController: widget.variablesController,
-                    ),
-                    ScriptsTabView(
-                      key: ValueKey('scripts_${widget.tabId}'),
-                      tabId: widget.tabId,
-                    ),
-                    MediaPreviewTab(
-                      controller: _tabController,
-                      index: _responseTabIndex,
-                      child: ResponseArea(
-                        tabId: widget.tabId,
-                        responseController: widget.responseController,
-                        showMetadata: false,
-                      ),
-                    ),
+                  labels: [
+                    context.l10n.params,
+                    context.l10n.auth,
+                    context.l10n.headers,
+                    context.l10n.body,
+                    context.l10n.scripts,
+                    context.l10n.response,
                   ],
+                  isScrollable: true,
                 ),
               ),
+            ],
+          ),
+          child: WorkspaceSurface(
+            key: widget.surfaceKey,
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                ...requestEditorPages(
+                  tabId: widget.tabId,
+                  bodyController: widget.bodyController,
+                  variablesController: widget.variablesController,
+                ),
+                MediaPreviewTab(
+                  controller: _tabController,
+                  index: _responseTabIndex,
+                  child: ResponseArea(
+                    tabId: widget.tabId,
+                    responseController: widget.responseController,
+                    showMetadata: false,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -233,7 +238,7 @@ class _StatusRibbon extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.appLayout;
 
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       buildWhen: (prev, next) {
         final p = prev.tabs.byId(tabId);
         final n = next.tabs.byId(tabId);

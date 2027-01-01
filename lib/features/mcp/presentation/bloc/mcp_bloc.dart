@@ -37,7 +37,7 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     McpConnectRequested event,
     Emitter<McpState> emit,
   ) async {
-    if (isClosed) return;
+    if (isClosed || event.canOpen?.call() == false) return;
     final epoch = Object();
     final closing = _teardown(event.tabId, next: epoch);
     emit(
@@ -48,6 +48,10 @@ class McpBloc extends Bloc<McpEvent, McpState> {
     );
     await closing;
     if (!_current(event.tabId, epoch)) return;
+    // A queued close or protocol switch can beat the teardown listener.
+    if (event.canOpen?.call() == false) {
+      return await _onTabsClosed(McpTabsClosed({event.tabId}), emit);
+    }
     try {
       final handle = _opening[event.tabId] = NetworkCancelHandle();
       final conn = await _service.connect(

@@ -20,12 +20,27 @@ ratio of 4.5 for labels and 3 for control marks. Keep badge fills independent
 of plain log labels, which read `appPalette.statusInk`. The contrast tests
 cover both densities and composite translucent fills.
 
+Resolve `AppPalette.jsonTreeInk` against the composited code background
+once per tree. Preserve the theme's accent where it meets the target.
+Idle menu icons use a quieter visible ink, with a stronger color on hover,
+focus or copy feedback. `AppFocusOutline` paints inside a control and
+follows its existing focus node. For log columns pass the inherited
+letter spacing and the active text scaler to `AppLayout.logLabelWidth`.
+
 Matrix and the illustrated scene themes set
 `AppDecoration.hasIllustratedBackground`. This gives section tabs and
 empty messages a solid surface above the background art. Scrollable
 section tabs measure both label weights and reduce horizontal padding
 before requiring scrolling. `AppLayout.sectionTabHeight` accounts for text
 scaling and the minimum touch target, including inset Glass segments.
+Scrollable `BrandedTabBar` uses one `TabBarScrollController`. It shares
+that position with `HorizontalWheelScroll` so an ordinary wheel can reach
+the last section and leave the strip at its boundaries. On changes to the
+viewport or content width, the strip reveals the focused label or the
+selected one using the laid-out label bounds. Manual scrolling takes
+priority until a new focus or selection. Oversized labels start at the
+reading edge. Under reduced motion, stop an automatic reveal at the
+visible position rather than animating across the strip.
 A shallow empty pane hides the decorative
 icon first so its message stays in view.
 
@@ -56,6 +71,28 @@ log text and metric formatting. Animated pending indicators that extend
 `PendingIndicatorState` retain their theme painters. A static indicator
 starts without a controller. Switching motion off stops the ticker and
 switching it back on reuses the controller until disposal.
+
+### Rolling log rows
+
+A live `AppLogLine` carries its immutable frame as `source`. Use
+`RollingLogList` with a row constructor. Read the theme, locale and text
+scale inside the row itself. Its sequence number survives front eviction
+and drives striping. Static lists without sources keep the usual ListView.
+AURIS uses its panel around live rows and its terminal for static samples.
+
+Keep the last measured heights for at most one log. When old frames drop,
+the sliver moves the scroll offset and retained rows together before
+paint. A slot number, payload string or timestamp cannot identify a row.
+The selected control belongs to the same surviving event. Start fresh on
+reconnect and when the retained suffix no longer matches.
+
+Use `LogPayload` for the text. Above 8,192 UTF-16 units, split only
+overlong lines at grapheme boundaries, keeping the mounted pieces under
+one SelectionArea. It joins the pieces exactly. Include existing line
+breaks inside a piece to avoid adding blank lines. Short rows retain their
+SelectableText. Keep the fanfold gutter out of intrinsic text measurement.
+
+### Data rows and component defaults
 
 Header and cookie `dataRow` slots use `ResponseDataRow` with a theme-specific
 name widget. Values share a selectable monospace column and move below the
@@ -193,6 +230,14 @@ and frosted-glass desktop dialogs. The glass body needs `IntrinsicWidth` before
 its stretching column, otherwise even a caller's bounded `SizedBox` fills the
 window. Keep content scrollable and actions reachable on short viewports.
 
+In a full-screen dialog, `Scaffold` reserves the taller of the keyboard
+and the bottom bar. The footer's safe area includes the keyboard once.
+If there is too little space for wrapping actions and a field, trim the
+vertical padding. In a short landscape view put the actions in the app
+bar and keep its back button and title visible. The last action starts in
+view and the other labels scroll horizontally if needed. Preserve the
+body's position in the widget tree to retain input focus and selection.
+
 The shared tab strip is `BrandedTabBar` (`core/ui/widgets/`) — used by the request panel, unified phone panel, response panel, and side menu. Snackbars go through `showAppSnackBar(context, message)` — never construct styled `SnackBar`s inline (use `showAppSnackBarVia(messenger, …)` with a captured `ScaffoldMessenger` after an `await`/dialog dismissal). Irreversible actions confirm through `ConfirmDialog.show(...)`. `NamePromptDialog.show(...)` is the single-line text prompt (pass `allowEmpty: true` + `multiline: true` for clearable free-text).
 
 Use `CopyFeedback` for a visible copy control. Provide the current source
@@ -224,12 +269,17 @@ The common helpers live in `lib/core/theme/motion/`.
   `AmbientFrame` with integer frame indices, normalized pointer position,
   press contact and idle progress. Periodic scenes paint at 20 or 30 Hz.
   A zero period supports reactive lighting and stops when it settles.
-- Matrix opts into `paceIdleFrames`. After pointer and contact settle,
+- Matrix, Auris, Brutalist, Arcane Quest and the illustrated backgrounds
+  use `paceIdleFrames`. After pointer and contact settle,
   the ticker sleeps until the display refresh that can show the next
-  rain step. Keep the original elapsed phase. Round display boundaries
+  animation step. Keep the original elapsed phase. Round display boundaries
   separately for the first pointer sample after a nap. An interaction
   cancels the pending timer. [Idle trials](../PERFORMANCE.md#matrix-idle-scheduling--2027-01-01)
   record frame counts and CPU for the three versions of the clock.
+  For 30 Hz, predict the extra refresh only on an aligned display grid.
+  After a stall across two or more steps, anchor display timing again
+  and keep the animation's elapsed time. Test changes against
+  `periodic_idle_test.dart` and the [other scene trials](../PERFORMANCE.md#periodic-backgrounds--2027-01-01).
 - Keyboard input, focused text changes, selection, rapid pointer presses,
   dragging and scrolling stop the wallpaper. After two quiet seconds its
   speed ramps back over 400 ms. The observer only subscribes to the focused

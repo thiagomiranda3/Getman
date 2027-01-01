@@ -323,6 +323,7 @@ void showNodeDescriptionDialog(
       ),
       allowEmpty: true,
       multiline: true,
+      guardDraft: true,
       beforeConfirm: (text) => origin.confirm(
         strings.collectionDraftConflict,
         (current, accepted) => UpdateNodeDescription(

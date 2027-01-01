@@ -78,7 +78,6 @@ Future<void> _pump(
   required TabsBloc tabsBloc,
   required _MockMcpBloc mcpBloc,
   required String tabId,
-  required HttpRequestConfigEntity config,
   Map<String, String> Function()? activeVars,
 }) async {
   await tester.pumpWidget(
@@ -92,7 +91,6 @@ Future<void> _pump(
           ],
           child: McpConnectButton(
             tabId: tabId,
-            config: config,
             isNarrow: false,
             activeVars: activeVars ?? () => const {},
           ),
@@ -150,13 +148,7 @@ void main() {
 
     final mcpBloc = _buildMcpBloc(tabId: tabId);
 
-    await _pump(
-      tester,
-      tabsBloc: tabsBloc,
-      mcpBloc: mcpBloc,
-      tabId: tabId,
-      config: config,
-    );
+    await _pump(tester, tabsBloc: tabsBloc, mcpBloc: mcpBloc, tabId: tabId);
 
     expect(find.text('CONNECT'), findsOneWidget);
     expect(find.text('DISCONNECT'), findsNothing);
@@ -192,13 +184,7 @@ void main() {
       final states = StreamController<McpState>.broadcast();
       addTearDown(states.close);
       when(() => mcpBloc.stream).thenAnswer((_) => states.stream);
-      await _pump(
-        tester,
-        tabsBloc: tabsBloc,
-        mcpBloc: mcpBloc,
-        tabId: tabId,
-        config: config,
-      );
+      await _pump(tester, tabsBloc: tabsBloc, mcpBloc: mcpBloc, tabId: tabId);
       Future<void> publish(McpConnectionStatus status) async {
         final state = McpState(
           sessions: {tabId: McpTabSession(status: status)},
@@ -263,13 +249,7 @@ void main() {
       status: McpConnectionStatus.connected,
     );
 
-    await _pump(
-      tester,
-      tabsBloc: tabsBloc,
-      mcpBloc: mcpBloc,
-      tabId: tabId,
-      config: config,
-    );
+    await _pump(tester, tabsBloc: tabsBloc, mcpBloc: mcpBloc, tabId: tabId);
 
     expect(find.text('DISCONNECT'), findsOneWidget);
     expect(find.text('CONNECT'), findsNothing);
@@ -303,7 +283,6 @@ void main() {
         tabsBloc: tabsBloc,
         mcpBloc: mcpBloc,
         tabId: tabId,
-        config: config,
         activeVars: () => currentVars,
       );
 
@@ -344,13 +323,7 @@ void main() {
 
     final mcpBloc = _buildMcpBloc(tabId: tabId);
 
-    await _pump(
-      tester,
-      tabsBloc: tabsBloc,
-      mcpBloc: mcpBloc,
-      tabId: tabId,
-      config: config,
-    );
+    await _pump(tester, tabsBloc: tabsBloc, mcpBloc: mcpBloc, tabId: tabId);
 
     await tester.tap(find.byKey(const ValueKey('mcp_connect_button')));
     await tester.pump();

@@ -7,9 +7,12 @@ import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/in_memory_cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
+import 'package:getman/core/theme/theme_ids.dart';
+import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/features/cookies/presentation/widgets/cookie_manager_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 
 class _FakePersistence implements CookiePersistence {
   final saved = <String, NetworkCookie>{};
@@ -51,10 +54,22 @@ void main() {
     store = InMemoryCookieStore(persistence: disk, now: () => 1000);
   });
 
-  Future<void> pumpAndOpen(WidgetTester tester, {double scale = 1}) async {
+  Future<void> pumpAndOpen(
+    WidgetTester tester, {
+    double scale = 1,
+    Locale? locale,
+    bool glass = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: brutalistTheme(Brightness.light),
+        theme: glass
+            ? resolveTheme(kGlassThemeId)(Brightness.light, isCompact: false)
+            : brutalistTheme(Brightness.light),
+        locale: locale,
+        localizationsDelegates: locale == null
+            ? null
+            : AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(scale)),
@@ -237,6 +252,133 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(warning), findsNothing);
     expect(find.text('b = ••••••'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final language in ['pt', 'es', 'en']) {
+    for (final glass in [false, true]) {
+      testWidgets(
+        'short cookie dialog fits filter, retry and rows ($language, $glass)',
+        (tester) async {
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = glass
+                ? const Size(740, 360)
+                : const Size(320, 400);
+          addTearDown(tester.view.reset);
+          store
+            ..storeFromSetCookie(uri, 'a=synthetic')
+            ..storeFromSetCookie(uri, 'b=synthetic2');
+          final first = store.all().first;
+          disk.failing.add(first.key);
+          await expectLater(
+            store.remove(first),
+            throwsA(isA<PersistenceFailure>()),
+          );
+          await pumpAndOpen(
+            tester,
+            scale: 1.5,
+            locale: Locale(language),
+            glass: glass,
+          );
+          expect(tester.takeException(), isNull);
+          final s = tester.element(find.byType(CookieManagerDialog)).l10n;
+          final field = find.byKey(const ValueKey('cookie_filter'));
+          final retry = find.text(s.persistenceRetry);
+          final row = find.text('b = ••••••');
+          Future<void> reveal(Finder target) async {
+            await tester.ensureVisible(target);
+            await tester.pumpAndSettle();
+            expect(target.hitTestable(), findsOneWidget);
+          }
+
+          await reveal(retry);
+          await reveal(field);
+          await tester.enterText(field, 'b');
+          await tester.pumpAndSettle();
+          final editor = tester.state<EditableTextState>(
+            find.byType(EditableText),
+          );
+          expect(editor.widget.controller.text, 'b');
+          await reveal(row);
+          await reveal(retry);
+          disk.failing.clear();
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          expect(find.text(s.cookieRemovalFailed), findsNothing);
+          expect(
+            tester.state<EditableTextState>(find.byType(EditableText)),
+            same(editor),
+          );
+          expect(editor.widget.controller.text, 'b');
+          await reveal(row);
+          expect(find.textContaining('synthetic'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('keyboard retry keeps the filter and scrolled results', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(740, 360);
+    addTearDown(tester.view.reset);
+    store.storeFromSetCookie(uri, 'first=synthetic');
+    final first = store.all().single;
+    for (var i = 0; i < 80; i++) {
+      store.storeFromSetCookie(uri, 'row$i=synthetic');
+    }
+    disk.failing.add(first.key);
+    await expectLater(store.remove(first), throwsA(isA<PersistenceFailure>()));
+    await pumpAndOpen(
+      tester,
+      scale: 1.5,
+      locale: const Locale('pt'),
+      glass: true,
+    );
+    final s = tester.element(find.byType(CookieManagerDialog)).l10n;
+    final field = find.byKey(const ValueKey('cookie_filter'));
+    final retry = find.text(s.persistenceRetry);
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'row');
+    await tester.pumpAndSettle();
+    final editor = tester.state<EditableTextState>(find.byType(EditableText));
+    final list = find.byType(ListView);
+    await tester.drag(list, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    final offset = position.pixels;
+    expect(offset, greaterThan(0));
+    expect(find.byType(ListTile).evaluate().length, lessThan(80));
+    // A pointer drag outside the field can end editing on web.
+    await tester.showKeyboard(field);
+    const selection = TextSelection(baseOffset: 1, extentOffset: 2);
+    editor.widget.controller.selection = selection;
+    await tester.pumpAndSettle();
+    expect(editor.widget.focusNode.hasFocus, isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(retry)).hasFocus, isTrue);
+    expect(retry.hitTestable(), findsOneWidget);
+    disk.failing.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(disk.attempts, [first.key, first.key]);
+    expect(retry, findsNothing);
+    expect(editor.widget.controller.text, 'row');
+    expect(editor.widget.controller.selection, selection);
+    expect(position.pixels, offset);
+    expect(find.textContaining('synthetic'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

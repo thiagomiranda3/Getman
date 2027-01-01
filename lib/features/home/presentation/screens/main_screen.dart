@@ -19,6 +19,7 @@ import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/updates/presentation/update_gate.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -174,7 +175,7 @@ class _Editors extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<TabsBloc, TabsState>(
+  Widget build(BuildContext context) => LiveTabsBuilder(
     buildWhen: _shellNeedsRebuild,
     builder: (context, state) => Column(
       children: [
@@ -188,37 +189,23 @@ class _Editors extends StatelessWidget {
               child: DrawerButton(),
             ),
         ] else
-          TabStrip(state: state, includeMenuButton: drawer),
-        Expanded(child: _TabContent(state)),
+          // Keep toolbar controls together in reading order. Otherwise
+          // resizing can move the editor past the environment selector in
+          // the accessibility tree, blurring Chrome's active text input.
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            child: TabStrip(state: state, includeMenuButton: drawer),
+          ),
+        Expanded(child: Builder(builder: _tabContent)),
       ],
     ),
   );
-}
 
-class _ExitZen extends StatelessWidget {
-  const new();
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(
-      top: context.appLayout.tabSpacing,
-      right: context.appLayout.inputPadding,
-    ),
-    child: Align(
-      alignment: Alignment.centerRight,
-      child: TextButton.icon(
-        onPressed: context.read<EditorLibraryCubit>().toggleZen,
-        icon: const Icon(Icons.fullscreen_exit),
-        label: Text(context.l10n.workExitZen),
-      ),
-    ),
-  );
-}
-
-class _TabContent extends StatelessWidget {
-  const new(this.tabsState);
-  final TabsState tabsState;
-  @override
-  Widget build(BuildContext context) {
+  // A split resize rebuilds just the stack. Read the current layout here
+  // instead of keeping the last workspace in a widget field or closure.
+  Widget _tabContent(BuildContext context) {
+    final tabsState = context.read<TabsBloc>().state;
     final ratio = context.select<SettingsBloc, double>(
       (b) => b.state.settings.tabSplitRatio,
     );
@@ -243,4 +230,23 @@ class _TabContent extends StatelessWidget {
             activeIndex: tabsState.activeIndex,
           );
   }
+}
+
+class _ExitZen extends StatelessWidget {
+  const new();
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(
+      top: context.appLayout.tabSpacing,
+      right: context.appLayout.inputPadding,
+    ),
+    child: Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        onPressed: context.read<EditorLibraryCubit>().toggleZen,
+        icon: const Icon(Icons.fullscreen_exit),
+        label: Text(context.l10n.workExitZen),
+      ),
+    ),
+  );
 }

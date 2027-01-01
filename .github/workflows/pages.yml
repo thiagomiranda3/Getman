@@ -48,9 +48,15 @@ jobs:
           dart pub global activate fvm
           fvm use "$FLUTTER_VERSION" --force
       - run: fvm flutter pub get
-      - name: Verify real browser scripting contracts
+      - name: Verify the offline JSONPath worker
+        run: |
+          mkdir -p .dart_tool/projection
+          fvm dart compile js -O2 --no-source-maps tool/performance/json_projection_worker.dart -o .dart_tool/projection/json_projection.js
+          cmp .dart_tool/projection/json_projection.js web/processing/json_projection.js
+      - name: Verify browser workers and scripting contracts
         run: >-
           fvm flutter test --platform chrome
+          test/core/processing/projection_session_test.dart
           test/features/scripting/runtime/web_runtime_test.dart
           test/features/scripting/runtime/script_api_test.dart
           test/features/scripting/runtime/script_tests_test.dart

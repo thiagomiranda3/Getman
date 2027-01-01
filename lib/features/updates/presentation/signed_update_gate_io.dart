@@ -59,7 +59,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
   void _trigger() {
     if (!mounted) return;
     if (_prompting || _installing) {
-      _controller.manualInFlight = false;
+      _controller.finishCheck();
       return;
     }
     if (_checking) return;
@@ -83,9 +83,8 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
       _session = session;
       final offer = await session.check(manual: _controller.manualInFlight);
       if (!mounted) return;
-      final manual = _controller.manualInFlight;
+      final manual = _controller.finishCheck();
       _controller
-        ..manualInFlight = false
         ..cachedRelease = offer
         ..latestVersion = offer?.version
         ..changelog = offer?.changelog
@@ -93,9 +92,10 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
           phase: offer == null ? UpdatePhase.upToDate : UpdatePhase.available,
         );
       if (offer == null) {
-        if (manual) {
-          showAppSnackBar(context, context.l10n.upToDate, routine: true);
-        }
+        manual?.report(
+          context.l10n.upToDate,
+          fallback: (text) => showAppSnackBar(context, text, routine: true),
+        );
         return;
       }
       final settings = context.read<SettingsBloc>();
@@ -105,11 +105,11 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
         latest: offer.version,
         current: widget.current,
         skipped: offer.mandatory ? null : preferences.skippedUpdateVersion,
-        manual: manual,
+        manual: manual != null,
       )) {
         return;
       }
-      if (!manual && !offer.mandatory) {
+      if (!offer.mandatory && manual?.isCurrent != true) {
         _controller.announceUpdate(offer.version);
         return;
       }
@@ -132,13 +132,15 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
       }
     } on Object catch (error) {
       if (!mounted) return;
-      final manual = _controller.manualInFlight;
+      final manual = _controller.finishCheck();
       _controller
-        ..manualInFlight = false
         ..cachedRelease = null
         ..updateFromGate(phase: UpdatePhase.error);
-      if (manual) {
-        showAppSnackBar(context, _message(context.l10n, error, checking: true));
+      if (manual != null) {
+        manual.report(
+          _message(context.l10n, error, checking: true),
+          fallback: (text) => showAppSnackBar(context, text),
+        );
       } else {
         _retry ??= Timer(const Duration(minutes: 5), _trigger);
       }
@@ -228,7 +230,7 @@ class _SignedUpdateGateState extends State<SignedUpdateGate> {
     if (_controller.triggerCheck == _trigger) {
       _controller
         ..triggerCheck = null
-        ..manualInFlight = false
+        ..finishCheck()
         ..startUpdate = null;
     }
     _session?.cancel();

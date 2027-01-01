@@ -33,10 +33,12 @@ class McpPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<McpBloc, McpState>(
-      buildWhen: (p, n) => p.sessionFor(tabId) != n.sessionFor(tabId),
-      builder: (context, state) {
-        final s = state.sessionFor(tabId);
+    return BlocSelector<McpBloc, McpState, ObjectKey>(
+      // Each change replaces just this session. Compare it by identity so
+      // a refresh never walks the schema, result blocks or session log.
+      selector: (state) => ObjectKey(state.sessionFor(tabId)),
+      builder: (context, key) {
+        final s = key.value! as McpTabSession;
         final layout = context.appLayout;
         final typo = context.appTypography;
         final theme = Theme.of(context);

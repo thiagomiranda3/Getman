@@ -39,6 +39,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/json_tree_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/large_response_text_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:re_editor/re_editor.dart';
@@ -122,7 +123,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required TabsBloc bloc,
   required String tabId,
-  required CodeLineEditingController controller,
+  CodeLineEditingController? controller,
   SettingsEntity settings = const SettingsEntity(),
   double? width,
   bool showMetadata = false,
@@ -319,6 +320,41 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
+  testWidgets('unmounted BODY releases its document before the next reply', (
+    tester,
+  ) async {
+    const tabId = 'leave-body';
+    final first = _tabWithBody(tabId, 'old line\n' * 20000);
+    var state = TabsState(tabs: [first]);
+    final stream = StreamController<TabsState>.broadcast();
+    addTearDown(stream.close);
+    final bloc = _MockTabsBloc();
+    when(() => bloc.state).thenAnswer((_) => state);
+    when(() => bloc.stream).thenAnswer((_) => stream.stream);
+    await _pump(tester, bloc: bloc, tabId: tabId);
+
+    final body = find.byType(ResponseBodyView, skipOffstage: false);
+    final original = tester.widget<ResponseBodyView>(body).responseController;
+    expect(original.codeLines.length, 20001);
+    await tester.tap(find.text('HEADERS'));
+    await tester.pumpAndSettle();
+    expect(body, findsNothing);
+    // An evicted page must not hold on to the old editor while HEADERS
+    // remains selected. A disposed ChangeNotifier rejects new listeners.
+    expect(() => original.addListener(() {}), throwsFlutterError);
+
+    state = TabsState(tabs: [_tabWithBody(tabId, 'current')]);
+    stream.add(state);
+    await tester.pump();
+    expect(body, findsNothing);
+    await tester.tap(find.text('BODY'));
+    await _settleResponseWork(tester);
+    final active = tester.widget<ResponseBodyView>(body).responseController;
+    expect(active, isNot(same(original)));
+    expect(active.text, 'current');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the first response hint asks for a URL before suggesting Send', (
     tester,
   ) async {

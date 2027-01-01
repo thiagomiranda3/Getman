@@ -86,6 +86,15 @@ intent: rapid switching, dispose-mid-async, state mutation while offstage,
 resize, theme switch, ESC-dismissed dialogs. `integration_test/BACKLOG.md`
 tracks the e2e side of this.
 
+## CI checks
+
+Analysis checks generated Dart files against the commit while the coverage
+suite tests that same commit in a separate checkout. Both use the pinned SDK
+and lockfile. The required `Analyze, Lint & Test` job verifies both results
+and all seven checks for the same SHA. Only PRs carry failure tails and the
+filtered coverage summary. Run `python3 -B -m unittest discover -s tool/ci`
+to check the reporting and failure paths locally.
+
 ## Both keyboard conventions in the browser
 
 Run both `json_code_editor_shortcuts*_test.dart` files when changing shortcuts.
@@ -94,6 +103,31 @@ isolate or browser page and runs the same checks with a different platform.
 Changing a debug override mid-suite can test one map twice. Spawning an
 isolate from the test fails on the web. The checks include the underlying
 editor bindings and physical key sequences against the app shortcut map.
+
+## Full app boot in a browser
+
+Run `main_screen_boot_test.dart` and its `code_clipboard_*_test.dart`
+consumers with `fvm flutter test --platform chrome` as well as on the VM.
+The pinned runner gives headless Chrome a temporary profile and serializes
+the suites on each origin. Preserve both properties when changing runners.
+Hive uses the box names as IndexedDB database names. A directory override
+cannot isolate a second browser suite. The harness checks the settings,
+storage and pending restore boxes before it registers teardown. A nonempty
+profile must fail that check without running cleanup.
+
+The native harness uses a fresh directory and a loopback HTTP server.
+The browser replaces the transport under Dio. Keep the native socket test
+on the VM and check the unavailable server action separately on Web.
+Exercise browser paste and native menu behavior against the compiled
+bundle in `test/web/launch_test.cjs`. The widget harness also checks which
+text and selection the app publishes to the browser keyboard.
+
+## Upload tests
+
+Use a unique temporary directory for each test, registered for teardown
+before writing any files. Keep recognizable basenames inside that directory.
+Independent runs share the system temporary directory. On web, exercise
+the file reader's unsupported-path result without touching that directory.
 
 ## Desktop integration isolation
 

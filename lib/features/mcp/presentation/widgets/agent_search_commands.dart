@@ -9,15 +9,18 @@ extension _SearchCommands on _Editor {
     if (query == null || query.trim().isEmpty) {
       throw const FormatException('Missing query or unknown smart collection');
     }
+    final sources = workspaceSearchSources(query, savedOnly: saved);
     final hits = await compute<WorkspaceQuery, List<SearchHit>>(
       searchWorkspace,
       (
         text: query,
         savedOnly: saved,
-        roots: state.collections,
-        tags: state.library.tags,
-        tabs: saved ? [] : all.toList(),
-        history: saved ? [] : ctx.read<HistoryBloc>().state.history,
+        roots: sources.tree ? state.collections : const [],
+        tags: sources.tree ? state.library.tags : const {},
+        tabs: sources.tabs ? workspaceTabInputs(all) : const [],
+        history: sources.history
+            ? ctx.read<HistoryBloc>().state.history
+            : const [],
       ),
     );
     return args.page(

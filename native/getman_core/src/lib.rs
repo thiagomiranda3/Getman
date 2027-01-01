@@ -198,7 +198,7 @@ fn execute(op: u32, input: &[u16], split: usize) -> Option<Vec<u16>> {
         12 => variable_tokens(input),
         // A positive result is sufficient. Invalid and template-bearing
         // documents go to Dart for localized diagnostics and exact offsets.
-        11 => json::format(input, false).map(|_| vec![1, 0]),
+        11 => json::validate(input).map(|_| vec![1, 0]),
         _ => None,
     }
 }

@@ -7,6 +7,8 @@
 // BodyTypeUtils.syncContentType). JSON raw bodies and GraphQL variables use
 // advisory syntax validation and learned-field completion; all request body
 // text editors retain live variable completion, including the GraphQL query.
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -29,7 +31,9 @@ import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart'
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/graphql_explorer.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_layout.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_file_picker.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input_scroll.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_mode_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -52,28 +56,23 @@ class BodyTabView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) =>
-          prev.tabs.byId(tabId)?.config.bodyType !=
-              next.tabs.byId(tabId)?.config.bodyType ||
-          _usesJsonBody(prev.tabs.byId(tabId)?.config) !=
-              _usesJsonBody(next.tabs.byId(tabId)?.config),
-      builder: (context, state) {
-        final tab = state.tabs.byId(tabId);
-        if (tab == null) return const SizedBox.shrink();
-        final bodyType = tab.config.bodyType;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _BodyTypeSelector(tabId: tabId, active: bodyType),
-            Expanded(
-              child: _editorFor(
-                context,
-                bodyType,
-                validateJson: _usesJsonBody(tab.config),
-              ),
-            ),
-          ],
+    return BlocSelector<TabsBloc, TabsState, ({BodyType type, bool json})?>(
+      selector: (state) {
+        final config = state.tabs.byId(tabId)?.config;
+        return config == null
+            ? null
+            : (type: config.bodyType, json: _usesJsonBody(config));
+      },
+      builder: (context, body) {
+        if (body == null) return const SizedBox.shrink();
+        final bodyType = body.type;
+        final layout = context.appLayout;
+        final row = layout.controlHeight + layout.tabSpacing;
+        return RequestEditorLayout(
+          controls: _BodyTypeSelector(tabId: tabId, active: bodyType),
+          reserve: row * (bodyType == BodyType.graphql ? 5 : 2),
+          minControlsHeight: row,
+          child: _editorFor(context, bodyType, validateJson: body.json),
         );
       },
     );
@@ -95,6 +94,9 @@ class BodyTabView extends StatelessWidget {
     BodyType type, {
     required bool validateJson,
   }) {
+    if (type != BodyType.multipart && type != BodyType.urlencoded) {
+      FormDataEditor.discardDraft(context.read<TabsBloc>().state, tabId);
+    }
     switch (type) {
       case BodyType.none:
         return const _EmptyBodyHint();
@@ -347,7 +349,7 @@ class _RawBodyEditorState extends State<_RawBodyEditor> {
 /// Dual-pane GraphQL editor: QUERY on top (reuses the body controller bound to
 /// `config.body`), VARIABLES (JSON) below (its own controller + beautify, since
 /// variables are JSON).
-class _GraphqlBodyEditor extends StatelessWidget {
+class _GraphqlBodyEditor extends StatefulWidget {
   const new({
     required this.tabId,
     required this.queryController,
@@ -358,64 +360,108 @@ class _GraphqlBodyEditor extends StatelessWidget {
   final CodeLineEditingController variablesController;
 
   @override
+  State<_GraphqlBodyEditor> createState() => _GraphqlBodyEditorState();
+}
+
+class _GraphqlBodyEditorState extends State<_GraphqlBodyEditor> {
+  bool _editingVariables = false;
+  late final _scroll = RequestInputScrollController(
+    keepScrollOffset: false,
+    followEnd: () => _editingVariables,
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          flex: 3,
-          child: _GraphqlPane(
-            label: context.l10n.query,
+    final tabId = widget.tabId;
+    final layout = context.appLayout;
+    final row = math.max(
+      layout.controlHeight,
+      MediaQuery.textScalerOf(context).scale(layout.fontSizeNormal) * 2 +
+          layout.tabSpacing,
+    );
+    final query = _GraphqlPane(
+      label: context.l10n.query,
+      tabId: tabId,
+      child: TabVariableContextBuilder(
+        tabId: tabId,
+        builder: (context, varContext) {
+          final state = context.select<GraphEditorCubit?, GraphEditorState?>(
+            (c) => c?.state,
+          );
+          // Provider compares these fields deeply. Body edits and
+          // response updates should never rehash credentials.
+          context.select<TabsBloc, List<Object?>?>((b) {
+            if (state?.contains(tabId) != true) return null;
+            final c = b.state.tabs.byId(tabId)?.config;
+            return [c?.url, c?.auth, c?.headers, c?.disabledHeaderKeys];
+          });
+          final tab = state?.contains(tabId) == true
+              ? context.read<TabsBloc>().state.tabs.byId(tabId)
+              : null;
+          return BodyCodeEditor(
             tabId: tabId,
-            child: TabVariableContextBuilder(
-              tabId: tabId,
-              builder: (context, varContext) {
-                final state = context
-                    .select<GraphEditorCubit?, GraphEditorState?>(
-                      (c) => c?.state,
-                    );
-                // Provider compares these fields deeply. Body edits and
-                // response updates should never rehash credentials.
-                context.select<TabsBloc, List<Object?>?>((b) {
-                  if (state?.contains(tabId) != true) return null;
-                  final c = b.state.tabs.byId(tabId)?.config;
-                  return [c?.url, c?.auth, c?.headers, c?.disabledHeaderKeys];
-                });
-                final tab = state?.contains(tabId) == true
-                    ? context.read<TabsBloc>().state.tabs.byId(tabId)
-                    : null;
-                return BodyCodeEditor(
-                  tabId: tabId,
-                  controller: queryController,
-                  variableContext: varContext,
-                  fieldsEnabled: false,
-                  graph: tab == null
-                      ? null
-                      : state?.lookup(
-                          tabId,
-                          GraphEditorCubit.scope(
-                            currentFolders(context, tab).apply(tab.config),
-                            varContext.allVariables,
-                          ),
-                        ),
-                );
-              },
-            ),
-          ),
+            controller: widget.queryController,
+            variableContext: varContext,
+            fieldsEnabled: false,
+            graph: tab == null
+                ? null
+                : state?.lookup(
+                    tabId,
+                    GraphEditorCubit.scope(
+                      currentFolders(context, tab).apply(tab.config),
+                      varContext.allVariables,
+                    ),
+                  ),
+          );
+        },
+      ),
+    );
+    final variables = Focus(
+      canRequestFocus: false,
+      onFocusChange: (value) => _editingVariables = value,
+      child: _GraphqlPane(
+        label: context.l10n.variablesJson,
+        child: _RawBodyEditor(
+          tabId: tabId,
+          controller: widget.variablesController,
+          graphqlVariables: true,
+          validateJson: true,
         ),
-        Expanded(
-          flex: 2,
-          child: _GraphqlPane(
-            label: context.l10n.variablesJson,
-            child: _RawBodyEditor(
-              tabId: tabId,
-              controller: variablesController,
-              graphqlVariables: true,
-              validateJson: true,
-            ),
+      ),
+    );
+    // Allow for a label, a code line, and a diagnostic from the schema or
+    // JSON validator. Preserve the 3:2 split when there is space. Otherwise
+    // keep the active editor in reach and scroll to visit its sibling.
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final view = bounds.maxHeight;
+        final height = math.max(view, row * 6);
+        return SingleChildScrollView(
+          controller: _scroll,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: math.min(height * 3 / 5, math.max(view, row * 2)),
+                child: query,
+              ),
+              SizedBox(
+                height: math.min(
+                  height * 2 / 5,
+                  math.max(view, row + layout.controlHeight),
+                ),
+                child: variables,
+              ),
+            ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -441,12 +487,18 @@ class _GraphqlPane extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: layout.fontSizeSmall,
-                    fontWeight: context.appTypography.displayWeight,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                child: Tooltip(
+                  message: label,
+                  excludeFromSemantics: true,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: layout.fontSizeSmall,
+                      fontWeight: context.appTypography.displayWeight,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -487,7 +539,7 @@ class _EmptyBodyHint extends StatelessWidget {
         style: TextStyle(
           fontSize: layout.fontSizeTitle,
           fontWeight: context.appTypography.displayWeight,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
@@ -511,14 +563,14 @@ class _BinaryBodyPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) =>
-          prev.tabs.byId(tabId)?.config.bodyFilePath !=
-          next.tabs.byId(tabId)?.config.bodyFilePath,
-      builder: (context, state) {
+    return BlocSelector<TabsBloc, TabsState, ({String? path})?>(
+      selector: (state) {
         final tab = state.tabs.byId(tabId);
-        if (tab == null) return const SizedBox.shrink();
-        final path = tab.config.bodyFilePath;
+        return tab == null ? null : (path: tab.config.bodyFilePath);
+      },
+      builder: (context, file) {
+        if (file == null) return const SizedBox.shrink();
+        final path = file.path;
         final name = path == null ? null : PathUtils.basename(path);
         return Center(
           child: Padding(

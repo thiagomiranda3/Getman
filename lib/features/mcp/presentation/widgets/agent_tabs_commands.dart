@@ -49,7 +49,11 @@ extension _TabsCommands on _Editor {
         if (owner.tabs[index].isPinned != t.isPinned) {
           throw const FormatException('Cannot cross pin boundary');
         }
-        tabs.add(ReorderTabs(owner.tabs.indexOf(t), index, panelId: owner.id));
+        await _reorder(
+          TabOrder.capture(tabs.state, owner),
+          owner.tabs.indexWhere((tab) => tab.tabId == id),
+          index,
+        );
       case 'split':
         if (tabs.state.tabs.length < 2 || tabs.state.tabs.byId(id) == null) {
           throw const FormatException('Need two tabs in the active panel');

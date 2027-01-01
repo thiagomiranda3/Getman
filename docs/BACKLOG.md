@@ -27,98 +27,11 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M21 — Background activity and interruptions
+### Git review
 
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
-| Q155 | A delayed manual check for updates must not open a dialog over the next task after Settings is closed, covered or left. Preserve status, explicit retry, required updates and the existing update policy on every platform. | UpdateSettingsSection, UpdateController, desktop update gates | M |
-| Q156 | A new tab switch must cancel an earlier automatic reveal even if the new chip is still visible. Keep a manual scroll or drag in control. Exercise the real strip, rapid reverse navigation, wrap, reduced motion and resize. | TabStrip, selection and visibility | S |
-| Q158 | A closing tab must not pull focus back to a replacement editor if the user already started searching or editing elsewhere. Cover a real chip animation, external focus, a modal, manual activation, shortcut switching and reduced motion. | RequestTabChip, TabContentStack and the side menu | M |
-
-### M22 — Read a response without repeated announcements
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q159 | A short text or JSON response is painted in the read-only editor but missing from the accessibility tree. Let assistive technology read the current PRETTY or RAW text on demand, without automatic announcements, forced focus or exposing hidden, obsolete or unbounded data. Exercise response replacement, tab changes and long lines. | ResponseBodyView and editor semantics | M |
-| Q160 | Sending a request and a failed copy can each create two live announcements. Provide one accessible status per event while preserving theme indicators, explicit keyboard focus and localized, actionable errors. Test slow and fast sends, failure, retries, dialogs and the unified ribbon. | ResponseFeedback, progress indicators and CopyFeedback | M |
-| Q161 | Populated URL and Save to Collection fields lose their accessible names. Keep a stable localized name on the actual field as editing begins, without duplicate hints, announcing the value as a label, changing focus or triggering a send. | UrlField and NamePromptDialog | S |
-| Q225 | Preserve an unambiguous accessible name in sidebar, command and open-tab searches while typing, clearing and reopening. Verify the value remains separate, including with saved filters, in each language. | Search fields and screen reader hints | S |
-| Q231 | Keep the cookie retry notice, search and remaining rows reachable in a short dialog at 1.5 text scale. Check the Chrome failure at 320 by 400, translations and keyboard reach without showing stored contents outside the dialog. | Cookie manager layout | S |
-
-### M24 — Protect unsaved dialog edits
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
-
-### M26 — Keep unfinished work through interruptions
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q182 | Exercise unfinished query, header and bulk lines through panel changes, many open tabs and layout changes. Keep recoverable input, selection and composition local to the right editor, without persisting or sending an unfinished line. | RequestRows, BulkKvEditor and retained editors | M |
-
-### M27 — Leave an editor cleanly on mobile
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q183 | Exercise quick dismissal, focus changes and Find on editable body and script editors under Android and iOS. A delayed cursor must not fire after disposal. Preserve cursor visibility and ongoing input. | JsonCodeEditor and re_editor | M |
-
-### M28 — Quiet idle themes
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q184 | Measure visible idle work for periodic ambient scenes beyond Matrix. If the current idle timer preserves phase, input latency, target frame rate and reduced motion, use it to avoid redundant refreshes. Check inactive, hidden and resumed views. | AmbientMotion and theme motion tests | M |
-
-### M29 — Keep inactive editors quiet
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q188 | Measure retained work after reading several large responses and switching across tabs and panels. Look for invisible animation, duplicated listeners, decoded previews or controllers that outlive their views. Keep active reading position and current response intact. | RequestView, response viewers, tab cache and media lifecycle | M |
-
-### M30 — Smooth editing of large documents
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q189 | Measure a real edit and selection changes in a large multiline or minified request. Reduce synchronous copies or whole-document work on the editor path when justified. Keep exact text, caret, Find, save, send and Undo behavior. | JSON and request editors, controller synchronization, line preparation | M |
-
-### M31 — Make brief feedback trustworthy
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q190 | Stress quick sequences of single-item deletions, delayed saves, overlapping notices, keyboard navigation and dismissal. Check that a useful Undo or retry stays reachable, acts on the right item once and is never invoked in a different workspace. | Shared notices, Undo actions and save recovery | M |
-| Q226 | Make Undo reachable while Settings is still open after removing a client certificate association. Verify dialog-local notices on wide screens, through resize and with keyboard without taking remote settings or paths from a real profile. | Settings and dialog feedback | S |
-| Q233 | Exercise the real Settings route in the browser as well as on desktop. Cover the absence of desktop-only folder and updater controls in the browser and keep native interactions covered. | Settings dialog tests | S |
-
-### M32 — Keep response formatting bounded
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q191 | Measure pretty-printing of deep or wide responses and the behavior of a worker fallback. Avoid avoidable allocations and stalls while retaining the complete source, correct copy and readable RAW view. | Response formatting, document worker and viewer fallback | M |
-
-### M33 — Keep folding responsive in multiline documents
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q192 | Reproduce the slowdown after a small edit in a document with many foldable blocks. Preserve current folding, selection, indentation and undo behavior. Check matching against the pinned editor on nested, incomplete, multiline and escaped inputs. | Code editor folding analysis and controller updates | M |
-| Q197 | Verify the full controller update after folding analysis. Avoid repeated page walks in collapsed-line checks while keeping invalid folds and recovery in the same order. | Local editor chunk validation | M |
-
-### M34 — Keep saving out of the way of typing
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q194 | Measure UI work and queue depth while editing a request in a large workspace. Avoid repeated copies or writes where a trace confirms them. Keep local recovery, FIFO flush, backup and errors correct. | StorageConnection, background repositories and collection/tab saves | M |
-
-### M35 — Avoid pauses while resolving request variables
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q195 | Measure small request templates whose variables expand to large text. Compare with literal text, including Send, cancellation and web fallback. Keep exact expansion, preview and error behavior. | EnvironmentResolver and request preparation | M |
-
-### M36 — Keep the active input within reach
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q196 | Simulate the keyboard opening, window height changes and text scaling while editing a request. Keep the caret and a way to finish editing in view without moving a reader who has scrolled away. | RequestView and focused form or body fields | M |
+| Q319 | Check whether dismissing the review or an identity prompt drops the commit message or applies it to a different selection. Protect unsent text through busy states and failures. Do not stage, push or commit in response to an exit gesture. | ReviewChangesDialog and ReviewBloc | M |
 
 ## ✨ Delight & Differentiation
 

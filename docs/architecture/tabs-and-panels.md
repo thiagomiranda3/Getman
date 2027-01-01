@@ -2,7 +2,9 @@
 
 > Deep-dive for the tabs feature (request/response editor), tab panels (virtual-desktop workspaces), response time-travel, and dirty tracking. Loaded on demand — see the routing table in CLAUDE.md. For "where is X" lookups use docs/CODEMAP.md.
 
-The tabs feature is the most complex in the app. Its BLoC is panel-aware; its screen (`request_view.dart`, in `lib/features/tabs/presentation/screens/`) owns the code controllers and split.
+The panel-aware TabsBloc owns the requests and response entities.
+`request_view.dart` owns the editable request controllers and the split.
+The response BODY page owns its read-only editor while mounted.
 
 ## TabsBloc
 
@@ -52,6 +54,12 @@ reset for each execution so a later identical value still produces a write.
 
 Before a response arrives, UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. An unexpected failure in the current send clears `isSending` and records a generic [local diagnostic](network-and-cookies.md#local-failure-diagnostics). Cancelled or superseded sends never add a diagnostic.
 
+`TabsRepositoryImpl` checks cancellation on entry and before dispatch.
+Large variable expansions in a browser give the event loop a turn before
+resolution and use a single snapshot across all fields. Body preparation
+can finish after cancellation. Drop its result, including a file or
+GraphQL preparation error, before making a network call.
+
 Both response layouts use `ResponseFeedback` for the local failure title
 and `ResponseFailureView` for guidance and the technical code. A history
 selection derives its category from the selected entry. Local failures
@@ -90,9 +98,37 @@ and current opening. A reopened tab has a new identity. The marker is
 released on close. Focus, reordering, moving and receiving a response do
 not end the opening. The marker alone does not approve a specific panel,
 a send or the contents of a collection.
-- **Open-tabs dropdown** (desktop/tablet only; `open_tabs_dropdown.dart` + the pure `open_tab_groups.dart`): a list-icon button at the right end of the tab strip opens an anchored, searchable overlay listing every open tab grouped by panel (method badge + title + dirty star). `filterOpenTabGroups` is widget-free — matches tab title, HTTP method, or URL, case-insensitively — so grouping/filtering is unit-testable. Clicking a row or submitting the first search match dispatches one `ActivateTab(tabId)`. It resolves the current owning panel in the bloc. An empty result leaves the field focused. Follows `panel_selector.dart`'s manually-managed `OverlayEntry` pattern (an anchored dropdown hosting a focused `TextField` can't ride `PopupMenuButton`); compact-phone uses `TabSwitcherSheet` instead. `TabMenuAnchor` bounds both dropdowns to the available viewport, preserving their trailing inset on resize. Each overlay owns a focus scope and handles Escape.
+
+### Open tabs and switching requests
+
+`open_tabs_dropdown.dart` groups tabs by panel on desktop and tablet.
+`filterOpenTabGroups` in `open_tab_groups.dart` matches titles, HTTP
+methods or URLs without case sensitivity. A changed filter returns to
+the top. If the user then scrolls past the first title, Enter reveals
+it before accepting it. An immediate submit while typing resolves the
+new query using the displayed snapshot and verifies the first live match.
+Leave an empty result focused. Reject stale rows after Escape, a filter
+change or a new opening. Check `ActivateTab.opening` in event order.
+
+`TabMenuAnchor` keeps the panel and open-tab overlays inside the viewport.
+Each owns a focus scope and handles Escape. The compact phone layout uses
+`TabSwitcherSheet`. Both sheet and desktop strip key the gesture subtree
+by opening and pin state. Check `TabActionOrigin` before dispatch too,
+since release may precede repaint. The desktop menu validates its result
+after dismissal. A pin or move event rechecks the original control in the
+tab queue. Incoming responses do not invalidate the action. Carry the
+same origin in `TabDragData` from the chip to `PanelSelector`. Only the
+active overlay can consume a destination, including its new-panel footer.
+Escape and a second drop retire the previous callbacks before repaint.
 
 ### A review belongs to the requests shown
+
+`CLOSE SAVED TABS` captures the originally clean, unpinned openings and
+the current selection, even on the path without a write. Recheck the
+saved request, workspace and unconfirmed writes in event order through
+`CloseSavedTabs.readConfirmed`. Skip any edited, relinked or reopened tab.
+Keep a new selection while closing other eligible tabs. A response alone
+does not affect eligibility.
 
 For a single close, capture `RemoveTab.approvedRevision` and the reviewed
 configuration before any dialog, pending write or chip animation. Validate
@@ -162,11 +198,42 @@ independent-section role remain unchanged. Custom builders bypass this
 cache. Hidden editors have muted tickers. Evicted focus scopes are released
 after the frame, including when the last tab closes.
 
+An offstage editor keeps its previous pane constraints and media size
+until it becomes visible or changes phone layout. Other media values
+still propagate. A split has two visible editors. Keep active listeners
+for completions, even during a hidden layout change. Store only live
+IDs and sizes in the stack.
+
+A filtered `BlocBuilder` owns its last accepted state, including the
+responses of unrelated tabs. Select the smallest stable fields whenever
+possible. When comparing two snapshots is necessary, use `LiveTabsBuilder`.
+It filters each event with a listener and reads the latest state on
+build, including the first frame after an input changes. Keep only
+needed fields in callbacks. In particular a delayed Connect may need
+the variable scope ID but never the old response. Check with
+`hidden_request_views_test.dart`.
+
+When a tab closes and a sibling replaces it, keep the workspace's focused
+child if it survives layout. An explicit tab or panel switch still focuses
+the selected editor. Opening a dialog keeps that route in control.
+`TabStrip` tracks the exact scroll animation started by a reveal. A new
+selection in view stops an older reveal. Manual scrolling and reordering
+keep control. With reduced motion the strip jumps to the selected tab.
+
 When an editor is evicted, `RequestEditorPositions` keeps URL selection,
 body and GraphQL selection and vertical scroll offsets. Only numeric
 positions are held, keyed weakly by the immutable tab. Replacing that tab
 invalidates the saved positions. The same five-view limit still applies.
 The body position uses unfolded line coordinates for a fresh controller.
+
+`TabContentStack.didHaveMemoryPressure` coalesces memory warnings until
+the next layout. Only release hidden HTTP editors that still match
+their initial request revision. Skip OAuth, active sends and local row
+edits (`RequestRowsEdited`). Reuse the normal eviction and deferred
+focus disposal. The five-view limit for ordinary navigation is unchanged.
+In `hidden_request_views_test.dart`, five untouched HTTP editors with
+two code panes each drop from five request views to one and ten code
+editors to two. This counts mounted views, not allocated bytes.
 
 The tab divider uses `Splitter` and an in-memory drag override in
 `TabContentStack`. Both panes share the space left after the handle. Clamp
@@ -235,13 +302,28 @@ entry on such edits, and skip writing an unchanged tab to storage.
 
 ## URL bar, Smart Paste, request editor tabs
 
+`RequestView` owns a single key for the request `WorkspaceSurface`.
+Both `RequestConfigSection` and `UnifiedRequestPanel` build its five
+pages in the same order with `requestEditorPages`. The phone strip adds
+RESPONSE at the end. During resize Flutter can move the live page view,
+keeping the input client, selection and any active composition. Never
+share its key between two request views, including both sides of a split.
+Restoring focus after a frame could steal it from a dialog or a new tab.
+
+On the web, the browser can blur an input when its ancestor moves within
+the accessibility tree even if its Flutter focus node survived. Keep the
+tab strip controls in a single semantics group in `_Editors`. Exercise
+both semantics modes against the compiled app in `test/web/launch_test.cjs`.
+
 In a split view, `RequestConfigSection` uses a local focus traversal group
 in widget order. It keeps the section tabs together, followed by controls
 such as wrapped body types or script settings, then the code editor. Using
 only screen coordinates here can interleave two rows and the editor. The
-response pane and unified layout retain their own navigation. Exercise
-the full path from the URL in `main_screen_boot_test.dart` and the native
-journey in `workspace_continuity_test.dart`.
+response pane retains its own navigation. In `UnifiedRequestPanel`,
+group just the scrollable section strip. A partially clipped PARAMS
+tab must still be the first Tab stop after the URL, even with larger
+text. Exercise both directions in `main_screen_boot_test.dart` and the
+native journey in `workspace_continuity_test.dart`.
 
 `HttpSendButton` reserves space for both localized labels so that cancellation
 stays under the pointer. A linked request keeps space for Revert and
@@ -278,6 +360,17 @@ error only if the user has left the panel and request alone since sending.
 Tapping the panel, choosing a different section or editing the URL keeps the
 current section selected. The next send starts a fresh decision.
 
+### Connection gestures
+
+The MCP, WebSocket and SSE buttons use `connection_action_target.dart`.
+Resolve the visible panel, tab opening and protocol again at activation.
+Both halves of a split are valid. Read the endpoint, enabled headers and
+variables at that point. A removed or reopened tab has no fallback config.
+The connection events carry an optional `canOpen` check for the BLoC to
+consult before replacing a session and after asynchronous teardown, just
+before opening the transport. Check the opening and kind there, allowing
+an already accepted connection to follow its tab across panels.
+
 ### Edits before the next frame
 
 `EditTabInput` is the shared event path for URL, body, method, request kind,
@@ -301,22 +394,32 @@ the final state matches the frame before typing.
 
 - `RequestRows<T>` shares row editing, bulk mode, variable context and recent
   values. The host editors own header ordering, repeated query keys and
-  the parked values of disabled parameters.
+  the parked values of disabled parameters. `KeyValueListDraft` keeps
+  duplicate header rows alongside unnamed input. Reconcile them against
+  the ordered header map before restoring. A bulk replacement discards
+  stale duplicates. The wire and saved map still take the last value.
 - `FormDataEditor` owns the full ordered list, including a spare input.
   `HttpRequestConfigEntity.activeFormFields` excludes file rows in Form.
   Count warnings in this projected order and use the same rows for send,
   unresolved names, one-time input, code examples, .http and API documents.
   Saving and switching types preserve the complete list. Row keys follow
   each row object, so duplicate names remain independent. Undo restores
-  a row alongside later edits. After disposal it requires the same request
-  and unchanged remaining fields.
+  a row alongside later edits. After disposal it requires the same
+  opening, request, form type and remaining fields. Preserve a new
+  collection link from the first save. The session draft keeps local
+  row values, file metadata, selection and scroll offset without
+  controllers or file bytes. Clear the mounted insertion callback
+  when leaving the tree. A named row deletion uses an `EditTabForm`
+  receipt before offering Undo. Its place among concurrent actions is
+  reserved at the gesture. Typing and purely local deletes need no wait.
 - `pickRequestFile` covers Binary and Multipart. Match the route, active
   `RequestDraft` (including visit and revision) and current row before using
   the native result or reporting failure. Cancellation is silent. A repeated
   activation of the same draft shares the pending dialog.
 - `core/utils/request_conversion.dart` uses `compute` for cURL imports and
-  snippet generation at 65,536 UTF-16 code units. Snippet sizing sums the
-  URL, body, GraphQL variables and form field names and values. Smaller
+  snippet generation at 65,536 UTF-16 code units. Estimate work from the
+  URL, body, GraphQL variables, enabled headers, auth and form field names
+  and values, including each referenced environment value. Smaller
   snippets render synchronously. Native workers receive the configuration
   without cached response body or headers. Web runs on the current event loop.
   The six generators share request preparation in `CodeGenService`.
@@ -403,6 +506,35 @@ across layout and index changes with a per-field global key. The numbered
 keys such as `param_key_0` identify cells. Tests can enter text through a
 cell and look up its descendant `TextField` to inspect the controller.
 
+On native platforms, keep the insertion row in the footer of
+`ReorderableListView` to omit the list's custom Move actions. A
+`GlobalObjectKey` carries the row state, focus and composing range into
+the list on the first keystroke. On the web keep the row inside the same
+list from the start. Changing its DOM parent under accessibility loses
+input after the first letter even though a widget test still sees a
+focused field. Verify this in `test/web/launch_test.cjs`. Reject moves
+from the empty row on both paths. Keep Tab on key then value before
+visiting action buttons on wide and compact screens. Reserve the
+normal action widths without painting or announcing inactive buttons
+there. Value-first drafts show Delete. When multiple header rows share
+a key, do not toggle, duplicate or move either occurrence until the
+user gives them separate names. A local edit or deletion still targets
+the row's own controller.
+
+`RequestRows` keeps unfinished PARAMS and HEADERS input in an Expando
+keyed by the open tab token. The two sections have independent row
+and bulk drafts. Deactivation records unnamed rows and their selections.
+Restore without reusing a composing range or a focus node. A first save
+links the same request and keeps its drafts. A different request, a
+changed existing link or a close and reopen starts a new editing session.
+The drafts have no repository, clipboard or network representation.
+
+`BulkKvEditor` restores raw text only if its parsed rows still agree
+with the current source, including disabled flags. `RequestRows` advances
+the last parsed projection on every edit, including before a BLoC echo.
+Only a change in those rows can rewrite the URL or headers. A bare key
+remains valid. A bare disable prefix or a value without a key stays local.
+
 Record the row edit revision on pointer down. Recheck it at release
 for delete, duplicate, enabled, lock, reveal and recent values. A late
 input method commit can precede that callback without a rebuild. Menu
@@ -435,6 +567,12 @@ projection and shifts the selection and composing range around it. It
 retains partial lines and spacing. A full replacement still wins.
 With no change in the incoming canonical text, keep the local input.
 
+An imported header with an empty name and a nameless parked parameter
+have no line in Bulk. Apply a bulk replacement to visible slots in the
+live request. Keep hidden entries in order at their original positions
+or at the end if the block is shorter. Preserve the header mask. Keep
+the original URL bytes if the enabled parameters are unchanged.
+
 Unnamed drafts and duplicate header rows outside the canonical map
 can only be restored in the current editor. Keep this action local.
 `dismissAppAction` checks its owner after disposal so a pending warning
@@ -455,6 +593,32 @@ retaining a running request or the wrong execution metadata.
 
 `JsonCodeEditor` (`json_code_editor.dart`) must never set `CodeEditorStyle.codeTheme` — re_editor's built-in highlighter runs in an `isolate_manager` worker whose colored results never reach the paint path in this app, so setting `codeTheme` silently reverts everything to a single color. Highlighting instead comes from a synchronous per-line `jsonHighlightSpanBuilder` wired via the controller's `spanBuilder`. Always build controllers fed to `JsonCodeEditor` with `createJsonCodeController()` — it backs both the request body and response body editors in `request_view.dart`.
 
+### Touch input and physical keyboards
+
+The [local editor package](../../packages/re_editor/GETMAN.md) owns the
+delayed mobile blink, the floating cursor animation and edge scrolling.
+Retire each gesture when the input connection ends. A second gesture must
+not inherit the first gesture's timer or selection. A platform echo for
+the previous line must never replace text on the destination line. Accept
+the next composition against the current line, even if the keyboard never
+echoed the gesture.
+
+The editor's text layout cache follows the rendered rows by paragraph
+identity. Reuse the overlap during scroll, release old revisions and
+leave undo ownership to the editing controller. A previous frame or
+selection overlay can still read a released paragraph. Check reuse and
+selection in `code_paragraph_cache_test.dart`. Jumping back beyond a
+viewport uses the same row estimates as the scrollbar. Short reverse
+scrolls still measure each entering paragraph so a tall wrapped line
+does not move the surrounding text. Test both in `code_jump_back_test.dart`.
+
+Test the painted cursor as well as focus. The editor, Find and an input
+method can all own different parts of an interaction. Use the target
+platform variants and `TextInputClient` messages in
+`mobile_editor_caret_test.dart` and `mobile_editor_input_test.dart`.
+For physical keys, `code_delete_gesture_test.dart` checks the read-only
+boundary, composition and the surrounding Send shortcut.
+
 ### Native document index
 
 `indexCodeLines` asks the Rust core for UTF-16 line starts and JSON token
@@ -467,9 +631,31 @@ line or unfamiliar input uses the live highlighter. On edit, adjacent
 unchanged pages are sliced as a single range. The editor, completion and
 diagnostics share the latest joined text per controller, keyed by CodeLines
 identity and line ending. This relies on re_editor publishing a fresh
-CodeLines after each edit. Undo revisions do not retain a flattened copy. The original worker
-loader remains available on a rejected job. For A/B runs use
+CodeLines after each edit. A paste creates ordinary pages. The controller
+copies the segment wrappers but shares unmodified line lists. Record those
+list identities and their offsets in the latest text only. The next edit
+can reuse a single slice for each run that is still adjacent. Changed pages
+use the current line text, including folded children and trailing empty
+lines. Rebuild the map if the line ending changes. Undo revisions do not
+retain a flattened copy. The original worker loader remains available on a
+rejected job. For A/B runs use
 `--dart-define=GETMAN_DART_ONLY=true` in the Flutter build.
+
+### Code folding after an edit
+
+`CodeFoldAnalyzer` streams visible lines from re_editor's segments.
+Keep a stack for unmatched delimiters and the first multiline match
+per opening row. Emitting end positions in row order preserves the
+library's sort order. Mirror its quote and escape rules even for
+unfinished input. Prefix comparisons in `code_fold_analyzer_test.dart`
+check the pinned default alongside the Getman implementation.
+
+The local `CodeChunkController` also validates collapsed parents by
+walking visible segments. A custom analyzer can return duplicate markers
+or an unordered list. Match the first marker, publish the original list
+and keep invalid parent indexes in document order for bottom-up recovery.
+An old analysis cannot expand a newer edit. The cost of actually reopening
+many invalidated folds is separate from validation.
 
 ### Request-body autocomplete and syntax diagnostics
 
@@ -578,6 +764,12 @@ two invisible word joiners at the end of the display span, preserving the
 ellipsis. The shared JSON and script controller corrects a caret that lands
 between the halves at the cut, including after a vertical move. It skips
 active IME composition and leaves the underlying lines unchanged.
+The local editor reuses a matching display prefix only for a plain
+single-span line with the same style. Width and style changes invalidate
+layout. Never replace the controller's source text with this prefix.
+A clipped caret can reveal its row once. Retrying a missing caret box
+on a visible row can reverse an intervening manual scroll.
+
 The editor displays an ellipsis beyond that budget; the complete controller
 text remains available to copy/save/send. These are rendering limits, not
 request payload limits. **re_editor 0.10.0 disables its layout limit while find
@@ -621,6 +813,15 @@ prefix detection is restricted to property slots, never ordinary JSON values.
 Up/Down changes the selected row, Enter or Tab accepts it, and Escape dismisses
 it. Acceptance replaces the full token, including a suffix after the caret,
 and preserves existing quotes, colons, and paired variable delimiters.
+
+Body completion uses the shared `SuggestionMenuViewport` and
+`SuggestionScrollController`. Resolve the caret in document coordinates
+and transform it during overlay layout. Respect nested scroll bounds
+and keyboard insets. Fit a whole option above or below the caret before
+accepting keys. A hidden menu leaves the key with the document. After
+a manual scroll, reveal the selected row before accepting it on a
+separate key press. Keep the popup in `CodeEditorTapRegion` and bind
+a held pointer to its exact suggestion list.
 
 Field matches prefer prefix matches, then usage frequency, then lexical name;
 the menu displays at most 50 suggestions. Variable suggestions use the current
@@ -671,6 +872,24 @@ being resolved. It never blocks editing or sending and does not guarantee that
 variable substitution will produce valid JSON; see
 [environments-and-chaining.md](environments-and-chaining.md).
 
+### Editing when height changes
+
+`RequestEditorLayout` lets the controls above or below a pane scroll
+when showing their natural height would squeeze out the editor. Keep
+both sides mounted through a resize. `_RequestFrame` reserves more
+toolbar space when focus enters the URL. Section selectors, body type
+controls and validation messages each use their own local constraints.
+Measure space in theme rows and allow for text scaling.
+
+`RequestInputScrollController` checks the old viewport before a
+focused field gets recycled. On a height change it keeps the previously
+visible caret in view, accounting for changed row heights after layout.
+The body supplies the code paragraph's local caret. With two GraphQL
+panes, the outer viewport follows the lower one only when focus and the
+old scroll position agree. Leave a reader who has scrolled away alone.
+The request height cases in `request_view_test.dart` exercise the first
+frame, including keyboards, an existing response and 200% text.
+
 ## Request/response split
 
 `Splitter` previews each pointer delta against the latest local value, including
@@ -692,6 +911,26 @@ resize axis apply and commit a step based on the theme's control spacing.
 out. It stops building paths for further matches. The expand-all planner
 can stop as soon as it knows the node limit is exceeded.
 
+The filter result bounds the work to project a wide array. Select the
+relevant indices in source order. For objects walk keys in source order
+and test full paths to disambiguate punctuation. Descendants of a matched
+branch still obey expansion. Resolve path strings lazily for ordinary rows.
+A language change invalidates the translated depth marker.
+
+Key each visible tree row by the parent path and its own key or index.
+This prevents a held gesture from moving to another path on expansion.
+Remember the focused row's identity and look it up only on structural
+changes, avoiding a second path map or eager path allocation. Keep the
+menu's focus distinct from the row's activation.
+
+`_TreeScrollController` remembers only the paths and displacements of
+visible rows. Keep one snapshot for the unfiltered tree and one for
+the current refresh. A new list position is seeded before layout when
+the query or document changes. Drop paths that disappear even if the
+next scan supersedes a pending one. A changed filter starts at zero.
+Do not apply a delayed scroll after a clear. Discard pending counts
+and disable expansion actions until the result matches the active query.
+
 The response pane is a shell (`response_section.dart` → `ResponseSection`) over per-tab views under `tabs/presentation/widgets/response/` (`ResponseBodyView` + private `_BodyModeToggle`, `ResponseHeadersView`, `ResponseCookiesView`, `ResponseTestsView`, `ResponseMetadataItem`, `ResponseHistoryTimeline`). `ResponseBodyView` carries Copy + Save-to-file (`saveJsonFileWithFeedback`, json/txt) over `_copyableText()` (the full displayed body: raw before prettify, formatted afterward, including the large-body cache).
 
 ### Response body modes
@@ -705,6 +944,15 @@ The viewer calls `replaceCodeText(recordUndo: false)` to clear the read-only
 editor's Undo stack. Request editors retain their normal Undo behavior.
 RAW toolbar actions use the source string to preserve line endings. Copying
 an editor selection still follows the editor's native convention.
+
+### Read-only editor accessibility
+
+`ReadOnlyCodeSemantics` exposes a static value for the visible PRETTY
+and RAW text. Read laid-out paragraphs in the gutter during the semantics
+pass. Account for wrapping, folding, Find and both scroll axes. Stop at
+4,096 UTF-16 code units without splitting a surrogate pair. No second
+document, focus change or live region is needed. Keep response content
+out of control names, hints and editable values surfaced by `getman_ui`.
 
 ### Large response rendering
 
@@ -734,6 +982,17 @@ ORIGINAL TEXT otherwise. Keep the unmodified source for Copy/Save when
 an editor normalizes its newlines. Size always uses the original response
 and `formatResponseSize`, the same cached computation as the summary.
 
+The native and WASM formatter can emit a bounded prefix on its first
+pass. Past the staging limit it continues counting and checking syntax.
+Only a complete document within budget gets a second pass into an exact
+reservation. Validation (operation 11) emits no text. Count the closing
+delimiter and include the two ABI length words in reserved capacity.
+
+`DocumentTask.previewJson` (13) calls the existing pretty kernel (1).
+A successful call that declines the input returns an empty string so
+`JsonUtils.prettify` can immediately keep the source. A missing worker
+or library returns null and uses Dart. Keep the strict pretty and minify
+operations separate for callers such as the toolbox that report errors.
 The Dart fallback counts and validates the JSON before allocating output.
 Both input and output have a limit of 64 × 1024 × 1024 UTF-16 code units.
 Values at depth 256 can be leaves. Deeper values, invalid input or excessive
@@ -741,9 +1000,18 @@ expansion return the exact original for the viewer and Beautify. The
 Developer Toolbox uses the throwing version for Format and Minify. Each
 path copies number and string tokens verbatim and retains repeated keys.
 
-Do not clear the outgoing re_editor controller during teardown. Its listener can
-schedule a cursor-blink callback after disposal. The mobile read-only
-editor disables that insertion caret. Focus and selection remain active.
+A tab can keep its response after the BODY page is evicted. Let
+`_OwnedBody` in `response_section.dart` create and dispose the editor with
+that page. A caller that supplies its own controller retains ownership.
+`installReadOnlyDocument` also releases the flattened search snapshot,
+Undo and the separate `preValue` that re_editor keeps after notification.
+When moving to a different viewer, `_WithoutEditor` checks the mounted
+revision after the frame before dropping its pages. A newer document or
+a return to text in that frame wins. A pending or cancelled send keeps
+the old document and selection.
+
+Avoid editing an outgoing controller during teardown. The mobile read-only
+editor hides the insertion caret. Focus and selection remain active.
 Desktop keyboard navigation retains the caret. Find searches the full raw or
 formatted body; its window builder binary-searches sorted match offsets and
 visits only matches intersecting the bounded window.
@@ -794,6 +1062,20 @@ rescans an active query against the replacement body, keeping the match
 ordinal where possible. Both text finders leave the send shortcut to the
 parent and use Enter or Shift+Enter for navigation.
 
+Check the search generation when a worker resolves and before fallback
+work begins. In `resolveFindOffsets`, null means unavailable and an empty
+list is a successful search. Native isolates receive data only. A submitted
+native scan can finish after dismissal, so the receiving controller also
+checks the generation. Large response Find invalidates a scan on close,
+even before disposal. Restart if reopened during that same frame.
+
+When remounting a valid TREE into an empty response controller, retain
+the formatted string for Copy and Save without indexing editor lines.
+Use the same line endings as PRETTY. Never serialize the decoded tree to
+recover the source text. Keep the raw body available while work is pending.
+Invalid JSON, a changed response or an explicit switch back to a text
+mode must still take the normal editor path.
+
 ### Response media and PDF ownership
 
 The network reader captures the final format and an allowlisted filename
@@ -801,6 +1083,18 @@ extension in `HttpResponseEntity.media`. Use `mediaForDisplay` for both
 PREVIEW and file names. It never stores a resolved URL. A stored marker
 can identify a missing preview when Content-Type is generic. The text of
 a stored response takes precedence over a later change to the request URL.
+
+`_Preview` in `response_media_panel.dart` mounts a viewer only when its
+response page is selected and its tab is on stage. This defers image, HTML,
+CSV and PDF work too. An already open viewer can stay mounted across
+visits. A hidden replacement retires the previous one by byte identity
+or viewer type, even for a reply with the same size.
+
+Each mounted image preview owns a share of its buffer's cache entry.
+A hidden view with a paused listener still counts. The last owner evicts
+only the private `_ResponseImage`, including pending decodes. A separate
+`Image.memory` using those same bytes keeps its own entry. Key the pixels
+by byte identity and leave pan and zoom in the parent.
 
 Each `PdfPreviewController` leases one document. Drop late view callbacks
 after disposal and wait for in-flight operations before releasing textures,
@@ -814,6 +1108,9 @@ Hive omits media bytes. Native playback needs a file. `MediaResponseView`
 owns a load number, checks it after the write and again after opening,
 and waits for player disposal before deleting a preview. A stale failure
 does not cover a newer player, even after a return to the same byte buffer.
+Only a visible reply starts a file write. Leaving during a write releases
+the completed file without starting a decoder. Check visibility and the
+latest load again on return.
 
 `MediaPreviewTab` combines BODY selection and the unified RESPONSE selection.
 `TickerMode` accounts for hidden workspaces. A visible split stays active.
@@ -852,12 +1149,42 @@ Header and cookie rows pass the original row index through `RowCopyScope`
 to `HoverCopyRow` so a held tap cannot follow a filtered list position.
 Keep response text and cookie values out of widget keys.
 
+`ResponseReadingPosition` stores a reading position per tab opening.
+Associate it with the timeline entry and a weak token for the response.
+Do not retain the tab, response, decoded tree, editor or controllers.
+The default controller restores BODY, HEADERS or COOKIES when remounting.
+A fresh script error still selects CONSOLE. PRETTY and RAW store
+unfolded selection, wrap and both scroll axes for a normal text body.
+Restore after the same document is ready and clamp to current extents.
+Header and cookie filters keep at most 4,096 UTF-16 code units of query
+text on removal. An oversized filter and its offset are discarded together.
+Only the explicit toggle requests keyboard focus. A mounted table still
+keeps its filter when comparing results or sending again.
+
+On removal, sample the response Find draft, field selection, match ordinal
+and the snippet offset (if open). A remount rebuilds the index on demand.
+Restoration must yield to newer typing, a manual caret or scroll, dismissal
+and any change of response. Never restore focus or composing ranges.
+A TREE reading position holds its filter and filtered and unfiltered scroll
+offsets. Preserve up to 128 manual expansions and 128 filter collapses,
+each set bounded by 4,096 UTF-16 code units. An oversized set returns to
+the usual defaults in full. Copy the short query and paths out of any
+source string, including on the web. Find and TREE each cap the query
+at 4,096 UTF-16 code units on removal. No index, JSON nodes, document
+text or match lists belong in the reading position.
+
 - **Find everywhere**: `ResponseBodyControls` — the shared find/copy/copy-as-bug-report/save-to-file/compare/save-as-example action row used by both the small and large body views — only renders FIND when the caller passes `onFind`, because dispatch is per-mode. PRETTY/RAW text bodies under `kLargeResponseViewerChars` route FIND to the editor's `CodeFindPanel`; TREE mode focuses the toolbar's filter field, backed by `json_tree_filter.dart`'s pure `filterJsonTree` (auto-expands matches + ancestors, capped at `kTreeFilterMaxRevealedNodes` revealed nodes) and `planExpandAll` (falls back to a depth cap on trees over `kTreeExpandAllMaxNodes` so EXPAND ALL can never freeze the UI); large plain-text bodies get `LargeBodyFindView` — match offsets are scanned off the UI isolate (`compute` over `plain_text_find.dart`'s helpers) and only a `kPlainTextFindWindowChars` window around the current match renders highlight spans, so per-navigation rendering is bounded; the initial scan still scales with body size. HEADERS/COOKIES tables get their own `ResponseRowFilterBar` (a magnifier that expands into a filter `TextField`), since `ResponseBodyControls` only renders on the BODY tab. The query and field belong to the same table instance, keyed by tab ID. Escape closes the focused filter, and an empty response unmounts it. Filtering reuses parsed rows and leaves COPY ALL unfiltered. Highlight colors are `AppPalette.findMatchHighlight` / `findMatchActiveHighlight` (all themes).
 - **Word wrap**: a text-modes-only toggle in `response_body_view.dart` (PRETTY/RAW); TREE and the media viewers are unaffected.
 - **Media action cluster (C4)**: `ResponseMediaPanel` (image/video/audio/pdf/csv/html/binary) carries the same `ResponseBodyControls` cluster as text bodies — SAVE TO FILE (raw bytes), SAVE AS EXAMPLE, COMPARE, and COPY (gated to csv/html, the only text-representable media kinds).
 - **COPY AS BUG REPORT (C5)**: `BugReportComposer.compose` (pure, `core/utils/bug_report_composer.dart`) builds a markdown bundle — the resolved request as a curl block (via `CodeGenService`), response status/duration/size, headers, and body (truncated at `BugReportComposer.kBugReportBodyMaxChars`, 50 KB). `{{var}}` values are resolved before formatting, but any variable whose key is flagged secret — in env **or** collection-scoped `secretKeys` (env overlays collection, same layering as send) — resolves to `BugReportComposer.kSecretMask` (`•••`) **before** substitution, so a secret never reaches the bundle regardless of where it's interpolated (URL/headers/auth/body). The menu action in `response_body_controls.dart` gathers the live variable chain and calls `compose()`, then copies the markdown to the clipboard.
 
 ## Panels (virtual-desktop workspaces for tabs)
+
+`TabsBloc` calls its injected panel name formatter when the first
+workspace opens, a new panel needs a name or a user clears a name.
+Choose the first available number in the current language. Exclude the
+panel being renamed. Existing names are user data and survive language
+changes verbatim.
 
 `TabsBloc` is panel-aware. `TabsState` holds `List<PanelEntity> panels` + `String activePanelId` and exposes `tabs`/`activeIndex` as the **active panel's** view (`TabTransitions.withPanels` recomputes it for structural edits, while `withTab` preserves selection and split membership on content edits) so all tab widgets keep reading `state.tabs`/`state.activeIndex` unchanged. `PanelEntity {id, name, List<HttpRequestTabEntity> tabs, activeTabId}`.
 
@@ -880,8 +1207,14 @@ See `tab_strip.dart` and `main_screen_boot_test.dart`.
 The tab body precedes its close or unpin action in keyboard traversal. A
 completed right-click opens the clicked tab's menu. The context menu key or
 Shift+F10 targets the focused tab. Neither gesture selects an inactive tab.
-The hover card is transparent to pointer input and closes on Escape, presses
-and scrolling. Two completed primary clicks in empty space create a tab.
+A route-local `OverlayPortal` anchors the hover card to the current chip
+and its live label. Start the 500 ms delay on pointer motion. Only an
+active hover observes focus, lifecycle and metrics. Remove it on a tab
+close, press, scroll, Tab or Escape without consuming the key. Keep the
+full title in semantics, even when the chip is shortened or the window
+cannot fit a preview.
+
+Two completed primary clicks in empty space create a tab.
 Dragging, canceling or scrolling breaks the pair.
 
 A confirmed close follows the tab id across a panel switch or scroll that
@@ -898,6 +1231,25 @@ before either action and repeated Enter presses only select. Bring the
 active chip into view on mount or a panel change. A tab tap dispatches
 `ActivateTab` by id. Reorders carry the source panel id, with the reorderable
 list keyed by that panel.
+
+`PanelActionOrigin` captures the visible panel id, name and
+`TabsState.workspaceOpening`. The selector and compact switcher pass it
+through the gesture and dialog. `promptPanelRename` keeps a rejected
+draft open. `TabCloseReview` checks the panel separately from the tab
+plan, including for an empty panel. A group review can survive a panel
+rename. Recheck the origin in `RenamePanel` and `RemovePanel` before
+mutation and return the in-memory decision while persistence continues.
+
+`WorkspaceReorderableList` captures the visible order on primary press.
+Accessible moves use the order shown by the list. Recheck the source panel,
+pin boundary and opening of each tab when the drop completes and again
+in the event queue. A panel drag checks panel order independently of the
+contents of the panels. A new `TabsState.workspaceOpening` on successful
+reload invalidates the previous panel order even with identical ids and no
+tabs. Neither order stores request or response data.
+Keep the snapshot through the return animation, including a second touch.
+Invalidate only the interrupted list when a drag proxy still owns a row.
+Panel selection and incoming responses can change while a move is pending.
 
 `EscapeDragRegion` cancels the pressed pointer when Escape is pressed during
 a tab or panel drag. The first Escape keeps the menu or sheet open, allowing
@@ -1034,8 +1386,26 @@ editor, history and exports untouched. Singular script lookups are unchanged.
 The completion pass reuses the projection walker. `JsonPath.suggest` visits
 up to 2,048 nodes, samples 32 matched parents and inspects up to 512 keys.
 It returns at most 12 distinct suggestions, formatted by `JsonPathBuilder`.
-The dialog debounces text and caret changes for 180 ms, rejects stale
-revisions and uses a worker on native for bodies of at least 65,536 units.
+The dialog debounces text and caret changes for 180 ms. Submissions and
+suggestions each have one running job and one replaceable pending job.
+Reject stale completions and gestures even after an edit back to the same
+text. Moving the caret invalidates suggestions only. Esc consumes visible
+suggestions first. After 250 ms the search icon shows progress in place.
+`PendingMotion` stops animation for inactive windows and reduced motion.
+
+Each dialog owns one `ProjectionSession`. A `JsonProjectionDocument`
+decodes lazily and remembers malformed input separately from JSON null.
+Only the parsed tree stays in the worker. Keep complete matches within
+the output budget by stopping the Dart encoder when a match overflows.
+The inline path avoids chunk overhead for small documents.
+
+Above the inline range (65,536 units on native, 131,072 on web), the first
+query starts a private isolate or browser Worker. It processes requests
+in order, returning only a bounded projection or suggestions. Closing the
+dialog terminates the worker and resolves any pending callers without a
+local retry. Worker startup or delivery failure while the dialog is open
+uses the same evaluator locally. See [BUILD](../BUILD.md#web) to regenerate
+the offline worker after changing the evaluator or message format.
 
 ## GraphQL editor assistance
 

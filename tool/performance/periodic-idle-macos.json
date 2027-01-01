@@ -1,0 +1,119 @@
+{
+  "machine": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "hardware": {
+    "hw.memsize": "38654705664",
+    "hw.ncpu": "14",
+    "machdep.cpu.brand_string": "Apple M3 Max"
+  },
+  "harness_sha256": {
+    "run.py": "87864785c1d3825068cb68ed4156162b6c6655aefb49384654236495d1f56ef7",
+    "app.dart": "086820e947e84f85bb4b8091883c5a158b3c545e485e0864204a1f5196c3db68",
+    "session.dart": "d420711d1933c22ec10d76b6b88d07108036e46a69dd5ea9ff8fa10ffbb64d4a",
+    "session_metrics.py": "502b6fa07d972dfe0306913e43a61471308d13727189dd895eb7a35997e3b2a5"
+  },
+  "scale": 2.0,
+  "command": "--skip-workloads --counts 0 --runs 0 --session --themes <theme> --idle-seconds 20",
+  "builds": {
+    "base": {
+      "tree": "2d436011a0787527ca37a522e7a4a0fb1305fe21",
+      "dart_aot_sha256": "6c3864bbeb241a15e1e5154ff5ea4fc179da6895f5cba093e87e255a2a63fe7c"
+    },
+    "paced": {
+      "tree": "d95e4a913f5c61393e850ec52a96fc9ad962e60f",
+      "dart_aot_sha256": "c592273d62abf89353f2de323f06149307997f414370561a6851261c7c60f379"
+    }
+  },
+  "excluded": "A second paced Brutalist trial ended before the hidden sample completed.",
+  "trials": [
+    {
+      "theme": "sakura",
+      "build": "base",
+      "visible_frames": 1159,
+      "visible_wall_seconds": 20.02,
+      "visible_cpu_percent_of_one_core": 15.186,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "brutalist",
+      "build": "base",
+      "visible_frames": 1159,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 11.244,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.05
+    },
+    {
+      "theme": "auris",
+      "build": "base",
+      "visible_frames": 1159,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 7.347,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "rpg",
+      "build": "base",
+      "visible_frames": 1159,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 7.247,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "rpg",
+      "build": "paced",
+      "visible_frames": 589,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 4.598,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "auris",
+      "build": "paced",
+      "visible_frames": 589,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 4.248,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "brutalist",
+      "build": "paced",
+      "visible_frames": 589,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 6.297,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "sakura",
+      "build": "paced",
+      "visible_frames": 418,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 6.197,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    },
+    {
+      "theme": "sakura",
+      "build": "paced",
+      "visible_frames": 418,
+      "visible_wall_seconds": 20.01,
+      "visible_cpu_percent_of_one_core": 6.148,
+      "hidden_frames": 0,
+      "hidden_wall_seconds": 20.01,
+      "hidden_cpu_percent_of_one_core": 0.0
+    }
+  ]
+}

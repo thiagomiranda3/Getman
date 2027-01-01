@@ -165,6 +165,51 @@ void main() {
     return tabsBloc;
   }
 
+  testWidgets('the compact ribbon owns progress even on the RESPONSE tab', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final tab = tabWith(isSending: false);
+    final tabs = _FakeTabsBloc(TabsState(tabs: [tab]));
+    addTearDown(tabs.close);
+    await pumpPanel(tester, tabs);
+    final response = find.text('RESPONSE');
+    await tester.ensureVisible(response);
+    await tester.pumpAndSettle();
+    await tester.tap(response);
+    await tester.pumpAndSettle();
+    expect(find.byType(ResponseArea), findsOneWidget);
+    final live = find.semantics.byPredicate(
+      (node) => node.flagsCollection.isLiveRegion,
+    );
+    Future<void> show(HttpRequestTabEntity next) async {
+      tabs.push(TabsState(tabs: [next]));
+      await tester.idle();
+      await tester.pump();
+    }
+
+    await show(tab.copyWith(isSending: true, executionId: 'first'));
+    expect(live.evaluate().single.label, 'Sending request…');
+    final ribbon = live.evaluate().single.id;
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('PRINTING…').hitTestable(), findsOneWidget);
+    expect(live, findsOneWidget);
+    expect(live.evaluate().single.id, ribbon);
+    await show(tab);
+    expect(live, findsNothing);
+    await show(tab.copyWith(isSending: true, executionId: 'retry'));
+    expect(live.evaluate().single.label, 'Sending request…');
+    await show(tab.copyWith(response: respA));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('PRINTING…'), findsNothing);
+    expect(live, findsNothing);
+    expect(find.text('200').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('the phone ribbon replaces sending with a local failure', (
     tester,
   ) async {

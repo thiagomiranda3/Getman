@@ -1,6 +1,6 @@
 // KEYBOARD SHORTCUTS cheat-sheet dialog (Cmd/Ctrl+/): the shared
 // ShortcutReferenceTable in standard app dialog chrome (same sizing pattern
-// as the settings dialog). Esc closes (stock dialog behavior). Pressing
+// as the settings dialog). Escape follows the normal sheet exit. Pressing
 // Cmd/Ctrl+/ again ALSO closes: the root Shortcuts map above MaterialApp
 // still fires ShowShortcutsIntent while this dialog holds focus, and the
 // local Actions below maps it to pop. The OPEN half of that toggle is
@@ -25,6 +25,7 @@ class ShortcutsHelpDialog extends StatelessWidget {
 
   static Future<void> show(BuildContext context) => showResponsiveDialog<void>(
     context,
+    handleEscape: true,
     builder: (_) => const ShortcutsHelpDialog(),
   );
 
@@ -49,14 +50,13 @@ class ShortcutsHelpDialog extends StatelessWidget {
             ),
           );
 
+    void close() => dismissCurrentDialog(context);
+
     return Actions(
       actions: <Type, Action<Intent>>{
         // The CLOSE half of the Cmd/Ctrl+/ toggle — see the file header.
         ShowShortcutsIntent: CallbackAction<ShowShortcutsIntent>(
-          onInvoke: (_) {
-            Navigator.of(context).pop();
-            return null;
-          },
+          onInvoke: (_) => close(),
         ),
       },
       child: Focus(
@@ -65,10 +65,7 @@ class ShortcutsHelpDialog extends StatelessWidget {
           title: Text(context.l10n.shortcutsTitle),
           content: content,
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(context.l10n.close),
-            ),
+            TextButton(onPressed: close, child: Text(context.l10n.close)),
           ],
         ),
       ),

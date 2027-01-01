@@ -11,6 +11,7 @@ import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class TabCloseReview {
@@ -20,6 +21,8 @@ class TabCloseReview {
       _checker = context.read<TabDirtyChecker>(),
       _messenger = ScaffoldMessenger.of(context),
       _changed = context.l10n.closeReviewChanged,
+      _panelChanged = context.l10n.panelCloseChanged,
+      origin = context.read<TabsBloc>().state.panelOrigin(panel),
       _plan = TabClosePlan(
         panel,
         targets: group?.targets(panel.tabs),
@@ -35,6 +38,8 @@ class TabCloseReview {
   final TabDirtyChecker _checker;
   final ScaffoldMessengerState _messenger;
   final String _changed;
+  final String _panelChanged;
+  final PanelActionOrigin origin;
   final CloseRelatedTabs? group;
   TabClosePlan _plan;
   TabClosePlan get plan => _plan;
@@ -47,6 +52,12 @@ class TabCloseReview {
 
   int get dirtyCount => _pending.length;
   bool isDirty(String tabId) => _pending.containsKey(tabId);
+
+  // A group review closes tabs, even if the surrounding panel is renamed.
+  // A panel review also owns the name shown in the confirmation.
+  bool panelCurrent() =>
+      group != null ||
+      _tabs.state.panels.length > 1 && _tabs.state.showsPanelAction(origin);
 
   /// Only Save can overwrite the destination. An explicit discard of the
   /// same draft, or cancelling the review, needs no destination check.
@@ -107,7 +118,9 @@ class TabCloseReview {
 
   /// Call only when proceeding. Cancelling a stale dialog is always quiet.
   bool validate() {
-    if (_saving.isNotEmpty && !_sameWorkspace) return _stop();
+    if (!panelCurrent() || _saving.isNotEmpty && !_sameWorkspace) {
+      return _stop();
+    }
     final state = _tabs.state;
     final panel = group == null
         ? state.panels.byId(plan.panelId)
@@ -131,8 +144,12 @@ class TabCloseReview {
     return _stop();
   }
 
+  void reportChange() {
+    showAppSnackBarVia(_messenger, panelCurrent() ? _changed : _panelChanged);
+  }
+
   bool _stop() {
-    showAppSnackBarVia(_messenger, _changed);
+    reportChange();
     return false;
   }
 }

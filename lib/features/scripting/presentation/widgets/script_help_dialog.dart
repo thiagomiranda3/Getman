@@ -10,6 +10,7 @@ class ScriptHelpDialog extends StatelessWidget {
 
   static Future<void> show(BuildContext context) => showResponsiveDialog<void>(
     context,
+    handleEscape: true,
     builder: (_) => const ScriptHelpDialog(),
   );
 
@@ -57,7 +58,7 @@ class ScriptHelpDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => dismissCurrentDialog(context),
           child: Text(context.l10n.close),
         ),
       ],

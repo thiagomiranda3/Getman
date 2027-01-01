@@ -54,6 +54,7 @@ import 'package:getman/l10n/l10n.dart';
 import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
 part 'package:getman/features/collections/presentation/widgets/collection_filter.dart';
+part 'package:getman/features/collections/presentation/widgets/collection_position.dart';
 part 'package:getman/features/collections/presentation/widgets/collection_toolbar.dart';
 
 /// Retain IDs and reading position across drawer visits, never the library
@@ -65,6 +66,10 @@ class CollectionsListSession {
   // even across multiple visits to the drawer while the search was active.
   Set<String>? _preSearchExpandedIds;
   String? _lastLinkedId;
+  _TreePlace? _preSearchPlace;
+  _TreePlace? _closedPlace;
+  int _visit = 0;
+  String _appliedQuery = '';
 }
 
 class CollectionsList extends StatefulWidget {
@@ -79,6 +84,8 @@ class CollectionsList extends StatefulWidget {
 class _CollectionsListState extends State<CollectionsList> {
   late final CollectionsListSession _session =
       widget.session ?? CollectionsListSession();
+  late final int _visit;
+  double _viewportRows = 0;
   final TreeViewController _treeController = TreeViewController();
   // The flattened forest fed to the TreeView, rebuilt from bloc state. Content
   // is a [_TreeItem] union: a collection node, or one of a leaf's saved
@@ -106,16 +113,26 @@ class _CollectionsListState extends State<CollectionsList> {
   Future<void>? _revealMotion;
   bool _revealScheduled = false;
   bool _treeLayoutPending = false;
+  int _projection = 0;
   bool _waitingForTree = true;
 
   @override
   void initState() {
     super.initState();
+    _visit = ++_session._visit;
     _rebuildTree();
   }
 
   @override
   void dispose() {
+    // On a breakpoint change the replacement list can already be reading
+    // the shared offset. Do not leave a stale snapshot from the old drawer.
+    if (widget.session != null && _session._visit == _visit) {
+      _session._closedPlace = _tree._placeAt(
+        _verticalController.rowOffset,
+        _viewportRows,
+      );
+    }
     _verticalController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -179,7 +196,7 @@ class _CollectionsListState extends State<CollectionsList> {
     if (!position.hasContentDimensions || !position.hasViewportDimension) {
       return;
     }
-    final index = _visibleRowIndexOf(id);
+    final index = _tree._visibleRowIndexOf(id);
     if (index == null) return;
     final height = _rowHeight();
     final top = index * height;
@@ -208,24 +225,27 @@ class _CollectionsListState extends State<CollectionsList> {
     if (identical(_revealMotion, motion)) _revealMotion = null;
   }
 
-  /// The display-order (flattened, expansion-aware) row index of node [id], or
-  /// null if it isn't currently visible.
-  int? _visibleRowIndexOf(String id) {
-    var row = 0;
-    int? walk(List<TreeViewNode<_TreeItem>> nodes) {
-      for (final n in nodes) {
-        final item = n.content;
-        if (item is _NodeItem && item.node.id == id) return row;
-        row++;
-        if (item is _NodeItem && _expandedIds.contains(item.node.id)) {
-          final found = walk(n.children);
-          if (found != null) return found;
-        }
-      }
-      return null;
+  // Input can arrive just before the repaint, or a focused InkWell can
+  // outlive its removed row until a ripple fades. Only check the live
+  // request during these gaps. Ordinary taps need no tree traversal.
+  bool _canOpen(_TreeItem item, int projection) {
+    if (!mounted) return false;
+    final tree = context.read<CollectionsBloc>().state.collections;
+    if (projection == _projection && identical(tree, _filter._source)) {
+      return true;
     }
-
-    return walk(_tree);
+    return switch (item) {
+      _NodeItem(:final node) => identical(
+        CollectionsTreeHelper.findNode(tree, node.id),
+        node,
+      ),
+      _ExampleItem(:final nodeId, :final example) =>
+        CollectionsTreeHelper.findNode(
+              tree,
+              nodeId,
+            )?.examples.any((e) => identical(e, example)) ??
+            false,
+    };
   }
 
   /// The fixed row height the TreeView uses (mirrors the build()-time calc).
@@ -262,8 +282,14 @@ class _CollectionsListState extends State<CollectionsList> {
     final query = _query;
     final previous = _filter.matches;
     final filtered = _filter.filter(collections, state.library.tags, query);
+    final queryChanged = _session._appliedQuery != query;
+    _session._appliedQuery = query;
+    late final currentPlace =
+        _session._closedPlace ??
+        _tree._placeAt(_verticalController.rowOffset, _viewportRows);
     if (query.isNotEmpty) {
       _session._preSearchExpandedIds ??= {..._expandedIds};
+      _session._preSearchPlace ??= currentPlace;
       final expanded = _expandedIds.length;
       _collectFolderIds(filtered, _expandedIds);
       if (!expansionChanged &&
@@ -272,7 +298,13 @@ class _CollectionsListState extends State<CollectionsList> {
           _expandedIds.length == expanded) {
         return;
       }
-    } else if (_session._preSearchExpandedIds case final beforeSearch?) {
+    }
+    var place = currentPlace;
+    _session._closedPlace = null;
+    if (query.isEmpty && _session._preSearchExpandedIds != null) {
+      final beforeSearch = _session._preSearchExpandedIds!;
+      place = _session._preSearchPlace ?? _TreePlace.top;
+      _session._preSearchPlace = null;
       _expandedIds
         ..clear()
         ..addAll(beforeSearch);
@@ -282,12 +314,26 @@ class _CollectionsListState extends State<CollectionsList> {
       filtered,
       previous: reuse && !orderChanged ? _tree : const [],
     );
+    if (_verticalController.hasClients) next._releaseRemovedFocus(this);
+    if (_revealMotion != null &&
+        _verticalController.hasClients &&
+        _verticalController.position.isScrollingNotifier.value) {
+      final linked = _activeLinkedNodeId(context.read<TabsBloc>().state);
+      if (linked != null &&
+          _tree._visibleRowIndexOf(linked) != next._visibleRowIndexOf(linked)) {
+        _onSelectedNodeChanged(linked);
+      }
+    }
+    _verticalController.restoreRowOffset(
+      next._offsetFor(place, queryChanged: queryChanged),
+    );
     if (!_treeLayoutPending) {
       _treeLayoutPending = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _treeLayoutPending = false;
       });
     }
+    _projection++;
     if (mounted) {
       setState(() => _tree = next);
     } else {
@@ -431,6 +477,8 @@ class _CollectionsListState extends State<CollectionsList> {
           return LayoutBuilder(
             builder: (context, constraints) {
               final rowWidth = constraints.maxWidth;
+              _viewportRows = constraints.maxHeight / rowHeight;
+              final projection = _projection;
               final tree = TreeView<_TreeItem>(
                 tree: _tree,
                 controller: _treeController,
@@ -456,13 +504,14 @@ class _CollectionsListState extends State<CollectionsList> {
                   final item = node.content;
                   if (item is _ExampleItem) {
                     return KeyedSubtree(
-                      key: ValueKey((
+                      key: _TreeRowKey(
+                        this,
                         state.workspaceOpening,
-                        item.nodeId,
-                        item.example.id,
-                      )),
+                        item.rowId,
+                      ),
                       child: ExampleRow(
                         origin: origin,
+                        canOpen: () => _canOpen(item, projection),
                         key: ValueKey('${item.nodeId}/${item.example.id}'),
                         nodeId: item.nodeId,
                         nodeName: item.nodeName,
@@ -478,13 +527,14 @@ class _CollectionsListState extends State<CollectionsList> {
                   return BlocSelector<TabsBloc, TabsState, bool>(
                     // A press on a row from a previous workspace must end
                     // there, even if the replacement reuses this node ID.
-                    key: ValueKey((state.workspaceOpening, nodeItem.node.id)),
+                    key: _TreeRowKey(this, state.workspaceOpening, item.rowId),
                     selector: (state) =>
                         _activeLinkedNodeId(state) == nodeItem.node.id,
                     builder: (context, selected) => CollectionNodeRow(
                       key: ValueKey(nodeItem.node.id),
                       node: nodeItem.node,
                       origin: origin,
+                      canOpen: () => _canOpen(item, projection),
                       isExpanded: node.isExpanded,
                       depth: node.depth ?? 0,
                       onToggle: () => _treeController.toggleNode(node),
@@ -574,11 +624,17 @@ class _CollectionsListState extends State<CollectionsList> {
 
 /// TreeView content: either a collection node or one of a leaf's saved
 /// examples.
-sealed class _TreeItem;
+sealed class _TreeItem {
+  // Native IDs for nodes. Example IDs are unique only within one request.
+  Object get rowId;
+}
 
 class _NodeItem extends _TreeItem {
   new(this.node);
   final CollectionNodeEntity node;
+
+  @override
+  String get rowId => node.id;
 }
 
 class _ExampleItem extends _TreeItem {
@@ -586,6 +642,9 @@ class _ExampleItem extends _TreeItem {
   final String nodeId;
   final String nodeName;
   final SavedExampleEntity example;
+
+  @override
+  (String, String) get rowId => (nodeId, example.id);
 }
 
 // No widget/BuildContext capture when the importer sends this to a worker.

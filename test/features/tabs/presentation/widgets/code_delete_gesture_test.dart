@@ -19,6 +19,7 @@ void main() {
     String text = source,
     int offset = 4,
     bool readOnly = false,
+    VoidCallback? send,
   }) async {
     editor = createJsonCodeController()
       ..text = text
@@ -37,10 +38,18 @@ void main() {
             children: [
               TextField(focusNode: other),
               Expanded(
-                child: JsonCodeEditor(
-                  controller: editor,
-                  focusNode: focus,
-                  readOnly: readOnly,
+                child: CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(
+                      LogicalKeyboardKey.enter,
+                      control: true,
+                    ): ?send,
+                  },
+                  child: JsonCodeEditor(
+                    controller: editor,
+                    focusNode: focus,
+                    readOnly: readOnly,
+                  ),
                 ),
               ),
             ],
@@ -66,6 +75,73 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     // re_editor schedules an autocomplete check 50 ms after each key.
     await tester.pump(const Duration(milliseconds: 60));
+  }
+
+  testWidgets('Delete between braces removes only the following character', (
+    tester,
+  ) async {
+    // Preserve the existing forward-only action. See the upstream test
+    // difference documented in packages/re_editor/GETMAN.md.
+    await mount(tester, text: 'abc{}');
+    await tester.sendKeyEvent(forward);
+    await tester.pump();
+    expect(editor.text, 'abc{');
+    expect(editor.selection.extentOffset, 4);
+    editor.undo();
+    expect(editor.text, 'abc{}');
+    expect(editor.selection.extentOffset, 4);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  const mobile = TargetPlatformVariant({
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+  });
+  testWidgets('a mobile physical keyboard passes the send chord through', (
+    tester,
+  ) async {
+    var sends = 0;
+    await mount(tester, send: () => sends++);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(sends, 1);
+    expect(editor.text, source);
+    await unmount(tester);
+  }, variant: mobile);
+
+  testWidgets('conversion keys leave mobile composition intact', (
+    tester,
+  ) async {
+    var sends = 0;
+    await mount(tester, send: () => sends++);
+    editor.composing = const TextRange(start: 3, end: 4);
+    await tester.pump();
+    await tester.sendKeyEvent(back);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(editor.text, source);
+    expect(editor.isComposing, isTrue);
+    expect(sends, 0);
+    await unmount(tester);
+  }, variant: mobile);
+
+  for (final key in [back, forward, LogicalKeyboardKey.enter]) {
+    testWidgets('read-only mobile editor ignores ${key.keyLabel}', (
+      tester,
+    ) async {
+      await mount(tester, readOnly: true);
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      expect(editor.text, source);
+      expect(editor.selection.extentOffset, 4);
+      expect(editor.canUndo, isFalse);
+      await unmount(tester);
+    }, variant: mobile);
   }
 
   for (final (key, first, second, result) in [

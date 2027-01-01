@@ -116,6 +116,112 @@ Future<Map<String, Object?>> _saveCommand(
 void main() {
   setUpAll(() => registerFallbackValue(<CollectionNodeEntity>[]));
 
+  Future<void> section(WidgetTester tester, String label) async {
+    await tester.tap(find.widgetWithText(ChoiceChip, label).hitTestable());
+    await tester.pump();
+  }
+
+  TextEditingController query(WidgetTester tester) =>
+      tester.widget<TextField>(_query).controller!;
+
+  testWidgets('the selected section leaves a smart draft untouched', (
+    tester,
+  ) async {
+    await _open(tester);
+    await _edit(tester);
+    const selection = TextSelection(baseOffset: 10, extentOffset: 3);
+    query(tester).selection = selection;
+    await section(tester, english.workSmart);
+    expect(query(tester).text, _post);
+    expect(query(tester).selection, selection);
+    await _prompt(tester);
+    expect(_text(tester, _name), 'F');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final width in [390.0, 1000.0]) {
+    testWidgets(
+      'each section keeps its draft and conflict baseline at $width',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = Size(width, 860);
+        addTearDown(tester.view.reset);
+        final bloc = await _open(tester);
+        await _edit(tester);
+        const smart = TextSelection(baseOffset: 10, extentOffset: 4);
+        query(tester).selection = smart;
+
+        await section(tester, english.workUniversal);
+        expect(query(tester).text, isEmpty);
+        const expression = 'method:GET  tag:api';
+        const selection = TextSelection(baseOffset: 2, extentOffset: 8);
+        await tester.enterText(_query, expression);
+        query(tester).selection = selection;
+        await section(tester, english.workTrash);
+        expect(_query, findsNothing);
+        bloc.add(_next);
+        await tester.pump();
+
+        await section(tester, english.workSmart);
+        expect(query(tester).text, _post);
+        expect(query(tester).selection, smart);
+        await _prompt(tester);
+        expect(_text(tester, _name), 'F');
+        await _submit(tester);
+        expect(bloc.state.library.smart['F'], _patch);
+        expect(
+          find.text(english.workSmartConflict).hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(find.widgetWithText(TextButton, english.cancel));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+
+        await section(tester, english.workUniversal);
+        await tester.pump();
+        expect(query(tester).text, expression);
+        expect(query(tester).selection, selection);
+        await _prompt(tester);
+        expect(_text(tester, _name), isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final editing in [false, true]) {
+    testWidgets('saving a Universal search respects Smart work ($editing)', (
+      tester,
+    ) async {
+      final bloc = await _open(tester);
+      if (editing) await _edit(tester);
+      await section(tester, english.workUniversal);
+      await tester.enterText(_query, 'in:collection');
+      await tester.pump();
+      await _prompt(tester);
+      expect(_text(tester, _name), isEmpty);
+      await tester.enterText(_name, 'New');
+      await tester.pump();
+      await _submit(tester);
+      expect(bloc.state.library.smart['New'], 'in:collection');
+      expect(bloc.state.library.smart['F'], _get);
+      expect(find.text('New').hitTestable(), findsOneWidget);
+      expect(query(tester).text, editing ? _post : 'in:collection');
+      await tester.ensureVisible(_query);
+      await tester.pump();
+      await _prompt(tester);
+      expect(_text(tester, _name), editing ? 'F' : 'New');
+      await tester.tap(find.widgetWithText(TextButton, english.cancel));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await section(tester, english.workUniversal);
+      expect(query(tester).text, 'in:collection');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final timing in ['editing', 'naming']) {
     testWidgets('retain draft if a selected filter changes while $timing', (
       tester,

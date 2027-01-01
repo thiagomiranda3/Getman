@@ -116,12 +116,9 @@ class _UnresolvedVarsChipState extends State<UnresolvedVarsChip> {
     return TabVariableContextBuilder(
       tabId: widget.tabId,
       builder: (context, varsContext) {
-        return BlocBuilder<TabsBloc, TabsState>(
-          buildWhen: (p, n) =>
-              p.tabs.byId(widget.tabId)?.config !=
-              n.tabs.byId(widget.tabId)?.config,
-          builder: (context, state) {
-            final config = state.tabs.byId(widget.tabId)?.config;
+        return BlocSelector<TabsBloc, TabsState, HttpRequestConfigEntity?>(
+          selector: (state) => state.tabs.byId(widget.tabId)?.config,
+          builder: (context, config) {
             if (config == null) return const SizedBox.shrink();
             _scheduleRecompute(folders.apply(config), varsContext);
             final unresolved = _displayed;

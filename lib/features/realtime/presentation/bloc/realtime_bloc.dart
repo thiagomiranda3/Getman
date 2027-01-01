@@ -69,7 +69,7 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
       !isClosed && identical(_epochs[id], epoch);
 
   Future<void> _onConnect(Connect event, Emitter<RealtimeState> emit) async {
-    if (isClosed) return;
+    if (isClosed || event.canOpen?.call() == false) return;
     final id = event.tabId;
     final epoch = Object();
     await _disconnect(
@@ -79,6 +79,10 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
       connecting: event.kind == RequestKind.webSocket,
     );
     if (!_current(id, epoch)) return;
+    // A queued close or protocol switch can beat the teardown listener.
+    if (event.canOpen?.call() == false) {
+      return await _onTabsClosed(RealtimeTabsClosed({id}), emit);
+    }
     final RealtimeConnection conn;
     try {
       conn = event.kind == RequestKind.sse

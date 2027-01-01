@@ -88,6 +88,11 @@ fvm install                # first time only
 fvm flutter pub get
 ```
 
+The editor is a local path dependency in
+[`packages/re_editor`](../packages/re_editor/GETMAN.md). The checkout
+already includes its MIT license and the mobile input fixes. No SDK or
+package cache edits are needed.
+
 ### Code generation (Hive adapters)
 
 The generated `*.g.dart` Hive adapters **are committed**, so a clean checkout
@@ -207,6 +212,18 @@ fvm flutter build linux --release
 - Builds x86_64. For arm64 you need an arm64 Linux host.
 
 #### Web
+
+The JSONPath filter loads an offline worker only for larger responses.
+After changing its Dart evaluator, protocol or SDK, regenerate the checked-in
+script and verify both the asset and its integration.
+
+```sh
+mkdir -p .dart_tool/projection
+fvm dart compile js -O2 --no-source-maps tool/performance/json_projection_worker.dart -o .dart_tool/projection/json_projection.js
+cp .dart_tool/projection/json_projection.js web/processing/json_projection.js
+node tool/performance/worker_test.mjs
+fvm flutter test --platform chrome test/core/processing/projection_session_test.dart
+```
 
 ```sh
 fvm flutter build web --release --no-web-resources-cdn

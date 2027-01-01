@@ -121,6 +121,7 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
   Timer? _wake;
   double _refreshUs = 0;
   int _elapsed = 0;
+  int _refreshOrigin = 0;
   int _last = 0;
   bool _easeIn = false;
   bool _observing = false;
@@ -204,6 +205,7 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
     clock.muted = false;
     if (clock.isActive) return;
     _last = 0;
+    _refreshOrigin = 0;
     clock.start();
   }
 
@@ -236,17 +238,37 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
     return math.min(delta, last);
   }
 
+  int _idleSkip(int now, int remaining) {
+    final skip = (remaining - 2) ~/ _refreshUs;
+    // 30 Hz lands between integer microseconds. An aligned 90 Hz
+    // display reaches 33,333 µs one refresh before a step at 33,334.
+    // Predict both boundaries only on that known refresh grid. Stay
+    // conservative after a resume or an irregular frame.
+    final next = skip + 1;
+    if (next * _refreshUs >= remaining + 1) return skip;
+    final current = (now / _refreshUs).round();
+    if ((current * _refreshUs).floor() != now) return skip;
+    final predicted = ((current + next) * _refreshUs).floor();
+    return predicted < now + remaining ? next : skip;
+  }
+
   void _tick(Duration elapsed) {
     // Integer microseconds avoid a repeated 50 ms frame at the loop seam.
     final now = elapsed.inMicroseconds;
     final delta = now - _last;
+    // A stall spanning multiple wallpaper steps breaks the display phase.
+    // Anchor future refreshes to this tick without resetting the animation.
+    if (delta * widget.fps >= 2 * Duration.microsecondsPerSecond) {
+      _refreshOrigin = now;
+    }
+    final displayTime = now - _refreshOrigin;
     if (!_reactive) {
       _elapsed =
           (_elapsed + _time(now) - _time(_last)) % widget.period.inMicroseconds;
     }
     _last = now;
     final index = _elapsed * widget.fps ~/ Duration.microsecondsPerSecond;
-    final sampleUs = _sampleDelta(now, delta);
+    final sampleUs = _sampleDelta(displayTime, delta);
     _wake?.cancel();
     _wake = null;
     final settled = _frame!._sample(
@@ -266,8 +288,7 @@ class _AmbientMotionState extends MotionState<AmbientMotion> {
       final next =
           ((index + 1) * Duration.microsecondsPerSecond + widget.fps - 1) ~/
           widget.fps;
-      final remaining = next - _elapsed;
-      final skip = (remaining - 2) ~/ _refreshUs;
+      final skip = _idleSkip(displayTime, next - _elapsed);
       if (skip < 1) return;
       final wait = ((skip + .25) * _refreshUs).floor();
       _clock!.muted = true;

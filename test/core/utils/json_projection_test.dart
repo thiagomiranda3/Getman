@@ -29,6 +29,47 @@ void main() {
     expect(result.limited, isTrue);
     expect(jsonDecode(result.output), hasLength(1000));
   });
+  test('the exact encoded budget includes escapes and separators', () {
+    const limit = 128 * 1024;
+    // Two quotes for the string, two brackets for the array, and each
+    // newline uses two units once encoded. A rocket also takes two units.
+    final full = '\n' * ((limit - 6) ~/ 2) + '🚀';
+    JsonProjection project(Object? value, String path) =>
+        JsonPath.project((body: jsonEncode(value), path: path))!;
+
+    final exact = project(full, r'$');
+    expect(exact.output.length, limit);
+    expect(jsonDecode(exact.output), [full]);
+    expect(exact.limited, isFalse);
+
+    final over = project('${full}a', r'$');
+    expect(over, (output: '[]', count: 0, limited: true));
+    final nested = project([
+      {'key': 'hello'},
+      {'value': full},
+      5,
+    ], r'$[*]');
+    expect(nested, (output: '[{"key":"hello"}]', count: 1, limited: true));
+
+    final pair = [0, 's' * (limit - 7)];
+    final two = project(pair, r'$[*]');
+    expect(two.output.length, limit);
+    expect(jsonDecode(two.output), pair);
+    expect(two.limited, isFalse);
+    expect(project([...pair, null], r'$[*]').limited, isTrue);
+  });
+
+  test('a large root leaves the same snapshot usable for small queries', () {
+    final doc = JsonProjectionDocument(
+      jsonEncode({
+        'rows': List.filled(20000, {'key': '⚙️', 'note': '"\n\t'}),
+      }),
+    );
+    expect(doc.project(r'$'), (output: '[]', count: 0, limited: true));
+    expect(doc.project(r'$.rows[100].note')?.output, jsonEncode(['"\n\t']));
+    expect(doc.project(r'$.rows[0].key')?.output, '["⚙️"]');
+  });
+
   testWidgets('projection invalidates copies on edit', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

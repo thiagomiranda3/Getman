@@ -81,12 +81,24 @@ void main() {
       );
     });
 
-    test('props expose tabId, kind, url, headers', () {
+    test('a tab opening guard is part of the request identity', () {
+      final guarded = Connect(
+        tabId: base.tabId,
+        kind: base.kind,
+        url: base.url,
+        headers: base.headers,
+        canOpen: () => true,
+      );
+      expect(guarded, isNot(base));
+    });
+
+    test('props expose tabId, kind, url, headers and guard', () {
       expect(base.props, [
         't1',
         RequestKind.webSocket,
         'ws://host/socket',
         const {'Authorization': 'Bearer x'},
+        null,
       ]);
     });
   });

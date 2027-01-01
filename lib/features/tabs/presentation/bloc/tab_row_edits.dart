@@ -20,6 +20,27 @@ List<ParamRow> _params(HttpRequestConfigEntity config) =>
 
 const _rowEquality = ListEquality<ParamRow>();
 
+// BulkKvCodec omits entries with empty names. Replace only the slots the
+// user could see. Keep hidden rows in display order, clamping them to the
+// end when the replacement is shorter. Read the live request, so a prior
+// deletion cannot be resurrected by an older editor callback.
+List<T> _replaceVisible<T>(
+  Iterable<T> live,
+  List<T> replacement,
+  bool Function(T) hidden,
+) {
+  final result = <T>[];
+  var next = 0;
+  for (final row in live) {
+    if (hidden(row)) {
+      result.add(row);
+    } else if (next < replacement.length) {
+      result.add(replacement[next++]);
+    }
+  }
+  return result..addAll(replacement.skip(next));
+}
+
 // The URL can gain or lose query pairs while the old rows are still on
 // screen. Match the displayed occurrence, including its parked state.
 int _paramIndex(List<ParamRow> visible, List<ParamRow> live, int index) {
@@ -57,19 +78,40 @@ final class EditTabParams extends EditTabRows {
     // An unnamed local draft has no query edit. Even rebuilding an
     // equivalent query would normalize the user's original URL spelling.
     if (before != null && _rowEquality.equals(before, rows)) return config;
-    final next = before == null ? rows : _merge(before, _params(config));
-    if (next == null) return config;
+    final live = _params(config);
+    final bulk = before == null;
+    // Single-cell edits may merge in place when another edit is queued.
+    // Only the bulk path has an unchanged live projection to compare.
+    final next = bulk ? _bulk(live) : _merge(before, live);
+    if (next == null || (bulk && _rowEquality.equals(live, next))) {
+      return config;
+    }
+    // Editing a parked field does not change the URL. In particular, keep
+    // bare flags, empty separators, plus signs and percent-escape case.
+    final sameQuery =
+        bulk &&
+        const IterableEquality<ParamRow>().equals(
+          live.where((r) => r.enabled),
+          next.where((r) => r.enabled),
+        );
     return config.copyWith(
-      params: [
-        for (final r in next)
-          if (r.enabled) QueryParamEntity(key: r.key, value: r.value),
-      ],
+      params: sameQuery
+          ? null
+          : [
+              for (final r in next)
+                if (r.enabled) QueryParamEntity(key: r.key, value: r.value),
+            ],
       disabledParams: [
         for (final (i, r) in next.indexed)
           if (!r.enabled)
             ParkedParamEntity(key: r.key, value: r.value, rowIndex: i),
       ],
     );
+  }
+
+  List<ParamRow> _bulk(List<ParamRow> live) {
+    bool hidden(ParamRow row) => !row.enabled && row.key.isEmpty;
+    return live.any(hidden) ? _replaceVisible(live, rows, hidden) : rows;
   }
 
   // A URL edit or toggle can change siblings while this field still shows
@@ -162,7 +204,22 @@ final class EditTabHeaders extends EditTabRows {
   HttpRequestConfigEntity applyTo(HttpRequestConfigEntity config) {
     final old = previous;
     if (old == null) {
-      return config.copyWith(headers: headers, disabledHeaderKeys: disabled);
+      if (!config.headers.containsKey('') || headers.containsKey('')) {
+        return config.copyWith(headers: headers, disabledHeaderKeys: disabled);
+      }
+      return config.copyWith(
+        headers: Map.fromEntries(
+          _replaceVisible(
+            config.headers.entries,
+            headers.entries.toList(),
+            (e) => e.key.isEmpty,
+          ),
+        ),
+        disabledHeaderKeys: {
+          ...?disabled,
+          if (config.disabledHeaderKeys.contains('')) '',
+        },
+      );
     }
     final removed = old.keys.whereNot(headers.containsKey).toList();
     final added = headers.keys.whereNot(old.containsKey).toList();

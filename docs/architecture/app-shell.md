@@ -63,6 +63,27 @@ Bindings: **Ctrl/Cmd+N** new tab, **+W** close tab, **+Shift+T** reopen closed t
 
 **Cmd/Ctrl+/** is a two-halves toggle, not a single open action: `MainScreenActions` maps `ShowShortcutsIntent` to `ShortcutsHelpDialog.show`, and `ShortcutsHelpDialog` itself carries a local `Actions` mapping the *same* intent to `Navigator.pop`. This works with zero shared open/closed state because of the root-`Actions` trap below (the D8 fix) — the root `Shortcuts` map above `MaterialApp` is an ancestor of the dialog's focused subtree, so ⌘/ still resolves to `ShowShortcutsIntent` while the dialog is up and the dialog's own `Actions` pops it; meanwhile `MainScreen`'s `Actions` is an unreachable sibling route for that same moment, so the OPEN half can't double-fire. Esc closes for free via stock dialog dismissal.
 
+On Web the shared shortcut reference gives an in-app alternative for
+creating, closing and reopening a tab, focusing the URL and creating a
+panel. Browsers may intercept those shortcuts. The catalog and the
+registered bindings stay the same. The keyboard help shortcut and the
+CLOSE button use the same route check to ignore a second dismissal.
+
+### Escape in compact dialogs
+
+Pass `handleEscape: true` to `showResponsiveDialog` for a viewer or
+temporary picker that can be cancelled. A page route needs a dismissible
+barrier when nothing inside it has focus. A focused control in a Scaffold
+can hide the route's DismissIntent behind the drawer action. The local
+`FocusScope` handles that case after nested shortcuts, respects keyboard
+composition and asks the current Navigator to `maybePop`. A `PopScope`
+can veto the exit. A non-dismissible barrier disables this fallback.
+
+Use `dismissCurrentDialog` for a final explicit choice so a second click
+during the exit animation cannot pop an underlying route. Editors with a
+draft need their own exit policy. Review the handling of a null result
+before enabling Escape, particularly for approvals and bulk actions.
+
 ### Command palette actions
 
 Cmd/Ctrl+K searches open tabs and commands alongside existing destinations.
@@ -106,6 +127,12 @@ owns its input, HMAC key, debouncer and generation counter. Closing disposes
 the controllers. Copy uses the entire result even when the preview is short.
 Neither inputs nor results enter tabs, history, settings or backups.
 
+Track a pending toolbox Paste separately from the conversion generation.
+A newer paste, change of selection, composition, input or tool retires the
+read without disturbing a valid conversion. Apply only nonempty text on
+the current route. Keep the failure in a local live region. Native field
+paste still inserts at the selection.
+
 ### The root-`Actions` trap (the D8 fix)
 
 Only the `Shortcuts` **map** lives at the root — `main.dart` has **no** root `Actions` widget at all. **Every** `Action` lives in `MainScreen` (or deeper). This is deliberate: a root `Actions` above `MaterialApp` would be reachable from focused widgets *inside every modal dialog* (dialogs push onto the same root Navigator), which is how Cmd/Ctrl+N used to stack invisible tabs behind the settings dialog / command palette. `MainScreenActions` wraps the workspace below the navigator, owns its focus node and is a *sibling* of dialog routes, so its shortcuts are correctly dead while a dialog is up.
@@ -140,6 +167,18 @@ editors; it hydrates synchronously from the domain snapshot loaded during DI.
 Usage increments and sorting execute in the storage owner; the UI proxy updates
 its immutable snapshot after the worker acknowledges the write.
 
+## Accessible field names and status
+
+Material can merge a hint into the name of an empty text field and drop
+it when the field fills. `fieldHint` separates that visual hint from the
+localized name on the input. The URL and Save to Collection fields retain
+a stable name for empty, populated and focused states.
+
+Keep one live source for a pending request even with an animated theme
+indicator. For a failed clipboard write, announce through the shared
+snackbar when available. Otherwise use the button's local live status.
+The source control keeps visual feedback and keyboard focus.
+
 ## Snackbar action API
 
 `showAppSnackBar` / `showAppSnackBarVia` (`core/ui/widgets/app_snack_bar.dart`) take an optional `actionLabel` + `onAction` pair — pass both together to render a themed `SnackBarAction` (colors ride the theme, never hardcoded), or neither for a plain message. This is what every Wave-2 UNDO flow rides on: collections node/example delete, environment delete, history delete/clear. `showAppSnackBarVia` takes a captured `ScaffoldMessengerState` instead of a `BuildContext`, for callers firing after an `await`/dialog dismissal where the original context may already be deactivated.
@@ -149,6 +188,18 @@ awaiting its result. Passing that order to `showAppSnackBarVia` keeps
 an earlier operation from displacing a newer action. An `actionOwner`
 can retire its own notice through `dismissAppAction`. The callback
 checks the active owner again after the frame.
+
+History reserves an order before each delete or clear. Mark a failed
+restore with `retry: true`. Each such notice has its own queue entry even
+if its label matches another. A new Undo takes priority. Unused retries
+can resume, while consumed or explicitly dismissed actions stay retired.
+Callbacks check the active notice by identity to reject late releases.
+Escape is handled early only when that particular snackbar has focus.
+
+`showDialogWithFeedback` keeps notices in the library and Settings
+dialogs above the barrier. Keep the local messenger mounted across width
+changes. Removing a certificate assignment offers keyboard-accessible
+Undo while Settings remains open. Closing the route ends that action.
 
 ## Save recovery and shutdown
 
@@ -233,17 +284,26 @@ tree. It clamps the initial position after resizing or list changes.
 An outer transparent `Scaffold` presents the route's feedback above the
 drawer and keyboard. The inner scaffold owns the drawer. A full-screen
 `ConfirmDialog` has a separate messenger so the workspace cannot put an
-action on top of a confirmation.
+action on top of a confirmation. Dialogs with an unsaved collection
+draft can opt in to `DraftExitGuard`. Their compact and full-screen
+barriers must follow the same pop request. Direct dismissal remains
+available for explicit Cancel or a successful save.
 
 The `SideMenu` header and footer sit outside its tab view. The footer
 invokes `CommandPaletteIntent` after closing the drawer. Collection
 actions, including **NEW FOLDER**, live in `collection_toolbar.dart`.
 
 The sidebar and command palette share toolCommands. Resolve the target tab
-when opening the menu. QuickSwitcher freezes a cross-panel snapshot from
-TabsBloc.recentTabs while Ctrl is down. Shift reverses direction. Escape
-cancels and releasing Ctrl dispatches ActivateTab. The shell owns the
-overlay lifetime. Zen mode hides navigation and keeps the same TabsBloc.
+when opening the menu. `QuickSwitcher` freezes the order of
+`TabsBloc.recentTabs` while Ctrl is down. Keep only `_TabPreview` fields
+and opening tokens, even for the recent tabs menu. Fewer than two tabs
+leave no switcher state. A preview step invalidates held clicks and puts
+the highlighted tab first if the window is short. Announce its method,
+saved name and position. Shift reverses direction. Escape cancels.
+Releasing Ctrl dispatches `ActivateTab` with the original opening, checked
+again by the bloc. The shell owns the overlay lifetime.
+
+Zen mode hides navigation and keeps the same TabsBloc.
 Exit from the editor or palette. Zen state ends with the session.
 
 ## Local agent feedback

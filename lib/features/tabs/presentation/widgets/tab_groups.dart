@@ -13,6 +13,7 @@ import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/editor_library_retry.dart';
 import 'package:getman/features/tabs/presentation/widgets/tool_dialog.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -120,14 +121,14 @@ Future<void> showTabGroups(BuildContext context, String id) async {
 }
 
 class GroupRow extends StatelessWidget {
-  const new(this.library, this.tabs, {super.key});
+  const new(this.library, this.tabIds, {super.key});
   final EditorLibrary library;
-  final List<HttpRequestTabEntity> tabs;
+  final List<String> tabIds;
   @override
   Widget build(BuildContext context) {
     final counts = <String, int>{};
-    for (final tab in tabs) {
-      final name = library.groups[tab.tabId];
+    for (final id in tabIds) {
+      final name = library.groups[id];
       if (name != null) counts[name] = (counts[name] ?? 0) + 1;
     }
     if (counts.isEmpty) return const SizedBox.shrink();
@@ -162,6 +163,51 @@ class GroupRow extends StatelessWidget {
   }
 }
 
+// Keep the order and labels shown when the user started switching. A tab
+// itself can retain a large request body, the response and its history.
+class _TabPreview {
+  new(HttpRequestTabEntity tab, this.opening, AppLocalizations strings)
+    : id = tab.tabId,
+      method = tab.config.method,
+      title = tab.titleWithFallback(strings.newRequest),
+      name = tab.collectionName,
+      url = tab.config.url,
+      status = tab.response == null
+          ? null
+          : strings.statusWithTime(tab.response!);
+
+  final String id;
+  final Object? opening;
+  final String method;
+  final String title;
+  final String? name;
+  final String url;
+  final String? status;
+
+  String get address {
+    final end = url.indexOf('?');
+    return end < 0 ? url : url.substring(0, end);
+  }
+
+  void activate(TabsBloc bloc) {
+    if (bloc.isClosed ||
+        !identical(bloc.state.openings[id], opening) ||
+        bloc.state.findTab(id) == null) {
+      return;
+    }
+    bloc.add(ActivateTab(id, opening: opening));
+  }
+}
+
+List<_TabPreview> _previews(
+  TabsBloc bloc,
+  List<HttpRequestTabEntity> recent,
+  AppLocalizations strings,
+) => [
+  for (final tab in recent)
+    _TabPreview(tab, bloc.state.openings[tab.tabId], strings),
+];
+
 class QuickSwitcher with WidgetsBindingObserver {
   // This overlay is not a route. A pending editor action can still see
   // ModalRoute.isCurrent even while our preview owns the keyboard.
@@ -175,14 +221,18 @@ class QuickSwitcher with WidgetsBindingObserver {
   }
 
   OverlayEntry? _overlay;
-  List<HttpRequestTabEntity> _tabs = const [];
+  List<_TabPreview> _tabs = const [];
   int _index = 0;
+  int _revision = 0;
   TabsBloc? _bloc;
   void step(BuildContext context, int direction) {
     if (_overlay == null) {
       final bloc = context.read<TabsBloc>();
-      _tabs = bloc.recentTabs;
-      if (_tabs.length < 2) return;
+      // The shell outlives the current response and its timeline. A no-op
+      // has no overlay to dismiss, so never retain that snapshot.
+      final recent = bloc.recentTabs;
+      if (recent.length < 2) return;
+      _tabs = _previews(bloc, recent, context.l10n);
       _bloc = bloc;
       _visits[bloc] = this;
       _index = 0;
@@ -192,7 +242,6 @@ class QuickSwitcher with WidgetsBindingObserver {
       FocusManager.instance.addEarlyKeyEventHandler(_key);
       _overlay = OverlayEntry(
         builder: (ctx) {
-          final current = _tabs[_index];
           return FocusScope(
             autofocus: true,
             child: Stack(
@@ -201,24 +250,14 @@ class QuickSwitcher with WidgetsBindingObserver {
                   onDismiss: dispose,
                   color: Theme.of(ctx).colorScheme.scrim.withValues(alpha: 0.3),
                 ),
-                Center(
-                  child: Card(
-                    child: SizedBox(
-                      width: ctx.appLayout.dialogWidth,
-                      child: Padding(
-                        padding: EdgeInsets.all(ctx.appLayout.pagePadding),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${ctx.l10n.workQuick} · ${_index + 1}/${_tabs.length}',
-                            ),
-                            for (var offset = -1; offset <= 1; offset++)
-                              if (_tabs.length > 2 || offset >= 0)
-                                _preview(ctx, (_index + offset) % _tabs.length),
-                            if (current.response case final response?)
-                              Text(ctx.l10n.statusWithTime(response)),
-                          ],
+                SafeArea(
+                  child: Padding(
+                    padding: MediaQuery.viewInsetsOf(ctx),
+                    child: Center(
+                      child: Card(
+                        child: SizedBox(
+                          width: ctx.appLayout.dialogWidth,
+                          child: LayoutBuilder(builder: _card),
                         ),
                       ),
                     ),
@@ -235,31 +274,88 @@ class QuickSwitcher with WidgetsBindingObserver {
   }
 
   void _advance(int direction) {
+    _revision++;
     _index = (_index + direction) % _tabs.length;
     _overlay?.markNeedsBuild();
   }
 
+  Widget _card(BuildContext context, BoxConstraints bounds) {
+    final layout = context.appLayout;
+    final font = layout.fontSizeNormal;
+    final scale = MediaQuery.textScalerOf(context).scale(font) / font;
+    final short = bounds.maxHeight < layout.quickListMaxHeight * scale;
+    final many = _tabs.length > 2;
+    final current = _tabs[_index];
+    final position = '${_index + 1}/${_tabs.length}';
+    final title = context.l10n.workQuick;
+    final name = current.name;
+    // Keep one status across layout changes. Read the short saved name
+    // and position, leaving the URL and response details for exploration.
+    final choice = [
+      current.method,
+      if (name != null && name.isNotEmpty) name,
+    ].join(' ');
+    // A fresh step starts with the selected row visible. In a low window
+    // put it first and let the rest of the preview scroll into view.
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      explicitChildNodes: true,
+      label: '$title · $position · $choice',
+      child: SingleChildScrollView(
+        key: ValueKey((_revision, bounds.biggest, scale)),
+        primary: false,
+        padding: EdgeInsets.symmetric(
+          horizontal: layout.pagePadding,
+          vertical: short ? layout.tabSpacing : layout.pagePadding,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(' · $position'),
+                ],
+              ),
+            ),
+            if (many && !short) _preview(context, (_index - 1) % _tabs.length),
+            _preview(context, _index),
+            _preview(context, (_index + 1) % _tabs.length),
+            if (many && short) _preview(context, (_index - 1) % _tabs.length),
+            if (current.status case final status?) Text(status),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _preview(BuildContext ctx, int index) {
+    final revision = _revision;
     final tab = _tabs[index];
     return ListTile(
       selected: index == _index,
-      leading: Text(tab.config.method),
-      title: Text(
-        tab.titleWithFallback(ctx.l10n.newRequest),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        tab.config.url.split('?').first,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      onTap: () => _select(index),
+      leading: Text(tab.method),
+      title: Text(tab.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(tab.address, maxLines: 1, overflow: TextOverflow.ellipsis),
+      // The pointer may be released after a key changes the preview but
+      // before Flutter replaces the old rows, even after a full wrap.
+      onTap: () {
+        if (revision == _revision) _select(index);
+      },
     );
   }
 
   void _select(int index) {
-    _bloc?.add(ActivateTab(_tabs[index].tabId));
+    if (_bloc case final bloc?) _tabs[index].activate(bloc);
     dispose();
   }
 
@@ -314,16 +410,18 @@ class QuickSwitcher with WidgetsBindingObserver {
 Future<void> showRecentTabs(BuildContext context) async {
   final bloc = context.read<TabsBloc>();
   final s = context.l10n;
+  final tabs = _previews(bloc, bloc.recentTabs, s);
   await showResponsiveDialog<void>(
     context,
     builder: (ctx) => ToolDialog(s.workQuick, [
-      for (final t in bloc.recentTabs)
+      for (final t in tabs)
         ListTile(
-          leading: Text(t.config.method),
-          title: Text(t.titleWithFallback(s.newRequest)),
-          subtitle: Text(t.config.url.split('?').first),
+          leading: Text(t.method),
+          title: Text(t.title),
+          subtitle: Text(t.address),
           onTap: () {
-            bloc.add(ActivateTab(t.tabId));
+            if (ModalRoute.of(ctx)?.isCurrent != true) return;
+            t.activate(bloc);
             Navigator.pop(ctx);
           },
         ),

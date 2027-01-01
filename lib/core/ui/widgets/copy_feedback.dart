@@ -8,8 +8,18 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/l10n/l10n.dart';
 
+enum _CopyResult { copied, reportedFailure, localFailure }
+
 /// Copy a value without including its contents in an error message.
 Future<bool> copyAppText(
+  BuildContext context,
+  String text, {
+  String? confirmation,
+}) async =>
+    await _writeText(context, text, confirmation: confirmation) ==
+    _CopyResult.copied;
+
+Future<_CopyResult> _writeText(
   BuildContext context,
   String text, {
   String? confirmation,
@@ -23,13 +33,16 @@ Future<bool> copyAppText(
   try {
     await Clipboard.setData(ClipboardData(text: text));
   } on Object {
-    if (messenger != null) showAppSnackBarVia(messenger, failure);
-    return false;
+    if (messenger == null || !messenger.mounted) {
+      return _CopyResult.localFailure;
+    }
+    showAppSnackBarVia(messenger, failure);
+    return _CopyResult.reportedFailure;
   }
   if (messenger != null && confirmation != null) {
     showAppSnackBarVia(messenger, confirmation, routine: true);
   }
-  return true;
+  return _CopyResult.copied;
 }
 
 typedef CopyText = void Function(String text, String confirmation);
@@ -76,11 +89,19 @@ class _CopyFeedbackState extends State<CopyFeedback> {
 
   Future<void> _copy(String text, String confirmation) async {
     final generation = ++_generation;
-    final ok = await copyAppText(context, text);
+    final result = await _writeText(context, text);
     if (!mounted || generation != _generation) return;
     setState(() {
-      _status = ok ? Icons.check : Icons.error_outline;
-      _message = ok ? confirmation : context.l10n.copyFailed;
+      _status = result == _CopyResult.copied
+          ? Icons.check
+          : Icons.error_outline;
+      // A snackbar already has a live region. Keep the visual error icon
+      // in both layouts, but announce locally only without a snackbar.
+      _message = switch (result) {
+        _CopyResult.copied => confirmation,
+        _CopyResult.localFailure => context.l10n.copyFailed,
+        _CopyResult.reportedFailure => null,
+      };
     });
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 1500), () => setState(_clear));

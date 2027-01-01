@@ -54,6 +54,51 @@ Future<void> _pressCmdSlash(WidgetTester tester) async {
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
+  for (final resize in [false, true]) {
+    testWidgets('Escape returns from fullscreen help after resize=$resize', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _pumpShell(tester);
+      final original = FocusManager.instance.primaryFocus;
+      await _pressCmdSlash(tester);
+      debugDefaultTargetPlatformOverride = null;
+      expect(find.byType(ShortcutsHelpDialog), findsOneWidget);
+      if (resize) {
+        tester.view.physicalSize = const Size(1024, 740);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(ShortcutsHelpDialog), findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(original));
+    });
+  }
+
+  testWidgets('a second dismissal leaves the underlying route alone', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    await _pressCmdSlash(tester);
+    debugDefaultTargetPlatformOverride = null;
+    final close = tester
+        .widget<TextButton>(find.widgetWithText(TextButton, 'CLOSE'))
+        .onPressed!;
+    close();
+    close();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ShortcutsHelpDialog), findsNothing);
+    expect(find.byType(Navigator), findsOneWidget);
+    await _pressCmdSlash(tester);
+    expect(find.byType(ShortcutsHelpDialog), findsOneWidget);
+  });
+
   testWidgets('Cmd+/ opens the dialog rendering the shared table', (
     tester,
   ) async {

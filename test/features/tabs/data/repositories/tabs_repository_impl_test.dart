@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
@@ -591,6 +593,119 @@ void main() {
         throwsA(isA<PersistenceFailure>()),
       );
     });
+  });
+
+  group('sendRequest template preparation', () {
+    const config = HttpRequestConfigEntity(
+      id: 'text',
+      method: 'POST',
+      url: 'https://example.invalid/{{path}}',
+      headers: {'X-Context': '{{path}}'},
+      body: r'{{$base64:alias}}',
+    );
+    late Map<String, String> variables;
+    late List<Object?> payloads;
+    setUp(() {
+      variables = {
+        'path': 'items',
+        'alias': '{{input}}',
+        'input': 'á 🐳 +/' * 12000,
+      };
+      payloads = [];
+      when(
+        () => networkService.request(
+          url: any(named: 'url'),
+          method: any(named: 'method'),
+          queryParameters: any(named: 'queryParameters'),
+          data: any<dynamic>(named: 'data'),
+          headers: any(named: 'headers'),
+          cancelHandle: any(named: 'cancelHandle'),
+        ),
+      ).thenAnswer((call) async {
+        expect(call.namedArguments[#url], 'https://example.invalid/items');
+        expect(
+          call.namedArguments[#headers],
+          containsPair('X-Context', 'items'),
+        );
+        payloads.add(call.namedArguments[#data]);
+        return const HttpResponseEntity(
+          statusCode: 201,
+          body: '',
+          headers: {},
+          durationMs: 1,
+        );
+      });
+    });
+
+    test('uses the values captured when body preparation began', () async {
+      final expected = base64Encode(utf8.encode(variables['input']!));
+      final request = repository.sendRequest(config, envVars: variables);
+      variables
+        ..['input'] = 'newer value'
+        ..['path'] = 'another-path';
+      expect((await request).statusCode, 201);
+      expect(payloads.single == expected, isTrue);
+      expect(config.body, r'{{$base64:alias}}');
+    });
+
+    for (final kind in [BodyType.graphql, BodyType.binary]) {
+      test(
+        'cancel during invalid $kind preparation wins over its error',
+        () async {
+          final handle = NetworkCancelHandle();
+          final pending = repository.sendRequest(
+            config.copyWith(
+              bodyType: kind,
+              body: 'query { name }',
+              graphqlVariables: '{incomplete',
+              bodyFilePath: '/fixtures/getman-file-that-does-not-exist.bin',
+            ),
+            envVars: variables,
+            cancelHandle: handle,
+          );
+          // The body builder has started. Its error has not been delivered.
+          handle.cancel();
+          await expectLater(
+            pending,
+            throwsA(
+              isA<NetworkFailure>().having(
+                (failure) => failure.type,
+                'type',
+                NetworkFailureType.cancelled,
+              ),
+            ),
+          );
+          expect(payloads, isEmpty);
+          expect(handle.inspection, isNull);
+        },
+      );
+    }
+
+    test(
+      'a queued cancellation wins before dispatch on every platform',
+      () async {
+        final handle = NetworkCancelHandle();
+        final cancellation = Future<void>.delayed(Duration.zero, handle.cancel);
+        final request = repository.sendRequest(
+          config,
+          envVars: variables,
+          cancelHandle: handle,
+        );
+        await expectLater(
+          request,
+          throwsA(
+            isA<NetworkFailure>().having(
+              (f) => f.type,
+              'type',
+              NetworkFailureType.cancelled,
+            ),
+          ),
+        );
+        await cancellation;
+        expect(payloads, isEmpty);
+        expect(handle.inspection, isNull);
+      },
+    );
   });
 
   group('sendRequest GraphQL variables', () {

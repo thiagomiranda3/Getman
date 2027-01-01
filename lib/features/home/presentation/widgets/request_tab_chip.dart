@@ -1,6 +1,6 @@
 // One tab chip in the desktop/tablet tab strip: title + dirty marker + close
 // button, drag-reorderable and long-press-draggable onto the panel selector.
-// Hover shows a delayed tooltip card with the full title/URL. Right-click (or
+// The hover card follows the tab via a route-local portal. Right-click (or
 // two-finger tap) opens a context menu with CLOSE / CLOSE OTHERS / CLOSE TO
 // THE LEFT|RIGHT (each gated behind an unsaved-changes confirm when any
 // affected tab is dirty) / CLOSE SAVED TABS (bulk-closes non-dirty tabs onto
@@ -9,6 +9,8 @@
 // only, confirms before discarding) / MOVE TO PANEL.
 
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -23,6 +25,7 @@ import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
 import 'package:getman/l10n/l10n.dart';
 
@@ -30,6 +33,15 @@ import 'package:getman/l10n/l10n.dart';
 /// strip doesn't flash it. Durations aren't part of the theme extensions; this
 /// matches the other hardcoded Durations already in this file.
 const Duration _tabTooltipDelay = Duration(milliseconds: 500);
+
+// Pointer and tooltip callbacks can outlive several sends.
+typedef _TabLabel = ({String tabId, String url, String? title});
+
+_TabLabel _label(HttpRequestTabEntity tab) => (
+  tabId: tab.tabId,
+  url: tab.config.url,
+  title: tab.collectionName ?? (tab.config.url.isEmpty ? null : tab.config.url),
+);
 
 class RequestTabChip extends StatefulWidget {
   const new({
@@ -51,14 +63,16 @@ class RequestTabChip extends StatefulWidget {
 }
 
 class _RequestTabChipState extends State<RequestTabChip>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _sizeController;
   late final Animation<double> _sizeAnimation;
   bool _isClosing = false;
   bool _isHovered = false;
   bool _isFocused = false;
+  final _tooltip = OverlayPortalController();
   Timer? _tooltipTimer;
-  OverlayEntry? _tooltipEntry;
+  int? _tooltipView;
+  bool _awaitingHover = false;
 
   @override
   void initState() {
@@ -132,63 +146,62 @@ class _RequestTabChipState extends State<RequestTabChip>
 
   KeyEventResult _dismissTooltip(KeyEvent event) {
     if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
+        (event.logicalKey == LogicalKeyboardKey.escape ||
+            event.logicalKey == LogicalKeyboardKey.tab)) {
+      // Ctrl+Tab opens its preview without pushing a new route.
       _hideTooltip();
     }
-    // Escape can still dismiss a popup above the tab.
+    // The focused control or switcher still owns the key.
     return KeyEventResult.ignored;
   }
 
-  void _scheduleTooltip(HttpRequestTabEntity tab) {
-    if (_isClosing || _closeRequestInFlight) return;
+  void _scheduleTooltip() {
     _hideTooltip();
-    FocusManager.instance.addEarlyKeyEventHandler(_dismissTooltip);
-    _tooltipTimer = Timer(_tabTooltipDelay, () => _showTooltip(tab));
+    if (_isClosing || _closeRequestInFlight) return;
+    final binding = WidgetsBinding.instance;
+    final state = binding.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    // Observe only the active hover, including its quiet delay.
+    _tooltipView = View.of(context).viewId;
+    binding.addObserver(this);
+    FocusManager.instance
+      ..addEarlyKeyEventHandler(_dismissTooltip)
+      ..addListener(_hideTooltip);
+    _tooltipTimer = Timer(_tabTooltipDelay, _tooltip.show);
   }
 
   void _hideTooltip() {
-    FocusManager.instance.removeEarlyKeyEventHandler(_dismissTooltip);
+    _awaitingHover = false;
+    if (_tooltipView == null) return;
+    _tooltipView = null;
+    WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance
+      ..removeEarlyKeyEventHandler(_dismissTooltip)
+      ..removeListener(_hideTooltip);
     _tooltipTimer?.cancel();
     _tooltipTimer = null;
-    _tooltipEntry?.remove();
-    _tooltipEntry?.dispose();
-    _tooltipEntry = null;
+    if (_tooltip.isShowing) _tooltip.hide();
   }
 
-  void _showTooltip(HttpRequestTabEntity tab) {
-    if (!mounted || _tooltipEntry != null) return;
-    final overlay = Overlay.of(context);
-    final overlayBox = overlay.context.findRenderObject() as RenderBox?;
-    final tabBox = context.findRenderObject() as RenderBox?;
-    if (overlayBox == null || tabBox == null) return;
+  @override
+  void didChangeViewFocus(ui.ViewFocusEvent event) {
+    if (event.viewId == _tooltipView &&
+        event.state == ui.ViewFocusState.unfocused) {
+      _hideTooltip();
+    }
+  }
 
-    final gap = context.appLayout.tabTooltipGap;
-    final tabTopLeft = tabBox.localToGlobal(Offset.zero, ancestor: overlayBox);
-    final maxLeft =
-        (overlayBox.size.width - context.appLayout.tabTooltipWidth - gap).clamp(
-          0.0,
-          double.infinity,
-        );
-    final left = tabTopLeft.dx.clamp(0.0, maxLeft);
-    final top = tabTopLeft.dy + tabBox.size.height + gap;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _hideTooltip();
+  }
 
-    _tooltipEntry = OverlayEntry(
-      builder: (_) => Positioned(
-        left: left,
-        top: top,
-        // The bloc is passed explicitly (not looked up via the overlay's
-        // context, which sits outside this chip's providers) so the card can
-        // read the LIVE tab — the 500ms timer's `tab` is a builder-time
-        // snapshot that goes stale if the URL is edited while hovering.
-        child: IgnorePointer(
-          child: _TabTooltipCard(
-            tabsBloc: context.read<TabsBloc>(),
-            snapshot: tab,
-          ),
-        ),
-      ),
-    );
-    overlay.insert(_tooltipEntry!);
+  @override
+  void didChangeMetrics() {
+    _hideTooltip();
+    // After resize the pointer can still be inside the same tab. A new
+    // movement can start the usual delay, but resizing alone must not.
+    _awaitingHover = _isHovered;
   }
 
   @override
@@ -199,9 +212,21 @@ class _RequestTabChipState extends State<RequestTabChip>
     bool dirty(HttpRequestTabEntity tab) =>
         checker(tab: tab, savedConfigs: collections.state.configById);
 
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
+      // A quick close and reopen can keep this chip mounted. Retire the
+      // hover when the tab leaves, even if the MouseRegion has no exit.
+      listenWhen: (previous, next) =>
+          _tooltipView != null &&
+          (!identical(
+                previous.openings[widget.tabId],
+                next.openings[widget.tabId],
+              ) ||
+              next.tabs.byId(widget.tabId) == null),
+      listener: (_, _) => _hideTooltip(),
       buildWhen: (prev, next) {
-        final before = prev.tabs.byId(widget.tabId);
+        final id = widget.tabId;
+        if (!identical(prev.openings[id], next.openings[id])) return true;
+        final before = prev.tabs.byId(id);
         final after = next.tabs.byId(widget.tabId);
         if (identical(before, after)) return false;
         if (before == null || after == null) return true;
@@ -216,6 +241,9 @@ class _RequestTabChipState extends State<RequestTabChip>
       builder: (context, state) {
         final tab = state.tabs.byId(widget.tabId);
         if (tab == null) return const SizedBox.shrink();
+        final label = _label(tab);
+        final origin = state.actionOrigin(tab);
+        final playground = tab.playground != null;
         return BlocSelector<CollectionsBloc, CollectionsState, bool>(
           selector: (saved) {
             // Body edits that leave the star unchanged skip the build above.
@@ -224,37 +252,72 @@ class _RequestTabChipState extends State<RequestTabChip>
             return live != null &&
                 checker(tab: live, savedConfigs: saved.configById);
           },
-          builder: (context, isDirty) => _chip(context, tab, isDirty),
+          builder: (context, isDirty) => _chip(
+            context,
+            label,
+            isDirty,
+            origin: origin,
+            playground: playground,
+          ),
         );
       },
     );
   }
 
-  Widget _chip(BuildContext context, HttpRequestTabEntity tab, bool isDirty) {
+  Widget _chip(
+    BuildContext context,
+    _TabLabel tab,
+    bool isDirty, {
+    required TabActionOrigin origin,
+    required bool playground,
+  }) {
     final layout = context.appLayout;
-    final title = tab.playground == null
-        ? tab.titleWithFallback(context.l10n.newRequest)
-        : context.l10n.playground;
+    final title = playground
+        ? context.l10n.playground
+        : tab.title ?? context.l10n.newRequest;
     final displayTitle = title.length > layout.tabTitleMaxLength
         ? '${title.substring(0, layout.tabTitleMaxLength)}...'
         : title;
 
-    void showMenuAt(Offset position) {
-      _hideTooltip();
-      showRequestTabMenu(context, position, tab.tabId, _handleClose);
+    final tabs = context.read<TabsBloc>();
+    bool current() =>
+        mounted &&
+        widget.tabId == tab.tabId &&
+        tabs.state.showsTabAction(tab.tabId, origin);
+    void close() {
+      if (current()) unawaited(_handleClose());
     }
 
+    void action() {
+      if (!current()) return;
+      if (origin.pinned) {
+        tabs.add(ToggleTabPin(tab.tabId, origin: origin));
+      } else {
+        unawaited(_handleClose());
+      }
+    }
+
+    void showMenuAt(Offset position) {
+      if (!current()) return;
+      _hideTooltip();
+      showRequestTabMenu(context, position, tab.tabId, close);
+    }
+
+    // Replacing the recognizers retires active pointers after a repaint.
+    // Also guard the old callbacks for a release before the next frame.
     final face = ActionMenuShortcuts(
+      key: ValueKey((tab.tabId, origin)),
       onOpen: showMenuAt,
       child: Listener(
         onPointerDown: (_) => _hideTooltip(),
         onPointerSignal: (_) => _hideTooltip(),
         onPointerPanZoomStart: (_) => _hideTooltip(),
         child: GestureDetector(
-          onTertiaryTapUp: (_) => _handleClose(),
+          onTertiaryTapUp: (_) => close(),
           child: InkWell(
             onFocusChange: (focused) => setState(() => _isFocused = focused),
             onTap: () {
+              if (!current()) return;
               _hideTooltip();
               widget.onTap();
             },
@@ -262,18 +325,17 @@ class _RequestTabChipState extends State<RequestTabChip>
             child: Semantics(
               selected: widget.isActive,
               button: true,
-              tooltip: tab.config.url.isEmpty
-                  ? title
-                  : '$title\n${tab.config.url}',
+              tooltip: tab.url.isEmpty ? title : '$title\n${tab.url}',
               child: _TabFace(
                 title: displayTitle,
+                fullTitle: title,
                 tabId: tab.tabId,
-                pinned: tab.isPinned,
+                pinned: origin.pinned,
                 active: widget.isActive,
                 first: widget.index == 0,
                 dirty: isDirty,
                 hovered: _isHovered || _isFocused,
-                onClose: _handleClose,
+                onAction: action,
               ),
             ),
           ),
@@ -290,24 +352,34 @@ class _RequestTabChipState extends State<RequestTabChip>
         // collection-tree NODE neither highlights nor gets accepted by
         // targets meant for tabs, e.g. the panel selector (D4).
         child: LongPressDraggable<TabDragData>(
-          data: TabDragData(widget.tabId),
+          data: TabDragData(widget.tabId, origin: origin),
           feedback: _TabDragFeedback(title: displayTitle),
 
           childWhenDragging: Opacity(
             opacity: 0.4,
             child: MouseRegion(cursor: SystemMouseCursors.click, child: face),
           ),
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (event) {
-              setState(() => _isHovered = true);
-              if (event.buttons == 0) _scheduleTooltip(tab);
-            },
-            onExit: (_) {
-              setState(() => _isHovered = false);
-              _hideTooltip();
-            },
-            child: face,
+          child: OverlayPortal.overlayChildLayoutBuilder(
+            controller: _tooltip,
+            overlayChildBuilder: (context, info) =>
+                _tooltipCard(context, info, tab),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (event) {
+                setState(() => _isHovered = true);
+                // Dismissing a menu can move the chip under a stationary
+                // pointer. Wait for actual motion before starting the delay.
+                _awaitingHover = event.buttons == 0;
+              },
+              onHover: (_) {
+                if (_awaitingHover) _scheduleTooltip();
+              },
+              onExit: (_) {
+                setState(() => _isHovered = false);
+                _hideTooltip();
+              },
+              child: face,
+            ),
           ),
         ),
       ),
@@ -318,22 +390,24 @@ class _RequestTabChipState extends State<RequestTabChip>
 class _TabFace extends StatelessWidget {
   const new({
     required this.title,
+    required this.fullTitle,
     required this.tabId,
     required this.pinned,
     required this.active,
     required this.first,
     required this.dirty,
     required this.hovered,
-    required this.onClose,
+    required this.onAction,
   });
   final String title;
+  final String fullTitle;
   final String tabId;
   final bool pinned;
   final bool active;
   final bool first;
   final bool dirty;
   final bool hovered;
-  final VoidCallback onClose;
+  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -365,6 +439,7 @@ class _TabFace extends StatelessWidget {
           Expanded(
             child: Text(
               title,
+              semanticsLabel: fullTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -397,9 +472,7 @@ class _TabFace extends StatelessWidget {
               color: labelColor ?? theme.colorScheme.onSurface,
             ),
             tooltip: pinned ? context.l10n.unpinTab : context.l10n.close,
-            onPressed: pinned
-                ? () => context.read<TabsBloc>().add(ToggleTabPin(tabId))
-                : onClose,
+            onPressed: onAction,
             padding: EdgeInsets.zero,
 
             constraints: BoxConstraints(
@@ -444,74 +517,116 @@ class _TabDragFeedback extends StatelessWidget {
   }
 }
 
-/// The hover tooltip card: the tab's display title with the URL beneath it in a
-/// muted color. Themed via the active theme's `panelBox`; the URL line is
-/// omitted when the request has no URL.
-///
-/// Reads the LIVE tab from [tabsBloc] at build time (falling back to
-/// [snapshot] if the tab vanished mid-hover): both the 500ms tooltip timer
-/// and the OverlayEntry capture a builder-time snapshot, so without this a
-/// URL edited while the pointer rests on the chip would keep showing the
-/// pre-edit URL.
+// The portal paints with the chip's route and inherits its live, projected
+// label. A modal barrier gets its first frame before mouse exit is delivered.
+Widget _tooltipCard(
+  BuildContext context,
+  OverlayChildLayoutInfo info,
+  _TabLabel tab,
+) {
+  if (ModalRoute.isCurrentOf(context) == false ||
+      !TickerMode.valuesOf(context).enabled) {
+    return const SizedBox.shrink();
+  }
+  final chip = MatrixUtils.transformRect(
+    info.childPaintTransform,
+    Offset.zero & info.childSize,
+  );
+  final layout = context.appLayout;
+  final gap = layout.tabTooltipGap;
+  final insets =
+      MediaQuery.paddingOf(context) +
+      MediaQuery.viewInsetsOf(context) +
+      EdgeInsets.all(gap);
+  final bounds = insets.deflateRect(Offset.zero & info.overlaySize);
+  final room =
+      math.max(chip.top - bounds.top, bounds.bottom - chip.bottom) - gap;
+  if (bounds.isEmpty || !chip.overlaps(bounds) || room < layout.tabBarHeight) {
+    return const SizedBox.shrink();
+  }
+  return IgnorePointer(
+    child: Padding(
+      padding: insets,
+      child: CustomSingleChildLayout(
+        delegate: _TabTooltipPosition(chip.shift(-bounds.topLeft), gap, room),
+        child: _TabTooltipCard(tab),
+      ),
+    ),
+  );
+}
+
+class _TabTooltipPosition extends SingleChildLayoutDelegate {
+  const new(this.chip, this.gap, this.room);
+  final Rect chip;
+  final double gap;
+  final double room;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen().copyWith(maxHeight: room);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final x = chip.left.clamp(0.0, size.width - childSize.width);
+    final below = chip.bottom + gap;
+    final y = below + childSize.height <= size.height
+        ? below
+        : (chip.top - gap - childSize.height).clamp(
+            0.0,
+            size.height - childSize.height,
+          );
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(_TabTooltipPosition oldDelegate) =>
+      oldDelegate.chip != chip ||
+      oldDelegate.gap != gap ||
+      oldDelegate.room != room;
+}
+
 class _TabTooltipCard extends StatelessWidget {
-  const new({required this.tabsBloc, required this.snapshot});
-
-  /// Passed explicitly: the overlay's context sits outside the chip's
-  /// providers, so a `context.read` lookup here would fail.
-  final TabsBloc tabsBloc;
-
-  /// The tab as captured when the tooltip was scheduled — the id source and
-  /// the fallback if the tab is closed while the tooltip is visible.
-  final HttpRequestTabEntity snapshot;
+  const new(this.tab);
+  final _TabLabel tab;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
     final typography = context.appTypography;
-
-    return BlocBuilder<TabsBloc, TabsState>(
-      bloc: tabsBloc,
-      // Same chrome discipline as the chip's own buildWhen: only the
-      // title/URL sources matter — never response arrival / isSending.
-      buildWhen: (prev, next) {
-        final p = prev.tabs.byId(snapshot.tabId);
-        final n = next.tabs.byId(snapshot.tabId);
-        if (identical(p, n)) return false;
-        if (p == null || n == null) return p != n;
-        return p.config.url != n.config.url ||
-            p.collectionName != n.collectionName;
-      },
-      builder: (context, state) {
-        final tab = state.tabs.byId(snapshot.tabId) ?? snapshot;
-        final url = tab.config.url;
-        return Material(
-          type: MaterialType.transparency,
-          child: context.appDecoration.frost(
-            context,
-            borderRadius: BorderRadius.circular(context.appShape.panelRadius),
-            child: Container(
-              key: ValueKey('tab_tooltip_${tab.tabId}'),
-              constraints: BoxConstraints(maxWidth: layout.tabTooltipWidth),
-              padding: EdgeInsets.all(layout.controlSpacing),
-              decoration: context.appDecoration.panelBox(context),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tab.titleWithFallback(context.l10n.newRequest),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: layout.fontSizeNormal,
-                      fontWeight: typography.titleWeight,
-                      color: theme.colorScheme.onSurface,
-                    ),
+    final url = tab.url;
+    return Material(
+      type: MaterialType.transparency,
+      child: context.appDecoration.frost(
+        context,
+        borderRadius: BorderRadius.circular(context.appShape.panelRadius),
+        child: Container(
+          key: ValueKey('tab_tooltip_${tab.tabId}'),
+          constraints: BoxConstraints(maxWidth: layout.tabTooltipWidth),
+          padding: EdgeInsets.all(layout.controlSpacing),
+          decoration: context.appDecoration.panelBox(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(
+                child: Text(
+                  tab.title ?? context.l10n.newRequest,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: layout.fontSizeNormal,
+                    fontWeight: typography.titleWeight,
+                    color: theme.colorScheme.onSurface,
                   ),
-                  if (url.isNotEmpty) ...[
-                    SizedBox(height: layout.tabSpacing),
-                    Text(
+                ),
+              ),
+              if (url.isNotEmpty)
+                Flexible(
+                  flex: 2,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: layout.tabSpacing),
+                    child: Text(
                       url,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -522,13 +637,12 @@ class _TabTooltipCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
+                  ),
+                ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

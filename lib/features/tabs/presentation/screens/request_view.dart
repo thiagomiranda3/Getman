@@ -1,9 +1,10 @@
-// The per-tab request/response screen: owns the body/GraphQL-variables/
-// response CodeLineEditingControllers, the draggable request/response split
+// The per-tab request/response screen owns the body and GraphQL variable
+// editors, the draggable request/response split
 // (desktop) vs UnifiedRequestPanel (compact), and the SAVE-TO-COLLECTION
 // action via save_request_coordinator.dart. Wires SaveRequestIntent and
 // BeautifyJsonIntent and reads TabsBloc and SettingsBloc.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/intents.dart';
@@ -22,8 +23,10 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/playground_bar.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_config_section.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_layout.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/save_request_coordinator.dart';
@@ -50,11 +53,14 @@ class RequestView extends StatefulWidget {
 }
 
 class _RequestViewState extends State<RequestView> {
+  // Move the whole page view when the two tab strips trade places.
+  // Keeping only the fields alive would still replace the scrollable
+  // in the web accessibility tree and disconnect the browser input.
+  final GlobalKey _requestSurface = GlobalKey();
   late final CodeLineEditingController _bodyController;
   late final CodeTextLoader _bodyLoader;
   late final CodeTextLoader _graphqlLoader;
   late final CodeLineEditingController _graphqlVarsController;
-  late final CodeLineEditingController _responseController;
 
   // Live variable highlighting state for the body editor. The span builder
   // reads these via closures at paint time, so an env or theme change recolors
@@ -84,7 +90,6 @@ class _RequestViewState extends State<RequestView> {
       resolvedColor: () => _resolvedColor,
       unresolvedColor: () => _unresolvedColor,
     );
-    _responseController = createJsonCodeController();
     void editorReady() {
       if (mounted) setState(() {});
     }
@@ -163,7 +168,6 @@ class _RequestViewState extends State<RequestView> {
     _graphqlVarsController
       ..removeListener(_onGraphqlVarsChanged)
       ..dispose();
-    _responseController.dispose();
     _localSplitRatio.dispose();
     super.dispose();
   }
@@ -176,9 +180,8 @@ class _RequestViewState extends State<RequestView> {
           prev.settings.isVerticalLayout != next.settings.isVerticalLayout,
       builder: (context, settingsState) {
         final settings = settingsState.settings;
-        final layout = context.appLayout;
 
-        return BlocConsumer<TabsBloc, TabsState>(
+        return LiveTabsBuilder(
           listenWhen: (prev, next) {
             final p = prev.tabs.byId(widget.tabId);
             final n = next.tabs.byId(widget.tabId);
@@ -222,21 +225,10 @@ class _RequestViewState extends State<RequestView> {
                   },
                 ),
               },
-              child: Focus(
-                autofocus: true,
-                child: Padding(
-                  // On the desktop split-pane layout, align the content's left
-                  // edge with the open-request tab strip above it (which sits
-                  // flush against the side-menu divider) by dropping the left
-                  // page padding. The drawer layout (tablet/phone) keeps full
-                  // padding so content isn't flush against the screen edge.
-                  padding: EdgeInsets.fromLTRB(
-                    context.useDrawerNav ? layout.pagePadding : 0,
-                    layout.pagePadding,
-                    layout.pagePadding,
-                    layout.pagePadding,
-                  ),
-                  child: Column(
+              child: _RequestShortcutFocus(
+                child: _RequestFrame(
+                  toolbar: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       PlaygroundBar(
                         tabId: widget.tabId,
@@ -246,87 +238,79 @@ class _RequestViewState extends State<RequestView> {
                         tabId: widget.tabId,
                         onSave: () => _handleSave(context),
                       ),
-                      SizedBox(height: layout.sectionSpacing),
-                      Expanded(
-                        child: TabVariableContextBuilder(
-                          tabId: widget.tabId,
-                          builder: (context, varContext) {
-                            _syncBodyVarContext(varContext);
-                            final editor = context.useUnifiedRequestTabs
-                                ? UnifiedRequestPanel(
-                                    tabId: widget.tabId,
-                                    bodyController: _bodyController,
-                                    variablesController: _graphqlVarsController,
-                                    responseController: _responseController,
-                                  )
-                                : LayoutBuilder(
-                                    builder: (context, constraints) {
-                                      final totalSize =
-                                          settings.isVerticalLayout
-                                          ? constraints.maxHeight
-                                          : constraints.maxWidth;
-                                      // Build the panes once; only the Flex
-                                      // (below) rebuilds on drag, so the
-                                      // editors relayout rather than rebuild.
-                                      final requestPane = RequestConfigSection(
-                                        tabId: widget.tabId,
-                                        bodyController: _bodyController,
-                                        variablesController:
-                                            _graphqlVarsController,
-                                      );
-                                      final responsePane = ResponseArea(
-                                        tabId: widget.tabId,
-                                        responseController: _responseController,
-                                      );
-                                      final splitter = Splitter(
-                                        isVertical: settings.isVerticalLayout,
-                                        semanticLabel:
-                                            context.l10n.resizeRequestPane,
-                                        onCancel: () =>
-                                            _localSplitRatio.value = null,
-                                        onUpdate: (delta) {
-                                          final base =
-                                              _localSplitRatio.value ??
-                                              settings.splitRatio;
-                                          _localSplitRatio.value =
-                                              (base + delta / totalSize).clamp(
-                                                _splitMin,
-                                                _splitMax,
-                                              );
-                                        },
-                                        onEnd: () {
-                                          final committed =
-                                              _localSplitRatio.value;
-                                          if (committed == null) return;
-                                          context.read<SettingsBloc>().add(
-                                            UpdateSplitRatio(committed),
-                                          );
-                                          _localSplitRatio.value = null;
-                                        },
-                                      );
-
-                                      return _splitPanes(
-                                        context,
-                                        splitRatio: settings.splitRatio,
-                                        isVertical: settings.isVerticalLayout,
-                                        requestPane: requestPane,
-                                        responsePane: responsePane,
-                                        splitter: splitter,
-                                      );
-                                    },
-                                  );
-                            if (!widget.independentSections) return editor;
-                            // Keep the right editor on its own section.
-                            return ChangeNotifierProvider<RequestSectionIndex>(
-                              create: (_) => context
-                                  .read<RequestSectionIndex>()
-                                  .splitFor(widget.tabId),
-                              child: editor,
-                            );
-                          },
-                        ),
-                      ),
                     ],
+                  ),
+                  child: TabVariableContextBuilder(
+                    tabId: widget.tabId,
+                    builder: (context, varContext) {
+                      _syncBodyVarContext(varContext);
+                      final editor = context.useUnifiedRequestTabs
+                          ? UnifiedRequestPanel(
+                              tabId: widget.tabId,
+                              bodyController: _bodyController,
+                              variablesController: _graphqlVarsController,
+                              surfaceKey: _requestSurface,
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) {
+                                final totalSize = settings.isVerticalLayout
+                                    ? constraints.maxHeight
+                                    : constraints.maxWidth;
+                                // Build the panes once; only the Flex
+                                // (below) rebuilds on drag, so the
+                                // editors relayout rather than rebuild.
+                                final requestPane = RequestConfigSection(
+                                  tabId: widget.tabId,
+                                  bodyController: _bodyController,
+                                  variablesController: _graphqlVarsController,
+                                  surfaceKey: _requestSurface,
+                                );
+                                final responsePane = ResponseArea(
+                                  tabId: widget.tabId,
+                                );
+                                final splitter = Splitter(
+                                  isVertical: settings.isVerticalLayout,
+                                  semanticLabel: context.l10n.resizeRequestPane,
+                                  onCancel: () => _localSplitRatio.value = null,
+                                  onUpdate: (delta) {
+                                    final base =
+                                        _localSplitRatio.value ??
+                                        settings.splitRatio;
+                                    _localSplitRatio.value =
+                                        (base + delta / totalSize).clamp(
+                                          _splitMin,
+                                          _splitMax,
+                                        );
+                                  },
+                                  onEnd: () {
+                                    final committed = _localSplitRatio.value;
+                                    if (committed == null) return;
+                                    context.read<SettingsBloc>().add(
+                                      UpdateSplitRatio(committed),
+                                    );
+                                    _localSplitRatio.value = null;
+                                  },
+                                );
+
+                                return _splitPanes(
+                                  context,
+                                  splitRatio: settings.splitRatio,
+                                  isVertical: settings.isVerticalLayout,
+                                  requestPane: requestPane,
+                                  responsePane: responsePane,
+                                  splitter: splitter,
+                                );
+                              },
+                            );
+                      if (!widget.independentSections) return editor;
+                      // Keep the right editor on its own section.
+                      return ChangeNotifierProvider<RequestSectionIndex>(
+                        create: (_) => context
+                            .read<RequestSectionIndex>()
+                            .splitFor(widget.tabId),
+                        child: editor,
+                      );
+                    },
                   ),
                 ),
               ),
@@ -367,5 +351,83 @@ class _RequestViewState extends State<RequestView> {
 
   void _handleSave(BuildContext context) {
     unawaited(saveTabToCollection(context, widget.tabId));
+  }
+}
+
+// A newly mounted editor may just be replacing a closed tab while a search
+// field or dialog owns the keyboard. Enter the request's Actions only once
+// the tab scope gets focus. Keep that dependency off the editor subtree.
+class _RequestShortcutFocus extends StatelessWidget {
+  const new({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(autofocus: FocusScope.of(context).hasPrimaryFocus, child: child);
+}
+
+class _RequestFrame extends StatefulWidget {
+  const new({required this.toolbar, required this.child});
+  final Widget toolbar;
+  final Widget child;
+
+  @override
+  State<_RequestFrame> createState() => _RequestFrameState();
+}
+
+class _RequestFrameState extends State<_RequestFrame> {
+  bool _toolbarFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = context.appLayout;
+    final row = math.max(
+      layout.controlHeight + layout.tabSpacing,
+      MediaQuery.textScalerOf(context).scale(layout.fontSizeNormal) * 2 +
+          layout.inputPaddingVertical,
+    );
+    // Section tabs, body controls, and a usable editing area. Spend spare
+    // height on the normal page gutters only after the primary actions fit.
+    final editor = row * 5;
+    final header = row * (context.isPhone ? 3 : 2);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final space = math.max(
+          layout.tabSpacing / 2,
+          (bounds.maxHeight - header - editor) / 3,
+        );
+        final padding = math.min(space, layout.pagePadding);
+        return Padding(
+          // Align the desktop content with the tab strip and sidebar divider.
+          padding: EdgeInsets.fromLTRB(
+            context.useDrawerNav ? layout.pagePadding : 0,
+            padding,
+            layout.pagePadding,
+            padding,
+          ),
+          child: RequestEditorLayout(
+            controls: Padding(
+              padding: EdgeInsets.only(
+                bottom: math.min(space, layout.sectionSpacing),
+              ),
+              child: Focus(
+                canRequestFocus: false,
+                onFocusChange: (value) {
+                  if (mounted && _toolbarFocused != value) {
+                    setState(() => _toolbarFocused = value);
+                  }
+                },
+                child: widget.toolbar,
+              ),
+            ),
+            reserve: editor,
+            minControlsHeight: _toolbarFocused
+                ? header
+                : row + 2 * layout.inputPaddingVertical,
+            child: widget.child,
+          ),
+        );
+      },
+    );
   }
 }

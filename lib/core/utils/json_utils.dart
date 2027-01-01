@@ -25,9 +25,15 @@ class JsonUtils {
       return body;
     }
     if (body.length >= 8192) {
-      final result = await processDocument<String>(DocumentTask.pretty, body);
+      final result = await processDocument<String>(
+        DocumentTask.previewJson,
+        body,
+      );
       if (result != null) {
-        return result.length <= kJsonFormatMaxUnits ? result : body;
+        // A valid JSON document is never empty. Keep the original when
+        // the worker rejected it, including excessive indentation.
+        if (result.isEmpty || result.length > kJsonFormatMaxUnits) return body;
+        return result;
       }
     }
     return await compute(_prettifyJson, body);

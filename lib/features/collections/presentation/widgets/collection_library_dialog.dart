@@ -3,7 +3,6 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -21,6 +20,8 @@ import 'package:getman/features/collections/presentation/bloc/collections_event.
 import 'package:getman/features/collections/presentation/bloc/collections_state.dart';
 import 'package:getman/features/collections/presentation/widgets/collection_action_origin.dart';
 import 'package:getman/features/collections/presentation/widgets/smart_collection_actions.dart';
+import 'package:getman/features/collections/presentation/widgets/workspace_search_job.dart'
+    if (dart.library.js_interop) 'package:getman/features/collections/presentation/widgets/workspace_search_job_web.dart';
 import 'package:getman/features/history/presentation/bloc/history_bloc.dart';
 import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -87,95 +88,189 @@ class _Browser extends StatefulWidget {
 
 class _BrowserState extends State<_Browser> {
   late LibraryView view = widget.start;
-  final text = TextEditingController();
+  // Keep only the inactive draft and selection. Results belong to the
+  // visible search and are always resolved against the current workspace.
+  final _universal = TextEditingController();
+  final _filter = TextEditingController();
+  final _scroll = ScrollController(keepScrollOffset: false);
+  TextEditingController get text =>
+      view == LibraryView.smart ? _filter : _universal;
   final delay = Debouncer();
   int version = 0;
   int limit = 80;
   ({String name, String query})? smart;
   bool busy = false;
+  bool _failed = false;
   List<SearchHit> results = [];
-  late CollectionActionOrigin _resultOrigin;
+  CollectionActionOrigin? _resultOrigin;
+  // The worker returns stable IDs. Keep the corresponding openings here so
+  // a delayed press can only select the exact tab that was searched.
+  Map<String, Object> _openings = const {};
+  // A press can end after a source changes but before its stream notifies
+  // the dialog. Stamp those exact immutable lists without retaining them.
+  final _inputGeneration = Expando<int>();
+  // Before the debounce fires there is no input snapshot to retire. The
+  // delayed job reads the latest state even during frequent unrelated sends.
+  ({bool tree, bool tabs, bool history})? _sources;
   CollectionsBloc get bloc => context.read<CollectionsBloc>();
-  @override
-  void initState() {
-    super.initState();
-    text.addListener(_refresh);
-    _refresh();
-  }
 
   @override
   void dispose() {
     delay.dispose();
-    text.dispose();
+    _universal.dispose();
+    _filter.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _refresh() {
+  // A popped dialog remains mounted during its closing animation. A prompt
+  // over this dialog, on the other hand, can legitimately update its sources.
+  bool get _closed => !mounted || ModalRoute.of(context)?.isActive == false;
+
+  void _sourceChanged() {
+    if (_closed) return;
+    _refresh(keepPlace: _resultOrigin?.current() ?? false);
+  }
+
+  void _refresh({bool keepPlace = false}) {
     final serial = ++version;
     delay.cancel();
-    final query = text.text.trim();
+    final query = view == LibraryView.trash ? '' : text.text.trim();
     setState(() {
-      limit = 80;
+      if (!keepPlace) {
+        limit = 80;
+        _resultOrigin = null;
+      }
       results = [];
-      busy = query.isNotEmpty && view != LibraryView.trash;
+      _openings = const {};
+      _sources = null;
+      _failed = false;
+      busy = query.isNotEmpty;
     });
     if (!busy) return;
     delay.run(() async {
+      if (_closed || version != serial) return;
       final origin = CollectionActionOrigin.capture(context, bloc);
       final data = bloc.state;
       final saved = view == LibraryView.smart;
-      final output = await compute<WorkspaceQuery, List<SearchHit>>(
-        searchWorkspace,
-        (
+      final sources = workspaceSearchSources(query, savedOnly: saved);
+      _sources = sources;
+      final openings = sources.tabs
+          ? context.read<TabsBloc>().state.openings
+          : const <String, Object>{};
+      final history = sources.history
+          ? context.read<HistoryBloc>().state
+          : null;
+      if (history != null) _inputGeneration[history.history] = serial;
+      if (sources.tree) _inputGeneration[data.collections] = serial;
+      bool current() => version == serial && !_closed;
+      final List<SearchHit> output;
+      try {
+        final matches = await runWorkspaceSearch((
           text: query,
           savedOnly: saved,
-          roots: data.collections,
-          tags: data.library.tags,
-          tabs: saved
-              ? []
-              : context
-                    .read<TabsBloc>()
-                    .state
-                    .panels
-                    .expand((p) => p.tabs)
-                    .toList(),
-          history: saved ? [] : context.read<HistoryBloc>().state.history,
-        ),
-      );
-      if (!mounted || version != serial) return;
+          roots: sources.tree ? data.collections : const [],
+          tags: sources.tree ? data.library.tags : const {},
+          tabs: sources.tabs
+              ? workspaceTabInputs(
+                  context.read<TabsBloc>().state.panels.expand((p) => p.tabs),
+                )
+              : const [],
+          history: history?.history ?? const [],
+        ), current: current);
+        if (matches == null || !current()) return;
+        output = matches;
+      } on Object {
+        // Input and worker errors may contain private request text.
+        if (!current()) return;
+        setState(() {
+          busy = false;
+          _failed = true;
+        });
+        return;
+      }
       setState(() {
         results = output;
         _resultOrigin = origin;
+        _openings = openings;
         busy = false;
       });
     });
   }
 
-  void _select(LibraryView next, {String? name, String query = ''}) {
+  void _switchView(LibraryView next) {
+    if (view == next) return;
+    text.clearComposing();
     view = next;
-    smart = name == null ? null : (name: name, query: query);
-    text.value = TextEditingValue(
-      text: query,
-      selection: TextSelection.collapsed(offset: query.length),
-    );
     _refresh();
   }
 
+  void _selectSmart(String name, String query) {
+    text.clearComposing();
+    view = LibraryView.smart;
+    smart = (name: name, query: query);
+    if (_filter.text != query) {
+      _filter.value = TextEditingValue(
+        text: query,
+        selection: TextSelection.collapsed(offset: query.length),
+      );
+    }
+    _refresh();
+  }
+
+  // A source change retires old hits immediately. During the new search
+  // keep enough room for the existing viewport so a deep page does not
+  // clamp to the top. The actual results supply the final scroll bounds.
+  Widget _progress() {
+    const indicator = LinearProgressIndicator();
+    if (_resultOrigin == null || !_scroll.hasClients) return indicator;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions || position.pixels <= 0) {
+      return indicator;
+    }
+    return Padding(
+      padding: EdgeInsets.only(
+        top: position.pixels,
+        bottom: position.viewportDimension,
+      ),
+      child: indicator,
+    );
+  }
+
   bool _currentHit(int serial, SearchHit hit) {
-    if (version != serial) return false;
-    if (hit.source == SearchSource.tab || hit.source == SearchSource.history) {
+    if (!mounted ||
+        version != serial ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return false;
+    }
+    if (hit.source == SearchSource.history) {
+      final history = context.read<HistoryBloc>().state.history;
+      if (_inputGeneration[history] == serial) return true;
+      _sourceChanged();
+      return false;
+    }
+    if (hit.source == SearchSource.tab) {
+      final state = context.read<TabsBloc>().state;
+      if (!state.isLoading &&
+          identical(_openings[hit.id], state.openings[hit.id])) {
+        return true;
+      }
+      _sourceChanged();
+      return false;
+    }
+    if (_resultOrigin?.current() == true &&
+        _inputGeneration[bloc.state.collections] == serial) {
       return true;
     }
-    if (_resultOrigin.current()) return true;
     // The settings path can change before the tree listener refreshes us.
-    _refresh();
+    _sourceChanged();
     return false;
   }
 
   void _open(SearchHit hit) {
     final tabs = context.read<TabsBloc>();
     if (hit.source == SearchSource.tab) {
-      tabs.add(ActivateTab(hit.id));
+      tabs.add(ActivateTab(hit.id, opening: _openings[hit.id]));
     } else if (hit.source == SearchSource.history) {
       final entry = context.read<HistoryBloc>().state.entryById(hit.id);
       if (entry == null) return;
@@ -217,7 +312,7 @@ class _BrowserState extends State<_Browser> {
     final b = bloc;
     // The selected query can predate this prompt. Other names use the
     // immutable map from when naming started, including absent names.
-    final selected = smart;
+    final selected = view == LibraryView.smart ? smart : null;
     final filters = b.state.library.smart;
     unawaited(
       NamePromptDialog.show(
@@ -239,7 +334,14 @@ class _BrowserState extends State<_Browser> {
         },
         onConfirm: (name) {
           if (!mounted) return;
-          _select(LibraryView.smart, name: name.trim(), query: query);
+          // Creating a filter from Universal search must not overwrite
+          // an expression still being edited in Smart collections.
+          if (view == LibraryView.search &&
+              _filter.text != (smart?.query ?? '')) {
+            _switchView(LibraryView.smart);
+          } else {
+            _selectSmart(name.trim(), query);
+          }
         },
       ),
     );
@@ -258,11 +360,12 @@ class _BrowserState extends State<_Browser> {
       return;
     }
     if (smart != (name: name, query: query)) return;
-    if (text.text == query) {
-      _select(LibraryView.smart);
-    } else {
-      // Keep an unsaved expression available for a new name.
-      setState(() => smart = null);
+    // Keep an unsaved expression available for a new name. The deletion
+    // can finish while a different section owns the input field.
+    setState(() => smart = null);
+    if (_filter.text == query) {
+      _filter.clear();
+      if (view == LibraryView.smart) _refresh();
     }
   }
 
@@ -286,7 +389,7 @@ class _BrowserState extends State<_Browser> {
             ),
             onTap: () {
               if (bloc.state.library.smart[e.key] != e.value) return;
-              _select(LibraryView.smart, name: e.key, query: e.value);
+              _selectSmart(e.key, e.value);
             },
           ),
       ],
@@ -296,6 +399,8 @@ class _BrowserState extends State<_Browser> {
         key: const ValueKey('workspace_search'),
         controller: text,
         autofocus: view == LibraryView.search,
+        selectAllOnFocus: false,
+        onChanged: (_) => _refresh(),
         decoration: InputDecoration(
           labelText: s.workSearchScope,
           hintText: 'tag:api method:POST favorite:true',
@@ -316,8 +421,17 @@ class _BrowserState extends State<_Browser> {
         ),
       ),
       if (busy)
-        const LinearProgressIndicator()
-      else if (text.text.trim().isNotEmpty && results.isEmpty)
+        _progress()
+      else if (_failed) ...[
+        Semantics(liveRegion: true, child: Text(s.workSearchFailed)),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _refresh,
+            child: Text(s.persistenceRetry),
+          ),
+        ),
+      ] else if (text.text.trim().isNotEmpty && results.isEmpty)
         Text(s.noMatches),
       for (final (index, hit) in results.take(limit).indexed)
         ListTile(
@@ -481,17 +595,22 @@ class _BrowserState extends State<_Browser> {
         BlocListener<CollectionsBloc, CollectionsState>(
           listenWhen: (a, b) =>
               !identical(a.workspaceOpening, b.workspaceOpening) ||
-              a.collections != b.collections ||
-              a.library != b.library,
-          listener: (_, _) => _refresh(),
+              _sources?.tree == true &&
+                  (a.collections != b.collections ||
+                      a.library.tags != b.library.tags),
+          listener: (_, _) => _sourceChanged(),
         ),
         BlocListener<TabsBloc, TabsState>(
-          listenWhen: (a, b) => a.panels != b.panels,
-          listener: (_, _) => _refresh(),
+          listenWhen: (a, b) =>
+              _sources?.tabs == true &&
+              (a.openings != b.openings ||
+                  workspaceSearchTabsChanged(a.panels, b.panels)),
+          listener: (_, _) => _sourceChanged(),
         ),
         BlocListener<HistoryBloc, HistoryState>(
-          listenWhen: (a, b) => a.history != b.history,
-          listener: (_, _) => _refresh(),
+          listenWhen: (a, b) =>
+              _sources?.history == true && a.history != b.history,
+          listener: (_, _) => _sourceChanged(),
         ),
       ],
       child: ResponsiveDialogScaffold(
@@ -518,12 +637,13 @@ class _BrowserState extends State<_Browser> {
                       ChoiceChip(
                         label: Text(e.value),
                         selected: view == e.key,
-                        onSelected: (_) => _select(e.key),
+                        onSelected: (_) => _switchView(e.key),
                       ),
                   ],
                 ),
                 Flexible(
                   child: ListView(
+                    controller: _scroll,
                     padding: EdgeInsets.symmetric(
                       vertical: context.appLayout.inputPadding,
                     ),

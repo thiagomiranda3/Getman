@@ -16,22 +16,20 @@ import 'package:re_editor/re_editor.dart';
 class ResponseArea extends StatelessWidget {
   const new({
     required this.tabId,
-    required this.responseController,
+    this.responseController,
     super.key,
     this.showMetadata = true,
   });
   final String tabId;
-  final CodeLineEditingController responseController;
+  final CodeLineEditingController? responseController;
   final bool showMetadata;
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      buildWhen: (prev, next) =>
-          prev.tabs.byId(tabId)?.config.kind !=
-          next.tabs.byId(tabId)?.config.kind,
-      builder: (context, state) {
-        final kind = state.tabs.byId(tabId)?.config.kind ?? RequestKind.http;
+    return BlocSelector<TabsBloc, TabsState, RequestKind>(
+      selector: (state) =>
+          state.tabs.byId(tabId)?.config.kind ?? RequestKind.http,
+      builder: (context, kind) {
         if (kind == RequestKind.http) {
           return ResponseSection(
             tabId: tabId,

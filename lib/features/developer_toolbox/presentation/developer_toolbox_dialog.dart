@@ -93,19 +93,27 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
   ToolResults _results = const {};
   bool _invalid = false;
   int _generation = 0;
+  int _pasteRevision = 0;
+  bool _pasteFailed = false;
 
   @override
   void initState() {
     super.initState();
     _tool = widget.initial;
     _input.text = widget.selection ?? '';
+    // Moving the caret or changing IME composition also retires a read.
+    // Neither should restart the conversion.
+    _input.addListener(_cancelPaste);
     _mode = _initialMode(_tool);
     unawaited(_convert(++_generation));
   }
 
+  void _cancelPaste() => _pasteRevision++;
+
   @override
   void dispose() {
     _debounce.dispose();
+    _input.removeListener(_cancelPaste);
     _input.dispose();
     _secret.dispose();
     super.dispose();
@@ -130,10 +138,12 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
 
   void _refresh({bool delay = false}) {
     final generation = ++_generation;
+    _cancelPaste();
     _debounce.cancel();
     setState(() {
       _results = const {};
       _invalid = false;
+      _pasteFailed = false;
     });
     if (delay) {
       _debounce.run(() => unawaited(_convert(generation)));
@@ -160,10 +170,24 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
   }
 
   Future<void> _paste() async {
-    final generation = _generation;
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (!mounted || generation != _generation || data?.text == null) return;
-    _input.text = data!.text!;
+    // A new paste supersedes an older read, even if the newer read fails.
+    // Leave the current conversion running until we have replacement text.
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == false) return;
+    final revision = ++_pasteRevision;
+    if (_pasteFailed) setState(() => _pasteFailed = false);
+    bool current() =>
+        mounted && revision == _pasteRevision && route?.isCurrent != false;
+
+    final String? text;
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } on Object {
+      if (current()) setState(() => _pasteFailed = true);
+      return;
+    }
+    if (!current() || text == null || text.isEmpty) return;
+    _input.text = text;
     _refresh();
   }
 
@@ -300,10 +324,12 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
                       },
                       child: Text(s.toolNow),
                     ),
-                  IconButton(
-                    onPressed: () => unawaited(_paste()),
-                    icon: const Icon(Icons.content_paste),
-                    tooltip: s.paste,
+                  TextFieldTapRegion(
+                    child: IconButton(
+                      onPressed: () => unawaited(_paste()),
+                      icon: const Icon(Icons.content_paste),
+                      tooltip: s.paste,
+                    ),
                   ),
                   IconButton(
                     onPressed: () {
@@ -316,6 +342,15 @@ class _DeveloperToolboxDialogState extends State<DeveloperToolboxDialog> {
                   ),
                 ],
               ),
+              if (_pasteFailed)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    s.pasteFailed,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
               SizedBox(height: layout.tabSpacing),
               TextField(
                 key: const ValueKey('toolbox_input'),

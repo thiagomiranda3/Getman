@@ -17,6 +17,14 @@ typedef RequestDraft = ({
   int visit,
 });
 
+// What a tab control meant when it was painted. Keep only the action
+// identity, never the response, history or a previous TabsState.
+typedef TabActionOrigin = ({String panelId, Object? opening, bool pinned});
+
+// A panel can be empty. Bind a name or close prompt to its own workspace
+// opening without keeping the panel's tabs or depending on the selection.
+typedef PanelActionOrigin = ({String id, String name, Object opening});
+
 class TabsState extends Equatable {
   const new({
     this.panels = const [],
@@ -24,6 +32,7 @@ class TabsState extends Equatable {
     this.tabs = const [],
     this.activeIndex = 0,
     this.selectionRevision = 0,
+    this.workspaceOpening = const Object(),
     this.openings = const {},
     this.isLoading = false,
     this.saveFailed = false,
@@ -47,6 +56,10 @@ class TabsState extends Equatable {
   /// A selection is continuous across response updates and tab reorders.
   /// Leaving and returning to the same tab starts a different visit.
   final int selectionRevision;
+
+  /// Renewed on a successful load, even if every panel is empty and has
+  /// exactly the same id. Ordinary panel and tab edits keep this identity.
+  final Object workspaceOpening;
 
   /// One session-only token per live tab. A close and reopen can restore
   /// exactly the same tab id and request revision but never this identity.
@@ -81,6 +94,25 @@ class TabsState extends Equatable {
 
   PanelEntity? get activePanel => panels.byId(activePanelId);
 
+  PanelActionOrigin panelOrigin(PanelEntity panel) =>
+      (id: panel.id, name: panel.name, opening: workspaceOpening);
+
+  bool showsPanelAction(PanelActionOrigin origin) =>
+      !isLoading &&
+      identical(workspaceOpening, origin.opening) &&
+      panels.byId(origin.id)?.name == origin.name;
+
+  TabActionOrigin actionOrigin(HttpRequestTabEntity tab) => (
+    panelId: activePanelId,
+    opening: openings[tab.tabId],
+    pinned: tab.isPinned,
+  );
+
+  bool showsTabAction(String tabId, TabActionOrigin origin) =>
+      activePanelId == origin.panelId &&
+      identical(openings[tabId], origin.opening) &&
+      tabs.byId(tabId)?.isPinned == origin.pinned;
+
   @override
   List<Object?> get props => [
     panels,
@@ -88,6 +120,7 @@ class TabsState extends Equatable {
     tabs,
     activeIndex,
     selectionRevision,
+    workspaceOpening,
     openings,
     isLoading,
     saveFailed,
@@ -96,6 +129,7 @@ class TabsState extends Equatable {
   ];
 
   TabsState copyWith({
+    Object? workspaceOpening,
     Map<String, Object>? openings,
     List<PanelEntity>? panels,
     String? activePanelId,
@@ -115,6 +149,7 @@ class TabsState extends Equatable {
         : null;
     final stays = nextPanel == this.activePanelId && nextId == activeTab?.tabId;
     return TabsState(
+      workspaceOpening: workspaceOpening ?? this.workspaceOpening,
       openings: openings ?? this.openings,
       selectionRevision: stays ? selectionRevision : selectionRevision + 1,
       splitLeftId: clearSplit ? null : splitLeftId ?? this.splitLeftId,
@@ -215,6 +250,7 @@ extension TabTransitions on TabsState {
       }
     }
     return copyWith(
+      workspaceOpening: reload ? Object() : workspaceOpening,
       openings: _openingsFor(panels, reload),
       clearSplit: left == null,
       splitLeftId: left,

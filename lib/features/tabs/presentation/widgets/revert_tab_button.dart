@@ -42,20 +42,21 @@ class RevertTabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
-      // Visibility depends only on config + link — never rebuild on response
-      // arrival / isSending (mirrors RequestTabChip's buildWhen).
-      buildWhen: (prev, next) {
-        final p = prev.tabs.byId(tabId);
-        final n = next.tabs.byId(tabId);
-        if (identical(p, n)) return false;
-        if (p == null || n == null) return p != n;
-        return p.config != n.config || p.collectionNodeId != n.collectionNodeId;
-      },
-      builder: (context, state) {
+    return BlocSelector<
+      TabsBloc,
+      TabsState,
+      ({String nodeId, HttpRequestConfigEntity config})?
+    >(
+      selector: (state) {
         final tab = state.tabs.byId(tabId);
         final nodeId = tab?.collectionNodeId;
-        if (tab == null || nodeId == null) return const SizedBox.shrink();
+        return tab == null || nodeId == null
+            ? null
+            : (nodeId: nodeId, config: tab.config);
+      },
+      builder: (context, linked) {
+        if (linked == null) return const SizedBox.shrink();
+        final nodeId = linked.nodeId;
         return BlocSelector<
           CollectionsBloc,
           CollectionsState,
@@ -66,7 +67,10 @@ class RevertTabButton extends StatelessWidget {
             // Same predicate as TabDirtyChecker for a linked tab with a
             // surviving node; a vanished node hides the icon (nothing to
             // revert TO).
-            final revert = tabRevertAction(context, tab, savedConfig);
+            final tab = context.read<TabsBloc>().state.tabs.byId(tabId);
+            final revert = tab == null || tab.collectionNodeId != nodeId
+                ? null
+                : tabRevertAction(context, tab, savedConfig);
             // Keep the button's actual themed footprint, including its tap
             // target. A fixed width would drift across platforms and themes.
             final theme = Theme.of(context);

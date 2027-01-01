@@ -35,6 +35,7 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/confirm_dialog.dart';
 import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/core/utils/json_file_io.dart';
 import 'package:getman/core/utils/postman/postman_environment_mapper.dart';
 import 'package:getman/features/environments/domain/entities/environment_entity.dart';
@@ -71,26 +72,53 @@ class EnvironmentsDialog extends StatefulWidget {
 }
 
 class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
+  // Both layouts share this position. If rows disappeared while editing,
+  // clamp it in the list's first layout, before painting an empty page.
+  final _listScroll = SidebarScrollController(SidebarListSession());
+
   String? _selectedId;
   bool _importing = false;
   bool _unfinished = false;
   bool _confirming = false;
+
+  // Simply widening the phone list previews the first environment. Resume
+  // the list when it narrows again unless the user chose or used a detail.
+  bool _resumeList = false;
+
+  void _setSelection(String? id) {
+    _selectedId = id;
+    _resumeList = id == null;
+  }
 
   // A resize can move the same open editor between a pane and a page.
   // Reparent it with drafts and local Undo intact. Switching environments
   // deliberately replaces the keyed child and retires its actions.
   final GlobalKey _editorKey = GlobalKey();
 
-  Widget _editor(EnvironmentEntity selected) => KeyedSubtree(
+  Widget _editor(EnvironmentEntity selected) => Focus(
     key: _editorKey,
-    child: EnvironmentEditor(
-      key: ValueKey(selected.id),
-      environment: selected,
-      onDraftChanged: (unfinished) {
-        if (_selectedId == selected.id) _unfinished = unfinished;
-      },
+    canRequestFocus: false,
+    includeSemantics: false,
+    onFocusChange: (focused) {
+      if (focused) _resumeList = false;
+    },
+    child: Listener(
+      onPointerDown: (_) => _resumeList = false,
+      child: EnvironmentEditor(
+        key: ValueKey(selected.id),
+        environment: selected,
+        onDraftChanged: (unfinished) {
+          if (_selectedId == selected.id) _unfinished = unfinished;
+        },
+      ),
     ),
   );
+
+  @override
+  void dispose() {
+    _listScroll.dispose();
+    super.dispose();
+  }
 
   // All valid edits autosave. A row the map cannot represent exists only
   // in this editor, so only leaving that editor needs a decision.
@@ -128,7 +156,11 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
   }
 
   void _select(String? id) {
-    if (_selectedId == id) return;
+    if (_selectedId == id) {
+      // Choosing the previewed row also counts as an explicit selection.
+      _resumeList = id == null;
+      return;
+    }
     unawaited(
       _beforeLeaving(() {
         if (id == null) {
@@ -140,7 +172,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
         }
         setState(() {
           _unfinished = false;
-          _selectedId = id;
+          _setSelection(id);
         });
       }),
     );
@@ -201,7 +233,10 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
             final isFullscreen = context.isDialogFullscreen;
             // Wide: auto-select first so the editor pane shows something.
             // Narrow: start at the list page; don't auto-push to detail.
-            if (!isFullscreen) {
+            if (isFullscreen) {
+              if (_resumeList && !_unfinished) _selectedId = null;
+              _resumeList = _selectedId == null;
+            } else {
               _selectedId ??= environments.isNotEmpty
                   ? environments.first.id
                   : null;
@@ -392,6 +427,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
                       ),
                     )
                   : ListView.builder(
+                      controller: _listScroll,
                       itemCount: environments.length,
                       itemBuilder: (context, index) {
                         final env = environments[index];
@@ -426,7 +462,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
           // the event — reading bloc.state right after add() would race.
           final environment = EnvironmentEntity(name: name);
           bloc.add(AddEnvironment(environment));
-          if (!_unfinished) setState(() => _selectedId = environment.id);
+          if (!_unfinished) setState(() => _setSelection(environment.id));
         },
       ),
     );
@@ -452,7 +488,7 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
         },
         onImported: (imported) {
           if (!bloc.isClosed && !_unfinished) {
-            setState(() => _selectedId = imported.first.id);
+            setState(() => _setSelection(imported.first.id));
           }
         },
         noun: context.l10n.environmentNoun,

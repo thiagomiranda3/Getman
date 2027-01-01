@@ -5,11 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
 import 'package:getman/core/ui/widgets/workspace_surface.dart';
-import 'package:getman/features/scripting/presentation/widgets/scripts_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/auth_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/body_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/headers_tab_view.dart';
-import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_editor_pages.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
@@ -28,9 +24,11 @@ class RequestConfigSection extends StatefulWidget {
     required this.tabId,
     required this.bodyController,
     required this.variablesController,
+    this.surfaceKey,
     super.key,
   });
   final String tabId;
+  final GlobalKey? surfaceKey;
   final CodeLineEditingController bodyController;
   final CodeLineEditingController variablesController;
 
@@ -113,22 +111,14 @@ class _RequestConfigSectionState extends State<RequestConfigSection>
           ),
           Expanded(
             child: WorkspaceSurface(
+              key: widget.surfaceKey,
               child: TabBarView(
                 controller: _tabController,
-                children: [
-                  ParamsTabView(tabId: widget.tabId),
-                  AuthTabView(tabId: widget.tabId),
-                  HeadersTabView(tabId: widget.tabId),
-                  BodyTabView(
-                    tabId: widget.tabId,
-                    controller: widget.bodyController,
-                    variablesController: widget.variablesController,
-                  ),
-                  ScriptsTabView(
-                    key: ValueKey('scripts_${widget.tabId}'),
-                    tabId: widget.tabId,
-                  ),
-                ],
+                children: requestEditorPages(
+                  tabId: widget.tabId,
+                  bodyController: widget.bodyController,
+                  variablesController: widget.variablesController,
+                ),
               ),
             ),
           ),

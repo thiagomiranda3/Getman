@@ -15,6 +15,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:getman/features/realtime/presentation/widgets/realtime_panel.dart';
+import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
@@ -76,10 +77,16 @@ Future<void> _mount(
         : 'wss://example.test',
   );
   final tabs = _Tabs();
+  when(() => tabs.isClosed).thenReturn(false);
   when(() => tabs.state).thenReturn(
-    TabsState(
-      tabs: [HttpRequestTabEntity(tabId: 't1', config: config)],
-    ),
+    const TabsState().withPanels([
+      PanelEntity(
+        id: 'panel',
+        name: 'Panel',
+        activeTabId: 't1',
+        tabs: [HttpRequestTabEntity(tabId: 't1', config: config)],
+      ),
+    ], 'panel'),
   );
   await tester.pumpWidget(
     MaterialApp(
@@ -93,7 +100,6 @@ Future<void> _mount(
               children: [
                 RealtimeButton(
                   tabId: 't1',
-                  config: config,
                   isNarrow: false,
                   activeVars: () => const {},
                 ),

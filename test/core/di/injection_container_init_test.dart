@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/git/gh_service.dart';
@@ -38,6 +39,7 @@ import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/repositories/settings_repository.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/settings/presentation/bloc/settings_event.dart';
 import 'package:getman/features/tabs/domain/entities/body_field_entry.dart';
 import 'package:getman/features/tabs/domain/repositories/body_field_dictionary_repository.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
@@ -45,6 +47,7 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
@@ -66,6 +69,69 @@ void main() {
   tearDown(() async {
     await di.reset();
     if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+  });
+
+  test('automatic names follow language only when naming a panel', () async {
+    final platform = TestWidgetsFlutterBinding.instance.platformDispatcher;
+    addTearDown(platform.clearLocalesTestValue);
+    platform.localesTestValue = const [Locale('de'), Locale('pt', 'BR')];
+    await di.init(storageDirectoryOverride: tempDir.path);
+    final settings = di.sl<SettingsBloc>();
+    final tabs = di.sl<TabsBloc>();
+    addTearDown(settings.close);
+    addTearDown(tabs.close);
+    Future<void> send(TabsEvent event) async {
+      final applied = tabs.stream.firstWhere((state) => !state.isLoading);
+      tabs.add(event);
+      await applied;
+    }
+
+    await send(const LoadTabs());
+    final original = tabs.state.panels.single;
+    expect(original.name, 'Painel 1');
+    await send(const AddPanel(name: 'Painel 2'));
+    await send(const AddPanel());
+    expect(tabs.state.panels.last.name, 'Painel 3');
+    await send(MoveTabToNewPanel(original.tabs.single.tabId));
+    expect(tabs.state.panels.last.name, 'Painel 4');
+    final moved = tabs.state.panels.last.id;
+    await send(RenamePanel(moved, 'Payment'));
+    await send(RenamePanel(moved, '   '));
+    expect(tabs.state.panels.last.name, 'Painel 4');
+
+    // A saved choice wins over a Portuguese system language.
+    settings.add(const UpdateLanguageCode('es'));
+    await settings.stream.firstWhere((s) => s.settings.languageCode == 'es');
+    await send(const AddPanel());
+    expect(tabs.state.panels.last.name, 'Panel 1');
+    await send(RenamePanel(moved, ''));
+    expect(tabs.state.panels.singleWhere((p) => p.id == moved).name, 'Panel 2');
+    await send(const AddPanel(name: 'Painel 4'));
+
+    // Return to system languages and change them while the app stays open.
+    settings.add(const UpdateLanguageCode(null));
+    await settings.stream.firstWhere((s) => s.settings.languageCode == null);
+    platform.localesTestValue = const [Locale('en', 'GB')];
+    await send(const AddPanel());
+    platform.localesTestValue = const [Locale('pt', 'PT')];
+    await send(const AddPanel());
+    expect(tabs.state.panels.first.id, original.id);
+    expect(tabs.state.panels.map((p) => p.name), [
+      'Painel 1',
+      'Painel 2',
+      'Painel 3',
+      'Panel 2',
+      'Panel 1',
+      'Painel 4',
+      'Panel 3',
+      'Painel 5',
+    ]);
+    await tabs.flushPendingSaves();
+    final saved = await di.sl<TabsRepository>().getPanels();
+    expect(
+      saved.map((p) => (p.id, p.name)),
+      tabs.state.panels.map((p) => (p.id, p.name)),
+    );
   });
 
   test(

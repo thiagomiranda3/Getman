@@ -25,6 +25,10 @@ AppLogLineKind _logKindFor(RealtimeDirection d) => switch (d) {
   RealtimeDirection.error => AppLogLineKind.error,
 };
 
+enum _Status { connecting, connected, failed, disconnected }
+
+typedef _Frames = ({List<RealtimeFrame> frames, Object? connectionKey});
+
 /// Live view for a WebSocket/SSE session: connection status, the message/event
 /// log (direction shown by icon + label, not color alone), and — for
 /// WebSocket — a composer to send messages.
@@ -32,16 +36,15 @@ class RealtimePanel extends StatelessWidget {
   const new({required this.tabId, super.key});
   final String tabId;
 
-  /// Rebuilds only when this tab's connection status flips.
-  bool _connectedChanged(RealtimeState p, RealtimeState n) =>
-      p.sessionFor(tabId).connected != n.sessionFor(tabId).connected ||
-      p.sessionFor(tabId).connecting != n.sessionFor(tabId).connecting;
-
-  /// A published batch replaces the list. At the rolling cap a close can
-  /// have both the same timestamp and the same index as the previous tail.
-  bool _framesChanged(RealtimeState p, RealtimeState n) =>
-      !identical(p.sessionFor(tabId).frames, n.sessionFor(tabId).frames) ||
-      (n.sessionFor(tabId).frames.isEmpty && _connectedChanged(p, n));
+  _Status _status(RealtimeState state) {
+    final session = state.sessionFor(tabId);
+    if (session.connecting) return _Status.connecting;
+    if (session.connected) return _Status.connected;
+    // A rejected SSE connection may never have entered a connected state.
+    return session.frames.lastOrNull?.direction == RealtimeDirection.error
+        ? _Status.failed
+        : _Status.disconnected;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,24 +56,26 @@ class RealtimePanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BlocBuilder<RealtimeBloc, RealtimeState>(
-          buildWhen: _connectedChanged,
-          builder: (context, state) {
-            final session = state.sessionFor(tabId);
-            final (banner, message) = switch (session) {
-              RealtimeSession(connecting: true) => (
+        BlocSelector<RealtimeBloc, RealtimeState, _Status>(
+          selector: _status,
+          builder: (context, status) {
+            final (banner, message) = switch (status) {
+              _Status.connecting => (
                 AppBannerState.info,
                 context.l10n.connecting,
               ),
-              RealtimeSession(connected: true) => (
+              _Status.connected => (
                 AppBannerState.success,
                 context.l10n.connected,
               ),
-              _
-                  when session.frames.lastOrNull?.direction ==
-                      RealtimeDirection.error =>
-                (AppBannerState.error, context.l10n.connectionError),
-              _ => (AppBannerState.error, context.l10n.disconnected),
+              _Status.failed => (
+                AppBannerState.error,
+                context.l10n.connectionError,
+              ),
+              _Status.disconnected => (
+                AppBannerState.error,
+                context.l10n.disconnected,
+              ),
             };
             return context.appComponents.statusBanner(
               context,
@@ -83,13 +88,22 @@ class RealtimePanel extends StatelessWidget {
         Expanded(
           child: RepaintBoundary(
             child: WorkspaceSurface(
-              child: BlocBuilder<RealtimeBloc, RealtimeState>(
-                buildWhen: _framesChanged,
-                builder: (context, state) {
+              child: BlocSelector<RealtimeBloc, RealtimeState, _Frames?>(
+                selector: (state) {
                   final session = state.sessionFor(tabId);
-                  final frames = session.frames;
+                  // Each batch publishes a fresh list. Identity changes at
+                  // rollover even when length and tail timestamp are equal.
+                  return session.connecting && session.frames.isEmpty
+                      ? null
+                      : (
+                          frames: session.frames,
+                          connectionKey: session.connectionKey,
+                        );
+                },
+                builder: (context, log) {
+                  if (log == null) return const SizedBox.shrink();
+                  final frames = log.frames;
                   if (frames.isEmpty) {
-                    if (session.connecting) return const SizedBox.shrink();
                     return Center(
                       child: Text(
                         kind == RequestKind.sse
@@ -104,15 +118,19 @@ class RealtimePanel extends StatelessWidget {
                       ),
                     );
                   }
-                  return context.appComponents.logView(
-                    context,
-                    lines: [
-                      for (final f in frames)
-                        AppLogLine(
-                          text: f.text,
-                          kind: _logKindFor(f.direction),
-                        ),
-                    ],
+                  return KeyedSubtree(
+                    key: ValueKey((tabId, log.connectionKey)),
+                    child: context.appComponents.logView(
+                      context,
+                      lines: [
+                        for (final f in frames)
+                          AppLogLine(
+                            text: f.text,
+                            kind: _logKindFor(f.direction),
+                            source: f,
+                          ),
+                      ],
+                    ),
                   );
                 },
               ),
@@ -121,13 +139,19 @@ class RealtimePanel extends StatelessWidget {
         ),
         if (kind == RequestKind.webSocket) ...[
           SizedBox(height: layout.tabSpacing),
-          BlocBuilder<RealtimeBloc, RealtimeState>(
-            buildWhen: (p, n) =>
-                _connectedChanged(p, n) ||
-                p.sessionFor(tabId).connectionKey !=
-                    n.sessionFor(tabId).connectionKey,
-            builder: (context, state) {
+          BlocSelector<
+            RealtimeBloc,
+            RealtimeState,
+            ({bool connected, Object? connectionKey})
+          >(
+            selector: (state) {
               final session = state.sessionFor(tabId);
+              return (
+                connected: session.connected,
+                connectionKey: session.connectionKey,
+              );
+            },
+            builder: (context, session) {
               return _WebSocketComposer(
                 key: ValueKey((tabId, session.connectionKey)),
                 tabId: tabId,

@@ -72,7 +72,11 @@ class SseParser {
           _heldCr = true;
           break;
         }
-        _consumeLine(chunk.substring(start, i), onEvent);
+        _consumeLine(
+          chunk.substring(start, i),
+          onEvent,
+          sourceLength: chunk.length,
+        );
         if (code == _cr && chunk.codeUnitAt(i + 1) == _lf) i++;
         start = i + 1;
       }
@@ -118,7 +122,11 @@ class SseParser {
     return events;
   }
 
-  void _consumeLine(String suffix, void Function(String) onEvent) {
+  void _consumeLine(
+    String suffix,
+    void Function(String) onEvent, {
+    int sourceLength = 0,
+  }) {
     var line = suffix;
     final prefix = _partial;
     if (prefix != null) {
@@ -144,7 +152,16 @@ class SseParser {
       final start = line.startsWith(' ', field.length)
           ? field.length + 1
           : field.length;
-      _data.write(line.substring(start));
+      // Even a completed, single-field event can outlive its chunk in the
+      // session log. As for the partial tail, detach a JS slice when doing
+      // so frees a substantial prefix/suffix. Keep ordinary inputs cheap.
+      final length = line.length - start;
+      final detach = kIsWeb && length > 1 && sourceLength - length >= 4096;
+      _data.write(
+        detach
+            ? [line[start], line.substring(start + 1)].join()
+            : line.substring(start),
+      );
     }
   }
 }

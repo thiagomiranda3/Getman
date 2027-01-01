@@ -17,23 +17,32 @@ class InputInterrupted implements Exception {
 
 typedef PromptInput = Future<String?> Function(String name, String host);
 
+// Only a dense template warrants scanning unrelated environment values.
+// This crossover changes the cost of discovery, never the number of prompts.
+const _probeAfterReferences = 64;
+final _promptMarker = RegExp(r'\$prompt:');
+
 Future<Map<String, String>> collectInputs(
   HttpRequestConfigEntity config,
   Map<String, String> variables,
   PromptInput? prompt,
   NetworkCancelHandle? handle,
 ) async {
-  // Keep large repeated {{token}} documents on the fast path.
-  bool hasPrompt(String value) => value.contains(r'$prompt:');
-  if (!variables.values.any(hasPrompt) &&
-      !requestStrings(config, active: true).any(hasPrompt)) {
-    return const {};
-  }
+  bool? environmentHasPrompt;
   final names = <String>{};
   final seen = <String, int>{};
   void visit(String text, int depth) {
-    if (depth >= 10 || !text.contains('{{')) return;
+    if (depth >= 10) return;
+    // If a prompt is still possible, visit every occurrence in order.
+    var references = 0;
     for (final match in EnvironmentResolver.findVariables(text)) {
+      if (++references == _probeAfterReferences &&
+          !_promptMarker.hasMatch(text)) {
+        final possible = environmentHasPrompt ??= variables.values.any(
+          _promptMarker.hasMatch,
+        );
+        if (!possible) return;
+      }
       final key = EnvironmentResolver.sourceKey(match.name, variables);
       if (EnvironmentResolver.isPrompt(key)) {
         names.add(key);

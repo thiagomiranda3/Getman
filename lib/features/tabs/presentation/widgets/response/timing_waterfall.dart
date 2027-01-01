@@ -23,6 +23,7 @@ class TimingWaterfall extends StatelessWidget {
         onTap: () => unawaited(
           showResponsiveDialog<void>(
             context,
+            handleEscape: true,
             builder: (context) {
               final strings = context.l10n;
               final layout = context.appLayout;
@@ -101,7 +102,7 @@ class TimingWaterfall extends StatelessWidget {
                 ),
                 actions: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => dismissCurrentDialog(context),
                     child: Text(strings.close),
                   ),
                 ],

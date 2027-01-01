@@ -412,7 +412,11 @@ void main() {
       addTearDown(controller.dispose);
       Finder chip(String id) => find.byKey(ValueKey('bodytype_$id'));
       expect(chip('GRAPHQL').hitTestable(), findsNothing);
-      final viewport = tester.getRect(find.byType(SingleChildScrollView));
+      final viewport = tester.getRect(
+        find.byWidgetPredicate(
+          (w) => w is SingleChildScrollView && w.controller == scroll,
+        ),
+      );
       void expectVisible(Finder target) {
         expect(target.hitTestable(), findsOneWidget);
         final rect = tester.getRect(target);

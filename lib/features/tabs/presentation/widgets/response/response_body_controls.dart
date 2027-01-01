@@ -455,6 +455,7 @@ class ResponseBodyControls extends StatelessWidget {
 
     final target = await showResponsiveDialog<CompareTarget>(
       context,
+      handleEscape: true,
       builder: (_) => CompareTargetPicker(
         examples: examples,
         history: history,
@@ -468,6 +469,7 @@ class ResponseBodyControls extends StatelessWidget {
 
     await showResponsiveDialog<void>(
       context,
+      handleEscape: true,
       builder: (_) => ResponseDiffView(
         model: model,
         leftLabel: context.l10n.thisResponse,

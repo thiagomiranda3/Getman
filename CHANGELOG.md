@@ -5,28 +5,62 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.37.0] - 2027-01-01
+## [1.38.0] - 2027-01-01
 
 ### Changed
 
-- Close the original GET sample without a warning or skip it in **Save
-  all**. Editing it still protects your work. The original can still be
-  saved to a collection on its own. A copy, a manually entered address
-  or an existing tab from an older version keeps the usual checks.
-- An empty response pane asks for an address before suggesting Send.
-  Empty panels keep **NEW REQUEST** and available recovery actions
-  reachable with large text. On the web and in phone layouts the New Tab
-  controls no longer advertise a desktop shortcut.
-- The command palette keeps the search box in place as results change.
-  Empty searches suggest what to try in the palette, collections or
-  history. If Getman cannot verify an empty collection list, it explains
-  the problem and makes Retry available in the drawer.
+- Return to an open request and pick up the same **PRETTY** or **RAW**
+  selection, wrapping, scroll position and **Find** match. **TREE** remembers
+  its filter and recent open branches. **HEADERS** and **COOKIES** keep their
+  filters and reading positions for the same response.
+- **HISTORY**, collections and live WebSocket and SSE logs keep the item
+  you are reading in view as other rows arrive or disappear. Clearing a
+  filter in **TREE** returns you to the part you were inspecting.
+- Close the untouched sample request without a warning. **Save all** skips
+  it until you edit it. Empty views explain the next step and keep retry
+  and recovery actions within reach.
+- **CHECK FOR UPDATES** keeps optional results in Settings if you have
+  already returned to work. Repeated clicks open a single native check.
+- New panel names follow the current language. Existing names stay as
+  you left them. Web shortcuts help points to controls you can use when
+  the browser handles a key combination first.
 
-### Fixed
+### Editing and keyboard fixes
 
-- Editing a neighboring field keeps imported headers and disabled
-  parameters that have no name. Entering a value before its name still
-  keeps the draft local until you give it a name.
+- Type a value before its key in **PARAMS**, **HEADERS**, **FORM** or
+  **MULTIPART** and keep the unfinished row when you switch panels. Saved
+  entries without a name survive **Bulk edit**. Disabled parameters leave
+  the original URL intact. Duplicate header drafts keep their own values.
+- **FOLDER DEFAULTS**, **VARIABLES** and **EDIT DESCRIPTION** ask before
+  an accidental exit discards changes. A failed pull request keeps its
+  title, description, base, draft choice and text selection for a retry.
+  A pending submission blocks a second one.
+- Resizing a split pane, rotating the screen or opening the phone keyboard
+  preserves the active field and selection. **Esc** closes keyboard help
+  once and returns to the field. **Tab** reaches **PARAMS** even after you
+  have scrolled to another section.
+- Closing a tab leaves focus in the search box, dialog or editor where you
+  moved it. Tab previews stay clear of menus. A delayed click, drop,
+  paste, **UNDO** or connection action cannot target a replacement item.
+- Body and GraphQL suggestions follow the caret above the keyboard and
+  respect text composition. Mobile cursor gestures, physical keyboard
+  shortcuts and selections in read-only responses work more consistently.
+- **Universal search** and **Smart collections** keep their own queries.
+  Interrupted searches discard stale results. **Filter with JSONPath**
+  shows the latest submitted expression even when an earlier search
+  finishes later. A rejected SSE connection now reports the error.
+
+### Performance and accessibility
+
+- Large pastes, long JSON lines, folds, deep responses and jumps through
+  wrapped text require less work. **TREE** skips preparing the hidden text
+  editor. Large browser searches and JSONPath queries run in the background.
+- Inactive editors and closed previews release memory sooner. Hidden tabs
+  defer media previews. Animated backgrounds do less work between visible
+  changes and pause while you type, scroll or switch away.
+- Screen readers can read visible **PRETTY** and **RAW** text on demand.
+  Search fields keep their accessible names during edits. Focus, labels
+  and actions stay visible in narrow panes and at larger text sizes.
 
 ## [1.36.0] - 2027-01-01
 

@@ -17,6 +17,7 @@ import 'package:getman/core/processing/engine.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/utils/plain_text_find.dart';
+import 'package:getman/features/tabs/presentation/widgets/code_find_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/code_find_panel.dart'
     show findMatchStep, kFindDebounce;
 import 'package:getman/features/tabs/presentation/widgets/find_bar.dart';
@@ -70,9 +71,11 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   // may have changed since); _scanGen discards stale isolate results.
   List<int> _offsets = const [];
   int _current = 0;
+  double? _resumeTop;
   int _matchLength = 0;
   int _scanGen = 0;
   bool _scanning = false;
+  bool _restartOnReopen = false;
 
   @override
   void initState() {
@@ -81,11 +84,27 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
         widget.finder?.draft ??
         TextEditingController(text: widget.initialQuery);
     _query.addListener(_onQueryChanged);
+    if (widget.body.isNotEmpty) {
+      final reading = widget.finder?.takeReading(_query.text);
+      _current = reading?.index ?? 0;
+      _resumeTop = reading?.windowTop;
+    }
     if (_query.text.isNotEmpty) {
       // A prefilled query is ready. Debounce only new keystrokes.
       _lastScheduledText = _query.text;
       unawaited(_scan());
     }
+  }
+
+  @override
+  void deactivate() {
+    if (widget.body.isNotEmpty) {
+      final top = _offsets.isNotEmpty && _scroll.hasClients
+          ? _scroll.offset
+          : _resumeTop;
+      widget.finder?.rememberWindow(_current, top);
+    }
+    super.deactivate();
   }
 
   @override
@@ -100,7 +119,10 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   @override
   void didUpdateWidget(covariant LargeBodyFindView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.body != widget.body) {
+    // Usually close removes this widget. A close and reopen before the
+    // next frame can keep it alive with the same draft and no active scan.
+    if (oldWidget.body != widget.body || _restartOnReopen) {
+      _restartOnReopen = false;
       // New response body: the old offsets point into a body that no
       // longer exists. Clear them synchronously — mirroring _scan's
       // empty-query branch — BEFORE kicking off the rescan, so this
@@ -110,6 +132,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
       // highlighted content until the fresh offsets land).
       _debounce?.cancel();
       // Keep only the user's ordinal. No offset survives a body replacement.
+      _resumeTop = null;
       _offsets = const [];
       _matchLength = 0;
       unawaited(_scan());
@@ -125,6 +148,8 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   void _onQueryChanged() {
     if (_query.text == _lastScheduledText) return;
     _lastScheduledText = _query.text;
+    _restartOnReopen = false;
+    _resumeTop = null;
     _debounce?.cancel();
     // A previous isolate can finish inside this debounce interval.
     _scanGen++;
@@ -152,13 +177,16 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
     setState(() => _scanning = true);
     // Off the UI isolate: the body here is >512 KiB by definition.
     final body = widget.body;
-    final offsets =
-        await browserIndex(DocumentTask.find, body, q) ??
-        await compute<PlainTextFindArgs, List<int>>(
-          findMatchOffsets,
-          PlainTextFindArgs(haystack: body, query: q),
-        );
-    if (!mounted || gen != _scanGen) return;
+    bool current() => mounted && gen == _scanGen;
+    final offsets = await resolveFindOffsets(
+      browserIndex(DocumentTask.find, body, q),
+      isCurrent: current,
+      fallback: () => compute(
+        findMatchOffsets,
+        PlainTextFindArgs(haystack: body, query: q),
+      ),
+    );
+    if (!current()) return;
     setState(() {
       _offsets = offsets;
       _needsReveal = offsets.isNotEmpty;
@@ -172,16 +200,25 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
     final n = _offsets.length;
     if (n == 0) return;
     setState(() {
+      _resumeTop = null;
       _current = (_current + delta + n) % n;
       _needsReveal = true;
     });
+  }
+
+  // Closing can precede the frame that removes this view.
+  void _close() {
+    _debounce?.cancel();
+    _scanGen++;
+    _restartOnReopen = _scanning;
+    widget.onClose();
   }
 
   /// Enter → next, Shift+Enter → previous (raw key handler; see header).
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
-      widget.onClose();
+      _close();
       return KeyEventResult.handled;
     }
     final step = findMatchStep(event);
@@ -210,7 +247,7 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
           total: _offsets.length,
           previous: () => _step(-1),
           next: () => _step(1),
-          close: widget.onClose,
+          close: _close,
         ),
         Expanded(
           child: Stack(
@@ -238,11 +275,22 @@ class _LargeBodyFindViewState extends State<LargeBodyFindView> {
   void _revealMatch(TextRange match) {
     final generation = _scanGen;
     final index = _current;
+    final savedTop = _resumeTop;
+    _resumeTop = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           generation != _scanGen ||
           index != _current ||
           !_scroll.hasClients) {
+        return;
+      }
+      if (savedTop != null) {
+        final position = _scroll.position;
+        if (position.pixels == 0) {
+          position.jumpTo(
+            savedTop.clamp(position.minScrollExtent, position.maxScrollExtent),
+          );
+        }
         return;
       }
       final viewport = _window.currentContext?.findRenderObject();

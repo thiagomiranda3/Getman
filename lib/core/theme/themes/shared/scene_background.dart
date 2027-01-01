@@ -67,6 +67,7 @@ class _SceneBackgroundState extends State<SceneBackground> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return AmbientMotion(
+      paceIdleFrames: true,
       animate: widget.animate,
       builder: (frame, child) => Stack(
         fit: StackFit.expand,

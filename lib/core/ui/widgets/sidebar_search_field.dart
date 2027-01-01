@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/field_hint.dart';
 import 'package:getman/core/utils/debouncer.dart';
 
 /// Lightweight reading state owned by the workspace. A closed drawer can
@@ -21,6 +22,7 @@ class SidebarScrollController extends ScrollController {
   new(this._session) : super(keepScrollOffset: false) {
     addListener(() {
       if (hasClients && position.hasContentDimensions && !position.outOfRange) {
+        _restoreRow = false;
         _session._offset = offset / rowExtent;
       }
     });
@@ -28,6 +30,17 @@ class SidebarScrollController extends ScrollController {
 
   final SidebarListSession _session;
   double rowExtent = 1;
+  bool _restoreRow = false;
+  double get rowOffset => _session._offset;
+
+  /// Reposition an item that moved in the next projection. Resolve pixels
+  /// only when its new height and scroll bounds are known. A manual scroll
+  /// in the meantime supersedes this request.
+  void restoreRowOffset(double rows) {
+    if (rows == rowOffset) return;
+    _session._offset = rows;
+    _restoreRow = true;
+  }
 
   @override
   ScrollPosition createScrollPosition(
@@ -63,9 +76,14 @@ class _SidebarPosition extends ScrollPositionWithSingleContext {
     // layout has no previous dimensions for Flutter's resize correction.
     // Ask TreeView to lay out the corrected rows in this same frame.
     final extent = _controller.rowExtent;
-    final restore = !hasContentDimensions || extent != _extent;
+    final rows = _controller._restoreRow ? _controller.rowOffset : null;
+    _controller._restoreRow = false;
+    final restore = rows != null || !hasContentDimensions || extent != _extent;
     final next = restore
-        ? (pixels / _extent * extent).clamp(minScrollExtent, maxScrollExtent)
+        ? ((rows ?? pixels / _extent) * extent).clamp(
+            minScrollExtent,
+            maxScrollExtent,
+          )
         : pixels;
     _extent = extent;
     final moved = next != pixels;
@@ -149,54 +167,59 @@ class SidebarSearchField extends StatelessWidget {
               const SingleActivator(LogicalKeyboardKey.escape):
                   controller.clear,
           },
-          child: TextField(
-            key: fieldKey,
-            selectAllOnFocus: false,
-            controller: controller,
-            decoration: InputDecoration(
-              hintText: hint,
-              hintMaxLines: 1,
-              hintStyle: theme.inputDecorationTheme.hintStyle?.copyWith(
-                fontSize: layout.fontSizeSmall,
-                fontWeight: context.appTypography.displayWeight,
-              ),
-              prefixIconConstraints: slot,
-              prefixIcon: onOpenSearch == null
-                  ? Icon(Icons.search, size: layout.iconSize)
-                  : IconButton(
-                      tooltip: openSearchTooltip,
-                      onPressed: onOpenSearch,
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.manage_search, size: layout.iconSize),
-                    ),
-              suffixIconConstraints: slot,
-              suffixIcon: canClear
-                  ? IconButton(
-                      tooltip: MaterialLocalizations.of(context)
-                          .clearButtonTooltip,
-                      padding: EdgeInsets.zero,
-                      onPressed: controller.clear,
-                      icon: Icon(Icons.close, size: layout.smallIconSize),
-                    )
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(
-                  context.appShape.panelRadius,
+          child: Semantics(
+            label: hint,
+            child: TextField(
+              key: fieldKey,
+              selectAllOnFocus: false,
+              controller: controller,
+              decoration: InputDecoration(
+                hint: fieldHint(
+                  context,
+                  hint,
+                  inputStyle: TextStyle(
+                    fontSize: layout.fontSizeSmall,
+                    fontWeight: context.appTypography.displayWeight,
+                  ),
                 ),
-                borderSide: BorderSide(
-                  color: theme.dividerColor,
-                  width: layout.borderThin,
+                prefixIconConstraints: slot,
+                prefixIcon: onOpenSearch == null
+                    ? Icon(Icons.search, size: layout.iconSize)
+                    : IconButton(
+                        tooltip: openSearchTooltip,
+                        onPressed: onOpenSearch,
+                        padding: EdgeInsets.zero,
+                        icon: Icon(Icons.manage_search, size: layout.iconSize),
+                      ),
+                suffixIconConstraints: slot,
+                suffixIcon: canClear
+                    ? IconButton(
+                        tooltip: MaterialLocalizations.of(context)
+                            .clearButtonTooltip,
+                        padding: EdgeInsets.zero,
+                        onPressed: controller.clear,
+                        icon: Icon(Icons.close, size: layout.smallIconSize),
+                      )
+                    : null,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(
+                    context.appShape.panelRadius,
+                  ),
+                  borderSide: BorderSide(
+                    color: theme.dividerColor,
+                    width: layout.borderThin,
+                  ),
                 ),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: layout.controlSpacing,
+                  vertical: layout.inputPaddingVertical,
+                ),
+                isDense: true,
               ),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: layout.controlSpacing,
-                vertical: layout.inputPaddingVertical,
+              style: TextStyle(
+                fontSize: layout.fontSizeNormal,
+                fontWeight: context.appTypography.titleWeight,
               ),
-              isDense: true,
-            ),
-            style: TextStyle(
-              fontSize: layout.fontSizeNormal,
-              fontWeight: context.appTypography.titleWeight,
             ),
           ),
         );

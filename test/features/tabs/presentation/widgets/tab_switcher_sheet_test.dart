@@ -129,6 +129,11 @@ void main() {
 
   setUp(() {
     bloc = MockTabsBloc();
+    when(() => bloc.add(any())).thenAnswer((call) {
+      final event = call.positionalArguments.single;
+      if (event is RenamePanel) event.accepted!.complete(true);
+      if (event is RemovePanel) event.accepted!.complete(true);
+    });
     when(() => bloc.isClosed).thenReturn(false);
   });
 
@@ -155,7 +160,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(field, findsNothing);
-      verifyNever(() => bloc.add(const RenamePanel('p1', 'Uncommitted name')));
+      verifyNever(() => bloc.add(any(that: isA<RenamePanel>())));
       expect(find.byType(TabSwitcherSheet), findsOneWidget);
     });
 
@@ -170,9 +175,14 @@ void main() {
       await tester.tap(find.text('CLOSE').hitTestable());
       await tester.pump();
       final reviewed = _twoPanelState().panels.byId('p2')!;
-      verify(
-        () => bloc.add(RemovePanel('p2', approval: TabClosePlan(reviewed))),
-      ).called(1);
+      final action =
+          verify(() => bloc.add(captureAny(that: isA<RemovePanel>())))
+                  .captured
+                  .single
+              as RemovePanel;
+      expect(action.panelId, 'p2');
+      expect(action.origin, bloc.state.panelOrigin(reviewed));
+      expect(action.approval, TabClosePlan(reviewed));
       verifyNever(() => bloc.add(const SetActivePanel('p2')));
       await tester.pumpAndSettle();
       expect(
@@ -490,7 +500,14 @@ void main() {
         // The bloc should have received RenamePanel with an empty name.
         // The bloc itself resets empty names to "Panel N"; at this layer we
         // only verify that the event is dispatched with the empty string.
-        verify(() => bloc.add(const RenamePanel('p1', ''))).called(1);
+        final action =
+            verify(() => bloc.add(captureAny(that: isA<RenamePanel>())))
+                    .captured
+                    .single
+                as RenamePanel;
+        expect(action.panelId, 'p1');
+        expect(action.name, '');
+        expect(action.origin, bloc.state.panelOrigin(bloc.state.activePanel!));
       },
     );
   });
@@ -525,7 +542,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('tab_move_to_panel_p2')));
         await tester.pumpAndSettle();
 
-        verify(() => bloc.add(const MoveTabToPanel('t1', 'p2'))).called(1);
+        final origin = bloc.state.actionOrigin(bloc.state.tabs.single);
+        verify(() => bloc.add(MoveTabToPanel('t1', 'p2', origin: origin)))
+            .called(1);
       },
     );
 
@@ -544,7 +563,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        verify(() => bloc.add(const MoveTabToNewPanel('t1'))).called(1);
+        final origin = bloc.state.actionOrigin(bloc.state.tabs.single);
+        verify(() => bloc.add(MoveTabToNewPanel('t1', origin: origin)))
+            .called(1);
       },
     );
 
@@ -578,6 +599,76 @@ void main() {
   });
 
   group('tab list', () {
+    for (final repaint in [false, true]) {
+      for (final action in ['activate', 'pin', 'close']) {
+        testWidgets('held sheet press expires on reload, action=$action, '
+            'repaint=$repaint', (tester) async {
+          final changes = StreamController<TabsState>.broadcast();
+          addTearDown(changes.close);
+          when(() => bloc.stream).thenAnswer((_) => changes.stream);
+          tester.view.physicalSize = const Size(380, 760);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final start = _twoPanelState();
+          final before = start.withPanels(start.panels, start.activePanelId);
+          await _pumpModal(tester, bloc, state: before);
+          final row = find.byKey(const ValueKey('switcher_t1'));
+          final target = action == 'activate'
+              ? find.descendant(of: row, matching: find.text('NEW REQUEST'))
+              : find.descendant(
+                  of: row,
+                  matching: find.byIcon(
+                    action == 'pin' ? Icons.push_pin_outlined : Icons.close,
+                  ),
+                );
+          final press = await tester.startGesture(tester.getCenter(target));
+          final after = before.withPanels(
+            before.panels,
+            before.activePanelId,
+            reload: true,
+          );
+          when(() => bloc.state).thenReturn(after);
+          changes.add(after);
+          if (repaint) await tester.pumpAndSettle();
+          await press.up();
+          await tester.pumpAndSettle();
+          verifyNever(() => bloc.add(any()));
+          expect(find.byType(TabSwitcherSheet), findsOneWidget);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+          final event = verify(() => bloc.add(captureAny())).captured.single;
+          if (action == 'activate') {
+            expect(event, ActivateTab('t1', opening: after.openings['t1']));
+            expect(find.byType(TabSwitcherSheet), findsNothing);
+          } else {
+            expect(
+              event,
+              action == 'pin' ? isA<ToggleTabPin>() : isA<RemoveTab>(),
+            );
+          }
+        });
+      }
+    }
+
+    testWidgets('held sheet move menu cannot target a reloaded tab', (
+      tester,
+    ) async {
+      final start = _twoPanelState();
+      final before = start.withPanels(start.panels, start.activePanelId);
+      await _pumpSheet(tester, bloc, state: before);
+      await tester.tap(find.byKey(const ValueKey('tab_move_panel_t1')));
+      await tester.pumpAndSettle();
+      final after = before.withPanels(
+        before.panels,
+        before.activePanelId,
+        reload: true,
+      );
+      when(() => bloc.state).thenReturn(after);
+      await tester.tap(find.byKey(const ValueKey('tab_move_to_panel_p2')));
+      await tester.pumpAndSettle();
+      verifyNever(() => bloc.add(any()));
+    });
+
     testWidgets('shows tabs from the active panel', (tester) async {
       await _pumpSheet(tester, bloc);
 

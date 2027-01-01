@@ -3,6 +3,8 @@
 // Owns per-row controllers and reconciles only the latest model each
 // frame. Form only shows text rows. Keep the multipart rows
 // in their original positions when editing, saving or undoing a deletion.
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
@@ -19,6 +21,7 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_file_picker.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input_scroll.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Editor for `urlencoded` / `multipart` form bodies. Backs the list of
@@ -33,6 +36,12 @@ class FormDataEditor extends StatefulWidget {
   final String tabId;
   final bool allowFiles;
 
+  /// An evicted form cannot observe a switch to a non-form editor itself.
+  static void discardDraft(TabsState state, String tabId) {
+    final opening = state.openings[tabId];
+    if (opening != null) _drafts[opening] = null;
+  }
+
   @override
   State<FormDataEditor> createState() => _FormDataEditorState();
 }
@@ -40,44 +49,213 @@ class FormDataEditor extends StatefulWidget {
 const ListEquality<MultipartFieldEntity> _fieldListEquality =
     ListEquality<MultipartFieldEntity>();
 
+// The opening is a weak key. Nothing stored here refers to a tab, response,
+// controller, focus node, file handle or the platform picker's bytes.
+typedef _RowInput = ({
+  TextEditingValue name,
+  TextEditingValue value,
+  bool isFile,
+  String? filePath,
+  String? fileName,
+  String? contentType,
+});
+
+// Null slots are named fields without local edits.
+bool _isNamed(_RowInput? input) => input == null || input.name.text.isNotEmpty;
+
+typedef _RemovedRow = ({
+  int index,
+  _RowInput input,
+  MultipartFieldEntity field,
+});
+
+typedef _FormDraft = ({
+  _UndoTarget? undo,
+  TabFormSource source,
+  List<_RowInput?> rows,
+  double offset,
+});
+
+final _drafts = Expando<_FormDraft>();
+
+// A mounted editor can restore in place. While it is away, retain only
+// the identity of its target in the draft. The snackbar owns the deleted
+// input and must not keep a disposed editor or its other rows alive.
+class _UndoTarget {
+  ValueChanged<_RemovedRow>? insert;
+
+  VoidCallback forRemoval(
+    TabsBloc bloc,
+    String tabId,
+    Object? opening,
+    _RemovedRow removed,
+  ) => () {
+    if (bloc.isClosed || !identical(bloc.state.openings[tabId], opening)) {
+      return;
+    }
+    final active = insert;
+    if (active != null) {
+      active(removed);
+      return;
+    }
+    if (opening == null) return;
+    final draft = _drafts[opening];
+    if (draft == null ||
+        !identical(draft.undo, this) ||
+        !draft.source.matches(bloc.state.findTab(tabId))) {
+      return;
+    }
+
+    // The projection excludes local rows without a key. Mirror the same
+    // insertion into both lists without serializing any unfinished fields.
+    final rows = [...draft.rows];
+    final index = removed.index.clamp(0, rows.length);
+    var source = draft.source;
+    if (removed.field.name.isNotEmpty) {
+      final named = rows.take(index).where(_isNamed).length;
+      final fields = [...source.fields]..insert(named, removed.field);
+      bloc.add(
+        EditTabForm(tabId, fields, origin: (opening: opening, source: source)),
+      );
+      source = source.withFields(fields);
+    }
+    rows.insert(index, removed.input);
+    _drafts[opening] = (
+      source: source,
+      rows: rows,
+      offset: draft.offset,
+      undo: null,
+    );
+  };
+}
+
 class _FormDataEditorState extends State<FormDataEditor> {
+  late RequestInputScrollController _scroll;
+  late TabsBloc _tabs;
+  Object? _opening;
+  // Last model applied or emitted. Unnamed drafts stay out of this list.
+  TabFormSource? _source;
+  _UndoTarget? _undo;
   late List<_RowState> _rows;
-  // Last model applied or emitted. Unnamed drafts live only in _rows.
-  late List<MultipartFieldEntity> _editorFields;
 
   @override
   void initState() {
     super.initState();
-    _initRows(_fieldsOf(context.read<TabsBloc>()));
+    _tabs = context.read<TabsBloc>();
+    _initRows();
   }
 
-  List<MultipartFieldEntity> _fieldsOf(TabsBloc bloc) =>
-      bloc.state.tabs.byId(widget.tabId)?.config.formFields ?? const [];
-
-  void _initRows(List<MultipartFieldEntity> fields) {
-    _editorFields = fields;
-    _rows = [for (final f in fields) _RowState.from(f), _RowState.empty()];
+  // Most slots are null. Rebuild untouched named rows from their model.
+  // Imported forms can already include nameless rows. Their exact positions
+  // live in the draft, so never append them a second time from the model.
+  List<_RowState> _restoreRows(_FormDraft draft) {
+    final named = draft.source.fields.where((f) => f.name.isNotEmpty).iterator;
+    final rows = <_RowState>[];
+    for (final input in draft.rows) {
+      if (_isNamed(input)) named.moveNext();
+      rows.add(
+        input == null
+            ? _RowState.from(named.current)
+            : _RowState.restore(input),
+      );
+    }
+    return rows;
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final fields = _fieldsOf(context.read<TabsBloc>());
-    if (_fieldListEquality.equals(fields, _editorFields)) return;
+  // The normal path only scans the current panel. Deactivation may occur
+  // just after a panel switch or a move to another panel.
+  HttpRequestTabEntity? _tabOf(TabsState state) =>
+      state.tabs.byId(widget.tabId) ?? state.findTab(widget.tabId);
+
+  void _initRows() {
+    final state = _tabs.state;
+    final tab = _tabOf(state);
+    final opening = _opening = state.openings[widget.tabId];
+    _source = tab == null ? null : TabFormSource.of(tab);
+    final draft = opening == null ? null : _drafts[opening];
+    if (opening != null) _drafts[opening] = null;
+    final restore = draft != null && draft.source.matches(tab);
+    _undo = restore ? draft.undo : null;
+    _undo?.insert = _restoreDeleted;
+    _rows = restore
+        ? _restoreRows(draft)
+        : [
+            if (tab != null)
+              for (final f in tab.config.formFields) _RowState.from(f),
+            _RowState.empty(),
+          ];
+    _scroll = RequestInputScrollController(
+      initialScrollOffset: restore ? draft.offset : 0,
+      keepScrollOffset: false,
+    );
+  }
+
+  // A local setState (for example adding a trailing row) can already
+  // have scheduled a build when the BLoC rejects an obsolete edit. In
+  // that case the provider skips didChangeDependencies for this frame.
+  void _syncModel() {
+    _tabs = context.read<TabsBloc>();
+    final state = _tabs.state;
+    final tab = _tabOf(state);
+    if (tab != null &&
+        identical(_opening, state.openings[widget.tabId]) &&
+        _source?.matches(tab) == true) {
+      _source = TabFormSource.of(tab);
+      return;
+    }
     _disposeRows();
-    _initRows(fields);
+    _initRows();
   }
 
   @override
   void didUpdateWidget(FormDataEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.tabId != oldWidget.tabId) {
+    if (widget.tabId != oldWidget.tabId ||
+        widget.allowFiles != oldWidget.allowFiles) {
       _disposeRows();
-      _initRows(_fieldsOf(context.read<TabsBloc>()));
-    } else if (!widget.allowFiles && oldWidget.allowFiles) {
-      // A nameless picker can be the last row when switching modes.
-      _ensureTextEntry();
+      _initRows();
     }
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    final opening = _opening;
+    if (opening != null) _drafts[opening] = null;
+    _undo?.insert = _restoreDeleted;
+  }
+
+  // Deactivation precedes a replacement view's first frame. A model change
+  // that removed this editor (including a body type change) must win.
+  @override
+  void deactivate() {
+    _undo?.insert = null;
+    final opening = _opening;
+    if (opening != null) {
+      final state = _tabs.state;
+      final tab = _tabOf(state);
+      if (tab != null &&
+          identical(state.openings[widget.tabId], opening) &&
+          _source?.matches(tab) == true) {
+        final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+        _drafts[opening] =
+            _undo != null || offset > 0 || _rows.any((row) => row.hasLocalInput)
+            ? (
+                undo: _undo,
+                source: TabFormSource.of(tab),
+                rows: [
+                  for (final row in _rows)
+                    if (row.nameController.text.isEmpty || row.hasLocalInput)
+                      row.capture()
+                    else
+                      null,
+                ],
+                offset: offset,
+              )
+            : null;
+      }
+    }
+    super.deactivate();
   }
 
   void _ensureTextEntry() {
@@ -89,6 +267,8 @@ class _FormDataEditorState extends State<FormDataEditor> {
   }
 
   void _disposeRows() {
+    _undo?.insert = null;
+    _scroll.dispose();
     for (final r in _rows) {
       r.dispose();
     }
@@ -100,66 +280,76 @@ class _FormDataEditorState extends State<FormDataEditor> {
     super.dispose();
   }
 
-  void _emit() {
+  Completer<bool>? _emit({_RowState? changedValue, bool deleting = false}) {
+    // Editing a local value cannot replay an old set of named fields over
+    // a replacement already in the queue.
+    if (changedValue?.nameController.text.isEmpty == true) return null;
     final fields = <MultipartFieldEntity>[
       for (final r in _rows)
         if (r.nameController.text.isNotEmpty) r.toEntity(),
     ];
-    _editorFields = fields;
-    context.read<TabsBloc>().add(EditTabForm(widget.tabId, fields));
+    final source = _source;
+    if (source == null || _fieldListEquality.equals(source.fields, fields)) {
+      return null;
+    }
+    // The next keystroke may arrive before this edit reaches the BLoC.
+    _source = source.withFields(fields);
+    final accepted = deleting ? Completer<bool>() : null;
+    _tabs.add(
+      EditTabForm(
+        widget.tabId,
+        fields,
+        origin: (opening: _opening, source: source),
+        accepted: accepted,
+      ),
+    );
+    return accepted;
   }
 
-  void _delete(_RowState row) {
+  Future<void> _delete(_RowState row) async {
     final index = _rows.indexOf(row);
-    if (index < 0) return;
-    final rows = _rows;
-    final saved = rows
-        .take(index)
-        .where((r) => r.nameController.text.isNotEmpty)
-        .length;
-    final deleted = row.toEntity();
-    final tabId = widget.tabId;
-    final bloc = context.read<TabsBloc>();
-    final requestId = bloc.state.findTab(tabId)?.config.id;
+    if (index < 0 || _source == null || _tabs.isClosed) return;
+    final removed = (index: index, input: row.capture(), field: row.toEntity());
     setState(() {
       _rows.removeAt(index).dispose();
       _ensureTextEntry();
     });
-    _emit();
-    if (deleted.name.isEmpty &&
-        deleted.value.isEmpty &&
-        deleted.filePath == null) {
+    final accepted = _emit(deleting: true);
+    final input = removed.input;
+    if (input.name.text.isEmpty &&
+        input.value.text.isEmpty &&
+        input.filePath == null) {
       return;
     }
-    final remaining = _editorFields;
-    showAppSnackBar(
-      context,
-      context.l10n.formFieldDeleted,
-      actionLabel: context.l10n.undo,
+    final bloc = _tabs;
+    final tabId = widget.tabId;
+    final opening = _opening;
+    final target = _undo ??= _UndoTarget()..insert = _restoreDeleted;
+    final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
+    final order = reserveAppUndo(messenger);
+    // Local rows have no queued change. For named rows, matching the final
+    // list cannot prove this gesture removed anything.
+    if (accepted != null && !await accepted.future) return;
+    if (bloc.isClosed || !identical(bloc.state.openings[tabId], opening)) {
+      return;
+    }
+    showAppSnackBarVia(
+      messenger,
+      strings.formFieldDeleted,
+      undoOrder: order,
+      actionLabel: strings.undo,
       duration: const Duration(seconds: 5),
-      onAction: () {
-        if (bloc.isClosed) return;
-        final tab = bloc.state.findTab(tabId);
-        if (tab == null || tab.config.id != requestId) return;
-        if (mounted && identical(_rows, rows)) {
-          // Restore just this row, including duplicate names. Other rows
-          // may contain new text, selections or still-unnamed drafts.
-          setState(
-            () => _rows.insert(
-              index.clamp(0, _rows.length),
-              _RowState.from(deleted),
-            ),
-          );
-          _emit();
-        } else if (deleted.name.isNotEmpty &&
-            _fieldListEquality.equals(tab.config.formFields, remaining)) {
-          // The editor was evicted or changed body type. An external
-          // replacement of the form must always win over an old Undo.
-          final fields = [...tab.config.formFields]..insert(saved, deleted);
-          bloc.add(EditTabForm(tabId, fields));
-        }
-      },
+      onAction: target.forRemoval(bloc, tabId, opening, removed),
     );
+  }
+
+  void _restoreDeleted(_RemovedRow removed) {
+    _undo?.insert = null;
+    _undo = null;
+    final row = _RowState.restore(removed.input);
+    setState(() => _rows.insert(removed.index.clamp(0, _rows.length), row));
+    _emit(changedValue: row);
   }
 
   Future<void> _pickFile(_RowState row) => pickRequestFile(
@@ -173,18 +363,25 @@ class _FormDataEditorState extends State<FormDataEditor> {
           ..filePath = path
           ..fileName = name;
       });
-      _emit();
+      _emit(changedValue: row);
     },
   );
 
   @override
   Widget build(BuildContext context) {
+    _syncModel();
     // Like UrlField, compare the final model against what is in the editor.
     // Replaying intermediate input echoes would dispose focused rows and
     // erase drafts that do not yet have a name.
-    context.select<TabsBloc, bool>(
-      (bloc) => !_fieldListEquality.equals(_fieldsOf(bloc), _editorFields),
-    );
+    context.select<TabsBloc, Record>((bloc) {
+      final state = bloc.state;
+      final tab = _tabOf(state);
+      return (
+        state.openings[widget.tabId],
+        tab?.collectionNodeId,
+        _source?.matches(tab),
+      );
+    });
     final layout = context.appLayout;
 
     final visible = [
@@ -194,6 +391,8 @@ class _FormDataEditorState extends State<FormDataEditor> {
     return TabVariableContextBuilder(
       tabId: widget.tabId,
       builder: (context, varContext) => ListView.builder(
+        key: ObjectKey(_scroll),
+        controller: _scroll,
         padding: EdgeInsets.all(layout.pagePadding),
         itemCount: visible.length,
         findChildIndexCallback: (key) {
@@ -250,7 +449,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
             variables: varContext,
             controller: row.valueController,
             focusNode: row.valueFocus,
-            onChanged: (_) => _emit(),
+            onChanged: (_) => _emit(changedValue: row),
             style: textStyle,
             decoration: InputDecoration(
               hintText: context.l10n.value,
@@ -279,7 +478,7 @@ class _FormDataEditorState extends State<FormDataEditor> {
                 : context.l10n.attachFile,
             onPressed: () {
               setState(() => row.isFile = !row.isFile);
-              _emit();
+              _emit(changedValue: row);
             },
           ),
         ),
@@ -381,6 +580,16 @@ class _RowState {
     contentType: f.contentType,
   );
 
+  factory restore(_RowInput input) => _RowState(
+    nameController: TextEditingController.fromValue(input.name),
+    valueController: VariableHighlightController()..value = input.value,
+    valueFocus: FocusNode(),
+    isFile: input.isFile,
+    filePath: input.filePath,
+    fileName: input.fileName,
+    contentType: input.contentType,
+  );
+
   factory empty() => _RowState(
     nameController: TextEditingController(),
     valueController: VariableHighlightController(),
@@ -398,6 +607,24 @@ class _RowState {
   // No UI input yet; preserved here so a content type set via import / the
   // workspace mirror survives an edit instead of being dropped on re-emit.
   String? contentType;
+
+  bool get hasLocalInput =>
+      nameController.selection.isValid ||
+      valueController.selection.isValid ||
+      nameController.text.isEmpty &&
+          (isFile || valueController.text.isNotEmpty) ||
+      (isFile ? valueController.text.isNotEmpty : filePath != null);
+
+  // Keep inactive text when the picker is shown, and vice versa. A new IME
+  // connection can reuse the selection but never a composing range.
+  _RowInput capture() => (
+    name: nameController.value.copyWith(composing: TextRange.empty),
+    value: valueController.value.copyWith(composing: TextRange.empty),
+    isFile: isFile,
+    filePath: filePath,
+    fileName: fileName,
+    contentType: contentType,
+  );
 
   MultipartFieldEntity toEntity() => MultipartFieldEntity(
     name: nameController.text,

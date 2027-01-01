@@ -1,5 +1,7 @@
 // Desktop tab strip and compact switcher. Group membership changes rebuild
 // this strip only. Tab identity stays on each direct reorderable child.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
@@ -12,7 +14,6 @@ import 'package:getman/features/home/presentation/widgets/main_screen_actions.da
 import 'package:getman/features/home/presentation/widgets/request_tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/tab_chip.dart';
 import 'package:getman/features/home/presentation/widgets/tab_strip_double_click.dart';
-import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/repositories/editor_library.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
@@ -21,11 +22,19 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/open_tabs_dropdown.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_selector.dart';
 import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
+import 'package:getman/features/tabs/presentation/widgets/workspace_reorderable_list.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class TabStrip extends StatefulWidget {
-  const new({required this.state, required this.includeMenuButton, super.key});
-  final TabsState state;
+  new({required TabsState state, required this.includeMenuButton, super.key})
+    : tabIds = [for (final tab in state.tabs) tab.tabId],
+      panelId = state.activePanelId,
+      activeIndex = state.activeIndex,
+      isSplit = state.isSplit;
+  final List<String> tabIds;
+  final String panelId;
+  final int activeIndex;
+  final bool isSplit;
   final bool includeMenuButton;
   @override
   State<TabStrip> createState() => _TabStripState();
@@ -37,6 +46,7 @@ class _TabStripState extends State<TabStrip> {
   // Keep manual scrolling intact across unrelated rebuilds. A different
   // panel, group collapse, reorder or viewport width can change the target.
   (String, int, double, double)? _lastTarget;
+  Future<void>? _reveal;
 
   @override
   void dispose() {
@@ -46,7 +56,7 @@ class _TabStripState extends State<TabStrip> {
 
   void _ensureActiveTabVisible(
     int activeIndex,
-    List<HttpRequestTabEntity> tabs,
+    List<String> tabs,
     EditorLibrary? library,
     double tabWidth,
     double viewportWidth,
@@ -60,17 +70,12 @@ class _TabStripState extends State<TabStrip> {
     var visibleIndex = activeIndex;
     if (library != null && library.collapsed.isNotEmpty) {
       for (var i = 0; i < activeIndex; i++) {
-        if (library.collapsed.contains(library.groups[tabs[i].tabId])) {
+        if (library.collapsed.contains(library.groups[tabs[i]])) {
           visibleIndex--;
         }
       }
     }
-    final target = (
-      tabs[activeIndex].tabId,
-      visibleIndex,
-      tabWidth,
-      viewportWidth,
-    );
+    final target = (tabs[activeIndex], visibleIndex, tabWidth, viewportWidth);
     if (_lastTarget == target) return;
     _lastTarget = target;
 
@@ -81,6 +86,9 @@ class _TabStripState extends State<TabStrip> {
         return;
       }
       final position = _tabScrollController.position;
+      // A gesture or a reorder can take over the scroll position. Only
+      // interrupt animations that this strip started to reveal a selection.
+      if (position.isScrollingNotifier.value && _reveal == null) return;
       final targetStart = visibleIndex * tabWidth;
       final targetEnd = targetStart + tabWidth;
       final viewStart = position.pixels;
@@ -92,20 +100,29 @@ class _TabStripState extends State<TabStrip> {
       } else if (targetEnd > viewEnd) {
         dest = targetEnd - position.viewportDimension;
       }
-      if (dest == null) return;
+      if (dest == null) {
+        if (_reveal != null) position.jumpTo(viewStart);
+        return;
+      }
 
       final offset = dest.clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       );
       if (MediaQuery.disableAnimationsOf(context)) {
-        _tabScrollController.jumpTo(offset);
+        position.jumpTo(offset);
         return;
       }
-      _tabScrollController.animateTo(
+      final reveal = position.animateTo(
         offset,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
+      );
+      _reveal = reveal;
+      unawaited(
+        reveal.whenComplete(() {
+          if (identical(_reveal, reveal)) _reveal = null;
+        }),
       );
     });
   }
@@ -113,8 +130,7 @@ class _TabStripState extends State<TabStrip> {
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
-    final state = widget.state;
-    final tabs = state.tabs;
+    final tabs = widget.tabIds;
     if (context.useTabSwitcher) _lastTarget = null;
     // EditorLibrary.copyWith preserves these references on snippet edits.
     context.select<EditorLibraryCubit?, Record>((cubit) {
@@ -155,7 +171,7 @@ class _TabStripState extends State<TabStrip> {
                     : LayoutBuilder(
                         builder: (context, constraints) {
                           _ensureActiveTabVisible(
-                            state.activeIndex,
+                            widget.activeIndex,
                             tabs,
                             data,
                             layout.tabMaxWidth,
@@ -165,7 +181,7 @@ class _TabStripState extends State<TabStrip> {
                         },
                       ),
               ),
-              if (state.isSplit)
+              if (widget.isSplit)
                 IconButton(
                   tooltip: context.l10n.closeSplit,
                   icon: const Icon(Icons.close_fullscreen),
@@ -223,8 +239,8 @@ class _TabStripState extends State<TabStrip> {
 
   Widget _draggableTabs(BuildContext context, EditorLibrary? data) {
     final theme = Theme.of(context);
-    final tabs = widget.state.tabs;
-    final panelId = widget.state.activePanelId;
+    final tabs = widget.tabIds;
+    final panelId = widget.panelId;
     return TabStripDoubleClickDetector(
       onNewTab: () => context.read<TabsBloc>().add(const AddTab()),
       child: EscapeDragRegion(
@@ -239,16 +255,11 @@ class _TabStripState extends State<TabStrip> {
             scrollbarOrientation: ScrollbarOrientation.bottom,
             thickness: context.appLayout.tabScrollThickness,
             radius: Radius.circular(context.appLayout.tabScrollThickness / 2),
-            child: ReorderableListView.builder(
+            child: WorkspaceReorderableList.tabs(
+              panelId: panelId,
               scrollController: _tabScrollController,
               scrollDirection: Axis.horizontal,
               itemCount: tabs.length,
-              buildDefaultDragHandles: false,
-              // Reorder indices belong to the source panel even if a
-              // switch or reopen changes the selection during a drag.
-              onReorderItem: (oldIndex, newIndex) => context
-                  .read<TabsBloc>()
-                  .add(ReorderTabs(oldIndex, newIndex, panelId: panelId)),
               proxyDecorator: (child, index, animation) => Material(
                 color: theme.scaffoldBackgroundColor,
                 elevation: context.appLayout.tabDragElevation,
@@ -264,17 +275,17 @@ class _TabStripState extends State<TabStrip> {
 
   Widget _chip(BuildContext context, int index, EditorLibrary? data) {
     final layout = context.appLayout;
-    final activeIndex = widget.state.activeIndex;
-    final tabs = widget.state.tabs;
-    final tab = tabs[index];
-    final group = data?.groups[tab.tabId];
+    final activeIndex = widget.activeIndex;
+    final tabs = widget.tabIds;
+    final tabId = tabs[index];
+    final group = data?.groups[tabId];
     if (group != null &&
         data!.collapsed.contains(group) &&
         activeIndex != index) {
-      return SizedBox.shrink(key: ValueKey('hidden_${tab.tabId}'));
+      return SizedBox.shrink(key: ValueKey('hidden_$tabId'));
     }
     return TabChipHitTarget(
-      key: ValueKey('tab_${tab.tabId}'),
+      key: ValueKey('tab_$tabId'),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
@@ -288,11 +299,14 @@ class _TabStripState extends State<TabStrip> {
                 ),
         ),
         child: RequestTabChip(
-          tabId: tab.tabId,
+          tabId: tabId,
           index: index,
           isActive: activeIndex == index,
-          onTap: () => context.read<TabsBloc>().add(ActivateTab(tab.tabId)),
-          onClose: () => confirmTabClose(context, tab.tabId),
+          onTap: () {
+            final bloc = context.read<TabsBloc>();
+            bloc.add(ActivateTab(tabId, opening: bloc.state.openings[tabId]));
+          },
+          onClose: () => confirmTabClose(context, tabId),
         ),
       ),
     );

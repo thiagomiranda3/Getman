@@ -5,6 +5,247 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Image preview retention — 2027-01-01
+
+Run the repeated-images case in
+`test/features/tabs/presentation/widgets/response/image_preview_lifetime_test.dart`.
+Each of eight visits decodes a 32 × 24 PNG from a short view over a
+distinct 1 MiB buffer. Wait for the image cache to accept each image,
+then unmount its preview. Sum backing-buffer sizes for the keys the
+cache still tracks. In the Flutter VM the original viewer left 8 MiB
+tracked. With per-preview ownership the same test found zero bytes
+in both the VM and headless Chrome. The test itself keeps the keys for
+inspection. This measures cache references only. It cannot predict process
+memory, decoder allocations or when the runtime will collect an object.
+
+## Live logs — 2027-01-01
+
+These synthetic local measurements cover widget builds and layout.
+In a debug Flutter VM widget test, use a light BRUTALIST log with 480
+logical pixels of height. Time a single pump with a stopwatch while
+replacing a short message with `ab.12345` repeated 32,768 times. Change
+the width from 720 to 340 after another pump. One baseline and two
+optimized runs of the same widget probe gave the following timings.
+
+| Pump | Before (ms) | After (ms) |
+|---|---:|---:|
+| Insert a 262,144-unit unbroken line | 2,354 | 68–69 |
+| Narrow the same row | 5,143 | 54 |
+| Insert a 296-unit message | 8 | 6–7 |
+
+For a rolling list, use 500 short messages, jump to offset 6,300 and
+append one while evicting one on each of 48 pumps. Use fresh line wrappers
+with the same frame objects. The third visible text control stayed at the
+same height and position in both runs. It was rebuilt 48 times before
+and zero after. Median time over the final 40 pumps, two runs per build:
+
+| Light theme | Before (ms) | After (ms) |
+|---|---:|---:|
+| BRUTALIST | 20.1–22.0 | 4.0–4.8 |
+| Classic | 12.5–13.3 | 2.7–2.8 |
+
+To measure retention, run an optimized web build in a fresh Chromium
+profile with synthetic transports. Feed 16 distinct 2 MiB ASCII inputs.
+For SSE, keep just the messages after long comment lines (550 total code
+units). For WebSocket, keep 16 shortened messages. Measure the JS heap
+delta after two garbage collections, then clear and recheck. Before the
+first measurement, inspect lengths only. Reading the marker can flatten
+a string and hide the original retention. The SSE delta fell from
+32.1 MiB to 71 KiB. The unread WebSocket delta fell from 32.2 MiB to
+4.2 MiB. The final delta after clearing both was below 170 KiB. Non-ASCII
+text can consume more. These numbers exclude native and graphics memory.
+
+## Typing into a single line — 2027-01-01
+
+Flutter widget tests in debug mode on the VM and Chrome, targeting Linux.
+Focus `BodyCodeEditor`, turn off JSON diagnostics and include
+`CodeTextLoader.takeEdit` and `load`. Insert via the text input channel.
+The baseline line contains an array of 100 copies of
+`{"id":123,"name":"{{value}}","ok":true}` (4,001 code units in total).
+Insert after the opening bracket. Record seven edits, take the median
+of the final five. Ranges cover two optimized runs.
+
+| Time in ms | Before | After |
+|---|---:|---:|
+| Chrome, quote, synchronous handler | 906.1 | 1.2–1.8 |
+| Chrome, quote, through next pump | 966.4 | 44.8–66.2 |
+| Chrome, opening brace, synchronous handler | 967.2 | 1.2–1.8 |
+| Chrome, opening brace, through next pump | 1,025.8 | 47.0–68.8 |
+| VM, quote, through next pump | 95.15 | 17.41–21.80 |
+| VM, opening brace, through next pump | 101.89 | 17.78–20.94 |
+
+For a separate clipped-line test use 40,000 objects, add a bird emoji
+and insert a pizza emoji immediately after it. Timing the pump alone
+gave 8.9 → 2.69–4.43 ms on the VM and 15.5 → 4.6–6.1 ms in Chrome.
+The input channel still transmits a large string. In VM debug mode its
+JSON message path alone took 42–64 ms. These are synthetic component
+timings. They exclude the rest of the workspace and native display
+latency. The full text, search and preview limits are unchanged.
+
+## Resizing and reopening History — 2027-01-01
+
+Count method badge builds in a Flutter widget test with 2,000 synthetic
+entries. Five resizes from 450 to 270 logical pixels rebuilt 20 badges
+instead of 84. Closing and reopening at a scroll offset of 12,500 logical
+pixels rebuilt 16 instead of 206. A single arrival required 22 instead
+of 17. Keeping the variable-height anchor costs a few extra rows on
+update. These counts concern visible items and their cache region.
+Filtering and indexing a new list still visit the history.
+
+## Showing rows in a JSON tree — 2027-01-01
+
+Flutter VM debug, two warmups and the median of seven runs in microseconds.
+Time `flattenVisibleJsonTree` plus access to the first 30 rows or fewer.
+Supply either no filter or an existing filter result for one match.
+This excludes decoding, the full document scan to count matches and
+painting. The array used 348,894 source characters and the object 283,784.
+
+| Shape | One match before | One match after | All rows before | All rows after |
+|---|---:|---:|---:|---:|
+| Array of 60,000 | 5,968 | 6 | 14,095 | 1,356 |
+| Object with 18,000 keys | 3,873 | 479 | 3,933 | 412 |
+| 72 levels and 1,300 siblings | 1,491 | 103 | 1,284 | 135 |
+
+An intermediate run measured 4,150 µs for the unfiltered array. Allocation
+and collection can move individual timings considerably. Regression tests
+count value reads and verify the order of filtered rows in both runtimes.
+The object case still visits keys to preserve insertion order.
+
+## Large variable substitutions — 2027-01-01
+
+Three release-mode web runs compared the two resolver implementations in
+one headless Chrome page using only synthetic data. Alternate the order
+for 14 pairs per case, discard three warmups, time only resolution and
+compare the strings after stopping each timer. The ranges below cover
+the three medians. A work estimate for a short template now accounts for
+the values it references. Repeated encodings can share the last local
+result after any nested variables have resolved.
+
+| Transform | Source repeated per reference | References | Before (ms) | After (ms) |
+|---|---|---:|---:|---:|
+| Base64 | `abcdefgh` × 3,500 | 40 | 11.2–11.9 | 0.3 |
+| Base64 | `abcdefgh` × 131,072 | 1 | 9.0–10.3 | 4.6–5.4 |
+| URL component | `a b/1?` × 20,000 | 12 | 67.8–69.9 | 0.6–0.7 |
+
+These times exclude serialization, rendering, transmission and input
+prompts. A browser without the native encoders uses the slower Dart path.
+Cancellation prevents dispatch. An already-running preparation task can
+still finish locally.
+
+## Sending collection edits to storage — 2027-01-01
+
+Run the optional local timing probe against a temporary native store.
+
+```sh
+fvm flutter test --concurrency=1 -r expanded --dart-define=GETMAN_MEASURE_QUEUE=true test/core/storage/collection_queue_test.dart
+```
+
+The synthetic workspace has 384 tabs. Each round changes one request,
+sends the collection snapshot, writes a tab and checkpoint and flushes.
+The control recreates the root objects before starting the timer so the
+connection sends the complete tree. The second path reuses unchanged
+roots. Alternate the order and exclude two warmups before measuring
+seven pairs. Both paths reached four pending calls. Representative
+debug VM medians in milliseconds follow.
+
+| Roots × requests | Enqueue full | Enqueue shared | All four full | All four shared |
+|---|---:|---:|---:|---:|
+| 8 × 16 | 0.127 | 0.051 | 2.213 | 1.711 |
+| 128 × 32 | 4.119 | 0.107 | 10.596 | 1.406 |
+| 1 × 4,096 | 3.217 | 3.454 | 34.753 | 29.085 |
+
+Enqueue measures synchronous submission on the calling isolate. It
+excludes the tree edit itself. A single changed root still travels in
+full, so neither single-root timing demonstrates a transfer benefit.
+
+## Rechecking code folds — 2027-01-01
+
+The editor's original analyzer searched previously found ranges at each
+closing delimiter. A separate controller pass looked up every row by
+global index and searched the marker list for each collapsed parent.
+Measure the stages separately. Both keep the editor's folding behavior.
+
+In a Flutter debug Chrome probe with 20,004 open lines, insert a space
+on the first line, pump once and repeat six times with the editor mounted.
+The fourth sorted sample took 457.9 ms with the original analyzer and
+49.3 ms with `CodeFoldAnalyzer`. Repeating the experiment independently
+around the controller change gave 43.7 ms before and 16.2 ms after. The
+two experiments had different initial states. Do not add the savings.
+
+A controller-only probe uses pages of up to 256 lines. Wait for the
+initial marker list, insert a space with `replaceSelection` and time until
+publication. Compare the original and updated controller with the same
+Getman analyzer. The first two cases use the median of five edits. The
+largest uses three edits and 40,000 objects with distinct names and IDs.
+
+| Document | VM debug (ms) | Chrome debug (ms) |
+|---|---:|---:|
+| 40,004 lines, open | 39.3 → 3.59 | 100.0 → 8.1 |
+| 8,004 lines, 4,000 folded | 25.47 → 1.70 | 70.7 → 4.3 |
+| 200,004 lines, open | 642.24 → 57.64 | 2,678.30 → 38.20 |
+
+Publication excludes rendering. Large inputs can still take multiple
+frames. The regression tests count page and marker reads independently
+of timings and compare exact ranges for incomplete input.
+
+## JSON preview memory and CPU — 2027-01-01
+
+`node tool/performance/json_worker_profile.mjs [previous.wasm]` calls
+the shipped WebAssembly kernel in Node. Pass the previous WASM as the
+optional argument for a paired comparison, with results in old/new order.
+Each input starts with a fresh module instance and its input already
+allocated. The two versions alternate. The median covers 21 calls after
+eight warmups. On the first call the probe checks the returned bytes and
+records the growth in linear memory. A zero means the existing pages were
+sufficient. These numbers exclude transfers, Flutter and rendering.
+
+| Synthetic input | Time before → after (µs) | Memory growth before → after (KiB) |
+|---|---:|---:|
+| 12,000 records | 1,108 → 1,172 | 3,008 → 3,008 |
+| 150,001 digits separated by commas | 1,463 → 1,536 | 4,224 → 4,224 |
+| 2,100,000-character string | 1,615 → 1,612 | 12,416 → 4,160 |
+| Validate 30,000 records | 2,446 → 1,576 | 2,432 → 0 |
+| 4,001 numbers, depth 255 | 359 → 393 | 17,088 → 8,640 |
+| 16,001 numbers, depth 255, trailing error | 790 → 98 | 65,216 → 448 |
+
+There is a small CPU cost on valid arrays. The bigger gain comes on a
+late error that used to generate an entire deeply indented result. The
+staging allowance is four times the input, clamped to 4,096–16,777,216
+UTF-16 units. Larger inputs begin in count-only mode. The allowance
+bounds staged text. An allocator can retain additional capacity.
+
+A separate release-mode Flutter web probe in headless Chrome alternated
+the old and updated `JsonUtils.prettify` entry points over the same kernel.
+Each pair ran 15 times, excluding four warmups. For 40,000 objects followed
+by a trailing error, the median from delivery of the worker reply to the
+completed result fell from 10.5 ms to 0.1 ms. Total time fell from 17.5 ms
+to 6.9 ms. A 5,000-object valid control measured 8.3 ms and 8.2 ms total.
+A missing WASM file still triggered the Dart fallback in both versions.
+All 180 results matched the original or the checked JSON output. These
+times include worker messaging and exclude rendering.
+
+## Editing after a multiline paste — 2027-01-01
+
+For a local Flutter debug probe, mount a focused `BodyCodeEditor` with
+diagnostics disabled under the Linux platform variant. Paste an object
+with an array of 40,000 objects. Use five lines per object, with an id,
+a name containing a variable and a boolean, plus four surrounding lines.
+Apply a space on the first line and read the edit with
+`CodeTextLoader.takeEdit()`, then feed it back to the loader. Count one
+pump per edit. Check the final text, caret and undo/redo. The medians below
+exclude the first two of eleven operations.
+
+| 200,004 lines in the debug VM | Previous | Reuse unchanged pages |
+|---|---:|---:|
+| Publish the edited text | 16.42 ms | 2.44 ms |
+| Edit through one pump | 19.67 ms | 7.43 ms |
+
+The total includes publication. These timings isolate one part of the
+editor and exclude release rendering. Reassembling the current text still
+copies characters. A single minified line cannot reuse a neighboring page.
+`indexed_code_lines_test.dart` checks access counts directly and compares
+the resulting strings with the editor across folds, split pages and undo.
+
 ## Deleting on a long line — 2027-01-01
 
 A local controller probe held Backspace or Delete for 32 deletions
@@ -117,6 +358,57 @@ GETMAN_TEST_STDIO=1 fvm flutter test --no-pub --reporter=expanded --dart-define=
 ```
 
 Repeat with `--platform chrome` for the browser.
+
+## Inactive response work — 2027-01-01
+
+The media visibility test in `media_response_view_test.dart` starts with
+no response and delivers four 256 KiB buffers to a hidden tab. For each
+of audio and video, four file writes (1 MiB) and four player creations
+fell to zero before opening the tab. On return only the last buffer is
+opened. A test double records file writes and player creation. These
+counts describe requested work, with no estimate of native decoder memory.
+
+The offstage replacements in `response_body_view_modes_test.dart` start
+with 20,001 lines. An error, saved media or a large preview replaces those
+pages with one empty editor line. Check `preValue` as well as the current
+lines and Undo. Clearing Undo alone left all 20,001 lines reachable from
+the previous value, including on a text-to-text replacement. The
+`response_section_test.dart` case also verifies disposal when BODY is
+evicted while HEADERS stays selected. These are ownership checks.
+The timing of garbage collection is up to the runtime.
+
+## Periodic backgrounds — 2027-01-01
+
+The default display clock kept scheduling frames between changes to the
+background. The paced clock sleeps until a display refresh can show the
+next step. It still follows user input and keeps the elapsed phase of
+each animation, including a gradual return after activity.
+
+[Recorded trials](../tool/performance/periodic-idle-macos.json) cover
+macOS release builds with synthetic data, an M3 Max and a 2× scale.
+Each trial includes 20 seconds of visible idle after editing and 20
+seconds hidden. CPU is a percentage of one core for the process.
+
+| Theme | Rate | Visible Flutter frames before → after | CPU before → after |
+|---|---|---|---|
+| Auris | 30 Hz | 1,159 → 589 | 7.347 → 4.248 |
+| Brutalist | 30 Hz | 1,159 → 589 | 11.244 → 6.297 |
+| Arcane Quest | 30 Hz | 1,159 → 589 | 7.247 → 4.598 |
+| Sakura | 20 Hz | 1,159 → 418 | 15.186 → 6.197 |
+
+All completed hidden samples recorded zero frames. A second paced Sakura
+trial recorded 418 frames and 6.148% CPU visible. A second paced Brutalist
+trial ended early and is excluded. The two builds ran in separate blocks,
+with the order of themes reversed. These are individual measurements on
+one machine. They cannot predict battery life or the CPU cost of other
+themes on the shared 20 Hz clock.
+
+Use the [desktop session runner](../tool/performance/README.md#interactive-desktop-sessions)
+with the flags in the data file and a single theme per run. Test display
+timing separately. `periodic_idle_test.dart` counts exact repaint requests
+and scheduled frames at display rates from 59.94 through 240 Hz, including
+refresh boundaries a microsecond apart and animation loop boundaries.
+`scene_themes_test.dart` checks the actual phase on resume.
 
 ## Matrix idle scheduling — 2027-01-01
 
@@ -610,11 +902,11 @@ open an issue with the trace.
 
 | Priority | Evidence in current code | Next change / measurement |
 |---|---|---|
-| P1 | Native feature persistence now has a worker, but settings and live cookie matching remain UI-side. RPC copies mutable graphs, and one FIFO owner can queue behind a large collection write. | Profile huge collections/headers and write bursts; consider bounded batches or incremental snapshots if transfer costs or queue depth exceed budget. Keep feature boxes exclusive to their owner. |
+| P1 | Settings and live cookie matching remain on the UI isolate. A changed collection root crosses the port in full. A single large folder can still delay later FIFO operations. | Profile single-root submission, large headers and overlapping writes. Preserve backup, retry and flush ordering. |
 | P1 | Controller application, multiline layout, body completion and unresolved-variable scans can still execute UI-side. | The measured huge-line find stall now uses bounded search windows. Further profile typing/paste/Beautify and theme changes, not just initial open. Moving parsers alone does not move Flutter layout; simply truncating controllers would corrupt requests. |
-| P1 | Collection sorting/filtering, command-palette matching, script protocol encoding/validation and MCP JSON have not been covered by the release corpus below. | Profile large collection counts and protocol payloads before choosing batching, indexes or more workers. Large raw/GraphQL preparation now has a worker, but small input expanding through very large environment values remains a risk. |
+| P1 | Large collections and variable substitutions have targeted measurements. The release corpus below does not cover script protocol encoding and validation or MCP JSON. | Profile realistic protocol payloads and the browser's fallback converters before choosing batching or more workers. |
 | P2 | `dio_adapter_config_io.dart` uses synchronous `SecurityContext.useCertificateChain/usePrivateKey` at configuration and WS connect. Local synthetic certificate setup measured a small delay; slow filesystems and larger chains remain untested. | Defer a transport-owner redesign on the evidence available. Async file loading plus a transport isolate may be appropriate if those cases exceed budget. SecurityContext/socket objects cannot simply be sent with `compute`; preserve errors and config/cancellation ordering. |
-| P2 | JSON prettification can expand deeply nested input; isolates share the process memory budget. Depth 1,000 kept the UI responsive in this corpus, but there is no total output/memory bound. Response caps are per response, not across all tabs/history. | Test output growth and total-memory pressure, then add explicit user-facing fallbacks before claiming robustness to arbitrary input. |
+| P2 | JSON formatting checks both source and output budgets. Response caps remain per document. | Measure aggregate residency across tabs, the renderer and History with realistic response sizes and a slow worker. |
 | P2 | `compute` is synchronous on Flutter web; engine startup, native plugin registration, fonts, GPU/raster work and OS scheduling are outside these Dart workers. | Measure the remaining browser fallbacks, import/export and storage separately from the document Worker. Profile cold starts on each target. |
 
 The 64 KiB cutoff is an engineering starting point, not a measured guarantee on

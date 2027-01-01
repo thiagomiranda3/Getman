@@ -34,8 +34,8 @@ import 'package:getman/core/utils/equality.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tab_row_edits.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/auto_generated_headers_section.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_rows.dart';
 
 import 'package:getman/l10n/l10n.dart';
@@ -59,10 +59,14 @@ class HeadersTabView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final folders = watchTabFolders(context, tabId);
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       buildWhen: (prev, next) {
-        final p = prev.tabs.byId(tabId)?.config;
-        final n = next.tabs.byId(tabId)?.config;
+        if (prev.openings[tabId] != next.openings[tabId]) return true;
+        final before = prev.tabs.byId(tabId);
+        final after = next.tabs.byId(tabId);
+        if (before?.collectionNodeId != after?.collectionNodeId) return true;
+        final p = before?.config;
+        final n = after?.config;
         if (identical(p, n)) return false;
         if (p == null || n == null || p.id != n.id) return true;
         return !_orderedHeadersEqual(p.headers, n.headers) ||
@@ -74,6 +78,12 @@ class HeadersTabView extends StatelessWidget {
       builder: (context, state) {
         final tab = state.tabs.byId(tabId);
         if (tab == null) return const SizedBox.shrink();
+        final owner = (
+          tabId: tabId,
+          requestId: tab.config.id,
+          nodeId: tab.collectionNodeId,
+          opening: state.openings[tabId],
+        );
 
         final headerKeys = tab.config.headers.keys.toList();
         final disabledKeys = tab.config.disabledHeaderKeys;
@@ -90,12 +100,13 @@ class HeadersTabView extends StatelessWidget {
         ];
         final bloc = context.read<TabsBloc>();
         // Changes before the next rebuild share this editor projection.
-        var previous = tab.config.headers;
+        final headers = tab.config.headers;
+        var previous = headers;
         return RequestRows<Map<String, String>>(
-          key: ValueKey((tabId, tab.config.id)),
-          tabId: tabId,
+          key: ValueKey(owner),
+          owner: owner,
           header: true,
-          items: tab.config.headers,
+          items: headers,
           decode: decode,
           encode: encode,
           equals: _orderedHeadersEqual,
@@ -109,7 +120,7 @@ class HeadersTabView extends StatelessWidget {
           deleteRow: (_, key) {
             if (!previous.containsKey(key)) return null;
             previous = Map.of(previous)..remove(key);
-            return DeleteTabHeader(tabId, tab.config.id, key);
+            return DeleteTabHeader(tabId, owner.requestId, key);
           },
           onReorder: (from, to) {
             if (from < 0) return;
@@ -122,7 +133,7 @@ class HeadersTabView extends StatelessWidget {
             if (key != null) bloc.add(ArrangeTabHeader.duplicate(tabId, key));
           },
           bulkRows: () => [
-            for (final e in tab.config.headers.entries)
+            for (final e in headers.entries)
               (
                 key: e.key,
                 value: e.value,

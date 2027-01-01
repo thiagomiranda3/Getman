@@ -1,8 +1,8 @@
 // A deliberately small JSONPath subset (optional leading `$`, dot member
 // access, bracket-quoted keys, array indices — no wildcards/filters/
 // recursive descent/negative indices/slices) for no-code response extraction
-// and assertions. Pure Dart; never throws, a miss or parse failure yields
-// null/false.
+// and assertions. The response viewer adds wildcards through a bounded
+// JsonProjectionDocument that decodes one snapshot lazily and at most once.
 
 import 'dart:convert';
 
@@ -82,84 +82,13 @@ class JsonPath {
     }
   }
 
-  /// Multi-match projection for the response viewer. Keep the scalar lookup
-  /// API unchanged. Traverse depth-first so a wide array never expands to a
-  /// second large list. Stop at a complete match, keeping output valid JSON.
-  static JsonProjection? project(({String body, String path}) input) {
-    const limit = (output: '[]', count: 0, limited: true);
-    if (input.body.length > 8 * 1024 * 1024 || input.path.length > 4096) {
-      return limit;
-    }
-    final segments = _parse(input.path, wildcards: true);
-    if (segments == null) return null;
-    if (segments.length > 128) return limit;
-    final matches = <String>[];
-    var remaining = 128 * 1024;
-    try {
-      final limited = _walk(jsonDecode(input.body), segments, 250000, (node) {
-        if (matches.length == 1000) return false;
-        final encoded = jsonEncode(node);
-        remaining -= encoded.length + 2;
-        if (remaining < 0) return false;
-        matches.add(encoded);
-        return true;
-      });
-      return (
-        output: '[${matches.join(',\n')}]',
-        count: matches.length,
-        limited: limited,
-      );
-    } on Object catch (error) {
-      return error is StackOverflowError ? limit : null;
-    }
-  }
+  /// One-off evaluation. Use [JsonProjectionDocument] for repeated edits.
+  static JsonProjection? project(({String body, String path}) input) =>
+      JsonProjectionDocument(input.body).project(input.path);
 
-  /// Suggest a member at the caret without enumerating whole wildcards or
-  /// encoding matches. The replacement covers the entire current member.
   static List<ProjectionSuggestion> suggest(
     ({String body, String path, int caret}) input,
-  ) {
-    final (:body, :path, :caret) = input;
-    if (caret <= 0 ||
-        caret > path.length ||
-        path.length > 4096 ||
-        body.length > 8 * 1024 * 1024) {
-      return const [];
-    }
-    final dot = path.lastIndexOf('.', caret - 1);
-    if (dot < 0 || path.lastIndexOf('[', dot) > path.lastIndexOf(']', dot)) {
-      return const [];
-    }
-    final parent = path.substring(0, dot);
-    final prefix = path.substring(dot + 1, caret).toLowerCase();
-    if (prefix.contains('[')) return const [];
-    final segments = _parse(parent.isEmpty ? r'$' : parent, wildcards: true);
-    if (segments == null || segments.length > 128) return const [];
-    final end = path.indexOf(RegExp(r'[.\[]'), caret);
-    final tail = end == -1 ? '' : path.substring(end);
-    final results = <String, ProjectionSuggestion>{};
-    var sampled = 0;
-    var inspected = 0;
-    _walk(tryDecode(body), segments, 2048, (node) {
-      if (++sampled > 32) return false;
-      if (node is! Map) return true;
-      for (final key in node.keys.cast<String>()) {
-        if (++inspected > 512) return false;
-        if (key.length > 128 ||
-            key.contains(']') ||
-            results.containsKey(key) ||
-            !key.toLowerCase().startsWith(prefix)) {
-          continue;
-        }
-        final head = JsonPathBuilder.appendKey(parent, key);
-        if ('$head$tail' == path) continue;
-        results[key] = (key: key, path: '$head$tail', offset: head.length);
-        if (results.length == 12) return false;
-      }
-      return true;
-    });
-    return results.values.toList(growable: false);
-  }
+  ) => JsonProjectionDocument(input.body).suggest(input.path, input.caret);
 
   /// Returns true on exhaustion of the visit or callback budget.
   static bool _walk(
@@ -245,5 +174,160 @@ class JsonPath {
       }
     }
     return segments;
+  }
+}
+
+// The last match may be the entire response. Let Dart handle JSON
+// escaping, but stop the encoder once no complete value can fit.
+String? _encodeMatch(Object? node, int budget, {required bool small}) {
+  if (node is String && node.length + 2 > budget) return null;
+  if (small ||
+      (node is! Map &&
+          node is! List &&
+          (node is! String || node.length < 256))) {
+    final encoded = jsonEncode(node);
+    return encoded.length > budget ? null : encoded;
+  }
+  final sink = _MatchSink(budget);
+  try {
+    const JsonEncoder().startChunkedConversion(sink)
+      ..add(node)
+      ..close();
+    return sink.output.toString();
+  } on _OutputFull {
+    return null;
+  }
+}
+
+class _OutputFull implements Exception {
+  const new();
+}
+
+class _MatchSink implements Sink<String> {
+  new(this.budget);
+  final int budget;
+  final output = StringBuffer();
+
+  @override
+  void add(String chunk) {
+    if (output.length + chunk.length > budget) throw const _OutputFull();
+    output.write(chunk);
+  }
+
+  @override
+  void close() {}
+}
+
+enum _InvalidJson { malformed, overflow }
+
+/// One response snapshot, owned only while its projection dialog is open.
+/// An invalid document differs from a valid JSON null. Cache both outcomes.
+class JsonProjectionDocument {
+  new(String body)
+    : tooLarge = body.length > maxLength,
+      _small = body.length <= _outputLimit,
+      _body = body;
+
+  static const int maxLength = 8 * 1024 * 1024;
+
+  static const int _outputLimit = 128 * 1024;
+
+  final bool tooLarge;
+  // No multi-megabyte match can hide in a small source. Avoid per-chunk
+  // callbacks when the whole document is already within the output budget.
+  final bool _small;
+  String? _body;
+  late final Object? _root = _decode();
+
+  Object? _decode() {
+    final source = _body!;
+    _body = null;
+    try {
+      return jsonDecode(source);
+    } on Object catch (error) {
+      return error is StackOverflowError
+          ? _InvalidJson.overflow
+          : _InvalidJson.malformed;
+    }
+  }
+
+  /// Multi-match projection for the response viewer. Keep the scalar lookup
+  /// API unchanged. Traverse depth-first so a wide array never expands to a
+  /// second large list. Stop at a complete match, keeping output valid JSON.
+  JsonProjection? project(String path) {
+    const limit = (output: '[]', count: 0, limited: true);
+    if (tooLarge || path.length > 4096) {
+      return limit;
+    }
+    final segments = JsonPath._parse(path, wildcards: true);
+    if (segments == null) return null;
+    if (segments.length > 128) return limit;
+    final root = _root;
+    if (root == _InvalidJson.overflow) return limit;
+    if (root == _InvalidJson.malformed) return null;
+    final matches = <String>[];
+    var remaining = _outputLimit;
+    try {
+      final limited = JsonPath._walk(root, segments, 250000, (node) {
+        if (matches.length == 1000) return false;
+        // Reserve two units per result for the brackets or separator.
+        final encoded = _encodeMatch(node, remaining - 2, small: _small);
+        if (encoded == null) return false;
+        remaining -= encoded.length + 2;
+        matches.add(encoded);
+        return true;
+      });
+      return (
+        output: '[${matches.join(',\n')}]',
+        count: matches.length,
+        limited: limited,
+      );
+    } on Object catch (error) {
+      return error is StackOverflowError ? limit : null;
+    }
+  }
+
+  /// Suggest a member at the caret without enumerating whole wildcards or
+  /// encoding matches. The replacement covers the entire current member.
+  List<ProjectionSuggestion> suggest(String path, int caret) {
+    if (caret <= 0 || caret > path.length || path.length > 4096 || tooLarge) {
+      return const [];
+    }
+    final dot = path.lastIndexOf('.', caret - 1);
+    if (dot < 0 || path.lastIndexOf('[', dot) > path.lastIndexOf(']', dot)) {
+      return const [];
+    }
+    final parent = path.substring(0, dot);
+    final prefix = path.substring(dot + 1, caret).toLowerCase();
+    if (prefix.contains('[')) return const [];
+    final segments = JsonPath._parse(
+      parent.isEmpty ? r'$' : parent,
+      wildcards: true,
+    );
+    if (segments == null || segments.length > 128) return const [];
+    final end = path.indexOf(RegExp(r'[.\[]'), caret);
+    final tail = end == -1 ? '' : path.substring(end);
+    final results = <String, ProjectionSuggestion>{};
+    var sampled = 0;
+    var inspected = 0;
+    JsonPath._walk(_root, segments, 2048, (node) {
+      if (++sampled > 32) return false;
+      if (node is! Map) return true;
+      for (final key in node.keys.cast<String>()) {
+        if (++inspected > 512) return false;
+        if (key.length > 128 ||
+            key.contains(']') ||
+            results.containsKey(key) ||
+            !key.toLowerCase().startsWith(prefix)) {
+          continue;
+        }
+        final head = JsonPathBuilder.appendKey(parent, key);
+        if ('$head$tail' == path) continue;
+        results[key] = (key: key, path: '$head$tail', offset: head.length);
+        if (results.length == 12) return false;
+      }
+      return true;
+    });
+    return results.values.toList(growable: false);
   }
 }

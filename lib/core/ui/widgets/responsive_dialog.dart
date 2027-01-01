@@ -4,6 +4,7 @@
 // showResponsiveDialog picks the right presentation via
 // BuildContext.isDialogFullscreen. Swap an existing AlertDialog(...) for
 // this 1:1.
+import 'package:flutter/services.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
@@ -23,8 +24,10 @@ bool dismissCurrentDialog<T extends Object>(BuildContext context, [T? result]) {
 /// barrier to show validation and Undo. The full-screen dialog already has
 /// one. Place this inside the state that owns the draft and tab controller.
 class DialogFeedbackSurface extends StatelessWidget {
-  const new({required this.child, super.key});
+  const new({required this.child, this.respectPopScope = false, super.key});
   final Widget child;
+  // Use ModalBarrier's native maybePop when a draft guards implicit exits.
+  final bool respectPopScope;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +36,11 @@ class DialogFeedbackSurface extends StatelessWidget {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          ModalBarrier(onDismiss: () => dismissCurrentDialog(context)),
+          ModalBarrier(
+            onDismiss: respectPopScope
+                ? null
+                : () => dismissCurrentDialog(context),
+          ),
           child,
         ],
       ),
@@ -132,37 +139,91 @@ class ResponsiveDialogScaffold extends StatelessWidget {
     }
 
     final theme = Theme.of(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final screen = MediaQuery.sizeOf(context);
+    final safe = MediaQuery.paddingOf(context);
+    final available = screen.height - safe.vertical - keyboard;
+    final toolbar = theme.appBarTheme.toolbarHeight ?? kToolbarHeight;
+    final padding = contentPadding ?? EdgeInsets.all(inset);
+    final hasActions = actions?.isNotEmpty ?? false;
+    // A phone on its side can leave less than one editable line above the
+    // keyboard. Allow for wrapped actions (one target per row) as well
+    // as the field itself before deciding to share the toolbar.
+    final tight =
+        keyboard > 0 &&
+        hasActions &&
+        available <
+            toolbar +
+                padding.vertical +
+                footerInsets.vertical +
+                context.touchTargetMin * (actions!.length + 1);
+    final shareToolbar = tight && screen.width > screen.height;
+    final heading = DefaultTextStyle.merge(
+      style: TextStyle(
+        fontSize: layout.fontSizeSubtitle,
+        fontWeight: context.appTypography.displayWeight,
+        color: theme.colorScheme.onSurface,
+      ),
+      child: title,
+    );
 
     return Scaffold(
       // Scene and glass scaffolds are translucent by design. A dialog
       // covers its parent route even when a desktop window shrinks.
       backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
+        toolbarHeight: tight && !shareToolbar ? kMinInteractiveDimension : null,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).maybePop(),
           tooltip: context.l10n.back,
         ),
-        title: DefaultTextStyle.merge(
-          child: title,
-          style: TextStyle(
-            fontSize: layout.fontSizeSubtitle,
-            fontWeight: context.appTypography.displayWeight,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
+        title: heading,
+        titleSpacing: shareToolbar ? layout.tabSpacing : null,
+        leadingWidth: shareToolbar ? toolbar : null,
+        actions: shareToolbar
+            ? [
+                // Leave a slot for the title and another for the back button.
+                // Keep the trailing action visible for long labels.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth:
+                        (screen.width -
+                                safe.horizontal -
+                                toolbar * 2 -
+                                layout.tabSpacing * 2)
+                            .clamp(0.0, screen.width),
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: layout.tabSpacing,
+                      children: actions!,
+                    ),
+                  ),
+                ),
+              ]
+            : null,
       ),
       body: SafeArea(
         child: Padding(
-          padding: contentPadding ?? EdgeInsets.all(layout.pagePadding),
+          padding: tight && contentPadding == null
+              ? EdgeInsets.symmetric(horizontal: inset)
+              : padding,
           child: content,
         ),
       ),
-      bottomNavigationBar: (actions == null || actions!.isEmpty)
+      bottomNavigationBar: !hasActions || shareToolbar
           ? null
           : SafeArea(
+              // Scaffold resizes the body above the taller of the keyboard
+              // and footer. Include the keyboard in the footer's height so
+              // its actions remain reachable without insetting the body twice.
+              minimum: EdgeInsets.only(bottom: keyboard),
               child: Padding(
-                padding: footerInsets,
+                padding: tight ? EdgeInsets.zero : footerInsets,
                 child: _DialogActions(actions!),
               ),
             ),
@@ -310,6 +371,7 @@ Future<void> showDialogWithFeedback(
   final key = GlobalKey();
   return showResponsiveDialog<void>(
     context,
+    handleEscape: true,
     builder: (_) => ScaffoldMessenger(
       child: DialogFeedbackSurface(
         child: Builder(key: key, builder: builder),
@@ -323,20 +385,64 @@ Future<void> showDialogWithFeedback(
 ///
 /// The builder should typically return a [ResponsiveDialogScaffold] so the
 /// chrome adapts automatically.
+///
+/// Use [handleEscape] for viewers, temporary searches and dialogs with a
+/// guarded draft. The page route normally ignores Escape, and a Scaffold
+/// with a focused control shadows even a dismissible route's DismissIntent.
 Future<T?> showResponsiveDialog<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool barrierDismissible = true,
+  bool handleEscape = false,
 }) {
+  final fallback = handleEscape && barrierDismissible;
+  Widget content(BuildContext ctx) {
+    final child = builder(ctx);
+    return fallback ? _DialogEscape(child: child) : child;
+  }
+
   if (context.isDialogFullscreen) {
-    return Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push<T>(MaterialPageRoute(fullscreenDialog: true, builder: builder));
+    return Navigator.of(context, rootNavigator: true).push<T>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        barrierDismissible: fallback,
+        builder: content,
+      ),
+    );
   }
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    builder: builder,
+    builder: content,
+  );
+}
+
+// Focus events bubble outwards. A menu, Find or an editor inside the sheet
+// can consume the key first. Do not register a global keyboard listener.
+class _DialogEscape extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FocusScope(
+    autofocus: true,
+    includeSemantics: false,
+    onKeyEvent: (_, event) {
+      const escape = SingleActivator(LogicalKeyboardKey.escape);
+      if (!escape.accepts(event, HardwareKeyboard.instance)) {
+        return KeyEventResult.ignored;
+      }
+      final field = FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>();
+      if (field?.controller.value.composing.isCollapsed == false) {
+        return KeyEventResult.skipRemainingHandlers;
+      }
+      if (event is KeyDownEvent && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).maybePop();
+      }
+      return KeyEventResult.handled;
+    },
+    child: child,
   );
 }

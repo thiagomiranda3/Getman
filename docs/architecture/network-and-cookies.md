@@ -175,6 +175,13 @@ WebSocket rides on `web_socket_channel`; SSE rides on a `dio` response stream vi
 
 `RealtimeBloc` holds one connection + frame log per tab; `realtime_panel.dart` is the live WS/SSE view (the composer is WS-only).
 
+The live panel uses separate selectors for the status, this tab's frame
+list and the WebSocket composer. A rejected SSE request can go straight
+from disconnected to error. Each batch replaces the frame list, including
+a rollover with the same length and last timestamp. Keep buttons on a
+status and identity projection so they cannot retain earlier log payloads
+or the state of other connections.
+
 The browser owns proxy, certificates and cookies. A settings change keeps
 the browser adapter in place. On desktop a change to adapter settings
 closes the old adapter after replacing it.
@@ -183,6 +190,18 @@ closes the old adapter after replacing it.
 line and the pending data fields. A final CR waits for the next chunk or
 `flush()`. Keep the pending-text limit in UTF-16 code units after scanning
 complete lines. The same parser handles MCP response streams.
+
+On JS, a short substring may keep the original packet alive even when a
+frame has been shortened. Detach a completed data field if a substantial
+prefix or suffix would remain pinned. Detach the displayed WebSocket
+prefix before appending its size marker. Joining two nonempty pieces
+also handles a boundary within a UTF-16 pair without decoding the string.
+
+Live log lines use the immutable frame instance as their source and the
+tab and connection as the viewport key. The typed log selector follows
+only this connection and its frame list. A batch must preserve object
+identity and order for its surviving events. See
+[log rendering](theming.md#rolling-log-rows) for the viewport contract.
 
 On shutdown, both realtime and MCP BLoCs stop accepting new opens, detach
 their current sessions and start each teardown before waiting. One slow
@@ -225,6 +244,11 @@ replaced it. This acknowledgement does not establish remote delivery.
 A Hive-backed cookie jar: `CookieStore` (abstract) / `InMemoryCookieStore` (runtime impl: matching, expiry, ordering) + `CookieInterceptor` on the live Dio. Durable backing is `features/cookies/data/hive_cookie_persistence.dart` (the `cookies` box, `StoredCookieModel` typeId 6, keyed by `domain|path|name` with one put/delete per cookie). `StoredCookieModel.hostOnly` (`HiveField(7)`, default `false`) is the RFC 6265 host-only flag — an absent Domain attribute means exact-host match.
 
 `CookieStore` exposes `all()` + `remove(cookie)` for the manager UI (`cookies/presentation/widgets/cookie_manager_dialog.dart`, reached via Settings → COOKIES → **MANAGE**, guarded by `ConfirmDialog` for the destructive actions); otherwise the feature is infra-only (no domain/data split).
+
+A height-limited header keeps Retry and the filter reachable while the
+cookie list builds lazily. Keep both inside a single traversal group in
+widget order. A clipped row can otherwise take focus ahead of Retry when
+the user moves backwards from the field.
 
 The manager sorts one snapshot at open and after mutations. Its filter reads
 only names, domains and paths. A single selected cookie can display its value

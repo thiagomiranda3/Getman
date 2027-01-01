@@ -40,6 +40,7 @@ class CodeExportDialog extends StatefulWidget {
   }) {
     return showResponsiveDialog(
       context,
+      handleEscape: true,
       builder: (_) => CodeExportDialog(
         config: config,
         vars: vars,

@@ -2,6 +2,7 @@
 // CollectionNodeEntity and back. Diffs per-root against the last-persisted
 // snapshot so saveCollections rewrites only changed/removed root subtrees
 // (L12 per-root diff) instead of the whole forest on every edit.
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/error/guard.dart';
 import 'package:getman/features/collections/data/datasources/collections_local_data_source.dart';
 import 'package:getman/features/collections/data/models/collection_node_model.dart';
@@ -19,6 +20,8 @@ class CollectionsRepositoryImpl implements CollectionsRepository {
   /// disk state — in which case we fall back to a full keyed replace.
   Map<String, CollectionNodeEntity>? _persisted;
 
+  void invalidateSnapshot() => _persisted = null;
+
   @override
   Future<List<CollectionNodeEntity>> getCollections() =>
       guardPersistence(() async {
@@ -30,24 +33,35 @@ class CollectionsRepositoryImpl implements CollectionsRepository {
 
   @override
   Future<void> saveCollections(
-    List<CollectionNodeEntity> collections,
-  ) => guardPersistence(() async {
+    List<CollectionNodeEntity> collections, {
+    List<String> retainedIds = const [],
+  }) => guardPersistence(() async {
     final snapshot = _persisted;
     // putRoots can land before deleteRoots fails. A retry, even an undo to
     // the original tree, must reconcile against the entire box in that case.
     _persisted = null;
-    if (snapshot == null) {
-      // Disk state unknown → full keyed replace (also covers import/replace).
+    final current = {for (final root in collections) root.id: root};
+    // Native storage can omit unchanged roots after an acknowledged save.
+    // An unknown or ambiguous reference must never become a deletion.
+    for (final id in retainedIds) {
+      final root = snapshot?[id];
+      if (root == null || current.containsKey(id)) {
+        throw const PersistenceFailure('Unknown collection snapshot');
+      }
+      current[id] = root;
+    }
+    if (snapshot == null ||
+        current.length != collections.length + retainedIds.length) {
+      // Unknown disk state or duplicate ids: the last keyed record wins.
       await localDataSource.saveCollections(
-        collections.map(CollectionNode.fromEntity).toList(),
+        current.values.map(CollectionNode.fromEntity).toList(),
       );
     } else {
-      final currentIds = {for (final e in collections) e.id};
       // A root's entity is non-equal (Equatable) iff anything in its subtree
       // changed, so only touched roots are re-serialized + written.
       final changed = collections.where((e) => snapshot[e.id] != e).toList();
       final removed = snapshot.keys
-          .where((id) => !currentIds.contains(id))
+          .where((id) => !current.containsKey(id))
           .toList();
       if (changed.isNotEmpty) {
         await localDataSource.putRoots(
@@ -58,6 +72,6 @@ class CollectionsRepositoryImpl implements CollectionsRepository {
         await localDataSource.deleteRoots(removed);
       }
     }
-    _persisted = {for (final e in collections) e.id: e};
+    _persisted = current;
   });
 }

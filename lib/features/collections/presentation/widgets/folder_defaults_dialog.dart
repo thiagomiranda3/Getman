@@ -10,6 +10,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/app_snack_bar.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
+import 'package:getman/core/ui/widgets/draft_exit_guard.dart';
 import 'package:getman/core/ui/widgets/key_value_list_editor.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
@@ -55,16 +56,36 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
   final GlobalKey _content = GlobalKey();
   bool _saving = false;
   late final FolderDefaults source = widget.node.folderDefaults;
-  late AuthConfig auth = source.auth.isEmpty
+  late final AuthConfig _initialAuth = source.auth.isEmpty
       ? const AuthConfig(type: AuthType.inherit)
       : AuthConfig.fromMap(source.auth);
-  late _HeaderRows headerRows = [
+  late AuthConfig auth = _initialAuth;
+  late final _HeaderRows _initialHeaders = [
     for (final entry in source.headers.entries) (entry.key, entry.value),
   ];
+  late _HeaderRows headerRows = _initialHeaders;
   late final CodeLineEditingController script = createScriptCodeController()
     ..text = source.preRequest;
   late final CodeLineEditingController postScript = createScriptCodeController()
     ..text = source.postResponse;
+
+  // re_editor treats CRLF and CR as LF. Keep even mixed endings verbatim
+  // when only a different default changed. Read scripts on exit or Save.
+  String _scriptText(CodeLineEditingController editor, String original) {
+    final text = editor.text;
+    if (!original.contains('\r')) return text;
+    final normalized = original.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    return text == normalized ? original : text;
+  }
+
+  bool _hasChanges() =>
+      auth != _initialAuth ||
+      !const IterableEquality<(String, String)>().equals(
+        headerRows.where((row) => row != ('', '')),
+        _initialHeaders.where((row) => row != ('', '')),
+      ) ||
+      _scriptText(script, source.preRequest) != source.preRequest ||
+      _scriptText(postScript, source.postResponse) != source.postResponse;
 
   @override
   void dispose() {
@@ -109,8 +130,8 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
           FolderDefaults(
             auth: map,
             headers: headers,
-            preRequest: script.text,
-            postResponse: postScript.text,
+            preRequest: _scriptText(script, source.preRequest),
+            postResponse: _scriptText(postScript, source.postResponse),
           ),
           expected: source,
           canApply: widget.origin.current,
@@ -179,7 +200,11 @@ class _DefaultsEditorState extends State<_DefaultsEditor> {
         FilledButton(onPressed: _save, child: Text(s.save)),
       ],
     );
-    return DialogFeedbackSurface(child: dialog);
+    return DraftExitGuard(
+      hasChanges: _hasChanges,
+      isComposing: () => script.isComposing || postScript.isComposing,
+      child: DialogFeedbackSurface(respectPopScope: true, child: dialog),
+    );
   }
 }
 

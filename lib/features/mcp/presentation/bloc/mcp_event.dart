@@ -12,12 +12,21 @@ abstract class McpEvent extends Equatable {
 }
 
 class McpConnectRequested extends McpEvent {
-  const new({required this.tabId, required this.url, this.headers = const {}});
+  const new({
+    required this.tabId,
+    required this.url,
+    this.headers = const {},
+    this.canOpen,
+  });
   final String tabId;
   final String url;
   final Map<String, String> headers;
+
+  /// Check the tab opening before taking ownership and before transport I/O.
+  final bool Function()? canOpen;
+
   @override
-  List<Object?> get props => [tabId, url, headers];
+  List<Object?> get props => [tabId, url, headers, canOpen];
 }
 
 class McpDisconnectRequested extends McpEvent {

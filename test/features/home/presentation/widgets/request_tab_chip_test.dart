@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
+import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/theme/themes/glass/glass_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -19,6 +23,8 @@ import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_drag_data.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockTabsRepository extends Mock implements TabsRepository;
@@ -99,6 +105,7 @@ void main() {
     bool settle = true,
     VoidCallback? onTap,
     Future<bool> Function()? onClose,
+    Widget Function(Widget chip)? frame,
   }) async {
     _stubLoad(tabsRepo, tab);
     final tabsBloc = TabsBloc(
@@ -117,6 +124,13 @@ void main() {
     addTearDown(tabsBloc.close);
     addTearDown(collectionsBloc.close);
 
+    final chip = RequestTabChip(
+      tabId: tab.tabId,
+      index: 0,
+      isActive: isActive,
+      onTap: onTap ?? () {},
+      onClose: onClose ?? () async => true,
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: brutalistTheme(Brightness.light),
@@ -131,15 +145,7 @@ void main() {
               // Centered so the screen's top-left corner (Offset.zero) is
               // OUTSIDE the tab — lets the pointer move on/off it to fire
               // MouseRegion onEnter/onExit.
-              child: Center(
-                child: RequestTabChip(
-                  tabId: tab.tabId,
-                  index: 0,
-                  isActive: isActive,
-                  onTap: onTap ?? () {},
-                  onClose: onClose ?? () async => true,
-                ),
-              ),
+              child: frame?.call(chip) ?? Center(child: chip),
             ),
           ),
         ),
@@ -264,6 +270,99 @@ void main() {
     expect(tabs.canReopenClosedTab, isTrue);
   });
 
+  for (final repaint in [false, true]) {
+    for (final close in [false, true]) {
+      testWidgets('held chip press expires on reload, close=$close, '
+          'repaint=$repaint', (tester) async {
+        var actions = 0;
+        final tabs = await pumpTab(
+          tester,
+          _linkedTab(),
+          onTap: () => actions++,
+          onClose: () async {
+            actions++;
+            return false;
+          },
+        );
+        final target = close
+            ? find.byKey(const ValueKey('tab_close_tab1'))
+            : find.text('GetUsers');
+        final press = await tester.startGesture(tester.getCenter(target));
+        final opening = tabs.state.openings['tab1'];
+        tabs.add(const LoadTabs());
+        await tabs.stream.firstWhere((s) => !s.isLoading);
+        expect(tabs.state.openings['tab1'], isNot(same(opening)));
+        if (repaint) await tester.pump();
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(actions, 0);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(actions, 1);
+      });
+    }
+
+    for (final pinned in [true, false]) {
+      testWidgets('held chip action cannot become another button, '
+          'pinned=$pinned, repaint=$repaint', (tester) async {
+        final tabs = await pumpTab(
+          tester,
+          _linkedTab().copyWith(isPinned: pinned),
+          onTap: () => fail('a retired button must not activate the chip'),
+        );
+        final target = find.byKey(const ValueKey('tab_close_tab1'));
+        final press = await tester.startGesture(tester.getCenter(target));
+        tabs.add(const ToggleTabPin('tab1'));
+        await tabs.stream.first;
+        if (repaint) await tester.pump();
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(tabs.state.activeTab?.isPinned, !pinned);
+        expect(tabs.canReopenClosedTab, isFalse);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(tabs.state.activeTab?.isPinned, pinned ? isNull : isFalse);
+      });
+    }
+  }
+
+  testWidgets('panel drop data captures the opening before the drag', (
+    tester,
+  ) async {
+    final tabs = await pumpTab(tester, _linkedTab());
+    TabDragData payload() => tester
+        .widget<LongPressDraggable<TabDragData>>(
+          find.byType(LongPressDraggable<TabDragData>),
+        )
+        .data!;
+    final original = payload();
+    expect(original.origin, tabs.state.actionOrigin(tabs.state.activeTab!));
+    tabs.add(const LoadTabs());
+    await tester.pumpAndSettle();
+    expect(payload().origin, isNot(original.origin));
+  });
+
+  testWidgets('held chip press survives an incoming response', (tester) async {
+    var actions = 0;
+    final tab = _linkedTab();
+    final tabs = await pumpTab(tester, tab, onTap: () => actions++);
+    final press = await tester.startGesture(
+      tester.getCenter(find.text('GetUsers')),
+    );
+    const reply = HttpResponseEntity(
+      statusCode: 200,
+      body: 'ok',
+      headers: {},
+      durationMs: 3,
+    );
+    tabs.add(UpdateTab(tab.copyWith(response: reply)));
+    await tester.pump();
+    expect(tabs.state.activeTab!.response, reply);
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(actions, 1);
+  });
+
   for (final reload in [false, true]) {
     testWidgets('close belongs to its opening and edit, reload=$reload', (
       tester,
@@ -353,6 +452,8 @@ void main() {
     expect(taps, 0);
   });
 
+  _hoverCardTests(pumpTab, hoverTab);
+
   testWidgets('a menu on the right half opens back toward the pointer', (
     tester,
   ) async {
@@ -364,7 +465,7 @@ void main() {
     await tester.pumpAndSettle();
     final item = find.ancestor(
       of: find.text('CLOSE OTHERS'),
-      matching: find.byType(PopupMenuItem<void>),
+      matching: find.byType(PopupMenuItem<VoidCallback>),
     );
     expect(tester.getRect(item).right, closeTo(point.dx, 1));
   });
@@ -885,5 +986,365 @@ void main() {
         expect(find.text('GetUsers'), findsOneWidget);
       },
     );
+  });
+}
+
+void _hoverCardTests(
+  Future<TabsBloc> Function(
+    WidgetTester tester,
+    HttpRequestTabEntity tab, {
+    VoidCallback? onTap,
+    Widget Function(Widget chip)? frame,
+  })
+  pumpTab,
+  Future<TestGesture> Function(WidgetTester tester) hoverTab,
+) {
+  final card = find.byKey(const ValueKey('tab_tooltip_tab1'));
+  const dwell = Duration(milliseconds: 550);
+
+  for (final open in [false, true]) {
+    for (final menu in [false, true]) {
+      testWidgets(
+        'a new ${menu ? 'menu' : 'dialog'} owns its first frame and Escape, '
+        'card open=$open',
+        (tester) async {
+          await pumpTab(
+            tester,
+            _linkedTab(),
+            frame: (chip) => CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.f2): () {
+                  final source = tester.element(find.byType(RequestTabChip));
+                  if (menu) {
+                    unawaited(
+                      showMenu<void>(
+                        context: source,
+                        position: RelativeRect.fill,
+                        items: const [PopupMenuItem<void>(child: Text('Menu'))],
+                      ),
+                    );
+                  } else {
+                    unawaited(
+                      showDialog<void>(
+                        context: source,
+                        builder: (_) => const Dialog(child: Text('Dialog')),
+                      ),
+                    );
+                  }
+                },
+              },
+              child: Focus(autofocus: true, child: Center(child: chip)),
+            ),
+          );
+          final mouse = await hoverTab(tester);
+          if (open) await tester.pump(dwell);
+          expect(card, open ? findsOneWidget : findsNothing);
+          await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+          // Let the timer expire before the new barrier gets a mouse exit.
+          await tester.pump(dwell);
+          final overlay = find.text(menu ? 'Menu' : 'Dialog');
+          expect(overlay, findsOneWidget);
+          expect(card, findsNothing);
+          await tester.pumpAndSettle();
+          expect(overlay.hitTestable(), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(overlay, findsNothing);
+          await tester.pump(dwell);
+          expect(card, findsNothing);
+          await mouse.moveTo(Offset.zero);
+          await tester.pump();
+          await mouse.moveTo(tester.getCenter(find.text('GetUsers')));
+          await tester.pump(dwell);
+          expect(card, findsOneWidget);
+        },
+      );
+    }
+    testWidgets('Ctrl+Tab owns its first frame and Escape, card open=$open', (
+      tester,
+    ) async {
+      // The quick switcher uses a focus scope and a plain overlay entry,
+      // so the main route stays current even on the first preview frame.
+      final quick = QuickSwitcher();
+      addTearDown(quick.dispose);
+      final tabs = await pumpTab(
+        tester,
+        _linkedTab(),
+        frame: (chip) => CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.tab, control: true): () =>
+                quick.step(tester.element(find.byType(RequestTabChip)), 1),
+          },
+          child: Focus(autofocus: true, child: Center(child: chip)),
+        ),
+      );
+      tabs.add(const AddTab());
+      final state = await tabs.stream.firstWhere((s) => s.tabs.length == 2);
+      await tester.pump();
+      await hoverTab(tester);
+      if (open) await tester.pump(dwell);
+      expect(card, open ? findsOneWidget : findsNothing);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      try {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump(dwell);
+        final preview = find.textContaining('Quick switcher');
+        expect(preview, findsOneWidget);
+        expect(card, findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(preview, findsNothing);
+      } finally {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await tester.pump(dwell);
+      expect(card, findsNothing);
+      expect(tabs.state.activeTab!.tabId, state.activeTab!.tabId);
+    });
+
+    testWidgets(
+      'only the source view losing focus clears the hover, card open=$open',
+      (tester) async {
+        void focus(int id, ui.ViewFocusState state) {
+          tester.binding.handleViewFocusChanged(
+            ui.ViewFocusEvent(
+              viewId: id,
+              state: state,
+              direction: ui.ViewFocusDirection.undefined,
+            ),
+          );
+        }
+
+        await pumpTab(tester, _linkedTab());
+        await hoverTab(tester);
+        final id = tester.view.viewId;
+        if (open) await tester.pump(dwell);
+        focus(id + 1, ui.ViewFocusState.unfocused);
+        await tester.pump();
+        expect(card, open ? findsOneWidget : findsNothing);
+        focus(id, ui.ViewFocusState.unfocused);
+        await tester.pump();
+        expect(card, findsNothing);
+        focus(id, ui.ViewFocusState.focused);
+        await tester.pump(dwell);
+        expect(card, findsNothing);
+      },
+    );
+
+    testWidgets('switching applications retires the hover, card open=$open', (
+      tester,
+    ) async {
+      await pumpTab(tester, _linkedTab());
+      await hoverTab(tester);
+      if (open) await tester.pump(dwell);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(card, findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(dwell);
+      expect(card, findsNothing);
+    });
+
+    testWidgets(
+      'a small resize ends the hover without an exit, card open=$open',
+      (tester) async {
+        await pumpTab(tester, _linkedTab());
+        final mouse = await hoverTab(tester);
+        if (open) await tester.pump(dwell);
+        addTearDown(tester.view.resetPhysicalSize);
+        final size = tester.view.physicalSize;
+        tester.view.physicalSize = Size(size.width - 4, size.height - 4);
+        await tester.pump();
+        expect(card, findsNothing);
+        await tester.pump(dwell);
+        expect(card, findsNothing);
+        await mouse.moveTo(tester.getCenter(find.text('GetUsers')));
+        await tester.pump();
+        expect(card, findsNothing);
+        await tester.pump(dwell);
+        expect(card, findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('keyboard traversal dismisses the hover and still selects', (
+    tester,
+  ) async {
+    var selected = 0;
+    await pumpTab(tester, _linkedTab(), onTap: () => selected++);
+    await hoverTab(tester);
+    await tester.pump(dwell);
+    expect(card, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(card, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(selected, 1);
+  });
+
+  testWidgets(
+    'the card follows the chip when the strip moves under the mouse',
+    (tester) async {
+      final offset = ValueNotifier<double>(0);
+      addTearDown(offset.dispose);
+      await pumpTab(
+        tester,
+        _linkedTab(),
+        frame: (chip) => ValueListenableBuilder(
+          valueListenable: offset,
+          builder: (_, x, child) => Center(
+            child: Padding(
+              padding: EdgeInsets.only(left: x),
+              child: child,
+            ),
+          ),
+          child: chip,
+        ),
+      );
+      await hoverTab(tester);
+      await tester.pump(dwell);
+      final alignment =
+          tester.getTopLeft(card) -
+          tester.getTopLeft(find.byType(RequestTabChip));
+      offset.value = 12;
+      await tester.pump();
+      expect(
+        tester.getTopLeft(card) -
+            tester.getTopLeft(find.byType(RequestTabChip)),
+        alignment,
+      );
+    },
+  );
+
+  testWidgets('the card fits above a bottom-right chip with large text', (
+    tester,
+  ) async {
+    final tab = _linkedTab();
+    await pumpTab(
+      tester,
+      tab.copyWith(
+        config: tab.config.copyWith(
+          url: 'https://example.invalid/${'path/' * 10}',
+        ),
+      ),
+      frame: (chip) => MediaQuery.withClampedTextScaling(
+        minScaleFactor: 2,
+        maxScaleFactor: 2,
+        child: Align(
+          alignment: Alignment.bottomRight,
+          child: SizedBox(height: 60, child: chip),
+        ),
+      ),
+    );
+    await hoverTab(tester);
+    await tester.pump(dwell);
+    final area = tester.getRect(find.byType(Scaffold));
+    final rect = tester.getRect(card);
+    expect(area.contains(rect.topLeft), isTrue);
+    expect(area.contains(rect.bottomRight), isTrue);
+    expect(
+      rect.bottom,
+      lessThan(tester.getTopLeft(find.byType(RequestTabChip)).dy),
+    );
+    expect(MediaQuery.textScalerOf(tester.element(card)).scale(10), 20);
+    expect(card.hitTestable(), findsNothing);
+  });
+
+  testWidgets('a missing then reopened tab needs a new hover', (tester) async {
+    final tabs = await pumpTab(tester, _linkedTab());
+    await hoverTab(tester);
+    await tester.pump(dwell);
+    expect(card, findsOneWidget);
+    // Close and reopen before the next paint, reusing the same ID.
+    tabs.add(const RemoveTab('tab1'));
+    await tabs.stream.firstWhere((s) => s.tabs.isEmpty);
+    tabs.add(const ReopenClosedTab());
+    await tabs.stream.firstWhere((s) => s.tabs.isNotEmpty);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tab_close_tab1')), findsOneWidget);
+    expect(card, findsNothing);
+    await tester.pump(dwell);
+    expect(card, findsNothing);
+  });
+
+  testWidgets('the complete name stays accessible without room for a card', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(300, 112);
+    const name = 'A long request name that is truncated in the tab';
+    final tab = _linkedTab().copyWith(collectionName: name);
+    await pumpTab(
+      tester,
+      tab,
+      frame: (chip) => MediaQuery.withClampedTextScaling(
+        minScaleFactor: 2,
+        maxScaleFactor: 2,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(height: 60, child: chip),
+        ),
+      ),
+    );
+    await hoverTab(tester);
+    await tester.pump(dwell);
+    final title = find.textContaining('A long').hitTestable();
+    expect(tester.getSemantics(title).label, contains(name));
+    expect(card, findsNothing);
+    expect(
+      find.byKey(const ValueKey('tab_close_tab1')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('moving offstage and back never restarts a pending hover', (
+    tester,
+  ) async {
+    final hidden = ValueNotifier(false);
+    addTearDown(hidden.dispose);
+    await pumpTab(
+      tester,
+      _linkedTab(),
+      frame: (chip) => ValueListenableBuilder(
+        valueListenable: hidden,
+        builder: (_, off, child) => TickerMode(
+          enabled: !off,
+          child: Offstage(
+            offstage: off,
+            child: Center(child: child),
+          ),
+        ),
+        child: chip,
+      ),
+    );
+    await hoverTab(tester);
+    hidden.value = true;
+    await tester.pump();
+    await tester.pump(dwell);
+    expect(card, findsNothing);
+    hidden.value = false;
+    await tester.pump();
+    expect(card, findsNothing);
+    await tester.pump(dwell);
+    expect(card, findsNothing);
+  });
+
+  testWidgets('Escape suppresses a pending hover until the user reenters', (
+    tester,
+  ) async {
+    await pumpTab(tester, _linkedTab());
+    final mouse = await hoverTab(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(find.text('GetUsers')));
+    await tester.pump(dwell);
+    expect(card, findsNothing);
   });
 }

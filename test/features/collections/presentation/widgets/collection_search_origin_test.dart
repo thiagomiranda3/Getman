@@ -40,8 +40,12 @@ Future<void> _waitForResults(WidgetTester tester) async {
 void main() {
   setUpAll(() => registerFallbackValue(const AddTab()));
   for (final target in ['request', 'example', 'tags']) {
-    for (final painted in [true, false]) {
-      testWidgets('hold a search $target through a switch (painted=$painted)', (
+    for (final (change, painted) in [
+      ('workspace', true),
+      ('workspace', false),
+      ('replacement', false),
+    ]) {
+      testWidgets('held $target through $change (painted=$painted)', (
         tester,
       ) async {
         final tabs = _Tabs();
@@ -108,7 +112,15 @@ void main() {
           _ => find.text('Order'),
         };
         final press = await tester.startGesture(tester.getCenter(item));
-        final next = initial.copyWith(workspaceOpening: Object());
+        final next = change == 'workspace'
+            ? initial.copyWith(workspaceOpening: Object())
+            : initial.copyWith(
+                collections: [
+                  initial.collections.single.copyWith(
+                    config: config.copyWith(url: 'https://new.invalid'),
+                  ),
+                ],
+              );
         when(() => collections.state).thenReturn(next);
         if (painted) {
           changes.add(next);

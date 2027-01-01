@@ -76,6 +76,23 @@ multiline range model.
 
 `TabsRepositoryImpl.sendRequest` resolves against URL, query-param keys AND values, header values, and body (header *keys* only stay unresolved — the warning chip flags those) before dispatching via `networkService.request`. Param keys resolve so send matches code-gen (which resolves the whole URL) and the urlencoded/multipart form-field names. **History records the templated (unresolved) config** — the user should be able to re-send a history entry under a different environment, matching Postman/Insomnia. Never resolve env vars in `SendRequestUseCase._record`.
 
+### Preparing large values
+
+`EnvironmentResolver.reachesTextBudget` follows referenced variables
+to the resolver's depth bound. Charge the source and each occurrence
+of its value until the budget is reached. This schedules work without
+evaluating a dynamic, opening an input prompt or constructing a preview.
+For transformed variables, resolve nested dynamics each time. Keep only
+the last input, transform kind and result within one resolution call.
+The browser uses local UTF-8 and component encoders with a Dart fallback
+for unavailable APIs and malformed input.
+
+`collectInputs` follows referenced values before considering a scan of
+the environment. After 64 references in a single text without a prompt
+marker, check whether any value could contain one. A negative result
+can short-circuit the rest of that scan. Preserve prompt order, nesting
+and single-dispatch lifetime.
+
 ### Resolution plumbing
 
 For HTTP requests the SEND button, Enter in `UrlField` and `SendRequestIntent` in `MainScreenActions` call `dispatchPreflight`. It reads the live tab, collects the history settings and uses `RequestVariableResolver.snapshotFor` to build `SendRequest.variables`. Validation and execution share that snapshot.
@@ -159,6 +176,12 @@ Local row Undo restores the controller, value and lock as one edit before
 publishing it. Reject a replacement, a restricted name or a changed dialog.
 A keyed subtree moves the selected environment editor between desktop and
 phone layouts. Changing the selected ID retires the old local action.
+Keep a `SidebarListSession` for this dialog only. Its scroll controller
+restores the list before the first frame and clamps after removals.
+Widening the phone list temporarily previews the first row. Focus,
+a pointer down in the editor or an explicit selection means to keep that
+detail when narrowing again. Only replace name text on a name change.
+Assigning identical text would clear the selection and IME composition.
 A dialog owns its messenger so dismissing it also dismisses its actions.
 
 Postman export emits an empty value with type `secret`. The bug report

@@ -1,5 +1,6 @@
 // The five-tab SETTINGS dialog (GENERAL/APPEARANCE/NETWORK/WORKSPACE/
 // SHORTCUTS); SettingsDialog.show(initialTab:) deep-links a specific pane.
+// Keep the certificate Undo above the modal barrier across width changes.
 
 import 'dart:math' as math;
 
@@ -31,7 +32,7 @@ class SettingsDialog extends StatefulWidget {
     SettingsTab initialTab = SettingsTab.general,
   }) {
     final bloc = context.read<SettingsBloc>();
-    return showResponsiveDialog<void>(
+    return showDialogWithFeedback(
       context,
       builder: (_) => BlocProvider.value(
         value: bloc,
@@ -113,12 +114,12 @@ class _SettingsDialogState extends State<SettingsDialog>
         Expanded(
           child: TabBarView(
             controller: _tabController,
-            children: const [
-              SettingsGeneralTab(),
-              SettingsAppearanceTab(),
-              SettingsNetworkTab(),
-              SettingsWorkspaceTab(),
-              SettingsShortcutsTab(),
+            children: [
+              SettingsGeneralTab(tabs: _tabController),
+              const SettingsAppearanceTab(),
+              const SettingsNetworkTab(),
+              const SettingsWorkspaceTab(),
+              const SettingsShortcutsTab(),
             ],
           ),
         ),
@@ -147,7 +148,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       content: content,
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => dismissCurrentDialog(context),
           child: Text(context.l10n.close),
         ),
       ],

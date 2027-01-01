@@ -717,6 +717,7 @@ void main() {
     },
   );
 
+  _listPositionTests(() => repo, () => settingsUc);
   _layoutTests(() => repo, () => settingsUc);
 
   group('wide layout selection', () {
@@ -1226,6 +1227,232 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+}
+
+void _listPositionTests(
+  MockEnvironmentsRepository Function() repo,
+  MockSaveSettingsUseCase Function() settingsUc,
+) {
+  const phone = Size(390, 820);
+  const wide = Size(1150, 820);
+  final field = find.byKey(const ValueKey('env_name_field'));
+  final list = find.byType(ListView).first;
+  final scrollable = find
+      .descendant(of: list, matching: find.byType(Scrollable))
+      .first;
+  Finder row(String name) =>
+      find.descendant(of: list, matching: find.text(name));
+
+  Future<EnvironmentsBloc> open(
+    WidgetTester tester, {
+    bool desktop = false,
+  }) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = desktop ? wide : phone;
+    addTearDown(tester.view.reset);
+    final envs = _makeEnvsBloc(repo(), [
+      for (var i = 1; i <= 50; i++)
+        EnvironmentEntity(
+          id: 'e$i',
+          name: 'Env ${i.toString().padLeft(2, '0')}',
+        ),
+    ]);
+    final settings = _makeSettingsBloc(settingsUc(), activeEnvId: 'e8');
+    addTearDown(envs.close);
+    addTearDown(settings.close);
+    await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+    final target = row('Env 35');
+    await tester.scrollUntilVisible(target, 320, scrollable: scrollable);
+    await Scrollable.ensureVisible(tester.element(target), alignment: 0.25);
+    await tester.pumpAndSettle();
+    expect(target.hitTestable(), findsOneWidget);
+    return envs;
+  }
+
+  Future<void> edit(WidgetTester tester) async {
+    await tester.tap(row('Env 35'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'Env 35 edited');
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+  }
+
+  for (final action in ['arrow', 'Escape', 'system']) {
+    testWidgets('environment list returns to the edited row via $action', (
+      tester,
+    ) async {
+      final bloc = await open(tester);
+      final before = tester.getTopLeft(row('Env 35'));
+      await edit(tester);
+      expect(bloc.state.environments[34].name, 'Env 35 edited');
+      switch (action) {
+        case 'arrow':
+          await tester.tap(find.byIcon(Icons.arrow_back));
+        case 'Escape':
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        case 'system':
+          await tester.binding.handlePopRoute();
+      }
+      await tester.pump();
+      final edited = row('Env 35 edited');
+      expect(edited.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(edited), before);
+      expect(field, findsNothing);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(edited), before);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }
+
+  testWidgets(
+    'a new environment list opens independently of a previous dialog',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(row('Env 01').hitTestable(), findsOneWidget);
+      expect(row('Env 35').hitTestable(), findsNothing);
+    },
+  );
+
+  for (final intent in ['passive', 'focus', 'edit', 'choose', 'same', 'tap']) {
+    testWidgets('environment list and automatic wide preview ($intent)', (
+      tester,
+    ) async {
+      await open(tester);
+      final before = tester.getTopLeft(row('Env 35'));
+      tester.view.physicalSize = wide;
+      await tester.pumpAndSettle();
+      final name = tester.widget<TextField>(field);
+      expect(name.controller!.text, 'Env 01');
+      expect(row('Env 35').hitTestable(), findsOneWidget);
+      switch (intent) {
+        case 'focus':
+          name.focusNode!.requestFocus();
+        case 'edit':
+          await tester.enterText(field, 'Env 01 edited');
+        case 'choose':
+          await tester.tap(row('Env 35'));
+        case 'same':
+          await tester.scrollUntilVisible(
+            row('Env 01'),
+            -320,
+            scrollable: scrollable,
+          );
+          await tester.tap(row('Env 01'));
+        case 'tap':
+          await tester.tap(find.text(english.variables).hitTestable());
+      }
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = phone;
+      await tester.pump();
+      if (intent == 'passive') {
+        expect(field, findsNothing);
+        expect(row('Env 35').hitTestable(), findsOneWidget);
+        expect(tester.getTopLeft(row('Env 35')), before);
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, isFalse);
+      } else {
+        expect(field.hitTestable(), findsOneWidget);
+        final shown = tester.widget<TextField>(field);
+        expect(shown.controller!.text, switch (intent) {
+          'choose' => 'Env 35',
+          'edit' => 'Env 01 edited',
+          _ => 'Env 01',
+        });
+        if (intent == 'focus') expect(shown.focusNode!.hasPrimaryFocus, isTrue);
+      }
+    });
+  }
+
+  testWidgets('environment list survives switching between pane and page', (
+    tester,
+  ) async {
+    await open(tester);
+    final before = tester.getTopLeft(row('Env 35'));
+    await edit(tester);
+    final controller = tester.widget<TextField>(field).controller!;
+    const selected = TextSelection(baseOffset: 5, extentOffset: 1);
+    controller.selection = selected;
+    for (final size in [wide, phone]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      if (size == wide) {
+        expect(row('Env 35 edited').hitTestable(), findsOneWidget);
+      }
+      final name = tester.widget<TextField>(field);
+      expect(name.controller, same(controller));
+      expect(name.controller!.selection, selected);
+      expect(name.focusNode!.hasPrimaryFocus, isTrue);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pump();
+    expect(tester.getTopLeft(row('Env 35 edited')), before);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
+  testWidgets(
+    'environment list keeps nearby entries when the selection vanishes',
+    (tester) async {
+      final bloc = await open(tester);
+      final before = tester.getTopLeft(row('Env 35'));
+      await edit(tester);
+      bloc.add(const DeleteEnvironment('e35'));
+      await tester.idle();
+      await tester.pump();
+      expect(row('Env 36').hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(row('Env 36')), before);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.tap(row('Env 36'));
+      await tester.pumpAndSettle();
+      bloc.add(EnvironmentsChanged(bloc.state.environments.take(2).toList()));
+      await tester.idle();
+      await tester.pump();
+      expect(field, findsNothing);
+      expect(row('Env 01').hitTestable(), findsOneWidget);
+      expect(row('Env 02').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'desktop environment list keeps its scroll and name selection on a capture',
+    (tester) async {
+      final bloc = await open(tester, desktop: true);
+      final before = tester.getTopLeft(row('Env 35'));
+      await edit(tester);
+      final controller = tester.widget<TextField>(field).controller!;
+      final editing = controller.value.copyWith(
+        selection: const TextSelection(baseOffset: 5, extentOffset: 1),
+        composing: const TextRange(start: 1, end: 5),
+      );
+      controller.value = editing;
+      bloc.add(
+        EnvironmentsChanged([
+          for (final env in bloc.state.environments)
+            if (env.id == 'e35')
+              env.copyWith(variables: {'answer': 'ok'})
+            else
+              env,
+        ]),
+      );
+      await tester.pumpAndSettle();
+      expect(bloc.state.environments[34].variables, {'answer': 'ok'});
+      expect(tester.getTopLeft(row('Env 35 edited')), before);
+      expect(tester.widget<TextField>(field).controller, same(controller));
+      expect(controller.value, editing);
+      expect(
+        tester.widget<TextField>(field).focusNode!.hasPrimaryFocus,
+        isTrue,
+      );
+    },
+  );
 }
 
 void _layoutTests(

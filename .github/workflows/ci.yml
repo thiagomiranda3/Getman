@@ -22,14 +22,19 @@ env:
   FLUTTER_VERSION: '3.50.3'
 
 jobs:
-  checks:
-    name: Analyze, Lint & Test
+  analysis:
+    name: Analyze & Lint
     runs-on: ubuntu-latest
     defaults:
       run:
-        shell: bash # ensures pipefail so `cmd | tee` reflects cmd's exit code
+        shell: bash # pipefail preserves the command's exit status through tee
+    outputs:
+      results: ${{ steps.report.outputs.results }}
+      details: ${{ steps.report.outputs.details }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
 
       - name: Test release safeguards without production credentials
         run: python3 -B -m unittest discover -s tool/update_pilot -p 'test_*.py'
@@ -37,13 +42,17 @@ jobs:
       - name: Test desktop performance calculations and regression checks
         run: python3 -B -m unittest discover -s tool/performance -p 'test_*.py'
 
+      - name: Test CI reports and failure handling
+        run: python3 -B -m unittest discover -s tool/ci -p 'test_*.py'
+
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter gen-l10n
 
       # Each check runs to completion (continue-on-error) so the summary
       # comment can report every gate, not just the first failure. The final
@@ -58,14 +67,15 @@ jobs:
         # load-bearing, so a stale adapter is a real bug, not a nit.
         run: |
           dart run build_runner build 2>&1 | tee codegen.log
-          if ! git diff --quiet -- '*.dart'; then
+          changes=$(git status --porcelain --untracked-files=all -- '*.dart')
+          if [ -n "$changes" ]; then
             {
               echo
               echo "Generated files are stale. Run locally and commit the result:"
               echo "  dart run build_runner build"
               echo
               echo "Drifted files:"
-              git diff --stat -- '*.dart'
+              printf '%s\n' "$changes"
             } | tee -a codegen.log
             exit 1
           fi
@@ -73,7 +83,7 @@ jobs:
       - name: Analyze (very_good_analysis)
         id: analyze
         continue-on-error: true
-        run: flutter analyze 2>&1 | tee analyze.log
+        run: flutter analyze --no-pub 2>&1 | tee analyze.log
 
       - name: Analyzer plugins (architecture rules)
         id: architecture_lint
@@ -95,16 +105,8 @@ jobs:
         continue-on-error: true
         run: dart format --output=none --set-exit-if-changed lib test tools 2>&1 | tee format.log
 
-      - name: Test
-        id: test
-        continue-on-error: true
-        run: flutter test --coverage 2>&1 | tee test.log
-
-      # Build the comment body + record the PR number into an artifact. The
-      # comment itself is posted by the CI Comment workflow (it has the write
-      # token this job deliberately lacks).
-      - name: Build summary comment
-        if: github.event_name == 'pull_request'
+      - name: Collect outcomes and PR diagnostics
+        id: report
         env:
           CODEGEN: ${{ steps.codegen.outcome }}
           ANALYZE: ${{ steps.analyze.outcome }}
@@ -112,102 +114,106 @@ jobs:
           LINT_FIXTURES: ${{ steps.lint_fixtures.outcome }}
           BLOC_LINT: ${{ steps.bloc_lint.outcome }}
           FORMAT: ${{ steps.format.outcome }}
+        run: python3 -B tool/ci/checks.py analysis
+
+      - name: Require all checks
+        if: steps.report.outputs.passed != 'true'
+        run: exit 1
+
+  tests:
+    name: Test with coverage
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash # pipefail preserves the command's exit status through tee
+    outputs:
+      results: ${{ steps.report.outputs.results }}
+      details: ${{ steps.report.outputs.details }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      # Test the committed adapters in a separate checkout of the same SHA.
+      # The analysis worker rejects stale or missing generated sources.
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter gen-l10n
+
+      - name: Test
+        id: test
+        continue-on-error: true
+        run: flutter test --no-pub --coverage 2>&1 | tee test.log
+
+      - name: Collect outcomes and PR diagnostics
+        id: report
+        env:
           TEST: ${{ steps.test.outcome }}
+        run: python3 -B tool/ci/checks.py tests
+
+      - name: Require all checks
+        if: steps.report.outputs.passed != 'true'
+        run: exit 1
+
+  # Keep the required check name used by branch rules and release_ci.py.
+  # Failed workers must still produce a red check and a PR summary.
+  checks:
+    name: Analyze, Lint & Test
+    needs: [analysis, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        id: source
+        if: "!cancelled()"
+        with:
+          persist-credentials: false
+          sparse-checkout: tool/ci
+
+      - name: Verify outcomes and build the PR comment
+        id: summary
+        if: "!cancelled() && steps.source.outcome == 'success'"
+        env:
+          ANALYSIS_JOB: ${{ needs.analysis.result }}
+          ANALYSIS_RESULTS: ${{ needs.analysis.outputs.results }}
+          ANALYSIS_DETAILS: ${{ needs.analysis.outputs.details }}
+          TESTS_JOB: ${{ needs.tests.result }}
+          TESTS_RESULTS: ${{ needs.tests.outputs.results }}
+          TESTS_DETAILS: ${{ needs.tests.outputs.details }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          icon() { [ "$1" = success ] && printf '✅ Passed' || printf '❌ Failed'; }
-          all_pass=true
-          for o in "$CODEGEN" "$ANALYZE" "$ARCHITECTURE_LINT" "$LINT_FIXTURES" "$BLOC_LINT" "$FORMAT" "$TEST"; do
-            [ "$o" = success ] || all_pass=false
-          done
+        run: python3 -B tool/ci/checks.py summary
 
-          {
-            if $all_pass; then
-              echo "## 🟢 CI — all checks passed"
-            else
-              echo "## 🔴 CI — some checks failed"
-            fi
-            echo
-            echo "| Check | Result |"
-            echo "| :--- | :--- |"
-            echo "| \`build_runner\` (codegen up to date) | $(icon "$CODEGEN") |"
-            echo "| \`flutter analyze\` | $(icon "$ANALYZE") |"
-            echo "| \`architecture_lint\` | $(icon "$ARCHITECTURE_LINT") |"
-            echo "| \`lint fixtures\` | $(icon "$LINT_FIXTURES") |"
-            echo "| \`bloc_lint\` | $(icon "$BLOC_LINT") |"
-            echo "| \`dart format\` | $(icon "$FORMAT") |"
-            echo "| \`flutter test\` | $(icon "$TEST") |"
-            echo
-          } > comment.md
-
-          # Coverage line — uses the same filter as `tool/coverage.sh` (excludes
-          # generated, abstract repositories, native-only platform files, and
-          # main.dart) so the number matches a local `bash tool/coverage.sh`.
-          # Reported only — not a gate (no arbitrary threshold to break CI).
-          if [ -f coverage/lcov.info ]; then
-            COV=$(awk -F: '
-              /^SF:/ {
-                f=$0; sub(/^SF:/,"",f);
-                skip = (f ~ /\.g\.dart$/) ||
-                       (f ~ /\/domain\/repositories\//) ||
-                       (f ~ /update_gate_io\.dart$/) ||
-                       (f ~ /dio_adapter_config_io\.dart$/) ||
-                       (f ~ /(^|\/)main\.dart$/)
-              }
-              /^LF:/ { if (!skip) tlf += substr($0,4) }
-              /^LH:/ { if (!skip) tlh += substr($0,4) }
-              END { if (tlf>0) printf "%.1f%%  (%d/%d lines)", 100*tlh/tlf, tlh, tlf; else printf "n/a" }
-            ' coverage/lcov.info)
-            echo "**Coverage (filtered):** ${COV}" >> comment.md
-            echo >> comment.md
-          fi
-
-          append_log() {
-            if [ "$2" != success ] && [ -f "$3" ]; then
-              {
-                echo "<details><summary>📄 <code>$1</code> output</summary>"
-                echo
-                echo '```'
-                tail -c 8000 "$3"
-                echo '```'
-                echo "</details>"
-                echo
-              } >> comment.md
-            fi
-          }
-          append_log "build_runner" "$CODEGEN" codegen.log
-          append_log "flutter analyze" "$ANALYZE" analyze.log
-          append_log "architecture_lint" "$ARCHITECTURE_LINT" architecture_lint.log
-          append_log "lint fixtures" "$LINT_FIXTURES" lint_fixtures.log
-          append_log "bloc_lint" "$BLOC_LINT" bloc_lint.log
-          append_log "dart format" "$FORMAT" format.log
-          append_log "flutter test" "$TEST" test.log
-
-          echo "_Updated for \`${GITHUB_SHA::7}\` · [view run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})_" >> comment.md
-
-          printf '%s' "$PR_NUMBER" > number.txt
-
+      # CI Comment on master only reads this artifact, even for a fork.
+      # A partial rerun replaces the summary in the same workflow run.
       - name: Upload comment artifact
-        if: github.event_name == 'pull_request'
+        id: upload
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' &&
+          steps.summary.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: ci-comment
           path: |
-            comment.md
-            number.txt
+            ${{ runner.temp }}/ci-summary/comment.md
+            ${{ runner.temp }}/ci-summary/number.txt
+          overwrite: true
           if-no-files-found: error
 
-      - name: Fail if any check failed
+      - name: Require both jobs and every gate
         if: >-
-          steps.codegen.outcome != 'success' ||
-          steps.analyze.outcome != 'success' ||
-          steps.architecture_lint.outcome != 'success' ||
-          steps.lint_fixtures.outcome != 'success' ||
-          steps.bloc_lint.outcome != 'success' ||
-          steps.format.outcome != 'success' ||
-          steps.test.outcome != 'success'
+          always() && (cancelled() ||
+          needs.analysis.result != 'success' ||
+          needs.tests.result != 'success' ||
+          steps.summary.outputs.passed != 'true' ||
+          (github.event_name == 'pull_request' && steps.upload.outcome != 'success'))
         run: |
-          echo "One or more checks failed — see the job logs / PR comment above."
+          echo "One or more checks failed — see the job logs or PR comment."
           exit 1
 
   # Compile smoke test for the web target. `analyze` + `test` do NOT catch a

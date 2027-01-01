@@ -56,20 +56,23 @@ Object? _process(int op, String left, String right, List<String>? labels) {
     return null;
   }
   if (input == nullptr) return null;
+  // Task 13 shares the pretty kernel. Distinguish a completed call
+  // that declined this input from an unavailable native library.
+  final preview = op == 13;
   final Pointer<Uint16> output;
   try {
     final words = input.asTypedList(size)
       ..setRange(0, source.length, source.codeUnits);
     if (other.isNotEmpty) words.setRange(source.length, size, other.codeUnits);
-    output = _run(op, input, size, source.length);
+    output = _run(preview ? 1 : op, input, size, source.length);
   } finally {
     _release(input, size);
   }
-  if (output == nullptr) return null;
+  if (output == nullptr) return preview ? '' : null;
   final count = output[0] + (output[1] << 16);
   try {
     final words = (output + 2).asTypedList(count);
-    if (op <= 2 || op == 12) return String.fromCharCodes(words);
+    if (op <= 2 || op == 12 || preview) return String.fromCharCodes(words);
     if (op == 6) return Uint16List.fromList(words);
     final values = Uint32List(count ~/ 2);
     values.buffer.asUint16List().setAll(0, words);

@@ -3,7 +3,6 @@
 // this widget owns the sending/empty/loaded state switch.
 import 'dart:async';
 
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/shortcut_catalog.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
@@ -15,13 +14,15 @@ import 'package:getman/core/ui/widgets/workspace_surface.dart';
 import 'package:getman/features/scripting/presentation/widgets/script_console_view.dart';
 import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
-import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
+import 'package:getman/features/tabs/presentation/widgets/live_tabs_builder.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_action_target.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_body_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_cookies_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_headers_view.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_reading_position.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/unified_request_panel.dart'
     show UnifiedRequestPanel;
@@ -34,12 +35,15 @@ import 'package:re_editor/re_editor.dart';
 class ResponseSection extends StatelessWidget {
   const new({
     required this.tabId,
-    required this.responseController,
+    this.responseController,
     super.key,
     this.showMetadata = true,
   });
   final String tabId;
-  final CodeLineEditingController responseController;
+
+  /// A caller can provide a controller for direct access to the document.
+  /// Otherwise the BODY page owns it for exactly its mounted lifetime.
+  final CodeLineEditingController? responseController;
 
   /// When false, the status/duration metadata row is omitted. Used by
   /// [UnifiedRequestPanel] which renders the metadata above the shared tab
@@ -48,11 +52,15 @@ class ResponseSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<TabsBloc, TabsState>(
+    return LiveTabsBuilder(
       buildWhen: (prev, next) {
         final p = prev.tabs.byId(tabId);
         final n = next.tabs.byId(tabId);
-        if (p == null || n == null) return true;
+        if (p == null ||
+            n == null ||
+            prev.openings[tabId] != next.openings[tabId]) {
+          return true;
+        }
         return p.editedSinceResponse != n.editedSinceResponse ||
             p.responseOrigin != n.responseOrigin ||
             p.scriptExecutionResult != n.scriptExecutionResult ||
@@ -77,6 +85,8 @@ class ResponseSection extends StatelessWidget {
         if (tab == null) return const SizedBox.shrink();
 
         final response = tab.response;
+        final target = responseActionTarget(state, tabId);
+        final reading = ResponseReadingPosition.of(target);
         if (response == null && tab.scriptExecutionResult == null) {
           return _FirstResponse(tab: tab, showMetadata: showMetadata);
         }
@@ -85,9 +95,15 @@ class ResponseSection extends StatelessWidget {
           // Preserve the selected tab on ordinary sends; a new script
           // failure still opens its diagnostic on the first frame.
           key: tab.scriptExecutionResult?.error == null
-              ? null
-              : ValueKey((tab.executionId, tab.scriptExecutionResult?.error)),
-          initialIndex: tab.scriptExecutionResult?.error != null ? 4 : 0,
+              ? ValueKey(target.opening)
+              : ValueKey((
+                  target.opening,
+                  tab.executionId,
+                  tab.scriptExecutionResult?.error,
+                )),
+          initialIndex: tab.scriptExecutionResult?.error != null
+              ? 4
+              : reading?.page ?? 0,
           length: 5,
           child: Column(
             children: [
@@ -112,6 +128,7 @@ class ResponseSection extends StatelessWidget {
               Expanded(
                 child: _ResponseContent(
                   tab: tab,
+                  reading: reading,
                   showMetadata: showMetadata,
                   responseController: responseController,
                 ),
@@ -124,24 +141,43 @@ class ResponseSection extends StatelessWidget {
   }
 }
 
-class _ResponseContent extends StatelessWidget {
+class _ResponseContent extends StatefulWidget {
   const new({
     required this.tab,
+    required this.reading,
     required this.showMetadata,
     required this.responseController,
   });
   final HttpRequestTabEntity tab;
+  final ResponseReadingPosition? reading;
   final bool showMetadata;
-  final CodeLineEditingController responseController;
+  final CodeLineEditingController? responseController;
+
+  @override
+  State<_ResponseContent> createState() => _ResponseContentState();
+}
+
+class _ResponseContentState extends State<_ResponseContent> {
+  late TabController _pages;
+
+  @override
+  void deactivate() {
+    // Sample once on removal, including a tab chosen by swiping. Tests and
+    // console belong to the latest script run, not a saved response page.
+    widget.reading?.page = _pages.index <= 2 ? _pages.index : 0;
+    super.deactivate();
+  }
 
   @override
   Widget build(BuildContext context) {
+    _pages = DefaultTabController.of(context);
+    final tab = widget.tab;
     final response = tab.response;
     return WorkspaceSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (showMetadata && (response != null || tab.isSending))
+          if (widget.showMetadata && (response != null || tab.isSending))
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: context.appLayout.controlSpacing,
@@ -164,12 +200,15 @@ class _ResponseContent extends StatelessWidget {
                   )
                 else
                   MediaPreviewTab(
-                    controller: DefaultTabController.of(context),
+                    controller: _pages,
                     index: 0,
-                    child: ResponseBodyView(
-                      tabId: tab.tabId,
-                      responseController: responseController,
-                    ),
+                    child: switch (widget.responseController) {
+                      final controller? => ResponseBodyView(
+                        tabId: tab.tabId,
+                        responseController: controller,
+                      ),
+                      null => _OwnedBody(tabId: tab.tabId),
+                    },
                   ),
                 ResponseHeadersView(tabId: tab.tabId),
                 ResponseCookiesView(tabId: tab.tabId),
@@ -208,6 +247,31 @@ class _ResponseContent extends StatelessWidget {
       ),
     );
   }
+}
+
+// The response entity remains on the tab. An evicted page must not pin
+// another complete copy of its text and line index in the request editor.
+class _OwnedBody extends StatefulWidget {
+  new({required this.tabId}) : super(key: ValueKey(tabId));
+
+  final String tabId;
+
+  @override
+  State<_OwnedBody> createState() => _OwnedBodyState();
+}
+
+class _OwnedBodyState extends State<_OwnedBody> {
+  late final CodeLineEditingController _controller = createJsonCodeController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ResponseBodyView(tabId: widget.tabId, responseController: _controller);
 }
 
 class _SendHint extends StatelessWidget {
@@ -314,7 +378,13 @@ class _FirstResponseState extends State<_FirstResponse> {
               padding: EdgeInsets.all(context.appLayout.controlSpacing),
               child: ResponseFeedback.pending(widget.tab.scriptExecutionPhase),
             ),
-          Expanded(child: context.appComponents.pendingIndicator(context)),
+          // ResponseFeedback owns the status here or in the phone ribbon.
+          // A theme can also label its animation as a live region.
+          Expanded(
+            child: ExcludeSemantics(
+              child: context.appComponents.pendingIndicator(context),
+            ),
+          ),
         ],
       ),
     );

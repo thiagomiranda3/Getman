@@ -20,25 +20,25 @@ class TabChip extends StatelessWidget {
     final theme = Theme.of(context);
     final layout = context.appLayout;
 
-    return BlocBuilder<TabsBloc, TabsState>(
-      // Subscribes on its own (the shell gates out per-tab changes) so the
-      // chip title tracks the URL while the user types.
-      buildWhen: (prev, next) =>
-          prev.activeIndex != next.activeIndex ||
-          prev.tabs.length != next.tabs.length ||
-          prev.activePanelId != next.activePanelId ||
-          prev.activePanel?.name != next.activePanel?.name ||
-          prev.activeTab?.displayTitle != next.activeTab?.displayTitle,
-      builder: (context, state) {
-        final tabs = state.tabs;
-        final activeIndex = state.activeIndex;
-        final panelName = state.activePanel?.name ?? '';
-        final title =
-            state.activeTab?.titleWithFallback(context.l10n.newRequest) ??
-            context.l10n.noTabs;
+    final strings = context.l10n;
+    return BlocSelector<
+      TabsBloc,
+      TabsState,
+      ({String? panelName, int index, int count, String title})
+    >(
+      selector: (state) => (
+        panelName: state.activePanel?.name,
+        index: state.activeIndex,
+        count: state.tabs.length,
+        title:
+            state.activeTab?.titleWithFallback(strings.newRequest) ??
+            strings.noTabs,
+      ),
+      builder: (context, selection) {
+        final panelName = selection.panelName;
 
         return InkWell(
-          onTap: state.activePanel == null
+          onTap: panelName == null
               ? null
               : () => TabSwitcherSheet.show(
                   context,
@@ -65,11 +65,11 @@ class TabChip extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      state.activePanel == null
+                      panelName == null
                           ? '0'
-                          : tabs.isEmpty
+                          : selection.count == 0
                           ? '$panelName · 0 ▾'
-                          : '$panelName · ${activeIndex + 1}/${tabs.length} ▾',
+                          : '$panelName · ${selection.index + 1}/${selection.count} ▾',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -83,7 +83,7 @@ class TabChip extends StatelessWidget {
                 SizedBox(width: layout.tabSpacing),
                 Expanded(
                   child: Text(
-                    title,
+                    selection.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

@@ -110,6 +110,7 @@ void main() {
     List<TabsState> tabsStates = const [],
     Stream<TabsState>? updates,
     bool drawer = false,
+    CollectionsListSession? session,
   }) {
     when(() => tabs.state)
         .thenReturn(tabsStates.isNotEmpty ? tabsStates.last : tabsInitial);
@@ -155,13 +156,14 @@ void main() {
                     body: DrawerButton(),
                     drawer: Drawer(child: CollectionsList()),
                   )
-                : const CollectionsList(),
+                : CollectionsList(session: session),
           ),
         ),
       ),
     );
   }
 
+  _treeReadingTests(build, host);
   _sidebarSearchTests(build, host);
   _emptyCollectionRecoveryTests(() => repo, build, host);
 
@@ -1859,5 +1861,442 @@ void _workspaceGestureTests(
         verifyNever(() => tabs.add(any()));
       });
     }
+  });
+}
+
+void _treeReadingTests(
+  CollectionsBloc Function() build,
+  Widget Function(
+    CollectionsBloc,
+    MockTabsBloc, {
+    CollectionsListSession? session,
+    Stream<TabsState>? updates,
+  })
+  host,
+) {
+  group('collection reading position', () {
+    late CollectionsBloc bloc;
+    late MockTabsBloc tabs;
+    late CollectionsListSession session;
+    late double extent;
+    String id(int i) => 'read-${i.toString().padLeft(3, '0')}';
+    Finder row(int i) => find.byKey(ValueKey(id(i)));
+    CollectionNodeEntity request(int i, {String? address}) =>
+        CollectionNodeEntity(
+          id: id(i),
+          name: id(i),
+          isFolder: false,
+          config: HttpRequestConfigEntity(
+            id: id(i),
+            url: address ?? 'https://example.test/$i',
+          ),
+        );
+    List<CollectionNodeEntity> library() => [
+      for (var i = 0; i < 90; i++) request(i),
+    ];
+    ScrollController scroll(WidgetTester tester) => tester
+        .widget<TreeView<dynamic>>(
+          find.byWidgetPredicate((w) => w is TreeView<dynamic>),
+        )
+        .verticalDetails
+        .controller!;
+    Future<void> change(WidgetTester tester, CollectionsEvent event) async {
+      bloc.add(event);
+      await bloc.stream.first;
+      await tester.pump();
+    }
+
+    Future<void> mount(
+      WidgetTester tester, {
+      double at = 42.25,
+      Stream<TabsState>? updates,
+      List<CollectionNodeEntity>? nodes,
+    }) async {
+      session = CollectionsListSession();
+      bloc = build();
+      addTearDown(bloc.close);
+      tabs = MockTabsBloc();
+      addTearDown(tabs.close);
+      bloc.add(ReplaceCollections(nodes ?? library()));
+      await bloc.stream.first;
+      await tester.pumpWidget(
+        host(bloc, tabs, session: session, updates: updates),
+      );
+      await tester.pump();
+      extent = tester.getSize(find.byType(CollectionNodeRow).first).height;
+      scroll(tester).jumpTo(at * extent);
+      await tester.pump();
+    }
+
+    AddTab opened() =>
+        verify(() => tabs.add(captureAny())).captured.single as AddTab;
+
+    const added = AddFolder('A folder', id: 'earlier');
+
+    for (final manual in [false, true]) {
+      testWidgets('a tree edit follows the current reveal, manual=$manual', (
+        tester,
+      ) async {
+        final updates = StreamController<TabsState>.broadcast(sync: true);
+        addTearDown(updates.close);
+        await mount(tester, at: 0, updates: updates.stream);
+        final controller = scroll(tester);
+        updates.add(_stateWith(_tab('focused', linkedNodeId: id(45))));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 75));
+        expect(controller.position.isScrollingNotifier.value, isTrue);
+        if (manual) {
+          controller.jumpTo(extent * 5.25);
+          await tester.pump();
+        }
+        await change(tester, added);
+        await tester.pumpAndSettle();
+        final end = manual
+            ? 6.25 * extent
+            : 47 * extent - controller.position.viewportDimension;
+        expect(controller.offset, closeTo(end, 0.01));
+        expect(row(manual ? 7 : 45).hitTestable(), findsOneWidget);
+      });
+    }
+
+    testWidgets(
+      'the old pointer still opens the same row after insertion and deletion',
+      (tester) async {
+        await mount(tester);
+        final old = tester.getCenter(row(45));
+        await change(tester, added);
+        await tester.tapAt(old);
+        expect(opened().collectionNodeId, id(45));
+        expect(tester.getCenter(row(45)), old);
+        await change(tester, const DeleteNode('earlier'));
+        await tester.tapAt(old);
+        expect(opened().collectionNodeId, id(45));
+        expect(scroll(tester).offset, closeTo(42.25 * extent, 0.01));
+      },
+    );
+
+    testWidgets('an earlier removal keeps the focused request on Enter', (
+      tester,
+    ) async {
+      await mount(tester);
+      final focus = Focus.of(tester.element(find.text(id(46))))..requestFocus();
+      await tester.pump();
+      expect(focus.hasPrimaryFocus, isTrue);
+      await change(tester, DeleteNode(id(5)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(opened().collectionNodeId, id(46));
+      expect(focus.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets(
+      'a closed drawer follows its place after changes above and narrows',
+      (tester) async {
+        await mount(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await change(tester, added);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 690);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpWidget(host(bloc, tabs, session: session));
+        final changedExtent = tester.getSize(row(45)).height;
+        expect(scroll(tester).offset, closeTo(43.25 * changedExtent, 0.01));
+        expect(row(45).hitTestable(), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a replacement menu takes the live position before the old one disposes',
+      (tester) async {
+        await mount(tester);
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: const ValueKey('desktop'),
+            child: host(bloc, tabs, session: session),
+          ),
+        );
+        expect(scroll(tester).offset, closeTo(42.25 * extent, 0.01));
+        scroll(tester).jumpTo(15.5 * extent);
+        await tester.pump();
+        await change(tester, added);
+        expect(scroll(tester).offset, closeTo(16.5 * extent, 0.01));
+        expect(row(18).hitTestable(), findsOneWidget);
+      },
+    );
+    testWidgets(
+      'clear restores the unfiltered place after searching elsewhere',
+      (tester) async {
+        await mount(tester);
+        final search = find.byKey(const ValueKey('collections_search_field'));
+        await tester.enterText(search, 'read-08');
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(row(80).hitTestable(), findsOneWidget);
+        await change(tester, added);
+        await tester.enterText(search, '');
+        await tester.pump();
+        expect(scroll(tester).offset, closeTo(43.25 * extent, 0.01));
+        expect(row(45).hitTestable(), findsOneWidget);
+      },
+    );
+    testWidgets('a stable held click follows the same row through removal', (
+      tester,
+    ) async {
+      await mount(tester);
+      final old = tester.getCenter(row(45));
+      final down = await tester.startGesture(old);
+      await change(tester, DeleteNode(id(42)));
+      await down.up();
+      await tester.pump();
+      expect(tester.getCenter(row(45)), old);
+      expect(opened().collectionNodeId, id(45));
+    });
+
+    testWidgets(
+      'a narrowed result follows its row and retains keyboard activation',
+      (tester) async {
+        await mount(
+          tester,
+          nodes: [
+            for (var i = 0; i < 90; i++)
+              request(
+                i,
+                address: i < 14 ? null : 'https://example.test/visible/$i',
+              ),
+          ],
+        );
+        final old = tester.getCenter(row(45));
+        await tester.enterText(
+          find.byKey(const ValueKey('collections_search_field')),
+          'visible',
+        );
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(tester.getCenter(row(45)), old);
+        final focus = Focus.of(tester.element(find.text(id(45))))
+          ..requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        await change(tester, DeleteNode(id(26)));
+        expect(tester.getCenter(row(45)), old);
+        expect(focus.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(opened().collectionNodeId, id(45));
+      },
+    );
+
+    testWidgets('top follows insertions and the latest manual scroll wins', (
+      tester,
+    ) async {
+      await mount(tester, at: 0);
+      await change(tester, added);
+      expect(scroll(tester).offset, 0);
+      expect(find.text('A folder').hitTestable(), findsOneWidget);
+      scroll(tester).jumpTo(45 * extent);
+      await tester.pump();
+      bloc.add(const DeleteNode('earlier'));
+      await bloc.stream.first;
+      scroll(tester).jumpTo(24.5 * extent);
+      await tester.pump();
+      expect(scroll(tester).offset, 24.5 * extent);
+      expect(row(25).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets(
+      'example places use both the request and example across folder edits',
+      (tester) async {
+        CollectionNodeEntity sample(int i) => request(i).copyWith(
+          examples: [
+            SavedExampleEntity(
+              id: 'same',
+              name: 'Sample $i',
+              capturedAt: DateTime.utc(2027),
+              config: HttpRequestConfigEntity(
+                id: 'sample-$i',
+                url: 'https://example.test/example/$i',
+              ),
+            ),
+          ],
+        );
+        await mount(
+          tester,
+          at: 0,
+          nodes: [
+            const CollectionNodeEntity(
+              id: 'parent',
+              name: 'A parent',
+              children: [CollectionNodeEntity(id: 'child', name: 'Child')],
+            ),
+            ...(library()
+              ..[42] = sample(42)
+              ..[43] = sample(43)),
+          ],
+        );
+        await tester.tap(find.text('A parent'));
+        await tester.pumpAndSettle();
+        scroll(tester).jumpTo(42 * extent);
+        await tester.pump();
+        for (final i in [42, 43]) {
+          await tester.tap(
+            find.descendant(
+              of: row(i),
+              matching: find.byIcon(Icons.keyboard_arrow_right),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        scroll(tester).jumpTo(47.25 * extent);
+        await tester.pump();
+        final target = find.text('Sample 43');
+        final old = tester.getCenter(target);
+        await change(
+          tester,
+          const AddFolder('Another child', id: 'earlier', parentId: 'parent'),
+        );
+        expect(tester.getCenter(target), old);
+        await tester.tapAt(old);
+        expect(opened().config!.url, 'https://example.test/example/43');
+      },
+    );
+
+    testWidgets('deleting a whole folder preserves the first surviving row', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        at: 38,
+        nodes: [
+          for (var i = 0; i < 40; i++)
+            CollectionNodeEntity(id: 'a$i', name: 'A $i'),
+          const CollectionNodeEntity(
+            id: 'group',
+            name: 'Group',
+            children: [
+              CollectionNodeEntity(id: 'a', name: 'A'),
+              CollectionNodeEntity(id: 'b', name: 'B'),
+              CollectionNodeEntity(id: 'c', name: 'C'),
+              CollectionNodeEntity(id: 'd', name: 'D'),
+              CollectionNodeEntity(id: 'e', name: 'E'),
+            ],
+          ),
+          ...library(),
+        ],
+      );
+      await tester.tap(find.text('Group'));
+      await tester.pumpAndSettle();
+      scroll(tester).jumpTo(42.25 * extent);
+      await tester.pump();
+      final old = tester.getCenter(row(0).hitTestable());
+      await change(tester, const DeleteNode('group'));
+      expect(tester.getCenter(row(0).hitTestable()), old);
+      await tester.tapAt(old);
+      expect(opened().collectionNodeId, id(0));
+    });
+    testWidgets(
+      'changing a folder child preserves keyboard focus on the folder',
+      (tester) async {
+        await mount(
+          tester,
+          at: 0,
+          nodes: [
+            const CollectionNodeEntity(id: 'parent', name: 'Subtree'),
+            ...library(),
+          ],
+        );
+        final focus = Focus.of(tester.element(find.text('Subtree')))
+          ..requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        await change(
+          tester,
+          const AddFolder('Child', parentId: 'parent', id: 'nested'),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text('Child').hitTestable(), findsOneWidget);
+        expect(focus.hasPrimaryFocus, isTrue);
+      },
+    );
+
+    testWidgets('a removed row cannot open a stale link before paint', (
+      tester,
+    ) async {
+      await mount(tester);
+      final down = await tester.startGesture(tester.getCenter(row(45)));
+      bloc.add(DeleteNode(id(45)));
+      await bloc.stream.first;
+      await down.up();
+      await tester.pump();
+      verifyNever(() => tabs.add(any()));
+      expect(row(45), findsNothing);
+    });
+
+    testWidgets(
+      'releasing before paint still opens an untouched neighboring request',
+      (tester) async {
+        await mount(tester);
+        final down = await tester.startGesture(tester.getCenter(row(45)));
+        bloc.add(DeleteNode(id(6)));
+        await bloc.stream.first;
+        await down.up();
+        await tester.pump();
+        expect(opened().collectionNodeId, id(45));
+      },
+    );
+    testWidgets(
+      'a removed example cannot open its stale snapshot before paint',
+      (tester) async {
+        final item = SavedExampleEntity(
+          id: 'example',
+          name: 'Example',
+          capturedAt: DateTime.utc(2027),
+          config: const HttpRequestConfigEntity(id: 'record'),
+        );
+        await mount(
+          tester,
+          at: 0,
+          nodes: [
+            request(0).copyWith(examples: [item]),
+          ],
+        );
+        await tester.tap(find.byIcon(Icons.keyboard_arrow_right));
+        await tester.pumpAndSettle();
+        final focus = Focus.of(tester.element(find.text('Example')))
+          ..requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        final down = await tester.startGesture(
+          tester.getCenter(find.text('Example')),
+        );
+        bloc.add(DeleteExample(id(0), item.id));
+        await bloc.stream.first;
+        await down.up();
+        await tester.pump();
+        verifyNever(() => tabs.add(any()));
+        // InkWell can retain a removed row until its ripple fades out.
+        expect(find.text('Example').hitTestable(), findsNothing);
+        expect(focus.hasPrimaryFocus, isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        verifyNever(() => tabs.add(any()));
+        await tester.pumpAndSettle();
+        expect(find.text('Example'), findsNothing);
+      },
+    );
+    testWidgets(
+      'a removed focused request never transfers Enter to its replacement',
+      (tester) async {
+        await mount(tester);
+        final focus = Focus.of(tester.element(find.text(id(45))))
+          ..requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        final old = tester.getCenter(row(45));
+        await change(tester, DeleteNode(id(45)));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        verifyNever(() => tabs.add(any()));
+        await tester.tapAt(old);
+        expect(opened().collectionNodeId, id(46));
+      },
+    );
   });
 }

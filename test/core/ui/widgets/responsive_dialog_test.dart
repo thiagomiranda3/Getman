@@ -1,13 +1,20 @@
+// Responsive dialog routes, keyboard exits and constrained layouts.
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/theme/theme_registry.dart';
 import 'package:getman/core/ui/material.dart';
+import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/core/ui/widgets/responsive_dialog.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 Future<void> _pumpDialog(
   WidgetTester tester,
   ThemeData theme, {
   List<Widget>? actions,
+  Widget content = const Text('body'),
+  Widget title = const Text('SETTINGS'),
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -18,9 +25,10 @@ Future<void> _pumpDialog(
             child: ElevatedButton(
               onPressed: () => showResponsiveDialog<void>(
                 ctx,
+                handleEscape: true,
                 builder: (_) => ResponsiveDialogScaffold(
-                  title: const Text('SETTINGS'),
-                  content: const Text('body'),
+                  title: title,
+                  content: content,
                   actions: actions,
                 ),
               ),
@@ -153,6 +161,386 @@ void main() {
       expect(find.text('SAVE'), findsOneWidget);
     },
   );
+
+  group('phone keyboard', () {
+    for (final (language, scale, theme, platform) in [
+      ('pt', 1.5, 'classic', TargetPlatform.android),
+      ('es', 2.0, 'glass', TargetPlatform.iOS),
+    ]) {
+      testWidgets('save the multiline description in $language at $scale×', (
+        tester,
+      ) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1;
+        const phone = Size(390, 780);
+        tester.view.physicalSize = phone;
+        final locale = Locale(language);
+        final labels = lookupAppLocalizations(locale);
+        final saved = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: resolveTheme(theme)(Brightness.light, isCompact: false),
+            builder: (context, child) => MediaQuery.withClampedTextScaling(
+              minScaleFactor: scale,
+              maxScaleFactor: scale,
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => NamePromptDialog.show(
+                    context,
+                    title: labels.description,
+                    initialText: 'Example',
+                    hintText: labels.notes(labels.folder),
+                    multiline: true,
+                    allowEmpty: true,
+                    guardDraft: true,
+                    onConfirm: saved.add,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final field = find.byKey(const ValueKey('name_prompt_field'));
+        final save = find.widgetWithText(TextButton, labels.save);
+        final cancel = find.widgetWithText(TextButton, labels.cancel);
+        await tester.showKeyboard(field);
+        const draft = TextEditingValue(
+          text: 'café\nóleo',
+          selection: TextSelection(baseOffset: 7, extentOffset: 2),
+        );
+        tester.testTextInput.updateEditingValue(draft);
+        await tester.pump();
+        final bottom = tester.getRect(save).bottom;
+
+        Future<void> resize(Size size, double inset) async {
+          tester.view.physicalSize = size;
+          tester.view.viewInsets = FakeViewPadding(bottom: inset);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          final input = tester.widget<EditableText>(find.byType(EditableText));
+          expect(input.controller.value, draft);
+          expect(input.focusNode.hasPrimaryFocus, isTrue);
+          expect(find.byType(AppBar), findsOneWidget);
+          expect(
+            tester.getSize(field).height,
+            greaterThanOrEqualTo(tester.element(field).touchTargetMin),
+          );
+          expect(field.hitTestable(), findsOneWidget);
+          for (final action in [save, cancel]) {
+            // FakeViewPadding alone does not intercept a tap below the IME.
+            final rect = tester.getRect(action);
+            expect(rect.bottom, lessThanOrEqualTo(size.height - inset));
+            expect(rect.overlaps(tester.getRect(field)), isFalse);
+            expect(rect.left, isNonNegative);
+            expect(rect.right, lessThanOrEqualTo(size.width));
+            expect(rect.top, isNonNegative);
+            expect(action.hitTestable(), findsOneWidget);
+          }
+        }
+
+        await resize(phone, 320);
+        await resize(const Size(320, 568), 260);
+        await resize(const Size(568, 320), 180);
+        await resize(const Size(640, 360), 224);
+        await resize(const Size(640, 360), 140);
+        await resize(const Size(320, 500), 290);
+        await resize(const Size(360, 540), 340);
+        await resize(const Size(320, 568), 260);
+        tester.view.physicalSize = const Size(890, 850);
+        await tester.pumpAndSettle();
+        final wide = tester.widget<EditableText>(find.byType(EditableText));
+        expect(wide.controller.value, draft);
+        expect(wide.focusNode.hasPrimaryFocus, isTrue);
+        await resize(phone, 0);
+        expect(tester.getRect(save).bottom, bottom);
+        await resize(phone, 320);
+        if (language == 'es') await resize(const Size(568, 320), 180);
+        expect(saved, isEmpty);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(saved, [draft.text]);
+        expect(find.text('open').hitTestable(), findsOneWidget);
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
+    testWidgets('a long toolbar leaves room for the heading and last action', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(568, 320);
+      final chosen = <String>[];
+      const labels = [
+        'Restore the previous variables',
+        'Cancel changes to this folder',
+        'Save changes',
+      ];
+      await _pumpDialog(
+        tester,
+        resolveTheme('classic')(Brightness.light, isCompact: false),
+        title: const DialogHeading(Icons.folder, 'Folder defaults'),
+        actions: [
+          for (final label in labels)
+            TextButton(onPressed: () => chosen.add(label), child: Text(label)),
+        ],
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final icon = tester.getRect(find.byIcon(Icons.folder));
+      final first = tester.getRect(find.byIcon(Icons.arrow_back));
+      expect(icon.left, greaterThanOrEqualTo(first.right));
+      expect(icon.width, isPositive);
+      expect(
+        icon.bottom,
+        lessThanOrEqualTo(tester.getRect(find.text('body')).top),
+      );
+      expect(find.text('body').hitTestable(), findsOneWidget);
+      final save = find.text(labels.last);
+      expect(save.hitTestable(), findsOneWidget);
+      await tester.tap(save);
+      await tester.pump();
+      expect(chosen, [labels.last]);
+      final restore = find.text(labels.first);
+      await tester.ensureVisible(restore);
+      await tester.pumpAndSettle();
+      await tester.tap(restore);
+      expect(chosen, [labels.last, labels.first]);
+    });
+
+    for (final actions in [false, true]) {
+      testWidgets('body subtracts the keyboard once, actions=$actions', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(390, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const systemBar = FakeViewPadding(bottom: 24);
+        tester.view.viewPadding = systemBar;
+        tester.view.padding = systemBar;
+        const key = ValueKey('dialog-body');
+        await _pumpDialog(
+          tester,
+          resolveTheme('brutalist')(Brightness.light, isCompact: false),
+          content: const SizedBox.expand(key: key),
+          actions: actions
+              ? [TextButton(onPressed: () {}, child: const Text('OK'))]
+              : null,
+        );
+        final body = find.byKey(key);
+        final rect = tester.getRect(body);
+        for (final inset in [140.0, 320.0, 0.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: inset);
+          tester.view.padding = inset == 0 ? systemBar : FakeViewPadding.zero;
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(tester.getRect(body).top, rect.top);
+          final covered = inset == 0 ? 0 : inset - systemBar.bottom;
+          expect(tester.getRect(body).bottom, rect.bottom - covered);
+        }
+      });
+    }
+  });
+
+  group('Escape in a dismissible sheet', () {
+    final theme = resolveTheme('brutalist')(Brightness.light, isCompact: false);
+
+    void resize(WidgetTester tester, double width) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 780);
+      addTearDown(tester.view.reset);
+    }
+
+    for (final width in [390.0, 930.0]) {
+      testWidgets('holding Escape leaves the parent dialog open at $width', (
+        tester,
+      ) async {
+        resize(tester, width);
+        await _pumpDialog(tester, theme);
+        final parent = tester.element(find.text('SETTINGS'));
+        final child = showResponsiveDialog<void>(
+          parent,
+          handleEscape: true,
+          builder: (_) => const ResponsiveDialogScaffold(
+            title: Text('More information'),
+            content: Text('Details'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('More information'), findsNothing);
+        await child;
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('SETTINGS'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('open').hitTestable(), findsOneWidget);
+      });
+      for (final barrier in [false, true]) {
+        testWidgets('respect pop veto and barrier=$barrier at $width', (
+          tester,
+        ) async {
+          resize(tester, width);
+          await _pumpDialog(tester, theme);
+          final first = tester.element(find.text('SETTINGS'));
+          var attempts = 0;
+          final second = showResponsiveDialog<int>(
+            first,
+            barrierDismissible: barrier,
+            handleEscape: true,
+            builder: (_) => PopScope<int>(
+              canPop: false,
+              onPopInvokedWithResult: (popped, _) {
+                if (!popped) attempts++;
+              },
+              child: const ResponsiveDialogScaffold(
+                title: Text('Pending'),
+                content: TextField(autofocus: true),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(attempts, barrier ? 1 : 0);
+          final inner = tester.element(find.text('Pending'));
+          expect(dismissCurrentDialog(inner, 42), isTrue);
+          await tester.pumpAndSettle();
+          expect(await second, 42);
+          expect(find.text('SETTINGS'), findsOneWidget);
+        });
+      }
+    }
+
+    for (final focus in ['route', 'back', 'button', 'field']) {
+      testWidgets('closes a phone sheet with focus on $focus', (tester) async {
+        resize(tester, 390);
+        await _pumpDialog(
+          tester,
+          theme,
+          content: focus == 'field'
+              ? const TextField(autofocus: true)
+              : const Text('body'),
+          actions: [
+            TextButton(
+              autofocus: focus == 'button',
+              onPressed: () {},
+              child: const Text('More'),
+            ),
+          ],
+        );
+        if (focus == 'back') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(
+            FocusManager.instance.primaryFocus!.context!
+                .findAncestorWidgetOfExactType<IconButton>(),
+            isNotNull,
+          );
+        }
+        if (focus == 'field') {
+          expect(
+            tester
+                .widget<EditableText>(find.byType(EditableText))
+                .focusNode
+                .hasPrimaryFocus,
+            isTrue,
+          );
+        }
+        if (focus == 'button') {
+          expect(
+            FocusManager.instance.primaryFocus!.context!
+                .findAncestorWidgetOfExactType<TextButton>(),
+            isNotNull,
+          );
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('open').hitTestable(), findsOneWidget);
+      });
+    }
+
+    for (final width in [390.0, 930.0]) {
+      testWidgets('a composing field receives Escape first at $width', (
+        tester,
+      ) async {
+        resize(tester, width);
+        await _pumpDialog(
+          tester,
+          theme,
+          content: const TextField(autofocus: true),
+        );
+        final field = tester.widget<EditableText>(find.byType(EditableText));
+        expect(field.focusNode.hasPrimaryFocus, isTrue);
+        const composing = TextEditingValue(
+          text: 'cafe',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 3, end: 4),
+        );
+        tester.testTextInput.updateEditingValue(composing);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('SETTINGS'), findsOneWidget);
+        expect(field.controller.value, composing);
+        tester.testTextInput.updateEditingValue(
+          composing.copyWith(composing: TextRange.empty),
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('open').hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('an inner choice, then a resize, then the route at $width', (
+        tester,
+      ) async {
+        resize(tester, width);
+        var choosing = true;
+        await _pumpDialog(
+          tester,
+          theme,
+          content: StatefulBuilder(
+            builder: (context, update) => Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (!choosing ||
+                    event.logicalKey != LogicalKeyboardKey.escape) {
+                  return KeyEventResult.ignored;
+                }
+                update(() => choosing = false);
+                return KeyEventResult.handled;
+              },
+              child: Text(choosing ? 'Choosing' : 'Done'),
+            ),
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Done'), findsOneWidget);
+        tester.view.physicalSize = Size(width == 390 ? 930 : 390, 760);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('open').hitTestable(), findsOneWidget);
+      });
+    }
+  });
 
   group('phone width (fullscreen page)', () {
     for (final id in appThemes.keys) {

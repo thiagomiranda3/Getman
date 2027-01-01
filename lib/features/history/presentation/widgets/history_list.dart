@@ -9,10 +9,13 @@
 // keyed by config id, so two opens of the same entry must never alias each
 // other's rules) — re-sending stays free to pick up whatever environment
 // is active. Zero-history first-run shows guidance copy, distinct from the
-// search-miss 'NO RESULTS FOUND'.
+// search-miss 'NO RESULTS FOUND'. See history_position.dart for retaining
+// the visible entry across snapshots, search and sidebar size changes.
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -34,20 +37,31 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:getman/l10n/network_failure_copy.dart';
 
+part 'package:getman/features/history/presentation/widgets/history_position.dart';
+
+typedef _HistoryInput = ({
+  List<HttpRequestConfigEntity> history,
+  bool watchFailed,
+  String query,
+  DateTime day,
+  AppLocalizations strings,
+  MaterialLocalizations dates,
+});
+
 class HistoryList extends StatefulWidget {
   const new({this.session, super.key});
 
-  final SidebarListSession? session;
+  final HistoryListSession? session;
 
   @override
   State<HistoryList> createState() => _HistoryListState();
 }
 
 class _HistoryListState extends State<HistoryList> {
-  late final SidebarListSession _session =
-      widget.session ?? SidebarListSession();
+  late final HistoryListSession _session =
+      widget.session ?? HistoryListSession();
   late final _query = ValueNotifier<String>(_session.query);
-  late final _scroll = SidebarScrollController(_session);
+  ({_HistoryInput input, Widget child})? _projection;
   late final _searchController = SidebarSearchController(
     (query) => _query.value = query,
     session: _session,
@@ -57,7 +71,6 @@ class _HistoryListState extends State<HistoryList> {
   void dispose() {
     _query.dispose();
     _searchController.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -141,6 +154,7 @@ class _HistoryListState extends State<HistoryList> {
   }
 
   Widget _buildBody(BuildContext context, HistoryState state) {
+    if (state.history.isEmpty) _projection = null;
     if (state.history.isEmpty && state.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -174,8 +188,28 @@ class _HistoryListState extends State<HistoryList> {
   }
 
   Widget _buildList(BuildContext context, HistoryState state, String rawQuery) {
-    final history = state.history;
-    final items = filterHistory(history, rawQuery);
+    // Repeated sidebar layouts should not filter or regroup the entire
+    // history. The cache uses list identity and exists only while mounted.
+    final now = DateTime.now();
+    final input = (
+      history: state.history,
+      watchFailed: state.watchFailed,
+      query: rawQuery,
+      day: DateTime(now.year, now.month, now.day),
+      strings: context.l10n,
+      dates: MaterialLocalizations.of(context),
+    );
+    final current = _projection;
+    if (current != null && current.input == input) return current.child;
+    final child = _results(context, input);
+    _projection = (input: input, child: child);
+    return child;
+  }
+
+  Widget _results(BuildContext context, _HistoryInput input) {
+    final place = _session._forQuery(input.query);
+    final history = input.history;
+    final items = filterHistory(history, input.query);
 
     if (items.isEmpty) {
       if (history.isEmpty) return _buildFirstRunEmptyState(context);
@@ -186,17 +220,14 @@ class _HistoryListState extends State<HistoryList> {
       );
     }
 
-    // Flatten day groups into a sealed row list so ListView.builder stays
-    // lazy (only visible rows build their widgets).
-    final strings = context.l10n;
-    final dates = MaterialLocalizations.of(context);
+    final strings = input.strings;
     final groups = groupHistoryByDay(
       items,
-      DateTime.now(),
+      input.day,
       todayLabel: strings.today,
       yesterdayLabel: strings.yesterday,
       earlierLabel: strings.earlier,
-      formatDate: (day) => dates.formatMediumDate(day).toUpperCase(),
+      formatDate: (day) => input.dates.formatMediumDate(day).toUpperCase(),
     );
     final rows = <_HistoryRow>[
       for (final group in groups) ...[
@@ -205,10 +236,11 @@ class _HistoryListState extends State<HistoryList> {
       ],
     ];
 
-    return ListView.builder(
-      controller: _scroll,
-      itemCount: rows.length,
-      itemBuilder: (context, index) => switch (rows[index]) {
+    return _HistoryViewport(
+      key: ObjectKey(place),
+      place: place,
+      rows: rows,
+      builder: (context, index) => switch (rows[index]) {
         _HeaderRow(:final label) => _DayHeader(
           key: ValueKey('history_group_$label'),
           label: label,
@@ -224,7 +256,7 @@ class _HistoryListState extends State<HistoryList> {
             context.read<TabsBloc>().add(AddTab.fromHistory(entry));
             Scaffold.maybeOf(context)?.closeDrawer();
           },
-          onDelete: state.watchFailed
+          onDelete: input.watchFailed
               ? null
               : () => unawaited(
                   _HistoryActions(context).remove([config], all: false),
@@ -325,6 +357,7 @@ class _HistoryActions {
     List<HttpRequestConfigEntity> entries, {
     required bool all,
   }) async {
+    final order = reserveAppUndo(_messenger);
     final result = Completer<HistoryResult>();
     _bloc.add(
       all
@@ -347,6 +380,7 @@ class _HistoryActions {
       _messenger,
       all ? _strings.historyCleared : _strings.entryDeleted,
       actionLabel: _strings.undo,
+      undoOrder: order,
       duration: const Duration(seconds: 5),
       onAction: () => unawaited(_restore(entries)),
     );
@@ -362,6 +396,7 @@ class _HistoryActions {
       _messenger,
       _strings.historyRestoreFailed,
       actionLabel: _strings.persistenceRetry,
+      retry: true,
       duration: const Duration(seconds: 5),
       onAction: () => unawaited(_restore(entries)),
     );
@@ -494,7 +529,13 @@ class _HistoryItemWidgetState extends State<_HistoryItemWidget> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: layout.tabSpacing,
                     children: [
-                      MethodBadge(method: widget.config.method, small: true),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: MethodBadge(
+                          method: widget.config.method,
+                          small: true,
+                        ),
+                      ),
                       if (widget.config.statusCode case final code?)
                         Text(
                           context.l10n.statusLabel(

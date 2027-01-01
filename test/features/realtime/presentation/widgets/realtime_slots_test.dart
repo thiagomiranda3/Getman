@@ -121,9 +121,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('logView uses a scrollable ListView (not NeverScrollable)', (
-    tester,
-  ) async {
+  testWidgets('logView is user scrollable', (tester) async {
     stubRealtime(
       RealtimeState(
         sessions: {
@@ -137,12 +135,8 @@ void main() {
 
     await pump(tester);
 
-    // The ListView in logView must NOT use NeverScrollableScrollPhysics.
-    final listViews = tester.widgetList<ListView>(find.byType(ListView));
-    final hasNeverScrollable = listViews.any(
-      (lv) => lv.physics is NeverScrollableScrollPhysics,
-    );
-    expect(hasNeverScrollable, isFalse);
+    final scroll = Scrollable.of(tester.element(find.byType(SelectableText)));
+    expect(scroll.position.physics.allowUserScrolling, isTrue);
     expect(tester.takeException(), isNull);
   });
 }

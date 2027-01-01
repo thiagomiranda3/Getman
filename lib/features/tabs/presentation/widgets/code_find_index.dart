@@ -1,5 +1,6 @@
 // Search an immutable code document once. Only visible hits need editor
 // selections. Keep compact UTF-16 offsets for navigation and replacement.
+import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
@@ -13,8 +14,24 @@ typedef CodeFindQuery = ({
   CodeFindOption option,
 });
 
+/// On the web a missing worker means the fallback will scan on the UI
+/// thread. Both viewers can be superseded while waiting for the worker.
+Future<List<int>> resolveFindOffsets(
+  Future<List<int>?> worker, {
+  required FutureOr<List<int>> Function() fallback,
+  bool Function()? isCurrent,
+}) async {
+  final result = await worker;
+  if (isCurrent?.call() == false) return const [];
+  return result ?? await fallback();
+}
+
 /// Both viewers use the same literal scan, including Unicode case matching.
-Future<CodeFindIndex> searchCodeText(CodeFindQuery query) async {
+Future<CodeFindIndex> searchCodeText(
+  CodeFindQuery query, {
+  bool Function()? isCurrent,
+}) async {
+  if (isCurrent?.call() == false) return CodeFindIndex.empty;
   final option = query.option;
   // Editor selections use one LF unit per logical newline on every platform.
   final text = query.separator == '\n'
@@ -25,11 +42,13 @@ Future<CodeFindIndex> searchCodeText(CodeFindQuery query) async {
   List<int>? offsets;
   List<int>? ends;
   if (literal) {
-    offsets =
-        await browserIndex(DocumentTask.find, text, option.pattern) ??
-        findMatchOffsets(
-          PlainTextFindArgs(haystack: text, query: option.pattern),
-        );
+    offsets = await resolveFindOffsets(
+      browserIndex(DocumentTask.find, text, option.pattern),
+      isCurrent: isCurrent,
+      fallback: () => findMatchOffsets(
+        PlainTextFindArgs(haystack: text, query: option.pattern),
+      ),
+    );
   } else {
     final pattern = option.regExp;
     if (pattern == null) return CodeFindIndex.empty;
@@ -40,8 +59,9 @@ Future<CodeFindIndex> searchCodeText(CodeFindQuery query) async {
       ends?.add(match.end);
     }
   }
-  if (offsets.isEmpty) return CodeFindIndex.empty;
+  if (offsets.isEmpty || isCurrent?.call() == false) return CodeFindIndex.empty;
   final pages = await browserIndex(DocumentTask.lines, text);
+  if (isCurrent?.call() == false) return CodeFindIndex.empty;
   final starts =
       pages ??
       Uint32List.fromList([

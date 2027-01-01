@@ -189,13 +189,11 @@ void main() {
 
       await _pump(tester, bloc: bloc, environment: env);
 
-      // The row for 'API_KEY' is at index 0. Its lock icon has tooltip
-      // 'Mark secret'. There is also a trailing empty row with 'Mark secret',
-      // so use .first to hit the API_KEY row.
-      final lockBtns = find.byTooltip('Mark secret');
-      expect(lockBtns, findsWidgets);
+      // Only the named row should advertise a lock action.
+      final lock = find.byTooltip('Mark secret');
+      expect(lock, findsOneWidget);
 
-      await tester.tap(lockBtns.first);
+      await tester.tap(lock);
       await tester.pump(const Duration(milliseconds: 50));
 
       await untilCalled(
@@ -377,6 +375,24 @@ void main() {
         if (newerAction) expect(find.text('NEW ACTION'), findsOneWidget);
       });
     }
+
+    testWidgets('a partial name keeps its delete action without a lock', (
+      tester,
+    ) async {
+      final bloc = await openEditor(tester);
+      final initial = bloc.state.environments.single;
+      final delete = find.byIcon(Icons.delete_outline);
+      expect(delete, findsNWidgets(2));
+      await tester.enterText(field('key', 2), ' ');
+      await tester.pump();
+      expect(delete, findsNWidgets(3));
+      expect(find.byTooltip('Mark secret'), findsOneWidget);
+      await tester.tap(delete.last);
+      await tester.pump();
+      expect(delete, findsNWidgets(2));
+      expect(bloc.state.environments.single, initial);
+      expectMasked(tester, 0);
+    });
 
     testWidgets('colliding names never replace a value during autosave', (
       tester,

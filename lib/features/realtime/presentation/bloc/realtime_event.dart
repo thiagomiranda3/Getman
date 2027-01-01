@@ -20,13 +20,18 @@ class Connect extends RealtimeEvent {
     required this.kind,
     required this.url,
     this.headers = const {},
+    this.canOpen,
   });
   final String tabId;
   final RequestKind kind;
   final String url;
   final Map<String, String> headers;
+
+  /// Check the tab opening before taking ownership and before transport I/O.
+  final bool Function()? canOpen;
+
   @override
-  List<Object?> get props => [tabId, kind, url, headers];
+  List<Object?> get props => [tabId, kind, url, headers, canOpen];
 }
 
 class SendRealtimeMessage extends RealtimeEvent {

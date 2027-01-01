@@ -79,12 +79,17 @@ const _other = HttpRequestTabEntity(
 class _Tabs extends Fake implements TabsRepository {
   final removed = <String>[];
   final written = <String>[];
+  Completer<void>? reload;
 
   @override
-  Future<List<PanelEntity>> getPanels() async => const [
-    PanelEntity(id: 'a', name: 'A', tabs: [_target], activeTabId: 'target'),
-    PanelEntity(id: 'b', name: 'B', tabs: [_other], activeTabId: 'other'),
-  ];
+  Future<List<PanelEntity>> getPanels() async {
+    if (reload case final pending?) await pending.future;
+    return const [
+      PanelEntity(id: 'a', name: 'A', tabs: [_target], activeTabId: 'target'),
+      PanelEntity(id: 'b', name: 'B', tabs: [_other], activeTabId: 'other'),
+    ];
+  }
+
   @override
   Future<String?> getActivePanelId() async => 'b';
   @override
@@ -190,6 +195,122 @@ void main() {
     'action': 'revert',
     'tab': 'target',
   }, () => active);
+
+  testWidgets('panel close reports only a real confirmation prompt', (
+    tester,
+  ) async {
+    await mount(tester);
+    Future<AgentJson> closePanel() => executeDesktopCommand(
+      AgentCommand.panel,
+      {'action': 'close', 'panel': 'b'},
+      () => active,
+    );
+    final reload = store.reload = Completer<void>();
+    tabs.add(const LoadTabs());
+    await tester.pump();
+    expect(tabs.state.isLoading, isTrue);
+    final stale = closePanel();
+    await tester.pump(Duration.zero);
+    reload.complete();
+    expect(await stale, {'error': 'Panel changed'});
+    await tester.pump();
+    expect(find.text('CLOSE PANEL?'), findsNothing);
+    final retry = closePanel();
+    await tester.pumpAndSettle();
+    expect((await retry)['pendingDialog'], isTrue);
+    expect(find.text('CLOSE').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('CANCEL').hitTestable());
+    await tester.pumpAndSettle();
+    expect(tabs.state.panels, hasLength(2));
+  });
+
+  testWidgets('panel rename reports the live decision, including expiry', (
+    tester,
+  ) async {
+    await mount(tester);
+    Future<AgentJson> rename(String name) => executeDesktopCommand(
+      AgentCommand.panel,
+      {'action': 'rename', 'panel': 'a', 'name': name},
+      () => active,
+    );
+
+    tabs.add(const RenamePanel('a', 'Latest'));
+    final stale = rename('Earlier');
+    await tester.pump(Duration.zero);
+    expect(await stale, {'error': 'Panel changed'});
+    expect(tabs.state.panels.byId('a')?.name, 'Latest');
+
+    final retry = rename('Retry');
+    await tester.pump(Duration.zero);
+    expect(await retry, {'ok': true});
+    expect(tabs.state.panels.byId('a')?.name, 'Retry');
+
+    final expired = rename('Expired');
+    active = false;
+    await tester.pump(Duration.zero);
+    expect(await expired, {'error': 'Session ended'});
+    expect(tabs.state.panels.byId('a')?.name, 'Retry');
+  });
+
+  testWidgets('panel order reports a conflict without moving its neighbor', (
+    tester,
+  ) async {
+    await mount(tester);
+    Future<AgentJson> reorder(int index) => executeDesktopCommand(
+      AgentCommand.panel,
+      {'action': 'reorder', 'panel': 'b', 'index': index},
+      () => active,
+    );
+
+    tabs.add(const ReorderPanels(0, 1));
+    final stale = reorder(0);
+    await tester.pump(Duration.zero);
+    expect(await stale, {'error': 'Panel order changed'});
+    expect(tabs.state.panels.map((p) => p.id), ['b', 'a']);
+
+    final retry = reorder(1);
+    await tester.pump(Duration.zero);
+    expect(await retry, {'ok': true});
+    expect(tabs.state.panels.map((p) => p.id), ['a', 'b']);
+
+    final expired = reorder(0);
+    active = false;
+    await tester.pump(Duration.zero);
+    expect(await expired, {'error': 'Session ended'});
+    expect(tabs.state.panels.map((p) => p.id), ['a', 'b']);
+  });
+
+  testWidgets('reorder reports a competing change and accepts the retry', (
+    tester,
+  ) async {
+    await mount(tester);
+    tabs.add(const AddTab());
+    await tester.pump();
+    final created = tabs.state.activeTab!.tabId;
+    Future<AgentJson> reorder(int index) => executeDesktopCommand(
+      AgentCommand.tab,
+      {'action': 'reorder', 'tab': 'other', 'index': index},
+      () => active,
+    );
+
+    tabs.add(const ReorderTabs(0, 1, panelId: 'b'));
+    final stale = reorder(1);
+    await tester.pump(Duration.zero);
+    expect(await stale, {'error': 'Tab order changed'});
+    expect(tabs.state.tabs.map((t) => t.tabId), [created, 'other']);
+
+    final retry = reorder(0);
+    await tester.pump(Duration.zero);
+    expect(await retry, {'ok': true});
+    expect(tabs.state.tabs.map((t) => t.tabId), ['other', created]);
+    expect(tabs.state.activeTab!.tabId, created);
+
+    final expired = reorder(1);
+    active = false;
+    await tester.pump(Duration.zero);
+    expect(await expired, {'error': 'Session ended'});
+    expect(tabs.state.tabs.map((t) => t.tabId), ['other', created]);
+  });
 
   testWidgets('restore refuses an intervening edit and Undo during lookup', (
     tester,

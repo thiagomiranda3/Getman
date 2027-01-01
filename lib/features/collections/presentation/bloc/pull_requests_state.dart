@@ -11,6 +11,8 @@ class PullRequestsState extends Equatable {
     // `initial`, not `loading`: the load/create guard drops events while
     // `isBusy`, and a `loading` default would make it drop the very first load.
     this.status = PrStatus.initial,
+    this.root,
+    this.formResult = false,
     this.availability = GhAvailability.available,
     this.prs = const [],
     this.errorMessage,
@@ -19,6 +21,10 @@ class PullRequestsState extends Equatable {
   });
 
   final PrStatus status;
+  final String? root;
+
+  /// This terminal notification is delivered to the submitting form only.
+  final bool formResult;
   final GhAvailability availability;
   final List<PullRequestEntity> prs;
   final String? errorMessage;
@@ -28,10 +34,13 @@ class PullRequestsState extends Equatable {
   /// prefill. Null until resolved / when it can't be determined.
   final String? defaultBase;
 
+  bool belongsTo(String workspace) => root == null || root == workspace;
+
   bool get isBusy => status == PrStatus.loading || status == PrStatus.creating;
 
   PullRequestsState copyWith({
     PrStatus? status,
+    bool formResult = false,
     GhAvailability? availability,
     List<PullRequestEntity>? prs,
     String? errorMessage,
@@ -41,6 +50,8 @@ class PullRequestsState extends Equatable {
     final next = status ?? this.status;
     return PullRequestsState(
       status: next,
+      root: root,
+      formResult: formResult,
       availability: availability ?? this.availability,
       prs: prs ?? this.prs,
       // Only an error state keeps a message; anything else clears it.
@@ -55,6 +66,8 @@ class PullRequestsState extends Equatable {
   @override
   List<Object?> get props => [
     status,
+    root,
+    formResult,
     availability,
     prs,
     errorMessage,

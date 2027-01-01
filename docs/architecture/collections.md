@@ -119,6 +119,21 @@ The tree uses `two_dimensional_scrollables`'s `TreeView` (sole consumer: `collec
   request row selects its own active state from `TabsBloc`.
 - **Collapse-all** (D2): clears the manual `_expandedIds` set (and the pre-search snapshot, so clearing the query afterward lands on a fully collapsed tree instead of restoring old expansion) — **disabled while a search is active** (tooltip explains why), since searching force-expands matching folders by design and a collapse would fight it.
 
+### Keeping a place in the tree
+
+`collection_position.dart` records only visible IDs and a fractional row
+when rebuilding or closing the drawer. Resolve the first surviving
+anchor by walking expanded nodes in order. At offset zero, show newly
+inserted items above the old first row. Clearing search restores the
+unfiltered position. Apply corrections when the new scroll bounds are
+known. A newer manual scroll takes priority.
+
+Scope row keys to the list, workspace opening and item ID. A request
+or example can move to a new slot without losing a held gesture or
+keyboard focus. A removed row may outlive its slot until a ripple fades.
+Release its focus and revalidate the item before activation if the tree
+changed since paint.
+
 ### Revealing the active request
 
 `CollectionsList` expands the path to the request, then uses the final row
@@ -263,6 +278,15 @@ until Save can check trimmed names case-insensitively and reject
 Authorization. The header page stays alive while the user checks Auth or
 scripts. A remounted page reads the latest draft. Undo is local to the
 open dialog. Cancel leaves the tree untouched.
+
+`DraftExitGuard` checks local values only on an outside click, Back
+or Escape in Folder defaults, Variables or Edit description. Compare
+ordered pairs, including partial input, and secret flags. Ignore blank
+spare rows. Preserve the original script bytes when the editor's LF
+projection is unchanged, even with mixed CRLF and CR endings.
+A change opens a single confirmation with Keep editing focused. Explicit
+Cancel and completed saves dismiss the current route directly. Inner
+Find and input method composition handle Escape first.
 
 ## Import confirmation and recovery
 
@@ -416,8 +440,40 @@ down the tree. Results carry stable IDs and a `TagOrigin` per label and
 source node, including its path and visibility. `SetNodeTags` edits the
 private library. `SetSharedTags` writes direct labels on the collection node
 for Git sync. Inherited labels are calculated during search. The debounced dialog discards
-stale compute results and resolves IDs against the current state on open.
+stale results and resolves IDs against the current state on open.
+`runWorkspaceSearch` uses a background isolate on native platforms.
+The browser yields via a local MessageChannel after roughly 3 ms of
+scanning. Each slice ends at a record boundary, including misses and
+empty folders. A single large record may exceed the budget. The callback
+checks both the generation and the lifetime of the dialog on resumption.
+Never publish a partial list. Failed jobs leave the query editable and
+offer inline Retry without disclosing the input or the exception.
+The dialog owns a controller for each query. Preserve the inactive
+selection, retire its composing range and discard inactive results.
+Caret motion keeps the same page. On a change to a searchable source,
+retire the old hits immediately and reserve the previous scroll extent
+through the debounce and search job. Editing the query, switching
+sections or replacing the workspace starts at the first page.
+A tab hit retains the original opening token on the UI side. Verify
+the current route and generation before accepting a press, then pass
+the token to `ActivateTab` for the final check in event order.
+
+Choose sources with `workspaceSearchSources` at the end of the debounce.
+A tab query still needs inherited collection tags and favorites. History
+requires neither tabs nor collections. Ignore focus, panel names and send
+progress. Compare tab input references and opening tokens instead of
+comparing response bodies. The dialog stamps the source lists in an
+`Expando` so it can reject a replaced history or collection row before
+the listener receives the change. It never owns a previous source list.
+
+`workspaceTabInputs` retains labels, links, configuration and searchable
+text and headers. Omit the inspector, raw response bytes and runtime
+state. Only the displayed status participates in status filters. Test
+structured filters before reading text, then let words match across
+different fields. The desktop command shares the same projection.
+
 Smart collections store a name and query and search only saved requests.
+Tab and History events do not refresh those searches.
 Keep the selected name and original query while editing. When saving to
 another name, compare with that name's value when the prompt opened.
 `applySmartFilter` checks the trimmed name in event order. An already
@@ -425,8 +481,8 @@ applied query succeeds without changing list order. A conflict keeps the
 name editable. Offer Undo only after accepting a removal. Restoring never
 overwrites a name that has been reused. `showDialogWithFeedback` keeps
 the notice above the dialog and the current search across resizes.
-Changes to the collections tree, workspace opening or annotations refresh
-an open search. Key each result by the query generation and its position
+A workspace switch invalidates every search. Collection and tag changes
+invalidate only searches that use them. Key each result by the query generation and its position
 within that generation. Before opening a collection hit or editing its
 tags, check the generation and the origin captured before the search job.
 This covers a release before the first frame of a workspace switch.
