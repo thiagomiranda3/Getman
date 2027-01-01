@@ -14,6 +14,16 @@ The currently-active environment id is **not** owned by `EnvironmentsBloc`; it l
 
 Resolution is **recursive to a fixpoint** (Postman-compatible, depth-capped at 10 to survive reference cycles): a substituted value may itself contain `{{var}}` — `baseUrl = https://{{host}}/api` is a common imported-environment shape. A nested UNKNOWN name still ships verbatim.
 
+### Variable hover cards
+
+`VariableHoverController` wraps each field in an `OverlayPortal`. Only
+pointer exit gets the short grace period for moving onto the card. Hide on
+text or variable context changes, focus loss, metrics changes, a covering
+route, a hidden tab or an inactive window. The portal must paint no card
+on the first hidden frame, even when closing it must wait for the end of
+build. A new card starts masked. Let a descendant suggestion menu handle
+Escape before dismissing the card. Selection inside the card stays local.
+
 ### Dynamic variables
 
 A leading `$` marks a built-in resolved at send time without an environment — `{{$guid}}`/`{{$randomUUID}}`, `{{$timestamp}}` (unix seconds), `{{$isoTimestamp}}` (UTC ISO-8601), `{{$randomInt}}` (0–1000). Each occurrence resolves independently; an env var of the same name still wins. `EnvironmentResolver.isDynamic(name)` is the source of truth (the URL highlighter colors dynamic vars as resolved).

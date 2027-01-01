@@ -1,9 +1,12 @@
 // Hover popover resolving a `{{var}}` token: VariableHoverPopover renders
 // the name/value/source card (with a reveal toggle for secrets);
-// VariableHoverController owns the single OverlayEntry, anchoring it near
-// the pointer and delaying the hide so the cursor can travel from the token
-// into the card.
+// VariableHoverController ties the reveal to its field through OverlayPortal.
+// The short travel delay applies only to pointer exits.
 import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
@@ -145,20 +148,58 @@ class _VariableHoverPopoverState extends State<VariableHoverPopover> {
   }
 }
 
-/// Owns a single OverlayEntry for the hover popover. The owning State creates
-/// one, drives it from the highlight controller's hover sink, and disposes it.
-/// A short hide delay lets the pointer travel from the token into the card.
-class VariableHoverController {
-  OverlayEntry? _entry;
+/// The overlay belongs to the field's route and visibility subtree. A tab
+/// can stay mounted offstage, so disposing the field alone is insufficient.
+class VariableHoverController with WidgetsBindingObserver {
+  final _portal = OverlayPortalController();
+  Widget? _card;
   Timer? _hideTimer;
+  TextEditingController? _field;
+  String? _text;
+  int? _viewId;
+
+  bool get isShowing => _card != null;
+
+  Widget wrap(Widget child) => Focus(
+    canRequestFocus: false,
+    includeSemantics: false,
+    // Descendant menus (including autocomplete) get Escape first. A new
+    // route or overlay has its own focus chain and never reaches this one.
+    onKeyEvent: (_, event) {
+      if (_card == null ||
+          event is! KeyDownEvent ||
+          event.logicalKey != LogicalKeyboardKey.escape) {
+        return KeyEventResult.ignored;
+      }
+      hideNow();
+      return KeyEventResult.handled;
+    },
+    onFocusChange: (focused) {
+      if (!focused) hideNow();
+    },
+    child: OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: (context) {
+        if (!TickerMode.valuesOf(context).enabled ||
+            ModalRoute.isCurrentOf(context) == false) {
+          hideNow();
+        }
+        return _card ?? const SizedBox.shrink();
+      },
+      child: child,
+    ),
+  );
 
   /// Shows (or re-anchors) the popover near [globalAnchor] (the pointer).
   void showFor(
     BuildContext context,
     ResolvedVariable data,
-    Offset globalAnchor,
-  ) {
-    _hideTimer?.cancel();
+    Offset globalAnchor, {
+    TextEditingController? field,
+  }) {
+    hideNow();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     final overlay = Overlay.of(context);
     final box = overlay.context.findRenderObject() as RenderBox?;
     final overlaySize = box?.size ?? MediaQuery.sizeOf(context);
@@ -168,20 +209,44 @@ class VariableHoverController {
     final left = local.dx.clamp(0.0, maxLeft);
     final top = local.dy + 18;
 
-    _entry?.remove();
-    _entry?.dispose();
-    _entry = OverlayEntry(
-      builder: (ctx) => Positioned(
-        left: left,
-        top: top,
-        child: MouseRegion(
-          onEnter: (_) => cancelHide(),
-          onExit: (_) => scheduleHide(),
-          child: VariableHoverPopover(data: data),
+    _field = field?..addListener(_checkText);
+    _text = field?.text;
+    _viewId = View.maybeOf(context)?.viewId;
+    WidgetsBinding.instance.addObserver(this);
+    _card = Positioned(
+      left: left,
+      top: top,
+      child: MouseRegion(
+        onEnter: (_) => cancelHide(),
+        onExit: (_) => scheduleHide(),
+        child: TapRegion(
+          onTapOutside: (_) => hideNow(),
+          child: TextFieldTapRegion(
+            child: VariableHoverPopover(key: UniqueKey(), data: data),
+          ),
         ),
       ),
     );
-    overlay.insert(_entry!);
+    _portal.show();
+  }
+
+  void _checkText() {
+    if (_field?.text != _text) hideNow();
+  }
+
+  @override
+  void didChangeMetrics() => hideNow();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) hideNow();
+  }
+
+  @override
+  void didChangeViewFocus(ui.ViewFocusEvent event) {
+    if (event.viewId == _viewId && event.state == ui.ViewFocusState.unfocused) {
+      hideNow();
+    }
   }
 
   /// Cancels any pending hide timer (e.g. when pointer re-enters the card).
@@ -190,17 +255,31 @@ class VariableHoverController {
   /// Schedules a hide after a short delay so the pointer can travel into the
   /// card without it disappearing.
   void scheduleHide() {
+    if (_card == null) return;
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(milliseconds: 120), hideNow);
   }
 
   /// Immediately removes the popover from the overlay.
   void hideNow() {
+    if (_card == null) return;
     _hideTimer?.cancel();
     _hideTimer = null;
-    _entry?.remove();
-    _entry?.dispose();
-    _entry = null;
+    _field?.removeListener(_checkText);
+    _field = null;
+    _text = null;
+    _card = null;
+    WidgetsBinding.instance.removeObserver(this);
+    // The builder above must stop painting the value in this very frame.
+    // Flutter only allows changing the portal's open state outside build.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_card == null && _portal.isShowing) _portal.hide();
+      });
+    } else if (_portal.isShowing) {
+      _portal.hide();
+    }
   }
 
   /// Disposes the controller and removes any visible popover.

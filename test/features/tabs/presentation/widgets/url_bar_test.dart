@@ -22,6 +22,7 @@ import 'package:getman/core/network/request_kind.dart';
 import 'package:getman/core/theme/themes/brutalist/brutalist_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
+import 'package:getman/core/ui/widgets/variable_hover_popover.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -1823,6 +1824,88 @@ void _actionsAndPasteTests() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('{{base}}'), findsNothing);
 
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('URL hover invalidates a reveal when only its lock changes '
+      'and when the address changes', (tester) async {
+    const tab = HttpRequestTabEntity(
+      tabId: 'hover',
+      config: HttpRequestConfigEntity(id: 'hover', url: '{{base}}/path'),
+    );
+    final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+    addTearDown(bloc.close);
+    final settings = _defaultSettingsBloc();
+    when(() => settings.state).thenReturn(
+      const SettingsState(
+        settings: SettingsEntity(activeEnvironmentId: 'synthetic'),
+      ),
+    );
+    final env = EnvironmentEntity(
+      id: 'synthetic',
+      name: 'Sample',
+      variables: const {'base': 'https://example.invalid'},
+    );
+    final envBloc = _defaultEnvBloc();
+    final changes = StreamController<EnvironmentsState>.broadcast();
+    addTearDown(changes.close);
+    when(() => envBloc.stream).thenAnswer((_) => changes.stream);
+    when(() => envBloc.state)
+        .thenReturn(EnvironmentsState(environments: [env]));
+    await _pump(
+      tester,
+      bloc,
+      tab.tabId,
+      settingsBloc: settings,
+      envBloc: envBloc,
+    );
+    final url = find.byKey(const ValueKey('url_field'));
+    final field = tester.widget<TextField>(url);
+    final controller = field.controller! as VariableHighlightController;
+    controller.onVariableEnter!('base', const Offset(200, 40));
+    await tester.pump();
+    final value = find.text('https://example.invalid').hitTestable();
+    expect(value, findsOneWidget);
+
+    // Neither the address nor the highlight map changes when a name is locked.
+    final next = EnvironmentsState(
+      environments: [
+        env.copyWith(secretKeys: {'base'}),
+      ],
+    );
+    when(() => envBloc.state).thenReturn(next);
+    changes.add(next);
+    await tester.idle(); // Deliver the stream event before the first frame.
+    await tester.pump();
+    expect(find.byType(VariableHoverPopover), findsNothing);
+    controller.onVariableEnter!('base', const Offset(200, 40));
+    await tester.pump();
+    expect(value, findsNothing);
+    await tester.tap(find.byIcon(Icons.visibility).hitTestable());
+    await tester.pump();
+    expect(value, findsOneWidget);
+
+    final unrelated = EnvironmentsState(
+      environments: [
+        ...next.environments,
+        EnvironmentEntity(id: 'another', name: 'Unrelated'),
+      ],
+    );
+    when(() => envBloc.state).thenReturn(unrelated);
+    changes.add(unrelated);
+    await tester.idle();
+    await tester.pump();
+    expect(value, findsOneWidget);
+
+    // A fresh hover cannot inherit the previous reveal even if the portal
+    // closes and reopens within the same frame.
+    controller.onVariableEnter!('base', const Offset(210, 40));
+    await tester.pump();
+    expect(value, findsNothing);
+    expect(find.byIcon(Icons.visibility).hitTestable(), findsOneWidget);
+    controller.text = 'edited';
+    await tester.pump();
+    expect(find.byType(VariableHoverPopover), findsNothing);
     await tester.pump(const Duration(seconds: 11));
   });
 
