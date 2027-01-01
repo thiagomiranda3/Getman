@@ -93,6 +93,11 @@ read/modify/write operations. A failed operation still reports its persistence
 error, but the queue recovers and invalidates the signature index. Reads wait for
 queued writes and observe a complete mutation.
 
+Closing the drawer releases its rows and controllers. `SideMenuSession`
+keeps the History query, selection and pixel offset for the lifetime of
+the workspace. Undo and Retry stay on the owning route's messenger when
+the drawer opens or closes. Modal confirmations have priority.
+
 - `HistoryList` filters the newest-first snapshot via `filterHistory`. Each term must match the URL, method or status. Display timestamps use local time and the platform clock preference. The bulk undo snapshot is taken when confirming so it includes entries received while the dialog was open.
 - `HistoryBloc` overlays pending deletion IDs on its newest snapshot. The
   clear action captures the IDs at confirmation. The data source removes

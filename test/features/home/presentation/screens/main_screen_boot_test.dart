@@ -50,6 +50,7 @@ import 'package:getman/core/network/request_inspection.dart';
 import 'package:getman/core/theme/theme_ids.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/splitter.dart';
+import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
 import 'package:getman/features/history/domain/repositories/history_repository.dart';
@@ -84,8 +85,10 @@ import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:getman/main.dart';
+import 'package:mocktail/mocktail.dart' show Mock, verify, when;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
 import '../../../tabs/support/script_execution_harness.dart';
 
@@ -149,6 +152,7 @@ Future<void> _bootGetman(
   bool waitBeforeMount = false,
   ScriptRuntime? runtime,
   ExecuteRequestUseCase? execute,
+  HistoryRepository? history,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -186,8 +190,11 @@ Future<void> _bootGetman(
     }
   });
 
-  if (runtime != null || execute != null) {
+  if (runtime != null || execute != null || history != null) {
     di.sl.pushNewScope();
+    if (history != null) {
+      di.sl.registerSingleton<HistoryRepository>(history);
+    }
     if (runtime != null) {
       di.sl
         ..registerSingleton<ScriptRuntimeRepository>(runtime)
@@ -2463,6 +2470,8 @@ void _pendingPasteTests() {
 }
 
 void _drawerTests() {
+  _drawerHistoryTests();
+  _menuSessionTests();
   testWidgets('below the tablet breakpoint the shell switches to drawer '
       'navigation', (tester) async {
     await _bootGetman(tester, window: _drawerSize);
@@ -2499,6 +2508,437 @@ void _drawerTests() {
       );
     },
   );
+}
+
+class _DrawerHistory extends Mock implements HistoryRepository {
+  final rows = StreamController<List<HttpRequestConfigEntity>>.broadcast();
+
+  @override
+  Stream<List<HttpRequestConfigEntity>> watchHistory() => rows.stream;
+
+  Future<void> close() => rows.close();
+}
+
+Future<_DrawerHistory> _openDrawerHistory(WidgetTester tester) async {
+  final history = _DrawerHistory();
+  addTearDown(history.close);
+  await _bootGetman(tester, window: const Size(390, 780), history: history);
+  await tester.tap(find.byTooltip('OPEN MENU'));
+  await _pumpBounded(tester);
+  await tester.tap(find.byKey(const ValueKey('menutab_tab_HISTORY')));
+  await _pumpBounded(tester);
+  expect(history.rows.hasListener, isTrue);
+  return history;
+}
+
+// Route, drawer, modal barriers and the messenger must all be real: a
+// standalone HistoryList cannot tell whether the action accepts a tap.
+void _drawerHistoryTests() {
+  const first = HttpRequestConfigEntity(id: 'a', url: 'https://a.example');
+  const second = HttpRequestConfigEntity(id: 'b', url: 'https://b.example');
+  final delete = find.byKey(const ValueKey('history_delete_a'));
+  final clear = find.byKey(const ValueKey('history_clear_all'));
+  final menu = find.byTooltip('OPEN MENU');
+  final undo = find.text('UNDO');
+  final retry = find.text('Retry');
+
+  Future<_DrawerHistory> setup(WidgetTester tester) async {
+    final history = await _openDrawerHistory(tester);
+    history.rows.add([first, second]);
+    await tester.idle();
+    await tester.pump();
+    expect(clear.hitTestable(), findsOneWidget);
+    expect(delete.hitTestable(), findsOneWidget);
+    return history;
+  }
+
+  Future<void> transition(WidgetTester tester) async {
+    await tester.idle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+  }
+
+  testWidgets('drawer history undo and retry accept taps above the keyboard', (
+    tester,
+  ) async {
+    final history = await setup(tester);
+    when(() => history.deleteHistoryEntry(first.id)).thenAnswer((_) async {});
+    when(() => history.restoreHistoryEntries([first]))
+        .thenThrow(StateError('private details'));
+    await tester.enterText(
+      find.byKey(const ValueKey('history_search_field')),
+      'example',
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await transition(tester);
+    await tester.tap(delete);
+    await transition(tester);
+    expect(find.byType(SideMenu), findsOneWidget);
+    expect(undo.hitTestable(), findsOneWidget);
+    expect(tester.getBottomLeft(undo).dy, lessThan(780 - 260));
+    expect(tester.getBottomLeft(find.byType(SideMenu)).dy, 780 - 260);
+    await tester.tap(undo);
+    await transition(tester);
+    expect(
+      find.text('Could not restore history.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private'), findsNothing);
+    expect(retry.hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(320, 600);
+    await tester.pump();
+    expect(tester.getBottomLeft(retry).dy, lessThan(600 - 260));
+    when(() => history.restoreHistoryEntries([first])).thenAnswer((_) async {
+      history.rows.add([first, second]);
+    });
+    await tester.tap(retry.hitTestable());
+    await transition(tester);
+    expect(delete.hitTestable(), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    verify(() => history.restoreHistoryEntries([first])).called(2);
+  });
+
+  testWidgets('drawer history undo stays under dialogs and survives closing', (
+    tester,
+  ) async {
+    final history = await setup(tester);
+    when(() => history.deleteHistoryEntry(first.id)).thenAnswer((_) async {});
+    when(() => history.restoreHistoryEntries([first])).thenAnswer((_) async {
+      history.rows.add([first, second]);
+    });
+    await tester.tap(delete);
+    await transition(tester);
+    expect(undo.hitTestable(), findsOneWidget);
+    await tester.tap(clear);
+    await _pumpBounded(tester);
+    expect(find.text('Clear all history?'), findsOneWidget);
+    expect(undo.hitTestable(), findsNothing);
+    final tabs = di.sl<TabsBloc>();
+    final open = tabs.state.tabs.length;
+    final cancel = find.text('CANCEL').hitTestable();
+    Focus.of(tester.element(cancel)).requestFocus();
+    await tester.pump();
+    await _pressCtrl(tester, LogicalKeyboardKey.keyN);
+    await tester.pump();
+    expect(tabs.state.tabs, hasLength(open));
+    expect(cancel, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _pumpBounded(tester);
+    expect(find.text('Clear all history?'), findsNothing);
+    expect(undo, findsOneWidget);
+    expect(undo.hitTestable(), findsOneWidget);
+    await tester.tapAt(const Offset(380, 200));
+    await transition(tester);
+    expect(find.byType(SideMenu), findsNothing);
+    expect(undo.hitTestable(), findsOneWidget);
+    await tester.tap(undo);
+    await transition(tester);
+    verify(() => history.restoreHistoryEntries([first])).called(1);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('drawer history reports clear and delayed delete failures', (
+    tester,
+  ) async {
+    final history = await setup(tester);
+    when(() => history.clearHistory(ids: {'a', 'b'}))
+        .thenThrow(StateError('private details'));
+    await tester.tap(clear);
+    await _pumpBounded(tester);
+    await tester.tap(find.text('CLEAR').hitTestable());
+    await _pumpBounded(tester);
+    expect(find.text('Clear all history?'), findsNothing);
+    expect(find.text('Could not clear history.').hitTestable(), findsOneWidget);
+    expect(undo, findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await transition(tester);
+
+    final pending = Completer<void>();
+    when(() => history.deleteHistoryEntry(first.id))
+        .thenAnswer((_) => pending.future);
+    await tester.tap(delete);
+    await transition(tester);
+    await tester.tapAt(const Offset(380, 200));
+    await transition(tester);
+    expect(find.byType(SideMenu), findsNothing);
+    pending.completeError(StateError('private details'));
+    await transition(tester);
+    expect(
+      find.text('Could not delete this entry.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private'), findsNothing);
+    expect(undo, findsNothing);
+  });
+
+  testWidgets('drawer history clear completes after close with just one undo', (
+    tester,
+  ) async {
+    final history = await setup(tester);
+    final pending = Completer<void>();
+    when(() => history.clearHistory(ids: {'a', 'b'}))
+        .thenAnswer((_) => pending.future);
+    when(() => history.restoreHistoryEntries([first, second]))
+        .thenAnswer((_) async {});
+    await tester.tap(clear);
+    await _pumpBounded(tester);
+    await tester.tap(find.text('CLEAR').hitTestable());
+    await _pumpBounded(tester);
+    await tester.tapAt(const Offset(380, 200));
+    await transition(tester);
+    expect(find.byType(SideMenu), findsNothing);
+    expect(undo, findsNothing);
+    pending.complete();
+    await transition(tester);
+    expect(find.text('History cleared').hitTestable(), findsOneWidget);
+    expect(undo.hitTestable(), findsOneWidget);
+    await tester.tap(menu);
+    await transition(tester);
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.tap(undo.hitTestable());
+    await transition(tester);
+    verify(() => history.restoreHistoryEntries([first, second])).called(1);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+}
+
+void _menuSessionTests() {
+  final menu = find.byTooltip('OPEN MENU');
+  final history = find.byKey(const ValueKey('history_search_field'));
+  final collections = find.byKey(const ValueKey('collections_search_field'));
+  final historyTab = find.byKey(const ValueKey('menutab_tab_HISTORY'));
+  final collectionsTab = find.byKey(const ValueKey('menutab_tab_COLLECTIONS'));
+  const phone = Size(390, 780);
+  const selection = TextSelection(baseOffset: 5, extentOffset: 2);
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder.hitTestable());
+    await _pumpBounded(tester);
+  }
+
+  TextEditingController input(WidgetTester tester, Finder field) =>
+      tester.widget<TextField>(field).controller!;
+
+  void checkSearch(WidgetTester tester, Finder field, String query) {
+    expect(field.hitTestable(), findsOneWidget);
+    final text = input(tester, field);
+    expect(text.text, query);
+    expect(text.selection, selection);
+    expect(text.value.composing, TextRange.empty);
+    final editor = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    expect(editor.focusNode.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+  }
+
+  Finder inMenu(String text) =>
+      find.descendant(of: find.byType(SideMenu), matching: find.text(text));
+
+  testWidgets('menu session keeps history search and position after opening', (
+    tester,
+  ) async {
+    final repo = await _openDrawerHistory(tester);
+    String url(int i) => 'https://example.com/orders/$i';
+    repo.rows.add([
+      const HttpRequestConfigEntity(
+        id: 'unrelated',
+        url: 'https://other.example',
+      ),
+      for (var i = 0; i < 70; i++)
+        HttpRequestConfigEntity(
+          id: 'order-$i',
+          url: url(i),
+          statusCode: 201,
+          sentAt: DateTime(2026, 1, 1, 10, 50).subtract(Duration(minutes: i)),
+        ),
+    ]);
+    await tester.idle();
+    await tester.pump();
+    const query = '  GET  ordErs 201 ';
+    await tester.enterText(history, query);
+    input(tester, history).selection = selection;
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(inMenu('https://other.example'), findsNothing);
+
+    ScrollPosition position(int index) => Scrollable.of(
+      tester.element(inMenu(url(index))),
+      axis: Axis.vertical,
+    ).position;
+    position(0).jumpTo(420.5);
+    await tester.pump();
+    await tap(tester, inMenu(url(10)));
+    expect(di.sl<TabsBloc>().state.activeTab!.viewedHistoryEntryId, 'order-10');
+    expect(find.byType(SideMenu, skipOffstage: false), findsNothing);
+    await tap(tester, menu);
+    checkSearch(tester, history, query);
+    expect(position(10).pixels, 420.5);
+    expect(inMenu(url(10)).hitTestable(), findsOneWidget);
+    tester.view.physicalSize = _desktopSize;
+    await tester.pump();
+    checkSearch(tester, history, query);
+    expect(position(10).pixels, 420.5);
+    expect(inMenu(url(10)).hitTestable(), findsOneWidget);
+    await tap(tester, collectionsTab);
+    await tap(tester, historyTab);
+    checkSearch(tester, history, query);
+    expect(position(10).pixels, 420.5);
+    tester.view.physicalSize = phone;
+    await tester.pump();
+    await tester.tapAt(const Offset(380, 200));
+    await _pumpBounded(tester);
+    expect(find.byType(SideMenu, skipOffstage: false), findsNothing);
+    repo.rows.add([
+      HttpRequestConfigEntity(id: 'recent', url: url(71), statusCode: 201),
+    ]);
+    await tester.idle();
+    await tap(tester, menu);
+    checkSearch(tester, history, query);
+    expect(position(71).pixels, 0);
+    expect(inMenu(url(71)).hitTestable(), findsOneWidget);
+  });
+
+  List<CollectionNodeEntity> library() => [
+    const CollectionNodeEntity(
+      id: 'manual',
+      name: 'A manual',
+      children: [
+        CollectionNodeEntity(
+          id: 'manual-child',
+          name: 'Keep open',
+          isFolder: false,
+          config: HttpRequestConfigEntity(id: 'keep'),
+        ),
+      ],
+    ),
+    CollectionNodeEntity(
+      id: 'folder',
+      name: 'B folder',
+      children: [
+        for (var i = 10; i < 85; i++)
+          CollectionNodeEntity(
+            id: 'item-$i',
+            name: 'Item $i',
+            isFolder: false,
+            config: HttpRequestConfigEntity(
+              id: 'config-$i',
+              url: 'https://example.com/items/$i',
+            ),
+          ),
+      ],
+    ),
+  ];
+
+  ScrollController treeScroll(WidgetTester tester) => tester
+      .widget<TreeView<dynamic>>(
+        find.byWidgetPredicate((widget) => widget is TreeView<dynamic>),
+      )
+      .verticalDetails
+      .controller!;
+
+  testWidgets('menu session remembers tree position and manual expansion', (
+    tester,
+  ) async {
+    await _bootGetman(tester, window: phone);
+    final nodes = library();
+    di.sl<CollectionsBloc>().add(ReplaceCollections(nodes));
+    await tap(tester, menu);
+    await tap(tester, inMenu('A manual'));
+    expect(inMenu('Keep open').hitTestable(), findsOneWidget);
+    const query = '  iTem ';
+    await tester.enterText(collections, query);
+    input(tester, collections).selection = selection;
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(inMenu('Keep open'), findsNothing);
+    double height(int i) =>
+        tester.getSize(find.byKey(ValueKey('item-$i'))).height;
+    treeScroll(tester).jumpTo(12.25 * height(10));
+    await tester.pump();
+    await tap(tester, inMenu('Item 26'));
+    expect(di.sl<TabsBloc>().state.activeTab!.collectionNodeId, 'item-26');
+    expect(find.byType(SideMenu, skipOffstage: false), findsNothing);
+    await tap(tester, menu);
+    checkSearch(tester, collections, query);
+    expect(treeScroll(tester).offset, closeTo(12.25 * height(26), 0.01));
+
+    // Reading elsewhere takes precedence over revealing the same tab again.
+    treeScroll(tester).jumpTo(41.5 * height(26));
+    await tester.pump();
+    tester.view.physicalSize = _desktopSize;
+    await tester.pump();
+    checkSearch(tester, collections, query);
+    expect(treeScroll(tester).offset, closeTo(41.5 * height(54), 0.01));
+    tester.view.physicalSize = phone;
+    await tester.pump();
+    // The scaffold restores a drawer that was open before the resize.
+    checkSearch(tester, collections, query);
+    expect(treeScroll(tester).offset, closeTo(41.5 * height(54), 0.01));
+    // Crossing the phone breakpoint can also change the row height while
+    // this very same tree stays mounted inside the drawer.
+    final original = treeScroll(tester);
+    tester.view.physicalSize = _drawerSize;
+    await tester.pump();
+    expect(treeScroll(tester), same(original));
+    expect(original.offset, closeTo(41.5 * height(54), 0.01));
+    tester.view.physicalSize = phone;
+    await tester.pump();
+    expect(original.offset, closeTo(41.5 * height(54), 0.01));
+    await tester.tap(find.byTooltip('Clear text').hitTestable());
+    await tester.pump();
+    expect(inMenu('Keep open').hitTestable(), findsOneWidget);
+    expect(inMenu('Item 10'), findsNothing);
+
+    // A different linked tab while hidden must still reveal its path.
+    await tester.tapAt(const Offset(380, 200));
+    await _pumpBounded(tester);
+    final last = nodes.last.children.last;
+    di.sl<TabsBloc>().add(
+      AddTab(config: last.config, collectionNodeId: last.id),
+    );
+    await _pumpBounded(tester);
+    await tap(tester, menu);
+    expect(inMenu(last.name).hitTestable(), findsOneWidget);
+
+    // A stale deep offset must be bounded before the short tree paints.
+    await tester.tapAt(const Offset(380, 200));
+    await _pumpBounded(tester);
+    di.sl<CollectionsBloc>().add(ReplaceCollections([nodes.first]));
+    await tester.idle();
+    await tap(tester, menu);
+    expect(treeScroll(tester).offset, 0);
+    expect(inMenu('Keep open').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('menu session restores pending filters against live data', (
+    tester,
+  ) async {
+    await _bootGetman(tester);
+    final bloc = di.sl<CollectionsBloc>()..add(ReplaceCollections(library()));
+    await tester.idle();
+    await tester.pump();
+    const query = '  update ';
+    await tester.enterText(collections, query);
+    input(tester, collections).value = const TextEditingValue(
+      text: query,
+      selection: selection,
+      composing: TextRange(start: 2, end: 8),
+    );
+    tester.view.physicalSize = phone;
+    await tester.pump(); // Before the search debounce expires.
+    expect(find.byType(SideMenu, skipOffstage: false), findsNothing);
+    bloc.add(const AddFolder('Updated', id: 'added'));
+    await tester.idle();
+    await tester.tap(menu.hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 24));
+    expect(inMenu('Updated'), findsOneWidget);
+    expect(inMenu('A manual'), findsNothing);
+    await _pumpBounded(tester);
+    checkSearch(tester, collections, query);
+    expect(inMenu('Updated').hitTestable(), findsOneWidget);
+    expect(inMenu('A manual'), findsNothing);
+  });
 }
 
 void _windowTests() {

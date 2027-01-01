@@ -27,14 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M13 — Keep the sidebar useful at every width
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q64 | Verify that Undo, Retry and failure notices from History remain visible and actionable in a narrow drawer as well as after it closes. Confirmation and completion can span either layout. Avoid stealing focus, blocking other dialogs or losing an action. | MainScreen, SideMenu, HistoryList and snackbar host | M |
-| Q65 | Reopen a narrow drawer after navigating to a history result or collection. Keep the selected section, query, selection and reading position through the visit and window resizing without opening the keyboard. Retain only session state and release resources on exit. | SideMenu, HistoryList, CollectionsList, focus and drawer state | L |
-| Q66 | When manual cookie deletion or clearing fails on disk, distinguish the current session from the saved copy. Give a quiet and accurate retry path without exposing cookie contents, claiming success, deleting subsequent arrivals or breaking automatic storage. Verify on synthetic data and reopen. | CookieManagerDialog, cookie store, persistence and background writes | L |
-
 ### M14 — Keep copies faithful to the request
 
 | ID | Work and acceptance check | Main seam | Effort |
@@ -166,6 +158,12 @@ and pointer, in translated layouts and with reduced motion.
 | ID | Work and acceptance check | Main seam | Effort |
 |---|---|---|---|
 | Q191 | Measure pretty-printing of deep or wide responses and the behavior of a worker fallback. Avoid avoidable allocations and stalls while retaining the complete source, correct copy and readable RAW view. | Response formatting, document worker and viewer fallback | M |
+
+### M33 — Keep folding responsive in multiline documents
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q192 | Reproduce the slowdown after a small edit in a document with many foldable blocks. Preserve current folding, selection, indentation and undo behavior. Check matching against the pinned editor on nested, incomplete, multiline and escaped inputs. | Code editor folding analysis and controller updates | M |
 
 ## ✨ Delight & Differentiation
 

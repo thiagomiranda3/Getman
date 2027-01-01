@@ -1,9 +1,9 @@
 // UI-side persistence adapters. Only immutable domain snapshots cross the
 // storage connection; Hive models/adapters and repository CPU stay in its owner.
 // Network cancellation and live response bytes never cross this boundary.
-import 'package:flutter/foundation.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/http_response.dart';
 import 'package:getman/core/network/network_cookie.dart';
@@ -209,9 +209,9 @@ class BackgroundCookiePersistence implements CookiePersistence {
   Future<void> _write(StorageOperation operation, [Object? argument]) async {
     try {
       await connection.invoke<void>(operation, argument);
-    } on Object catch (error) {
-      // Cookie persistence remains best-effort, including worker failure.
-      debugPrint('Cookie persistence failed: $error');
+    } on Object {
+      // Preserve a failed receipt even if the worker itself stopped.
+      throw const PersistenceFailure('Cookie storage unavailable');
     }
   }
 

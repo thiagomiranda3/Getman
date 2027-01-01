@@ -300,6 +300,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Error model (Failure/Exception) | `lib/core/error/failures.dart`, `lib/core/error/exceptions.dart`, `lib/core/error/guard.dart` |
 | Examples (saved) | `lib/features/collections/domain/entities/saved_example_entity.dart`, `lib/features/collections/presentation/widgets/example_row.dart` |
 | Find in response (find-everywhere) | `lib/features/tabs/presentation/widgets/find_bar.dart`, `lib/core/utils/plain_text_find.dart`, `lib/features/tabs/presentation/widgets/response/large_body_find_view.dart`, `lib/features/tabs/presentation/widgets/response/json_tree_filter.dart`, `lib/features/tabs/presentation/widgets/response/response_row_filter_bar.dart` |
+| Drawer and sidebar session | `lib/features/home/presentation/widgets/side_menu.dart`, `lib/core/ui/widgets/sidebar_search_field.dart`, `lib/features/home/presentation/screens/main_screen.dart` |
 | Form data / multipart | `lib/features/tabs/presentation/widgets/request_file_picker.dart`, `lib/features/tabs/presentation/widgets/form_data_editor.dart`, `lib/core/domain/entities/multipart_field_entity.dart` |
 | Fuzzy matching | `lib/core/utils/fuzzy_matcher.dart` |
 | Git — branches / stash / sync | `lib/core/git/git_service.dart`, `lib/features/collections/data/services/git_branch_service.dart` |

@@ -20,6 +20,15 @@ class _FakePersistence implements CookiePersistence {
   Future<void> clearAll() async => cleared = true;
 }
 
+class _Offline extends _FakePersistence {
+  @override
+  Future<void> upsert(NetworkCookie cookie) =>
+      throw StateError('synthetic-error');
+
+  @override
+  Future<void> remove(String key) async => throw StateError('synthetic-error');
+}
+
 void main() {
   late _FakePersistence persistence;
   var clock = 1000;
@@ -39,6 +48,23 @@ void main() {
       ..hydrate();
     expect(store.all(), hasLength(1));
   });
+
+  test(
+    'automatic capture and expiry stay usable with an offline disk',
+    () async {
+      final jar = InMemoryCookieStore(
+        persistence: _Offline(),
+        now: () => clock,
+      );
+      final uri = Uri.parse('https://api.test');
+      jar.storeFromSetCookie(uri, 'a=current; Max-Age=1');
+      expect(jar.cookieHeaderFor(uri), 'a=current');
+      jar.storeFromSetCookie(uri, 'b=expired; Max-Age=0');
+      clock += 2000;
+      expect(jar.all(), isEmpty);
+      await Future<void>.delayed(Duration.zero);
+    },
+  );
 
   test(
     'storeFromSetCookie upserts incrementally, then cookieHeaderFor matches',

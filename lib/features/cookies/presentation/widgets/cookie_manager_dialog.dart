@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:getman/core/error/failures.dart';
 import 'package:getman/core/network/cookie_store.dart';
 import 'package:getman/core/network/network_cookie.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -32,25 +33,85 @@ class CookieManagerDialog extends StatefulWidget {
     );
   }
 
+  /// Both the manager and the Network shortcut confirm a specific snapshot.
+  /// A response may replace even an identically named cookie while it is open.
+  static void confirmClear(
+    BuildContext context, {
+    List<NetworkCookie>? snapshot,
+    VoidCallback? refresh,
+  }) {
+    final store = context.read<CookieStore>();
+    final targets = Set<NetworkCookie>.identity()
+      ..addAll(snapshot ?? store.all());
+    final messenger = ScaffoldMessenger.of(context);
+    final strings = context.l10n;
+    unawaited(
+      ConfirmDialog.show(
+        context,
+        title: strings.clearCookies,
+        message: strings.clearCookieWarning,
+        confirmLabel: strings.clear,
+        onConfirm: () async {
+          final current = store.all();
+          if (targets.length != current.length ||
+              !targets.containsAll(current)) {
+            refresh?.call();
+            showAppSnackBarVia(messenger, strings.cookiesChanged);
+            return;
+          }
+          try {
+            final write = store.clear();
+            refresh?.call();
+            await write;
+            if (store.all().isEmpty) {
+              showAppSnackBarVia(
+                messenger,
+                strings.cookiesCleared,
+                routine: true,
+              );
+            }
+          } on PersistenceFailure {
+            // With no known keys there is no safe automatic retry. CLEAR
+            // still permits a newly confirmed attempt from Network.
+            if (store is! CookieRemovalRecovery ||
+                (targets.isEmpty &&
+                    store.removalStatus.value == CookieRemovalStatus.saved)) {
+              showAppSnackBarVia(messenger, strings.storageError);
+            }
+          } finally {
+            refresh?.call();
+          }
+        },
+      ),
+    );
+  }
+
   @override
   State<CookieManagerDialog> createState() => _CookieManagerDialogState();
 }
 
 class _CookieManagerDialogState extends State<CookieManagerDialog> {
   final _filter = TextEditingController();
-  late List<NetworkCookie> _cookies;
+  late final CookieStore _store;
+  CookieRemovalRecovery? _recovery;
+  List<NetworkCookie>? _snapshot;
   NetworkCookie? _revealed;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _store = context.read<CookieStore>();
+    if (_store case final CookieRemovalRecovery recovery) {
+      _recovery = recovery;
+      recovery.removalStatus.addListener(_reload);
+    }
     _filter.addListener(_filterChanged);
   }
 
   @override
   void dispose() {
+    _recovery?.removalStatus.removeListener(_reload);
     _filter.dispose();
     super.dispose();
   }
@@ -64,16 +125,24 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
     });
   }
 
-  void _refresh() {
-    _revealed = null;
-    _cookies = context.read<CookieStore>().all().toList()
-      ..sort((a, b) {
-        final domain = a.domain.compareTo(b.domain);
-        if (domain != 0) return domain;
-        final name = a.name.compareTo(b.name);
-        return name != 0 ? name : a.path.compareTo(b.path);
-      });
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _revealed = null;
+      _snapshot = null;
+    });
   }
+
+  // Session and storage updates can land in one frame. Sort just once for
+  // the snapshot actually shown and reuse it while the user filters.
+  List<NetworkCookie> get _cookies =>
+      _snapshot ??= _store.all().toList()
+        ..sort((a, b) {
+          final domain = a.domain.compareTo(b.domain);
+          if (domain != 0) return domain;
+          final name = a.name.compareTo(b.name);
+          return name != 0 ? name : a.path.compareTo(b.path);
+        });
 
   bool _matches(NetworkCookie cookie) =>
       cookie.domain.toLowerCase().contains(_query) ||
@@ -81,12 +150,22 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
       cookie.name.toLowerCase().contains(_query);
 
   Future<void> _delete(NetworkCookie cookie) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final store = context.read<CookieStore>();
-    await store.remove(cookie);
-    if (!mounted) return;
-    showAppSnackBarVia(messenger, context.l10n.cookieDeleted(cookie.name));
-    setState(_refresh);
+    if (!_store.all().any((current) => identical(current, cookie))) {
+      _reload();
+      showAppSnackBar(context, context.l10n.cookiesChanged);
+      return;
+    }
+    try {
+      final write = _store.remove(cookie);
+      _reload();
+      await write;
+    } on PersistenceFailure {
+      if (_recovery == null && mounted) {
+        showAppSnackBar(context, context.l10n.storageError);
+      }
+    } finally {
+      _reload();
+    }
   }
 
   void _confirmDelete(NetworkCookie cookie) {
@@ -104,21 +183,10 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
   }
 
   void _confirmClear() {
-    final store = context.read<CookieStore>();
-    unawaited(
-      ConfirmDialog.show(
-        context,
-        title: context.l10n.clearCookies,
-        message: context.l10n.clearCookieWarning,
-        confirmLabel: context.l10n.clear,
-        onConfirm: () async {
-          final messenger = ScaffoldMessenger.of(context);
-          await store.clear();
-          if (!mounted) return;
-          showAppSnackBarVia(messenger, context.l10n.cookiesCleared);
-          setState(_refresh);
-        },
-      ),
+    CookieManagerDialog.confirmClear(
+      context,
+      snapshot: _cookies,
+      refresh: _reload,
     );
   }
 
@@ -137,11 +205,19 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: layout.settingsDialogHeight),
           child: _cookies.isEmpty
-              ? _buildEmpty(context, context.l10n.noStoredCookies)
+              ? SingleChildScrollView(
+                  child: CookieRemovalNotice(
+                    emptyState: _buildEmpty(
+                      context,
+                      context.l10n.noStoredCookies,
+                    ),
+                  ),
+                )
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const CookieRemovalNotice(),
                     SidebarSearchField(
                       fieldKey: const ValueKey('cookie_filter'),
                       controller: _filter,
@@ -303,6 +379,46 @@ class _CookieManagerDialogState extends State<CookieManagerDialog> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A quiet, session-scoped warning shared by both cookie deletion paths.
+class CookieRemovalNotice extends StatelessWidget {
+  const new({this.emptyState, super.key});
+  final Widget? emptyState;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.read<CookieStore?>();
+    final fallback = emptyState ?? const SizedBox.shrink();
+    if (store is! CookieRemovalRecovery) return fallback;
+    return ValueListenableBuilder(
+      valueListenable: store.removalStatus,
+      builder: (context, status, _) {
+        if (status == CookieRemovalStatus.saved) return fallback;
+        if (status == CookieRemovalStatus.saving) {
+          return emptyState == null
+              ? const SizedBox.shrink()
+              : Text(context.l10n.sessionCookiesEmpty);
+        }
+        return Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: context.appLayout.tabSpacing,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(context.l10n.cookieRemovalFailed),
+            ),
+            TextButton(
+              onPressed: status == CookieRemovalStatus.failed
+                  ? store.retryRemovals
+                  : null,
+              child: Text(context.l10n.persistenceRetry),
+            ),
+          ],
+        );
+      },
     );
   }
 }

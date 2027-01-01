@@ -26,6 +26,11 @@ Always replace the ancestor chain when changing children.
 
 Implemented with **typed** `Draggable<NodeDragData>` and `DragTarget<NodeDragData>` (the payload type lives in `node_drag_data.dart`), **not** a bare `Draggable<String>`. Drop on root goes via the outer `DragTarget` at the list level (`collections_list.dart`); per-row targets and the drag handle live in `collection_node_row.dart`.
 
+`CollectionsListSession` survives a change between drawer and inline menu.
+It retains manual expansion, the pre-filter expansion snapshot and the last
+linked ID. Rebuilding reads the live forest. Reveal a changed active link,
+but leave a manually scrolled tree alone if the link stayed the same.
+
 The tree owns one `EscapeDragRegion` so the gesture remains cancelable if the
 viewport recycles its source row. Escape cancels the press before release.
 A row consumes a drop even when the destination is invalid, preventing an

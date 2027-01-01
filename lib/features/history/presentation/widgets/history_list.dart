@@ -35,22 +35,29 @@ import 'package:getman/l10n/l10n.dart';
 import 'package:getman/l10n/network_failure_copy.dart';
 
 class HistoryList extends StatefulWidget {
-  const new({super.key});
+  const new({this.session, super.key});
+
+  final SidebarListSession? session;
 
   @override
   State<HistoryList> createState() => _HistoryListState();
 }
 
 class _HistoryListState extends State<HistoryList> {
-  final _query = ValueNotifier<String>('');
+  late final SidebarListSession _session =
+      widget.session ?? SidebarListSession();
+  late final _query = ValueNotifier<String>(_session.query);
+  late final _scroll = SidebarScrollController(_session);
   late final _searchController = SidebarSearchController(
     (query) => _query.value = query,
+    session: _session,
   );
 
   @override
   void dispose() {
     _query.dispose();
     _searchController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -201,6 +208,7 @@ class _HistoryListState extends State<HistoryList> {
     ];
 
     return ListView.builder(
+      controller: _scroll,
       itemCount: rows.length,
       itemBuilder: (context, index) => switch (rows[index]) {
         _HeaderRow(:final label) => _DayHeader(

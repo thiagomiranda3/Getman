@@ -200,6 +200,17 @@ when switching between inline navigation and a drawer. Swapping the parent
 disposes editor controllers and closes the tab search during a resize.
 `main_screen_boot_test.dart` checks the field identity in both directions.
 
+The workspace owns a `SideMenuSession` per mounted screen. A drawer and
+an inline menu share section, query, selection and scroll state. Each visit
+creates its own input client, without restoring IME composition or focus.
+`SidebarScrollController` uses pixels in History and fractional rows in the
+tree. It clamps the initial position after resizing or list changes.
+
+An outer transparent `Scaffold` presents the route's feedback above the
+drawer and keyboard. The inner scaffold owns the drawer. A full-screen
+`ConfirmDialog` has a separate messenger so the workspace cannot put an
+action on top of a confirmation.
+
 The `SideMenu` header and footer sit outside its tab view. The footer
 invokes `CommandPaletteIntent` after closing the drawer. Collection
 actions, including **NEW FOLDER**, live in `collection_toolbar.dart`.

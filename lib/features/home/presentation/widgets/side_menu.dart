@@ -9,6 +9,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/branded_tab_bar.dart';
+import 'package:getman/core/ui/widgets/sidebar_search_field.dart';
 import 'package:getman/features/collections/presentation/widgets/collections_list.dart';
 import 'package:getman/features/developer_toolbox/presentation/developer_toolbox_dialog.dart';
 import 'package:getman/features/history/presentation/widgets/history_list.dart';
@@ -18,8 +19,17 @@ import 'package:getman/features/tabs/presentation/widgets/request_tools_menu.dar
 import 'package:getman/features/updates/presentation/update_controller.dart';
 import 'package:getman/l10n/l10n.dart';
 
+/// The drawer and inline sidebar share navigation for this workspace only.
+class SideMenuSession {
+  int _activeSection = 0;
+  final _collections = CollectionsListSession();
+  final _history = SidebarListSession();
+}
+
 class SideMenu extends StatelessWidget {
-  const new({super.key});
+  const new({this.session, super.key});
+
+  final SideMenuSession? session;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +37,7 @@ class SideMenu extends StatelessWidget {
     final layout = context.appLayout;
     return DefaultTabController(
       length: 2,
+      initialIndex: session?._activeSection ?? 0,
       child: Material(
         color: context.appDecoration.navigationSurface == null
             ? theme.colorScheme.surface
@@ -48,9 +59,7 @@ class SideMenu extends StatelessWidget {
               thickness: layout.borderThin,
               color: theme.dividerColor,
             ),
-            const Expanded(
-              child: TabBarView(children: [CollectionsList(), HistoryList()]),
-            ),
+            Expanded(child: _MenuPages(session)),
             // Opening Settings or the palette should not discard the active
             // editor's focus history on desktop pointer-down.
             const TextFieldTapRegion(child: _WorkspaceFooter()),
@@ -59,6 +68,43 @@ class SideMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MenuPages extends StatefulWidget {
+  const new(this.session);
+  final SideMenuSession? session;
+
+  @override
+  State<_MenuPages> createState() => _MenuPagesState();
+}
+
+class _MenuPagesState extends State<_MenuPages> {
+  TabController? _tabs;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tabs = DefaultTabController.of(context);
+    if (identical(tabs, _tabs)) return;
+    _tabs?.removeListener(_remember);
+    _tabs = tabs..addListener(_remember);
+  }
+
+  void _remember() => widget.session?._activeSection = _tabs!.index;
+
+  @override
+  void dispose() {
+    _tabs?.removeListener(_remember);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TabBarView(
+    children: [
+      CollectionsList(session: widget.session?._collections),
+      HistoryList(session: widget.session?._history),
+    ],
+  );
 }
 
 class _SideMenuHeader extends StatelessWidget {
