@@ -42,6 +42,7 @@ import 'package:getman/features/tabs/domain/entities/execute_request_result.dart
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
+import 'package:getman/features/tabs/domain/logic/response_history.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/execute_request_use_case.dart';
@@ -84,6 +85,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     on<EditTabText>(_onEditTabText);
     on<PrepareSaveAll>((event, _) => event.ready.complete(state.panels));
     on<PrepareTabSave>(_onPrepareTabSave);
+    on<ApplySmartPaste>(_onApplySmartPaste);
     on<UpdateTab>(_onUpdateTab);
     on<RevertTab>(_onRevertTab);
     on<CloseRelatedTabs>(_onCloseRelated);
@@ -325,6 +327,21 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     await _persistEdit(current, linked);
   }
 
+  Future<void> _onApplySmartPaste(
+    ApplySmartPaste event,
+    Emitter<TabsState> emit,
+  ) async {
+    // An edit can already be queued when the user confirms. Compare here,
+    // before merging the prepared configuration into the live tab.
+    if (state.activeDraft != event.target) {
+      event.applied.complete(false);
+      return;
+    }
+    final edited = state.activeTab!.copyWith(config: event.config);
+    await _onUpdateTab(UpdateTab(edited), emit);
+    event.applied.complete(true);
+  }
+
   Future<void> _onUpdateTab(UpdateTab event, Emitter<TabsState> emit) async {
     final current = state.findTab(event.tab.tabId);
     if (current == null) return;
@@ -409,6 +426,10 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final tabId = tab.tabId;
     final config = tab.config;
     if (event.approvedConfig != null && event.approvedConfig != config) return;
+    if (event.approvedDraft != null &&
+        event.approvedDraft != state.activeDraft) {
+      return;
+    }
     _capture(tab);
 
     final run = TabRequestRun(
@@ -420,9 +441,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       execute: _executeRequestUseCase,
       timelinePreferences: _timelinePreferences,
     );
-    if (await run.start(tab) && state.findTab(tabId) != null) {
-      _writes.schedule(tabId);
-    }
+    await run.start(tab);
   }
 
   /// Time-travel: swap the displayed response to the chosen history entry
@@ -464,7 +483,14 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   ) {
     final live = state.findTab(tabId);
     if (live == null) return;
-    emit(state.withTab(transform(live)));
+    final updated = transform(live);
+    emit(state.withTab(updated));
+    // HTTP may finish before a post script. Flush must see the new result
+    // immediately, even if the user closes the app while the script runs.
+    if (!identical(updated.response, live.response) ||
+        !identical(updated.responseHistory, live.responseHistory)) {
+      _writes.schedule(tabId);
+    }
   }
 
   void _onCancelRequest(CancelRequest event, Emitter<TabsState> emit) {
@@ -472,12 +498,14 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     _requests.cancel(event.tabId);
     _applyToTab(emit, event.tabId, _cancelledSnapshot);
   }
-}
 
-// Reopening a tab closed during a send has the same visible outcome as
-// cancelling in place. Keep the last completed result and partial logs.
-HttpRequestTabEntity _cancelledSnapshot(HttpRequestTabEntity live) =>
-    live.copyWith(
+  // Reopening a tab closed during a send has the same visible outcome as
+  // cancelling in place. Keep the last completed result and partial logs.
+  HttpRequestTabEntity _cancelledSnapshot(HttpRequestTabEntity live) {
+    final updated = live.runningPostScript
+        ? finishPostResponse(live, _timelinePreferences?.call())
+        : live;
+    return updated.copyWith(
       isSending: false,
       scriptExecutionPhase: ScriptExecutionPhase.idle,
       scriptExecutionResult: ExecuteRequestResult(
@@ -488,6 +516,8 @@ HttpRequestTabEntity _cancelledSnapshot(HttpRequestTabEntity live) =>
         secretValues: live.scriptSecretValues,
       ),
     );
+  }
+}
 
 // Ordered snapshot for the keyboard switcher.
 extension RecentTabs on TabsBloc {

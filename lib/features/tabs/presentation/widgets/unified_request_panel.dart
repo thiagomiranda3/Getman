@@ -19,6 +19,7 @@ import 'package:getman/features/tabs/presentation/widgets/request_config_section
     show RequestConfigSection;
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/media_preview_tab.dart';
+import 'package:getman/features/tabs/presentation/widgets/response/response_feedback.dart';
 import 'package:getman/features/tabs/presentation/widgets/response/response_summary.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_area.dart';
 import 'package:getman/features/tabs/presentation/widgets/response_section.dart'
@@ -135,8 +136,13 @@ class _UnifiedRequestPanelState extends State<UnifiedRequestPanel>
             }
             // New results and script errors may open RESPONSE. Cancellation
             // must preserve the selected section.
+            // Post-response hooks publish the response before completion.
+            // Wait for the hook to finish without stealing focus on STOP.
             final hasNewResponse =
-                n?.response != null && !identical(p?.response, n?.response);
+                n?.response != null &&
+                n?.scriptExecutionResult?.cancelled != true &&
+                (p?.runningPostScript == true ||
+                    !identical(p?.response, n?.response));
             // A stage error can already be present in the progress emission;
             // completion may reuse that exact result instance.
             final hasScriptError =
@@ -235,6 +241,7 @@ class _StatusRibbon extends StatelessWidget {
             p?.responseOrigin != n?.responseOrigin ||
             p?.scriptExecutionResult?.cancelled !=
                 n?.scriptExecutionResult?.cancelled ||
+            p?.showUnsentNotice != n?.showUnsentNotice ||
             p?.scriptExecutionResult?.error !=
                 n?.scriptExecutionResult?.error ||
             !identical(p?.response, n?.response) ||
@@ -252,8 +259,9 @@ class _StatusRibbon extends StatelessWidget {
         final tab = state.tabs.byId(tabId);
         if (tab == null) return const SizedBox.shrink();
 
-        final response = tab.response;
-        if (response == null && !tab.isSending) return const SizedBox.shrink();
+        if (tab.response == null && !tab.isSending && !tab.showUnsentNotice) {
+          return const SizedBox.shrink();
+        }
 
         return Padding(
           padding: EdgeInsets.only(bottom: layout.tabSpacing),

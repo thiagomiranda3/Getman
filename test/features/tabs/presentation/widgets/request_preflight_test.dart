@@ -413,6 +413,44 @@ void main() {
     expect(find.text(english.workNotSent).hitTestable(), findsOneWidget);
   });
 
+  testWidgets('a delayed review cannot cover a newer dialog', (tester) async {
+    final h = _Harness();
+    await h.mount(tester, config: _request.copyWith(body: '{'));
+    h.send();
+    unawaited(
+      showDialog<void>(
+        context: h.context,
+        builder: (_) => const AlertDialog(
+          content: TextField(autofocus: true, key: ValueKey('other_input')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(english.workAnyway), findsNothing);
+    expect(h.sent, isEmpty);
+    expect(
+      find.byKey(const ValueKey('other_input')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text(english.workAnyway), findsNothing);
+  });
+
+  testWidgets('a pending warning leaves the newly focused editor alone', (
+    tester,
+  ) async {
+    final h = _Harness();
+    await h.mount(tester, config: _request.copyWith(body: '{'));
+    h.send();
+    h.url.requestFocus();
+    FocusManager.instance.applyFocusChangesIfNeeded();
+    await tester.pumpAndSettle();
+    expect(h.sent, isEmpty);
+    expect(h.url.hasFocus, isTrue);
+    expect(find.text(english.workAnyway), findsNothing);
+  });
+
   testWidgets('returning to a tab cannot revive its pending worker', (
     tester,
   ) async {
@@ -570,6 +608,12 @@ void main() {
   }
 
   for (final (change, invalidate) in <(String, void Function(_Harness))>[
+    (
+      'revision after Undo',
+      (h) => h.state = h.state.copyWith(
+        tabs: [h.state.activeTab!.copyWith(requestRevision: 2), _b],
+      ),
+    ),
     ('request', (h) => h.state = const TabsState(tabs: [_a, _b])),
     ('tab', (h) => h.state = h.state.copyWith(activeIndex: 1)),
     ('closed tab', (h) => h.state = const TabsState(tabs: [_b])),

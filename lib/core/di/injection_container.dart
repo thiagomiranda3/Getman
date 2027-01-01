@@ -27,7 +27,6 @@ import 'package:getman/core/storage/hive_adapters.dart';
 import 'package:getman/core/storage/hive_boxes.dart';
 import 'package:getman/core/storage/storage_connection.dart';
 import 'package:getman/core/theme/motion/workspace_pulse_controller.dart';
-import 'package:getman/core/ui/widgets/name_prompt_dialog.dart';
 import 'package:getman/features/collections/data/datasources/workspace_data_source_factory.dart';
 import 'package:getman/features/collections/data/repositories/collection_library_impl.dart';
 import 'package:getman/features/collections/data/services/gh_pull_request_service.dart';
@@ -95,12 +94,12 @@ import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart'
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_input.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_section_index.dart';
 import 'package:getman/features/updates/data/datasources/github_release_data_source.dart';
 import 'package:getman/features/updates/data/repositories/update_repository_impl.dart';
 import 'package:getman/features/updates/domain/repositories/update_repository.dart';
 import 'package:getman/features/updates/presentation/update_controller.dart';
-import 'package:getman/l10n/l10n.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
 final GetIt sl = GetIt.instance;
@@ -315,6 +314,13 @@ void _registerScripting(StorageConnection storage) {
     ..registerLazySingleton(ScriptExecutionRegistry.new)
     ..registerLazySingleton(
       () => ExecuteRequestUseCase(
+        promptForTab: (tabId) => promptForRequest(
+          tabId: tabId,
+          tabs: sl<TabsBloc>(),
+          settings: sl<SettingsBloc>(),
+          navigator:
+              sl<AppRouter>().router.routerDelegate.navigatorKey.currentState,
+        ),
         sendRequest: sl(),
         runtime: sl(),
         environments: sl(),
@@ -358,20 +364,6 @@ Future<void> _registerTabs(StorageConnection storage) async {
     )
     ..registerLazySingleton(
       () => SendRequestUseCase(
-        prompt: (name, host) async {
-          final context =
-              sl<AppRouter>().router.routerDelegate.navigatorKey.currentContext;
-          if (context == null) return null;
-          String? result;
-          await NamePromptDialog.show(
-            context,
-            title: '${context.l10n.transientInput} · $host',
-            obscureText: true,
-            hintText: name,
-            onConfirm: (value) => result = value,
-          );
-          return result;
-        },
         tabsRepository: sl(),
         addToHistoryUseCase: sl(),
         onHistoryFailure: () {

@@ -106,6 +106,21 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
     if (error != _error) setState(() => _error = error);
   }
 
+  // Localize the known decoder categories. A message from another engine
+  // may contain a fragment of the request, so never present it verbatim.
+  String _description(
+    AppLocalizations strings,
+    JsonBodyValidationError error,
+  ) => switch (error.message) {
+    'Unexpected end of input' => strings.jsonUnexpectedEnd,
+    'Unterminated string' => strings.jsonUnclosedString,
+    'Invalid unicode escape' ||
+    'Unrecognized string escape' => strings.jsonInvalidEscape,
+    'Control character in string' => strings.jsonControlCharacter,
+    'Missing expected digit' => strings.jsonMissingDigit,
+    _ => strings.jsonUnexpectedCharacter,
+  };
+
   void _goToError(JsonBodyValidationError error) {
     final controller = widget.controller;
     var position = controller.lineIndex2Index(error.line - 1);
@@ -160,7 +175,7 @@ class _BodyJsonValidationState extends State<BodyJsonValidation> {
                       context.l10n.syntax(
                         error.column,
                         error.line,
-                        error.message,
+                        _description(context.l10n, error),
                       ),
                       style: TextStyle(
                         color: color,

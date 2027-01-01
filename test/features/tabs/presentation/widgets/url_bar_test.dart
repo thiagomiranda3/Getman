@@ -205,6 +205,7 @@ Future<void> _pump(
   MockRealtimeBloc? realtimeBloc,
   MockHistoryBloc? historyBloc,
   MockMcpBloc? mcpBloc,
+  Locale? locale,
   double? width,
   VoidCallback? onSave,
 }) async {
@@ -213,6 +214,11 @@ Future<void> _pump(
     RepositoryProvider<UrlFocusRegistry>(
       create: (_) => UrlFocusRegistry(),
       child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: locale == null
+            ? null
+            : AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: brutalistTheme(Brightness.light),
         home: Scaffold(
           body: MultiBlocProvider(
@@ -307,8 +313,8 @@ void main() {
         .thenAnswer((_) async {});
   });
 
-  group('HTTP press ownership', _pressOwnershipTests);
   _methodAndSendTests();
+  group('HTTP press ownership', _pressOwnershipTests);
   _urlEditingTests();
   _layoutAndAutocompleteTests();
   _actionsAndPasteTests();
@@ -949,6 +955,60 @@ void _methodAndSendTests() {
       await tester.pump(const Duration(seconds: 11));
     },
   );
+  for (final locale in AppLocalizations.supportedLocales) {
+    for (final width in [340.0, 980.0]) {
+      testWidgets(
+        'stop post script stays under the pointer at $width in $locale',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = Size(width, 800);
+          addTearDown(tester.view.reset);
+          const tab = HttpRequestTabEntity(
+            tabId: 'post',
+            config: HttpRequestConfigEntity(id: 'post', method: 'POST'),
+          );
+          final bloc = await _loadedBloc(_repository, _sendRequestUseCase, tab);
+          addTearDown(bloc.close);
+          await _pump(tester, bloc, tab.tabId, locale: locale);
+          final button = find.byType(ElevatedButton);
+          final bounds = tester.getRect(button);
+          final strings = lookupAppLocalizations(locale);
+          expect(bounds.height, greaterThanOrEqualTo(width == 340 ? 44 : 28));
+          bloc.add(UpdateTab(tab.copyWith(isSending: true)));
+          await tester.idle();
+          await tester.pump();
+          expect(find.byTooltip(strings.cancelRequest), findsOneWidget);
+          expect(tester.getRect(button), bounds);
+          const received = HttpResponseEntity(
+            statusCode: 201,
+            body: '',
+            headers: {},
+            durationMs: 5,
+          );
+          bloc.add(
+            UpdateTab(
+              tab.copyWith(
+                isSending: true,
+                response: received,
+                scriptExecutionPhase: ScriptExecutionPhase.postResponse,
+                scriptExecutionResult: const ExecuteRequestResult(
+                  response: received,
+                ),
+              ),
+            ),
+          );
+          await tester.idle();
+          await tester.pump();
+          expect(find.byTooltip(strings.stopPostScript), findsOneWidget);
+          expect(find.text(strings.stop).hitTestable(), findsOneWidget);
+          expect(tester.getRect(button), bounds);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 11));
+        },
+      );
+    }
+  }
   testWidgets('tapping SEND button marks tab isSending=true', (tester) async {
     const tab = HttpRequestTabEntity(
       tabId: 'u3',

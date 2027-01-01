@@ -34,9 +34,7 @@ class SendRequestUseCase {
     required this.addToHistoryUseCase,
     required this.getSettingsUseCase,
     this.onHistoryFailure,
-    this.prompt,
   });
-  final PromptInput? prompt;
   final void Function()? onHistoryFailure;
   final TabsRepository tabsRepository;
   final AddToHistoryUseCase addToHistoryUseCase;
@@ -65,6 +63,7 @@ class SendRequestUseCase {
     HttpRequestConfigEntity? historyConfig,
     bool Function()? canRecordHistory,
     Future<HistoryPermissions>? initialPermissions,
+    PromptInput? prompt,
   }) async {
     bool admitted() =>
         !(cancelHandle?.isCancelled ?? false) &&

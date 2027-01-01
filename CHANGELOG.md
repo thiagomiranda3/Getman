@@ -5,6 +5,36 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.25.0] - 2027-01-01
+
+### Changed
+
+- Read a response as soon as it arrives, even while a post-response script
+  is running. Stop ends the script and keeps the HTTP status, body and
+  timeline entry. A stopped script is labeled separately from a cancelled
+  request.
+
+### Fixed
+
+- Repeated sends keep the response controls and reading position steady
+  as the time and size grow, including with wide fonts and larger text.
+- Ctrl+Tab keeps edits and commands out of the previous tab until you
+  choose where to go. Starting the preview dismisses pending decisions
+  about a paste or a send, even if you cancel the preview with Esc.
+- Pasting multiline headers or JSON into the HTTP address in a browser
+  opens the usual Smart Paste review. Ordinary addresses still use native
+  paste. Focusing a different editor cancels a delayed paste even if you
+  return to the original field.
+- A delayed paste respects new edits, the URL selection and tab changes.
+  Sending while the clipboard is still loading leaves the request unsent.
+  Review the result and send when ready.
+- Preflight and one-time input prompts leave a different editor or dialog
+  alone. If a required input could not open, the original tab says
+  Not sent. The last HTTP response remains available.
+- JSON syntax feedback uses the editor language. The web editor and
+  preflight now point to the bad token even when the browser omits its
+  location. The advisory leaves request fragments out of error messages.
+
 ## [1.24.0] - 2027-01-01
 
 ### Changed

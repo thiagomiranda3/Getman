@@ -207,6 +207,16 @@ History, examples and arbitrary JavaScript string keys stay unchanged.
 unique names from the effective request after pre-request patches and asks
 through a callback injected in DI. Cancellation raises a cancelled network
 failure before dispatch. Only the repository's send map receives the values.
+`ExecuteRequestUseCase.promptForTab` binds `promptForRequest` before any
+pre-request work. Only a request needing a prompt checks the originating
+draft, focus, active environment and navigation stack before it asks. A
+second value can follow the first prompt while focus is being restored.
+An interrupted prompt returns `inputInterrupted` to the original tab before
+HTTP dispatch. The Not sent label belongs to the attempted send. The prior
+response retains its status, timing, body and history position. A tooltip
+includes the earlier size when that slot holds the label. Inspector must
+not present an earlier trace as a new send. A deliberate dismissal of an
+open prompt stays a regular cancellation.
 Prompted calls suppress inspection, token caching and desktop cookie capture
 on every redirect. Common textual echoes are masked before the response
 reaches scripts, history and the editor. A server that transforms submitted

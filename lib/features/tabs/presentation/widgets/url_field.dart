@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/navigation/url_focus_registry.dart';
@@ -34,7 +35,10 @@ import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_editor_positions.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/features/tabs/presentation/widgets/smart_paste_action.dart';
+import 'package:getman/features/tabs/presentation/widgets/tab_groups.dart';
 import 'package:getman/features/tabs/presentation/widgets/unresolved_vars_chip.dart';
+import 'package:getman/features/tabs/presentation/widgets/url_browser_paste_stub.dart'
+    if (dart.library.js_interop) 'package:getman/features/tabs/presentation/widgets/url_browser_paste_web.dart';
 import 'package:getman/l10n/l10n.dart';
 
 void _setControllerPreservingEnd(
@@ -78,6 +82,8 @@ class _UrlFieldState extends State<UrlField> {
   late final FocusNode _urlFocusNode;
   late final UrlFocusRegistry _focusRegistry;
   late final TabsBloc _tabs;
+  VoidCallback? _stopBrowserPaste;
+  int? _viewId;
   Object? _queuedSubmit;
 
   @override
@@ -118,6 +124,7 @@ class _UrlFieldState extends State<UrlField> {
         return KeyEventResult.ignored;
       },
     );
+    if (kIsWeb) _urlFocusNode.addListener(_watchBrowserPaste);
     _focusRegistry = context.read<UrlFocusRegistry>()
       ..register(
         widget.tabId,
@@ -143,6 +150,10 @@ class _UrlFieldState extends State<UrlField> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (kIsWeb && _viewId != View.of(context).viewId) {
+      _viewId = View.of(context).viewId;
+      _watchBrowserPaste();
+    }
     final tab = context.read<TabsBloc>().state.tabs.byId(widget.tabId);
     if (tab != null) {
       _setControllerPreservingEnd(_urlController, tab.config.url);
@@ -182,6 +193,7 @@ class _UrlFieldState extends State<UrlField> {
 
   @override
   void dispose() {
+    _stopBrowserPaste?.call();
     final tab = _tabs.state.findTab(widget.tabId);
     if (tab != null && tab.config.url == _urlController.text) {
       RequestEditorPositions.of(tab).url = _urlController.selection;
@@ -366,14 +378,54 @@ class _UrlFieldState extends State<UrlField> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _paste() {
+  void _watchBrowserPaste() {
+    _stopBrowserPaste?.call();
+    _stopBrowserPaste = null;
+    if (!_urlFocusNode.hasPrimaryFocus || _viewId == null) return;
+    _stopBrowserPaste = watchBrowserUrlPaste(
+      viewId: _viewId!,
+      currentEditor: () {
+        // A different editor may have requested focus in this same turn.
+        FocusManager.instance.applyFocusChangesIfNeeded();
+        final tab = _tabs.state.activeTab;
+        if (!mounted ||
+            !_urlFocusNode.hasPrimaryFocus ||
+            _tabs.isClosed ||
+            tab == null ||
+            tab.tabId != widget.tabId ||
+            tab.config.kind != RequestKind.http ||
+            tab.config.url != _urlController.text ||
+            ModalRoute.of(context)?.isCurrent == false ||
+            !QuickSwitcher.watchEditor(_tabs)()) {
+          return null;
+        }
+        return _urlController.value;
+      },
+      onPaste: (text) {
+        final input = prepareBrowserPaste(text);
+        if (input == null) {
+          // Native paste can replace a selection with identical text.
+          // No editing notification would retire the preceding request.
+          cancelPendingSmartPaste(_tabs);
+          return false;
+        }
+        _paste(input);
+        return true;
+      },
+    );
+  }
+
+  void _paste([BrowserPaste? input]) {
     final before = _urlController.value;
     unawaited(
       smartPaste(
         context,
         widget.tabId,
+        input: input,
+        // Clicking Send can move focus while a read is pending. The selection
+        // and draft, not focus alone, determine where the paste belongs.
+        selectionIsCurrent: () => mounted && before == _urlController.value,
         insertText: (text) {
-          if (!mounted || before != _urlController.value) return;
           final selection = before.selection.isValid
               ? before.selection
               : TextSelection.collapsed(offset: before.text.length);

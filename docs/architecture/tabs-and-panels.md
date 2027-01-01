@@ -25,6 +25,20 @@ closing removes it.
 
 `RemoveTab`, `CancelRequest`, `CloseOtherTabs`, `CloseTabsToTheRight`, `DuplicateTab`, and `SendRequest` all carry `String tabId`, not `int index`. Handlers resolve the current position via `indexWhere`/`byId` and bail on miss. Only `SetActiveIndex` and `ReorderTabs` are position-based (position *is* the operation) — and `SetActiveIndex` rejects out-of-range indices so widgets may index `tabs[activeIndex]` safely. **Do not reintroduce index-based identity events** — they race against concurrent emissions. This applies to event payloads too: identity-addressed events carry `tabId`. Always look tabs up with `state.tabs.firstWhereOrNull((t) => t.tabId == id)`; never index by position across state emissions.
 
+`TabsState.activeDraft` identifies a particular visit and revision by
+panel, tab, request, edit revision and `selectionRevision`. Leaving and
+returning invalidates a pending decision, as does editing and undoing.
+Keep the visit stable through progress and unrelated background updates.
+`showPreflight` captures the current draft, variables and settings, then
+checks them again after validation and after review. The original editor
+must still own the interaction before showing another route. The send
+event carries the approved draft for a final check inside `TabsBloc`.
+Direct background sends without an approval can run independently.
+Capture the original input owner even when validation produces no warning.
+A script can request input later. Moving on to another editor or starting
+a Ctrl+Tab preview invalidates a late prompt or approval. Escape leaves the
+original tab selected but does not restore a pending decision.
+
 The request handle stays registered through rule evaluation and extraction.
 A newer send or cancellation invalidates the execution identity; late responses,
 rule results, and variable captures are discarded. Repeated capture values are
@@ -36,7 +50,7 @@ reset for each execution so a later identical value still produces a write.
 
 ### Cancellation flow
 
-UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. An unexpected failure in the current send clears `isSending` and records a generic [local diagnostic](network-and-cookies.md#local-failure-diagnostics). Cancelled or superseded sends never add a diagnostic.
+Before a response arrives, UI dispatches `CancelRequest(tabId)` → `RequestManager.cancel(tabId)` → Dio throws `DioExceptionType.cancel` → mapped to `NetworkFailure(type: cancelled)` → BLoC clears `isSending` without recording a response. An unexpected failure in the current send clears `isSending` and records a generic [local diagnostic](network-and-cookies.md#local-failure-diagnostics). Cancelled or superseded sends never add a diagnostic.
 
 Both response layouts use `ResponseFeedback` for the local failure title
 and `ResponseFailureView` for guidance and the technical code. A history
@@ -46,6 +60,11 @@ are counted separately in Insights and excluded from payload comparisons.
 Cancellation or a script failure before a new response leaves the displayed
 result available. `responseNotice` distinguishes that earlier result from the
 attempt that just stopped. A late cancellation cannot relabel a completed send.
+
+Once a post-response hook starts, `TabRequestRun` publishes the HTTP result
+and keeps the execution live. Stopping the script keeps that status, body
+and inspection data. `finishPostResponse` finalizes the timeline entry once
+for normal completion and interruption. See [script ownership](scripting.md#ownership-trust-and-display).
 
 ## Closing, saving, and reverting tabs
 
@@ -220,12 +239,17 @@ even if the draft has changed. A focused button consumes repeated Enter, keypad 
 framework's default activation binding. The HTTP address field consumes
 repeated Enter keys before they can submit a suggestion or a second request.
 The platform's ordinary submit action still works without a physical key.
+The Stop label during post-response work still targets the same execution.
 
 The desktop pane and phone ribbon share `ResponseSummary`. When sending again,
 the previous body remains readable. An in-place label identifies it while the
 toolbar stays mounted and disabled. The history control reserves space after
 the first response and becomes available after the second. Narrow panes use
-compact metrics and show the selected history number. `ResponseFeedback`
+compact metrics and show the selected history number. Measure time and
+size reservations with the actual typeface and text scaler. In a wide
+panel, lay out the toolbar before choosing full or compact metrics.
+The tools retain the same element during a resize so neither a baseline
+read nor an Inspector reservation is lost. `ResponseFeedback`
 handles progress and the status-zero diagnostic. A local failure keeps its
 body and tools but has no HTTP status, size or duration to display.
 
@@ -253,6 +277,24 @@ current section selected. The next send starts a fresh decision.
   classified by `SmartPaste.parse` before the single-line editor strips newlines.
   Confirmed edits target the live tab ID. The OpenAPI importer owns the spec
   preview and environment creation requires a name. Pasting never sends.
+  Each asynchronous paste owns its draft, visit and URL selection. The
+  pending read belongs to one workspace and only blocks a send for that
+  draft. A send during the read stops immediately and asks for another
+  press when the paste finishes. A new edit supersedes the pending paste.
+  Apply a structured change in a single update so Undo restores the draft.
+  Stop watching for focus changes when review takes over. Until then,
+  moving to any other text or code editor retires a delayed paste even
+  after returning to the URL. Clicking SEND itself can move focus without
+  authorizing a send of the previous URL.
+
+  `watchBrowserUrlPaste` listens to the current Flutter view's editing and
+  semantics hosts only during HTTP URL focus. Compare both value and selection
+  with the DOM input. Require a current route, no active IME composition and a
+  cancelable paste. Leave plain text, ordinary URLs and unrecognized layouts
+  to the browser. Structured input keeps line breaks for Smart Paste before
+  the native single-line edit. For a potential object or array larger than
+  64 Ki UTF-16 units the event must be claimed before async classification.
+  A rejected JSON candidate may fall back to Flutter text insertion.
 - HTTP requests and generated code infer a scheme via `withHttpScheme` after
   interpolation. Keep the unresolved template in the editor and history.
 - OAuth settings round-trip in the existing auth map via `OAuth2Config`.
@@ -451,7 +493,11 @@ storage retains at most 2,000 names of at most 255 UTF-8 bytes each (details in
 [persistence-hive.md](persistence-hive.md)).
 
 `BodyJsonValidation` adds a clickable **JSON syntax:** advisory showing the
-first error's message, line, and column. Clicking it moves the caret to that
+first error's localized category, line and column. If the decoder rejects
+a document without giving an offset, `jsonErrorOffset` walks the masked
+source with a stack of closing delimiters and no recursive calls. The
+decoder remains the only authority on validity. Keep browser-specific
+excerpts out of the UI. Clicking the advisory moves the caret to that
 location, expanding a folded line if needed. It validates after a 250 ms text
 change debounce; selection-only changes do not reparse. Larger bodies are
 validated through `compute`, and revision checks discard stale results after

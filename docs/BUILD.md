@@ -228,7 +228,8 @@ the base path from the generated page. Run it after both root and subpath
 builds. It intercepts HTTP locally, including simulated download failures.
 The large-selection case uses a synthetic Copy event against a real Chrome
 selection. It checks preview and expanded content, a word and switching
-tabs without touching the host clipboard.
+tabs without touching the host clipboard. Paste checks use both standard
+and accessibility-enabled HTTP fields and local clipboard events.
 The required bundle check above needs only Node and the compiled assets.
 
 ---

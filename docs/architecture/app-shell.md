@@ -47,7 +47,11 @@ The global activator→intent map is `appShortcuts` in `main.dart` — a **compu
 
 A primary command accepts a fresh key press by default. Keep repeats for
 cyclic tab and panel navigation. Both physical Enter keys obey the same
-one-shot send policy.
+one-shot send policy. The MRU switcher in `tab_groups.dart` takes keyboard
+ownership with a focus scope and an early handler for the lifetime of its
+overlay. Tab and Shift+Tab continue cycling, Escape cancels, and releasing
+the final Ctrl key commits the selection. Do not let an edit, close or send
+reach the previous tab during the preview.
 
 Bindings: **Ctrl/Cmd+N** new tab, **+W** close tab, **+Shift+T** reopen closed tab, **+S** save, **+Alt+S** save all, **+Enter** send (numpad Enter too — a distinct `LogicalKeyboardKey`, bound separately), **+B** beautify JSON, **+K** command palette, **+L** focus URL, **+E** switch environment, **+/** keyboard-shortcuts cheat sheet, **Ctrl+Tab / Ctrl+Shift+Tab** preview recent tabs forward/backward, **Cmd/Ctrl+1–9** jump to tab, **+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev panel, **+Shift+1–9** jump to panel. The full, always-in-sync list (platform-correct glyphs) is `shortcutCatalog()` — see docs/architecture/settings-history-updates.md.
 

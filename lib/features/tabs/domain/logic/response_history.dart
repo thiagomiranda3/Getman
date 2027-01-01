@@ -14,19 +14,19 @@ HttpRequestTabEntity recordResponse(
   required bool saveLarge,
   ResponseOrigin? origin,
 }) {
-  final history = <ResponseHistoryEntry>[
-    if (limit > 0) ...[
-      ResponseHistoryEntry(
-        id: const Uuid().v4(),
-        response: response,
-        origin: origin,
-        capturedAt: DateTime.now().millisecondsSinceEpoch,
-      ),
-      // Trim before touching bodies or allocating placeholder copies.
-      for (final entry in tab.responseHistory.take(limit - 1))
-        if (saveLarge) entry else _withoutLargeBody(entry),
-    ],
-  ];
+  final history = limit <= 0
+      ? <ResponseHistoryEntry>[]
+      : _boundedHistory(
+          ResponseHistoryEntry(
+            id: const Uuid().v4(),
+            response: response,
+            origin: origin,
+            capturedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+          tab.responseHistory,
+          limit,
+          saveLarge: saveLarge,
+        );
   return tab.copyWith(
     isSending: false,
     scriptExecutionPhase: ScriptExecutionPhase.idle,
@@ -36,6 +36,45 @@ HttpRequestTabEntity recordResponse(
     viewedHistoryEntryId: null,
   );
 }
+
+/// A user may tighten retention while a post-response script is still
+/// running. Preserve the receipt ID and timestamp and never restore data
+/// excluded when it arrived.
+HttpRequestTabEntity finishPostResponse(
+  HttpRequestTabEntity tab,
+  ({int limit, bool saveLarge})? preferences,
+) {
+  final history = tab.responseHistory;
+  if (preferences == null || history.isEmpty) return tab;
+  final older = history.skip(1);
+  if (history.length <= preferences.limit &&
+      (preferences.saveLarge ||
+          !older.any((e) => isLargeHistoryResponse(e.response)))) {
+    return tab;
+  }
+  return tab.copyWith(
+    responseHistory: _boundedHistory(
+      history.first,
+      older,
+      preferences.limit,
+      saveLarge: preferences.saveLarge,
+    ),
+  );
+}
+
+List<ResponseHistoryEntry> _boundedHistory(
+  ResponseHistoryEntry newest,
+  Iterable<ResponseHistoryEntry> older,
+  int limit, {
+  required bool saveLarge,
+}) => [
+  if (limit > 0) ...[
+    newest,
+    // Trim before touching bodies or allocating placeholder copies.
+    for (final entry in older.take(limit - 1))
+      if (saveLarge) entry else _withoutLargeBody(entry),
+  ],
+];
 
 // Media may carry a large buffer alongside a short text placeholder.
 bool isLargeHistoryResponse(HttpResponseEntity response) =>

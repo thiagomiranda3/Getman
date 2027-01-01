@@ -15,9 +15,10 @@ class ExecuteRequestResult extends Equatable {
     this.postResponse,
     this.error,
     this.cancelled = false,
+    this.inputInterrupted = false,
     this.secretValues = const {},
   });
-  const new cancelled()
+  const new cancelled({this.inputInterrupted = false})
     : response = null,
       preRequest = null,
       postResponse = null,
@@ -29,13 +30,21 @@ class ExecuteRequestResult extends Equatable {
   final ScriptOutput? postResponse;
   final ScriptError? error;
   final bool cancelled;
+  final bool inputInterrupted;
   final Set<String> secretValues;
+
+  /// A previous tab result or a local diagnostic (status zero) is not a
+  /// receipt for this execution.
+  bool get hasHttpResponse => (response?.statusCode ?? 0) > 0;
+  bool get postResponseStopped => cancelled && hasHttpResponse;
+
   ExecuteRequestResult copyWith({
     Object? response = _unchanged,
     Object? preRequest = _unchanged,
     Object? postResponse = _unchanged,
     Object? error = _unchanged,
     bool? cancelled,
+    bool? inputInterrupted,
     Set<String>? secretValues,
   }) => ExecuteRequestResult(
     response: identical(response, _unchanged)
@@ -49,6 +58,7 @@ class ExecuteRequestResult extends Equatable {
         : postResponse as ScriptOutput?,
     error: identical(error, _unchanged) ? this.error : error as ScriptError?,
     cancelled: cancelled ?? this.cancelled,
+    inputInterrupted: inputInterrupted ?? this.inputInterrupted,
     secretValues: Set.unmodifiable(secretValues ?? this.secretValues),
   );
   @override
@@ -58,6 +68,7 @@ class ExecuteRequestResult extends Equatable {
     postResponse,
     error,
     cancelled,
+    inputInterrupted,
     secretValues,
   ];
 }

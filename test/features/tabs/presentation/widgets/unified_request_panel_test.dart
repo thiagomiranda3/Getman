@@ -28,6 +28,7 @@ import 'package:getman/features/history/presentation/bloc/history_state.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
 import 'package:getman/features/settings/presentation/bloc/settings_bloc.dart';
+import 'package:getman/features/tabs/domain/entities/execute_request_result.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
@@ -210,6 +211,64 @@ void main() {
       .index;
 
   testWidgets(
+    'interrupted input keeps PARAMS focused and explains the first unsent '
+    'request in the phone ribbon',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 700);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final tab = tabWith(isSending: false);
+      final tabs = _FakeTabsBloc(TabsState(tabs: [tab]));
+      addTearDown(tabs.close);
+      await pumpPanel(tester, tabs);
+
+      Future<void> show(HttpRequestTabEntity state) async {
+        tabs.push(TabsState(tabs: [state]));
+        await tester.idle();
+        await tester.pump();
+      }
+
+      final field = find.byType(EditableText).hitTestable().first;
+      await tester.showKeyboard(field);
+      final focus = tester.widget<EditableText>(field).focusNode;
+      expect(focus.hasPrimaryFocus, isTrue);
+      await show(tab.copyWith(isSending: true));
+      final before = tester.getRect(field);
+      const interrupted = ExecuteRequestResult.cancelled(
+        inputInterrupted: true,
+      );
+      await show(tab.copyWith(scriptExecutionResult: interrupted));
+      const detail =
+          'Request not sent. Send again to enter the required value.';
+      expect(find.text('Not sent').hitTestable(), findsOneWidget);
+      expect(find.byTooltip(detail), findsOneWidget);
+      expect(find.bySemanticsLabel(detail), findsOneWidget);
+      expect(tester.getRect(field), before);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(tabControllerIndex(tester), 0);
+      expect(tabs.state.tabs.single.responseHistory, isEmpty);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Not sent').hitTestable(), findsOneWidget);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(tabControllerIndex(tester), 0);
+
+      // The cancelled flag stays true. Deliberate cancellation must clear
+      // this explanation even if a short send wasn't visible for a frame.
+      await show(
+        tab.copyWith(
+          scriptExecutionResult: const ExecuteRequestResult.cancelled(),
+        ),
+      );
+      expect(find.text('Not sent'), findsNothing);
+      expect(find.byTooltip(detail), findsNothing);
+      expect(tabControllerIndex(tester), 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'cancelling a request (isSending true→false, response unchanged) does '
     'NOT auto-jump to RESPONSE — regression guard (A4)',
     (tester) async {
@@ -282,6 +341,48 @@ void main() {
       );
     },
   );
+
+  for (final cancel in [false, true]) {
+    testWidgets('phone shows the HTTP result during post, cancel=$cancel', (
+      tester,
+    ) async {
+      final sending = tabWith(isSending: true);
+      final bloc = _FakeTabsBloc(TabsState(tabs: [sending]));
+      addTearDown(bloc.close);
+      await pumpPanel(tester, bloc);
+      final running = sending.copyWith(
+        response: respA,
+        scriptExecutionPhase: ScriptExecutionPhase.postResponse,
+        scriptExecutionResult: const ExecuteRequestResult(response: respA),
+      );
+      bloc.push(TabsState(tabs: [running]));
+      await tester.idle();
+      await tester.pump();
+      expect(tabControllerIndex(tester), 0);
+      expect(find.text('200').hitTestable(), findsOneWidget);
+      expect(find.text('Previous response'), findsNothing);
+
+      bloc.push(
+        TabsState(
+          tabs: [
+            running.copyWith(
+              isSending: false,
+              scriptExecutionPhase: ScriptExecutionPhase.idle,
+              scriptExecutionResult: ExecuteRequestResult(
+                response: respA,
+                cancelled: cancel,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.idle();
+      await tester.pumpAndSettle();
+      expect(tabControllerIndex(tester), cancel ? 0 : 5);
+      expect(find.text('200').hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.cancel_outlined), findsNothing);
+    });
+  }
 
   testWidgets('a section chosen during a send wins over completion', (
     tester,
@@ -419,6 +520,23 @@ void main() {
       await tester.pumpWidget(page(onStage: false));
       await tester.pump();
 
+      tabsBloc.push(TabsState(tabs: [tabWith(isSending: true)]));
+      await tester.pump();
+      final interrupted = tabWith(isSending: false).copyWith(
+        scriptExecutionResult: const ExecuteRequestResult.cancelled(
+          inputInterrupted: true,
+        ),
+      );
+      tabsBloc.push(TabsState(tabs: [interrupted]));
+      await tester.idle();
+      await tester.pump();
+      expect(find.text('Not sent'), findsNothing);
+      await tester.pumpWidget(page(onStage: true));
+      expect(find.text('Not sent').hitTestable(), findsOneWidget);
+      expect(tabControllerIndex(tester), 0);
+
+      // The next explicit send can still advance to its new response.
+      await tester.pumpWidget(page(onStage: false));
       tabsBloc.push(TabsState(tabs: [tabWith(isSending: true)]));
       await tester.pump();
       tabsBloc.push(

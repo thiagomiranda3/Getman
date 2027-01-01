@@ -15,10 +15,13 @@ import 'package:getman/core/utils/response_diff_builder.dart'
 import 'package:getman/features/tabs/domain/entities/panel_entity.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/domain/entities/script_variable_snapshot.dart';
+import 'package:getman/features/tabs/domain/logic/one_time_input.dart';
 import 'package:getman/features/tabs/domain/logic/request_edits.dart';
 import 'package:getman/features/tabs/domain/logic/tab_close_plan.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart'
     show requestOnly;
+import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart'
+    show RequestDraft;
 import 'package:uuid/uuid.dart';
 
 abstract class TabsEvent extends Equatable {
@@ -229,6 +232,17 @@ class PrepareTabSave extends TabsEvent {
   List<Object?> get props => [tabId, previousNodeId, newLink, ready, approval];
 }
 
+/// A clipboard read, confirmation and formatting may outlive the draft.
+/// Reveal the destination section only when the replacement was accepted.
+class ApplySmartPaste extends TabsEvent {
+  const new(this.target, this.config, this.applied);
+  final RequestDraft target;
+  final HttpRequestConfigEntity config;
+  final Completer<bool> applied;
+  @override
+  List<Object?> get props => [target, config, applied];
+}
+
 class UpdateTab extends TabsEvent {
   const new(this.tab);
   final HttpRequestTabEntity tab;
@@ -291,6 +305,8 @@ class SendRequest extends TabsEvent {
     this.envVars = const {},
     this.variables,
     this.approvedConfig,
+    this.approvedDraft,
+    this.prompt,
     this.responseHistoryLimit = 5,
     this.saveLargeResponsesInHistory = true,
   });
@@ -298,6 +314,11 @@ class SendRequest extends TabsEvent {
   final Map<String, String> envVars;
   final ScriptVariableSnapshot? variables;
   final HttpRequestConfigEntity? approvedConfig;
+  final RequestDraft? approvedDraft;
+
+  /// Captures the interaction before the asynchronous preflight. It is only
+  /// called when the effective request actually needs a one-time value.
+  final PromptInput? prompt;
 
   /// How many recent responses to retain for time-travel (0 disables history).
   /// Carried on the event (like [envVars]) because the dispatcher reads it from
@@ -313,6 +334,8 @@ class SendRequest extends TabsEvent {
     envVars,
     variables,
     approvedConfig,
+    approvedDraft,
+    prompt,
     responseHistoryLimit,
     saveLargeResponsesInHistory,
   ];

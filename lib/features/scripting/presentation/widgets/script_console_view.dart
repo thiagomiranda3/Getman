@@ -44,7 +44,12 @@ class ScriptConsoleView extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.all(context.appLayout.inputPadding),
       children: [
-        if (result.cancelled) Text(context.l10n.cancelled),
+        if (result.cancelled)
+          Text(
+            result.postResponseStopped
+                ? strings.responseAfterScriptStop
+                : strings.cancelled,
+          ),
         for (final error in errors)
           Material(
             color: Theme.of(context).colorScheme.surface,

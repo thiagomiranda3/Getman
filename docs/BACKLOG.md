@@ -27,24 +27,6 @@ regression coverage, a wiki update for changes in use and a desktop release
 from green master. Verify changes on small windows, wide screens, with keyboard
 and pointer, in translated layouts and with reduced motion.
 
-### M9 — Act only on the request the user chose
-
-| ID | Work and acceptance check | Main seam | Effort |
-|---|---|---|---|
-| Q42 | A delayed one-time prompt must never take text or focus from another tab, a new edit or an existing dialog. Abort safely before HTTP when interaction is no longer owned, and report why on the original request. Preserve normal prompts and concurrent sends without prompts. | Request preflight, execution, prompt callback and focus | L |
-| Q44 | Delayed smart paste must not replace a newer draft, cover another tab or open the wrong section in split view. Keep text paste, immediate cURL, header review and Undo working. | SmartPasteAction, UrlField, RequestSectionIndex | M |
-| Q45 | If the HTTP response has arrived, stopping post-response scripts must keep its actual status and body visible. Distinguish interrupted scripts from a cancelled request, skip late side effects and never replay the send. | ExecuteRequestUseCase, TabsBloc, response section | L |
-| Q46 | During the Ctrl+Tab preview do not dispatch destructive commands, type into the old tab or send an ambiguous request. Escape cancels, navigation continues and releasing Ctrl commits the preview. | TabGroups, keyboard focus and page actions | M |
-| Q47 | Pressing Enter or Send immediately after a paste must never dispatch the previous URL or an intermediate body. Limit any wait to the active paste on that tab, allow superseding input, avoid automatic sends and handle a late or failed clipboard. | SmartPasteAction, UrlField, request preflight | M |
-| Q48 | A delayed validation or send review must not open above a newer dialog or take focus away from an editor. Edits followed by Undo cannot revive the old approval. Continue to allow manual checks from the drawer and explicit Send anyway. | RequestPreflight, request revision and current route | M |
-| Q68 | JSON syntax hints on web must identify the bad source position as on desktop, including Unicode, templates and escaping. Chrome currently points to the end of the body when no decoder offset is supplied. Keep valid requests on the original path. | JsonBodyValidation, preflight and body hints | M |
-| Q110 | Keep the original input owner while preparing a request with a prompt. Do not open a modal over a field where the user has already started a new task. Preserve ordinary sends. | RequestPreflight, RequestInput | M |
-| Q111 | A late Smart Paste or preflight warning must not interrupt a Ctrl+Tab preview or survive over the next tab. Preserve focus, drafts and deliberate foreground actions. | QuickSwitcher, SmartPaste, request dispatch | M |
-| Q131 | A delayed clipboard result must not open Smart Paste on top of a different editor that has taken focus. Preserve text, selection and new focus, keeping the explicit Send interaction intact. | URL field and SmartPasteAction | S |
-| Q133 | When a prompt is interrupted, keep its no-send explanation visible in the originating tab even in a unified panel with no prior response or an older response selected. Preserve the section, timeline and deliberate cancellation behavior. | UnifiedRequestPanel and response origin | M |
-| Q140 | Check how a real browser paste reaches Smart Paste. Preserve explicit review for structured headers and JSON without reading the clipboard outside a user gesture. Cover IME input, URL selection, regular pasting and a stale focus. | UrlField, Smart Paste and browser tests | M |
-| Q171 | The response panel moves on a repeated send with a wide fallback font. Keep the toolbar, timing button and body position stable at 340 and 800 px as typical time and size values grow, including Portuguese labels, larger text and a font without tabular digits. Avoid clipping values or shrinking accessible labels. | ResponseSummary, metric widths and compact layout | M |
-
 ### M10 — Trustworthy command and collection navigation
 
 | ID | Work and acceptance check | Main seam | Effort |

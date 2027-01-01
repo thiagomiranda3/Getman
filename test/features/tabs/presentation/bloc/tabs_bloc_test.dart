@@ -127,6 +127,44 @@ void main() {
     ).thenAnswer((_) => answer());
   }
 
+  test('an edit and Undo queued before paste invalidate its target', () async {
+    final before = tab('before');
+    await loadWith([before]);
+    final target = bloc.state.activeDraft!;
+    final applied = Completer<bool>();
+    bloc
+      ..add(EditTabText(before.tabId, TabTextField.body, 'draft'))
+      ..add(EditTabText(before.tabId, TabTextField.body, before.config.body))
+      ..add(
+        ApplySmartPaste(target, before.config.copyWith(body: 'old'), applied),
+      );
+    expect(await applied.future, isFalse);
+    expect(bloc.state.activeTab!.config, before.config);
+    expect(bloc.state.activeTab!.requestRevision, 2);
+  });
+
+  test('paste preserves a fresh response on the same draft', () async {
+    final before = tab('before');
+    await loadWith([before]);
+    final target = bloc.state.activeDraft!;
+    const response = HttpResponseEntity(
+      statusCode: 200,
+      body: 'fresh',
+      headers: {},
+      durationMs: 5,
+    );
+    stubSend(() async => response);
+    bloc.add(SendRequest(tabId: before.tabId));
+    await bloc.stream.firstWhere((s) => s.activeTab!.response != null);
+    final applied = Completer<bool>();
+    final updated = before.config.copyWith(body: 'new');
+    bloc.add(ApplySmartPaste(target, updated, applied));
+    expect(await applied.future, isTrue);
+    expect(bloc.state.activeTab!.config, updated);
+    expect(bloc.state.activeTab!.response, response);
+    expect(bloc.state.activeTab!.editedSinceResponse, isTrue);
+  });
+
   test('script edits revert, duplicate, reopen and flush on exit', () async {
     const savedScripts = RequestScripts(
       preRequest: 'saved();',
