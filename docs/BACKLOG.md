@@ -193,6 +193,13 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q165 | Moving the caret after Undo can discard Redo in the body and script editors. Preserve forward revisions across selection and search without duplicating full documents or retaining old data after replacement. New edits must still retire Redo. Check folds, paste, format, focus, IME, and repeated Undo and Redo. | Editable CodeLineEditingController integration, search and keyboard | L |
 
+### M24 — Protect unsaved dialog edits
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q168 | Check accidental outside clicks, Back and Escape while editing folder defaults, variables or descriptions. Preserve a changed draft, keep a clear intentional Cancel path and avoid extra prompts for empty or unmodified dialogs. Cover keyboard, resize, scripts and incomplete rows. | Folder defaults, collection variables, multiline description dialog | M |
+| Q169 | If a folder or its defaults, variables or notes changed while its editor was open, verify Save cannot silently replace the newer copy, recreate a deleted folder or dismiss a draft as saved. Preserve unrelated edits and treat explicit Cancel as a discard. | Collection editors, stable node identity, CollectionsBloc | M |
+
 ## ✨ Delight & Differentiation
 
 > Make Getman the client people *enjoy* using daily, and good at the things
