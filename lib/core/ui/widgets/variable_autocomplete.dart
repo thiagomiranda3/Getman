@@ -322,23 +322,24 @@ class _VariableAutocompleteState extends State<VariableAutocomplete> {
     _dismissed = false;
     if (!widget.focusNode.hasFocus) widget.focusNode.requestFocus();
     final sel = widget.controller.selection;
-    final hasActive =
-        sel.isCollapsed &&
-        sel.baseOffset >= 0 &&
-        detectActiveVariableQuery(widget.controller.text, sel.baseOffset) !=
-            null;
-    if (hasActive) {
+    final text = widget.controller.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : start;
+    final query = sel.isValid ? detectActiveVariableQuery(text, start) : null;
+    if (sel.isCollapsed && query != null) {
       _refresh();
       return;
     }
-    final text = widget.controller.text;
-    final caret = (sel.isCollapsed && sel.baseOffset >= 0)
-        ? sel.baseOffset
-        : text.length;
-    // Insert an empty token; the controller listener then opens the menu.
+    // Keep any existing opening braces before the selection and closing
+    // braces after it. An unfinished variable only needs the missing pair.
+    final opening = query == null ? '{{' : '';
+    final closing =
+        query != null && query.hasClosingBraces && end <= query.replaceEnd
+        ? ''
+        : '}}';
     widget.controller.value = TextEditingValue(
-      text: '${text.substring(0, caret)}{{}}${text.substring(caret)}',
-      selection: TextSelection.collapsed(offset: caret + 2),
+      text: text.replaceRange(start, end, '$opening$closing'),
+      selection: TextSelection.collapsed(offset: start + opening.length),
     );
     // The programmatic write above never fires TextField.onChanged (unlike a
     // real keystroke), so tell the owner directly — mirrors _acceptAt.

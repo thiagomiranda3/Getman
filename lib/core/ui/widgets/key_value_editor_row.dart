@@ -7,7 +7,6 @@ import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
-import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/l10n/l10n.dart';
 
 class KeyValueEditorRow extends StatefulWidget {
@@ -65,6 +64,7 @@ class KeyValueEditorRow extends StatefulWidget {
 
 class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
   bool _revealed = false;
+  final FocusNode _keyFocusNode = FocusNode();
   final FocusNode _valueFocusNode = FocusNode();
 
   // A row may move to another index or wrap onto two lines on resize.
@@ -75,6 +75,7 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
 
   @override
   void dispose() {
+    _keyFocusNode.dispose();
     _valueFocusNode.dispose();
     super.dispose();
   }
@@ -113,14 +114,12 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
       fontWeight: context.appTypography.titleWeight,
     );
 
-    final keyField = TextField(
-      contextMenuBuilder: toolboxTextMenu,
+    final keyField = requestTextField(
       key: _keyInput,
+      focusNode: _keyFocusNode,
       style: textStyle,
       decoration: decoration.copyWith(hintText: context.l10n.fieldKey),
       controller: widget.keyController,
-      autocorrect: false,
-      enableSuggestions: false,
       onChanged: (value) {
         if (_revealed) setState(() => _revealed = false);
         widget.onKeyChanged(value);
@@ -204,16 +203,13 @@ class _KeyValueEditorRowState extends State<KeyValueEditorRow> {
     // is a VariableHighlightController. Secret rows pass a null context (the
     // env editor), so the two paths never combine.
     return (ctx == null || valController is! VariableHighlightController)
-        ? TextField(
-            contextMenuBuilder: toolboxTextMenu,
+        ? requestTextField(
             key: _valueInput,
             style: textStyle,
             focusNode: _valueFocusNode,
             obscureText: widget.isSecret && !_revealed,
             decoration: valueDecoration,
             controller: valController,
-            autocorrect: false,
-            enableSuggestions: false,
             onChanged: onChanged,
           )
         : VariableTextField(

@@ -72,8 +72,16 @@ class HttpRequestConfigEntity extends Equatable {
   /// How [body] / [formFields] / [bodyFilePath] are serialized at send time.
   final BodyType bodyType;
 
-  /// Rows for `urlencoded` / `multipart` bodies. Empty for other body types.
+  /// All draft rows, including attachments kept for a return to Multipart.
   final List<MultipartFieldEntity> formFields;
+
+  /// Use this view for send, preflight and exported payloads. Use the full
+  /// [formFields] to save, compare, rename across modes or restore a draft.
+  Iterable<MultipartFieldEntity> get activeFormFields => switch (bodyType) {
+    BodyType.urlencoded => formFields.where((field) => !field.isFile),
+    BodyType.multipart => formFields,
+    _ => const [],
+  };
 
   /// Filesystem path for a `binary` body (desktop/mobile only).
   final String? bodyFilePath;

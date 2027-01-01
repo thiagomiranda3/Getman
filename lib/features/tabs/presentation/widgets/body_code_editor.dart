@@ -16,10 +16,10 @@ import 'package:getman/core/utils/variable_resolution_helper.dart';
 import 'package:getman/core/utils/variable_suggestions.dart';
 import 'package:getman/features/tabs/domain/logic/body_completion.dart';
 import 'package:getman/features/tabs/domain/logic/graphql_completion.dart';
-import 'package:getman/features/tabs/domain/logic/json_field_extractor.dart';
 import 'package:getman/features/tabs/presentation/bloc/body_field_dictionary_cubit.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/body_field_learning.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_lines.dart';
 import 'package:getman/features/tabs/presentation/widgets/json_code_editor.dart';
@@ -104,12 +104,9 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
   late final FocusNode _focus;
   late CodeFindController _finder;
   CodeIndicatorValueNotifier? _indicator;
-  Timer? _learnTimer;
+  BodyFieldLearning? _learning;
   late String _text;
   late CodeLines _lines;
-  late FutureOr<Map<String, int>> _counts;
-  int _revision = 0;
-  int _learnedRevision = 0;
   BodyCompletionTarget? _target;
   int _targetCaret = 0;
   _CompletionQuery? _pending;
@@ -161,17 +158,17 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     _text = currentDocumentText(widget.controller);
     _diagnostic = widget.graph?.analyze(_text);
     _lines = widget.controller.codeLines;
-    _counts = _fieldCounts(_text);
-    _learnedRevision = _revision;
+    _resetLearning();
     widget.controller.addListener(_onChanged);
   }
 
-  FutureOr<Map<String, int>> _fieldCounts(String text) {
-    if (!widget.fieldsEnabled || text.length > 1024 * 1024) {
-      return <String, int>{};
-    }
-    if (text.length > 64 * 1024) return compute(extractJsonFieldCounts, text);
-    return extractJsonFieldCounts(text);
+  void _resetLearning() {
+    _learning?.cancel();
+    final dictionary = widget.dictionary;
+    _learning =
+        widget.fieldsEnabled && dictionary != null && !dictionary.isClosed
+        ? BodyFieldLearning(dictionary, _text)
+        : null;
   }
 
   @override
@@ -185,15 +182,12 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
     }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onChanged);
-      _learnTimer?.cancel();
-      _revision++;
       _target = null;
       _pending = null;
       _attach();
-    } else if (oldWidget.fieldsEnabled != widget.fieldsEnabled) {
-      _learnTimer?.cancel();
-      _revision++;
-      _counts = _fieldCounts(_text);
+    } else if (oldWidget.fieldsEnabled != widget.fieldsEnabled ||
+        oldWidget.dictionary != widget.dictionary) {
+      _resetLearning();
       _target = null;
       _pending = null;
     }
@@ -243,48 +237,8 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
         diagnostic?.unknown != _diagnostic?.unknown ||
         diagnostic?.missing != _diagnostic?.missing;
     _diagnostic = diagnostic;
-    _revision++;
-    _learnTimer?.cancel();
-    _learnTimer = Timer(const Duration(milliseconds: 200), _learn);
+    _learning?.edit(text);
     _scheduleRefresh();
-  }
-
-  Future<void> _learn({bool closing = false}) async {
-    final dictionary = widget.dictionary;
-    if (!widget.fieldsEnabled || dictionary == null) return;
-    final revision = _revision;
-    // Seed and edit scans may finish out of order. Keep the original baseline
-    // even when the user types before the first scan has completed.
-    final baseline = _counts;
-    final scan = _fieldCounts(_text);
-    final counts = baseline is Map<String, int> ? baseline : await baseline;
-    final next = scan is Map<String, int> ? scan : await scan;
-    if ((!mounted && !closing) ||
-        revision != _revision ||
-        dictionary.isClosed) {
-      return;
-    }
-    final additions = _newOccurrences(counts, next);
-    _learnedRevision = revision;
-    if (additions.isNotEmpty) await dictionary.recordUsage(additions);
-  }
-
-  Map<String, int> _newOccurrences(
-    Map<String, int> counts,
-    Map<String, int> next,
-  ) {
-    final additions = <String, int>{
-      for (final entry in next.entries)
-        if (entry.value > (counts[entry.key] ?? 0))
-          entry.key: entry.value - (counts[entry.key] ?? 0),
-    };
-    // A temporary syntax error can hide later keys from the tolerant scanner.
-    // Retain each session's high-water counts so fixing it (or undoing) does
-    // not record those same occurrences again.
-    for (final entry in next.entries) {
-      counts[entry.key] = math.max(counts[entry.key] ?? 0, entry.value);
-    }
-    return additions;
   }
 
   void _scheduleRefresh({bool show = true}) {
@@ -649,13 +603,7 @@ class _BodyCodeEditorState extends State<BodyCodeEditor> {
 
   @override
   void dispose() {
-    final dictionary = widget.dictionary;
-    if (_learnedRevision != _revision &&
-        dictionary != null &&
-        !dictionary.isClosed) {
-      unawaited(_learn(closing: true));
-    }
-    _learnTimer?.cancel();
+    _learning?.flush();
     widget.controller.removeListener(_onChanged);
     _indicator?.removeListener(_queueCaret);
     if (widget.findController == null) _finder.dispose();

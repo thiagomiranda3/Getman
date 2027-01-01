@@ -1,4 +1,4 @@
-// re_editor {{variable}} autocomplete for the body/response code editors:
+// re_editor {{variable}} autocomplete used by the MCP arguments editor:
 // detects an open {{name query at the caret (variablePromptsFor), ranks
 // suggestions via buildVariableSuggestions, and renders the same
 // name/source/preview row style as the URL bar's overlay.
@@ -19,7 +19,9 @@ import 'package:re_editor/re_editor.dart';
 ({String input, bool hasClosingBraces, List<VariableSuggestion> suggestions})?
 variablePromptsFor(LayeredVariableContext ctx, String line, int caret) {
   final query = detectActiveVariableQuery(line, caret);
-  if (query == null) return null;
+  // CodeAutocomplete can only replace the prefix before the caret. A
+  // paired token with a remaining name suffix would silently keep it.
+  if (query == null || query.replaceEnd != caret) return null;
   final suggestions = buildVariableSuggestions(
     query: query.query,
     userVariableNames: ctx.allVariables.keys,

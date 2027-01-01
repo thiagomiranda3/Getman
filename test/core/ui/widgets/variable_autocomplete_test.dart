@@ -39,6 +39,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     List<String> Function(String text)? urlSuggestionsFor,
+    ValueChanged<String>? onAccepted,
   }) {
     return tester.pumpWidget(
       MaterialApp(
@@ -48,6 +49,7 @@ void main() {
             controller: controller,
             focusNode: focusNode,
             suggestionsFor: _suggest,
+            onAccepted: onAccepted,
             urlSuggestionsFor: urlSuggestionsFor,
             child: TextField(controller: controller, focusNode: focusNode),
           ),
@@ -98,6 +100,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.text, '{{token}}');
   });
+
+  for (final (original, tail) in [
+    ('{{baOld}}/items?key={{token}}#x', '/items?key={{token}}#x'),
+    ('{{baUrl}}{{userId}}&b=2', '{{userId}}&b=2'),
+    ('{{ba/users?key={{token}}', '/users?key={{token}}'),
+  ]) {
+    testWidgets('completion preserves nearby URL text in $original', (
+      tester,
+    ) async {
+      final accepted = <String>[];
+      await pump(tester, onAccepted: accepted.add);
+      const prefix = 'https://';
+      await tester.enterText(find.byType(TextField), '$prefix$original');
+      controller.selection = const TextSelection.collapsed(
+        offset: '$prefix{{ba'.length,
+      );
+      await tester.pump();
+      expect(find.text('baseUrl').hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      const token = '$prefix{{baseUrl}}';
+      expect(controller.text, '$token$tail');
+      expect(
+        controller.selection,
+        const TextSelection.collapsed(offset: token.length),
+      );
+      expect(accepted, ['$token$tail']);
+      expect(focusNode.hasFocus, isTrue);
+    });
+  }
+
+  for (final (segment, base, extent) in [
+    ('old', 0, 3),
+    ('{{old}}', 7, 0),
+    ('{{old}}', 2, 5),
+    ('{{old', 5, 2),
+  ]) {
+    testWidgets(
+      'explicit completion respects selection $base to $extent in $segment',
+      (tester) async {
+        final accepted = <String>[];
+        await pump(tester, onAccepted: accepted.add);
+        const prefix = '/users/';
+        const suffix = '?key={{token}}';
+        await tester.enterText(
+          find.byType(TextField),
+          '$prefix$segment$suffix',
+        );
+        controller.selection = TextSelection(
+          baseOffset: prefix.length + base,
+          extentOffset: prefix.length + extent,
+        );
+        await tester.pump();
+        final modifier = defaultTargetPlatform == TargetPlatform.macOS
+            ? LogicalKeyboardKey.altLeft
+            : LogicalKeyboardKey.controlLeft;
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pump();
+        expect(controller.text, '$prefix{{}}$suffix');
+        expect(find.text('baseUrl').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('baseUrl'));
+        await tester.pump();
+        expect(controller.text, '$prefix{{baseUrl}}$suffix');
+        expect(accepted, ['$prefix{{}}$suffix', '$prefix{{baseUrl}}$suffix']);
+        expect(controller.selection.extentOffset, '$prefix{{baseUrl}}'.length);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  }
 
   testWidgets('Escape closes the menu and does not reopen on the same text', (
     tester,

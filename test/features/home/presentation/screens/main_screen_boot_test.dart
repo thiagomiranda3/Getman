@@ -38,6 +38,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/domain/entities/body_type.dart';
+import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
 import 'package:getman/core/domain/entities/request_scripts.dart';
 import 'package:getman/core/navigation/intents.dart';
@@ -2600,6 +2602,87 @@ void _windowTests() {
     expect(tester.widget<TextField>(url).controller!.selection.end, 1);
     expect(position().pixels, 0);
   });
+
+  const forward = TextSelection(baseOffset: 1, extentOffset: 3);
+  const reverse = TextSelection(baseOffset: 3, extentOffset: 1);
+  const caret = TextSelection.collapsed(offset: 3);
+  for (final (section, cell, selection, sibling) in [
+    ('PARAMS', 'param_key_0', forward, false),
+    ('PARAMS', 'param_val_0', reverse, true),
+    ('HEADERS', 'header_key_0', caret, true),
+    ('HEADERS', 'header_val_0', forward, false),
+    ('AUTH', 'auth_field_USERNAME', reverse, false),
+    ('BODY', 'name_', forward, false),
+    ('BODY', 'val_', caret, true),
+  ]) {
+    testWidgets('request cell $cell keeps its selection on return', (
+      tester,
+    ) async {
+      await _bootGetman(tester);
+      final tabs = di.sl<TabsBloc>();
+      final tab = tabs.state.activeTab!;
+      tabs.add(
+        UpdateTab(
+          tab.copyWith(
+            config: tab.config.copyWith(
+              url: 'https://example.test?sample=sample',
+              headers: const {'sample': 'sample'},
+              auth: const {'type': 'basic', 'username': 'sample'},
+              bodyType: BodyType.urlencoded,
+              formFields: const [
+                MultipartFieldEntity(name: 'sample', value: 'sample'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(ValueKey('reqtab_tab_$section')));
+      await _pumpBounded(tester, rounds: 5);
+      final field = find.byWidgetPredicate((w) {
+        final key = w.key;
+        return key is ValueKey<String> && key.value.startsWith(cell);
+      }).first;
+      final editable = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      final input = tester.widget<EditableText>(editable.hitTestable());
+      input.focusNode.requestFocus();
+      await tester.pump();
+      expect(input.controller.text, 'sample');
+      expect(
+        input.controller.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 6),
+      );
+      input.controller.selection = selection;
+      await tester.pump();
+      await _pressCtrl(
+        tester,
+        sibling ? LogicalKeyboardKey.keyN : LogicalKeyboardKey.keyK,
+      );
+      await _pumpBounded(tester, rounds: 4);
+      expect(input.focusNode.hasFocus, isFalse);
+      if (sibling) {
+        await _pressCtrl(tester, LogicalKeyboardKey.digit1);
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
+      await _pumpBounded(tester, rounds: 4);
+      expect(input.focusNode.hasFocus, isTrue);
+      expect(input.controller.selection, selection);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+      final edited = selection.isCollapsed ? 'saple' : 'sple';
+      expect(input.controller.text, edited);
+      await _pressCtrl(tester, LogicalKeyboardKey.keyA);
+      await tester.pump();
+      expect(
+        input.controller.selection,
+        TextSelection(baseOffset: 0, extentOffset: edited.length),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
 
   for (final target in [
     'palette',

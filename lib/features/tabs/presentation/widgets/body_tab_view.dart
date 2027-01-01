@@ -7,7 +7,6 @@
 // BodyTypeUtils.syncContentType). JSON raw bodies and GraphQL variables use
 // advisory syntax validation and learned-field completion; all request body
 // text editors retain live variable completion, including the GraphQL query.
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/request_config_entity.dart';
@@ -30,6 +29,8 @@ import 'package:getman/features/tabs/presentation/widgets/code_text_loader.dart'
 import 'package:getman/features/tabs/presentation/widgets/form_data_editor.dart';
 import 'package:getman/features/tabs/presentation/widgets/graphql_explorer.dart';
 import 'package:getman/features/tabs/presentation/widgets/indexed_code_find_controller.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_file_picker.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_mode_button.dart';
 import 'package:getman/features/tabs/presentation/widgets/request_preflight.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:re_editor/re_editor.dart';
@@ -191,8 +192,9 @@ class _BodyTypeChip extends StatelessWidget {
     final layout = context.appLayout;
     final activeBg = context.appPalette.selectorActive;
     final onActive = context.appPalette.onColor(activeBg);
-    return context.appDecoration.wrapInteractive(
+    return RequestModeButton(
       onTap: onTap,
+      selected: active,
       child: Container(
         padding: EdgeInsets.symmetric(
           horizontal: layout.badgePaddingHorizontal + 4,
@@ -212,6 +214,8 @@ class _BodyTypeChip extends StatelessWidget {
             fontSize: layout.fontSizeSmall,
             fontWeight: context.appTypography.displayWeight,
             color: active ? onActive : theme.colorScheme.onSurface,
+            decoration: active ? TextDecoration.underline : TextDecoration.none,
+            decorationColor: onActive,
           ),
         ),
       ),
@@ -504,25 +508,20 @@ class _BinaryBodyPicker extends StatelessWidget {
   const new({required this.tabId});
   final String tabId;
 
-  Future<void> _pick(BuildContext context) async {
-    final picked = await FilePicker.pickFile();
-    if (picked == null) return;
-    if (picked.path == null) {
-      if (context.mounted) {
-        showAppSnackBar(context, context.l10n.binaryNative);
-      }
-      return;
-    }
-    if (!context.mounted) return;
-    final bloc = context.read<TabsBloc>();
-    final tab = bloc.state.tabs.byId(tabId);
-    if (tab == null) return;
-    bloc.add(
-      UpdateTab(
-        tab.copyWith(config: tab.config.copyWith(bodyFilePath: picked.path)),
-      ),
-    );
-  }
+  Future<void> _pick(BuildContext context) => pickRequestFile(
+    context,
+    tabId,
+    pathUnavailable: context.l10n.binaryNative,
+    onPicked: (path, _) {
+      final bloc = context.read<TabsBloc>();
+      final tab = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(
+          tab.copyWith(config: tab.config.copyWith(bodyFilePath: path)),
+        ),
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {

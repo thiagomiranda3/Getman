@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +15,7 @@ import 'package:re_editor/re_editor.dart';
 
 class _Dictionary implements BodyFieldDictionaryRepository {
   final counts = <String, int>{'name': 8, 'nationality': 2};
+  Completer<void>? delayNextWrite;
 
   @override
   List<BodyFieldEntry> get entries => [
@@ -26,6 +29,9 @@ class _Dictionary implements BodyFieldDictionaryRepository {
       (key, count) =>
           counts.update(key, (value) => value + count, ifAbsent: () => count),
     );
+    final delay = delayNextWrite;
+    delayNextWrite = null;
+    if (delay != null) await delay.future;
   }
 }
 
@@ -84,6 +90,148 @@ void main() {
     await tester.sendKeyUpEvent(modifier);
     if (paint) await tester.pump();
   }
+
+  Future<void> waitForLearning(WidgetTester tester, String name) async {
+    for (var i = 0; i < 250 && repository.counts[name] == null; i++) {
+      if (!kIsWeb) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      await tester.pump();
+    }
+    expect(repository.counts[name], isNotNull);
+  }
+
+  testWidgets('a slow dictionary write cannot swallow another stable edit', (
+    tester,
+  ) async {
+    await mount(tester);
+    final delay = Completer<void>();
+    repository.delayNextWrite = delay;
+    for (final name in ['first', 'second', 'third']) {
+      controller.text = '{"$name":1}';
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    delay.complete();
+    await tester.pump();
+    for (final name in ['first', 'second', 'third']) {
+      expect(repository.counts[name], 1, reason: name);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 500));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  for (final close in [false, true]) {
+    testWidgets(
+      'large field learning follows only the latest edit, close=$close',
+      (tester) async {
+        final start = '[${'{"base":1},' * 24000}{"base":2';
+        controller.text = start;
+        await mount(tester);
+
+        // Interrupt a scan already started by the debounce. The baseline
+        // may itself still be pending when the first keystroke arrives.
+        controller.text = '$start,"abandoned":1';
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(repository.counts['abandoned'], isNull);
+        final latest = '$start,"base":3,"extra":1,"extra":{{id}},"🎁":';
+        controller.text = latest;
+        await tester.pump(const Duration(milliseconds: 200));
+        if (close) {
+          await tester.pumpWidget(const SizedBox());
+        } else {
+          await mount(tester, offstage: true);
+        }
+        await waitForLearning(tester, 'extra');
+        expect(repository.counts['base'], 1);
+        expect(repository.counts['extra'], 2);
+        expect(repository.counts['🎁'], 1);
+        expect(repository.counts['abandoned'], isNull);
+        if (!close) {
+          await mount(tester);
+          // An incomplete edit can hide previously seen fields. Restoring
+          // the text should only count occurrences beyond the high water.
+          controller.text = '{"base":';
+          await tester.pump(const Duration(milliseconds: 250));
+          controller.text = '${latest}0,"extra":2,"done":';
+          await tester.pump(const Duration(milliseconds: 250));
+          await waitForLearning(tester, 'done');
+          expect(repository.counts['extra'], 3);
+          expect(repository.counts['base'], 1);
+          expect(repository.counts['🎁'], 1);
+          await tester.pumpWidget(const SizedBox());
+        }
+        await tester.pump(const Duration(milliseconds: 500));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  }
+
+  testWidgets('a tab closing mid-comparison flushes only the latest edit', (
+    tester,
+  ) async {
+    // Many different short names stress comparison independently from
+    // extraction. Both documents fit inside the synchronous scan limit.
+    final keys = List.generate(
+      8250,
+      (i) => '"${i.toRadixString(36)}":1',
+    ).join(',');
+    controller.text = '{$keys}';
+    await mount(tester);
+    controller.text = '{"interrupted":1,$keys}';
+    expect(controller.text.length, lessThan(64 * 1024));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(repository.counts['interrupted'], isNull);
+    controller.text = '{"kept":1,$keys}';
+    await tester.pumpWidget(const SizedBox());
+    await waitForLearning(tester, 'kept');
+    expect(repository.counts, {'name': 8, 'nationality': 2, 'kept': 1});
+    await tester.pump(const Duration(milliseconds: 500));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a replacement dictionary starts from the current document', (
+    tester,
+  ) async {
+    await mount(tester);
+    controller.text = '{"loaded":1';
+    final prior = repository;
+    addTearDown(dictionary.close);
+    repository = _Dictionary();
+    dictionary = BodyFieldDictionaryCubit(repository);
+    await mount(tester);
+    controller.text = '{"loaded":1,"newField":1}';
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(prior.counts['loaded'], isNull);
+    expect(repository.counts['loaded'], isNull);
+    expect(repository.counts['newField'], 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 500));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets(
+    'large field learning abandons an editor replaced during a scan',
+    (tester) async {
+      final start = '[${'{"n":1},' * 24000}{"n":2';
+      controller.text = start;
+      await mount(tester);
+      controller.text = '$start,"abandoned":1';
+      await tester.pump(const Duration(milliseconds: 200));
+      final old = controller;
+      controller = createJsonCodeController()..text = '{"restored":0';
+      await mount(tester);
+      old.dispose();
+      controller.text = '{"restored":0,"fresh":1}';
+      await tester.pump(const Duration(milliseconds: 250));
+      await waitForLearning(tester, 'fresh');
+      await tester.pumpAndSettle();
+      expect(repository.counts['restored'], isNull);
+      expect(repository.counts['abandoned'], isNull);
+      expect(repository.counts['fresh'], 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   for (final multiline in [true, false]) {
     testWidgets(

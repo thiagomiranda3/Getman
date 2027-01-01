@@ -7,6 +7,7 @@
 // editor (BulkKvEditor); both feed the same encode/decode closures, so the
 // round-trip is lossless.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/parked_param_entity.dart';
@@ -30,8 +31,10 @@ import 'package:getman/features/tabs/domain/repositories/tabs_repository.dart';
 import 'package:getman/features/tabs/domain/usecases/send_request_use_case.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/tabs/presentation/widgets/bulk_mode_toggle.dart';
 import 'package:getman/features/tabs/presentation/widgets/headers_tab_view.dart';
 import 'package:getman/features/tabs/presentation/widgets/params_tab_view.dart';
+import 'package:getman/l10n/l10n.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockTabsRepository extends Mock implements TabsRepository;
@@ -143,7 +146,12 @@ void main() {
     when(() => repository.savePanelMeta(any(), any())).thenAnswer((_) async {});
   });
 
-  Future<void> pumpTab(WidgetTester tester, TabsBloc bloc, Widget child) async {
+  Future<void> pumpTab(
+    WidgetTester tester,
+    TabsBloc bloc,
+    Widget child, {
+    bool reduced = false,
+  }) async {
     // Build the settings + environments + collections blocs eagerly (their mock
     // use-case stubbing must not run inside a BlocProvider `create:` callback
     // during pump — mocktail forbids calling `when` mid-stub).
@@ -155,7 +163,7 @@ void main() {
     addTearDown(collectionsBloc.close);
     await tester.pumpWidget(
       MaterialApp(
-        theme: brutalistTheme(Brightness.light),
+        theme: brutalistTheme(Brightness.light, reduceEffects: reduced),
         home: Scaffold(
           body: MultiBlocProvider(
             providers: [
@@ -192,6 +200,140 @@ void main() {
     addTearDown(bloc.close);
     await pumpTab(tester, bloc, const ParamsTabView(tabId: 't'));
   }
+
+  for (final headers in [true, false]) {
+    for (final reduced in [true, false]) {
+      final section = headers ? 'headers' : 'params';
+      testWidgets('$section bulk keyboard toggles once, reduced=$reduced', (
+        tester,
+      ) async {
+        const tab = HttpRequestTabEntity(
+          tabId: 't',
+          config: HttpRequestConfigEntity(
+            id: 't',
+            headers: {'a': '1', 'b': '2'},
+            disabledHeaderKeys: {'b'},
+            url: 'https://x.test/?a=1',
+            disabledParams: [
+              ParkedParamEntity(key: 'b', value: '2', rowIndex: 1),
+            ],
+          ),
+        );
+        final bloc = await _loadedBloc(repository, sendRequestUseCase, tab);
+        addTearDown(bloc.close);
+        await pumpTab(
+          tester,
+          bloc,
+          headers
+              ? const HeadersTabView(tabId: 't')
+              : const ParamsTabView(tabId: 't'),
+          reduced: reduced,
+        );
+
+        void expectButton(String label) {
+          expect(
+            tester.getSemantics(find.text(label)),
+            isSemantics(
+              label: label,
+              isButton: true,
+              hasTapAction: true,
+              isFocused: true,
+            ),
+          );
+        }
+
+        Future<void> hold(LogicalKeyboardKey key) async {
+          await tester.sendKeyDownEvent(key);
+          await tester.pump();
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump();
+          await tester.sendKeyUpEvent(key);
+        }
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expectButton('Bulk edit');
+        await hold(LogicalKeyboardKey.enter);
+        expectButton('Edit as rows');
+        expect(find.widgetWithText(TextField, 'a: 1\n//b: 2'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+        await tester.enterText(find.byType(TextField), 'a: 3\n//b: 2');
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expectButton('Edit as rows');
+        await hold(LogicalKeyboardKey.space);
+        expectButton('Bulk edit');
+        expect(find.byType(BulkKvEditor), findsNothing);
+        final expected = headers
+            ? tab.config.copyWith(headers: {'a': '3', 'b': '2'})
+            : tab.config.copyWith(url: 'https://x.test/?a=3');
+        expect(bloc.state.tabs.single.config, expected);
+        verifyZeroInteractions(sendRequestUseCase);
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+  }
+
+  testWidgets(
+    'large translated label fits the focused toggle in a narrow pane',
+    (tester) async {
+      const width = 188.0;
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brutalistTheme(
+            Brightness.dark,
+            isCompact: true,
+            reduceEffects: true,
+          ),
+          locale: const Locale('pt'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(width, 560),
+                textScaler: TextScaler.linear(2),
+              ),
+              child: SizedBox(
+                width: width,
+                child: BulkModeToggle(bulk: true, onToggle: () => taps++),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      const label = 'Editar em linhas';
+      final button = find.text(label);
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSemantics(button),
+        isSemantics(label: label, isFocused: true),
+      );
+      expect(tester.getRect(button).right, lessThanOrEqualTo(width));
+      final target = tester.getRect(find.byTooltip(label));
+      await tester.tapAt(target.bottomRight - const Offset(1, 1));
+      await tester.pump();
+      expect(taps, 1);
+      await tester.tapAt(target.topLeft + const Offset(1, 1));
+      await tester.pump();
+      expect(taps, 2);
+    },
+  );
 
   testWidgets('headers tab starts in row mode (no bulk editor)', (
     tester,

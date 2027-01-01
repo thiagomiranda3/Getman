@@ -267,6 +267,18 @@ current section selected. The next send starts a fresh decision.
 - `RequestRows<T>` shares row editing, bulk mode, variable context and recent
   values. The host editors own header ordering, repeated query keys and
   the parked values of disabled parameters.
+- `FormDataEditor` owns the full ordered list, including a spare input.
+  `HttpRequestConfigEntity.activeFormFields` excludes file rows in Form.
+  Count warnings in this projected order and use the same rows for send,
+  unresolved names, one-time input, code examples, .http and API documents.
+  Saving and switching types preserve the complete list. Row keys follow
+  each row object, so duplicate names remain independent. Undo restores
+  a row alongside later edits. After disposal it requires the same request
+  and unchanged remaining fields.
+- `pickRequestFile` covers Binary and Multipart. Match the route, active
+  `RequestDraft` (including visit and revision) and current row before using
+  the native result or reporting failure. Cancellation is silent. A repeated
+  activation of the same draft shares the pending dialog.
 - `core/utils/request_conversion.dart` uses `compute` for cURL imports and
   snippet generation at 65,536 UTF-16 code units. Snippet sizing sums the
   URL, body, GraphQL variables and form field names and values. Smaller
@@ -497,6 +509,16 @@ property names can still be learned without resolving the template.
 Learning and completion stop above 1 Mi UTF-16 units per body; dictionary
 storage retains at most 2,000 names of at most 255 UTF-8 bytes each (details in
 [persistence-hive.md](persistence-hive.md)).
+
+For documents over 64 Ki UTF-16 units, `BodyFieldLearning` keeps the
+initial String and first counts it when the user edits. Native builds use
+`compute`. In the browser, `JsonFieldScan` can resume even inside a long
+token. Each slice checks for newer work after a frame and yields after
+roughly 2 ms or 32 steps of 4,096 units. The comparison for more than
+4,096 combined names also yields, in steps of 512 on every platform.
+A newer revision cancels partial work before publishing any additions.
+Changing controller or language invalidates the baseline. Closing an
+editor flushes once and the pending count can finish without the widget.
 
 `BodyJsonValidation` adds a clickable **JSON syntax:** advisory showing the
 first error's localized category, line and column. If the decoder rejects

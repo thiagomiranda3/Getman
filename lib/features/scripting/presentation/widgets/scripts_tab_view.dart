@@ -28,6 +28,11 @@ import 'package:re_highlight/styles/atom-one-light.dart';
 
 final _javascript = Highlight()..registerLanguage('javascript', langJavascript);
 
+// Dense JavaScript literals already cost an extra frame to color at 3 KiB
+// in the editor benchmark. re_editor clips the line after highlighting, so
+// bound this synchronous pass independently of the JSON and layout limits.
+const _maxHighlightedScriptLineChars = 2048;
+
 CodeLineEditingController createScriptCodeController() =>
     createBoundedCodeController(
       spanBuilder:
@@ -39,6 +44,7 @@ CodeLineEditingController createScriptCodeController() =>
             required style,
           }) {
             final base = codeLinePaintSpan(codeLine, textSpan);
+            if (codeLine.length > _maxHighlightedScriptLineChars) return base;
             final renderer = TextSpanRenderer(
               style,
               Theme.of(context).brightness == Brightness.dark

@@ -6,6 +6,8 @@
 // body-type gating, resolved/dynamic exclusion, and cross-source dedup with
 // first-occurrence order.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getman/core/domain/entities/body_type.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
@@ -49,6 +51,150 @@ void main() {
         collect(request, vars),
       );
     }
+  });
+
+  group('large warning documents', () {
+    final body = 'payload {{field}}' * 5000;
+    final args = 'query {{query}}' * 5000;
+    final request = HttpRequestConfigEntity(
+      id: 'editor',
+      bodyType: BodyType.graphql,
+      body: body,
+      graphqlVariables: args,
+      url: '{{host}}',
+    );
+    test(
+      'reuse the body and variables independently, never the names in scope',
+      () async {
+        final jobs = <String>[];
+        final docs = VariableWarningDocuments(
+          extract: (text) async {
+            jobs.add(text);
+            if (text == body) return '{{field}}';
+            if (text == args) return '{{query}}';
+            return '{{different}}';
+          },
+        );
+        Future<List<String>> names(
+          HttpRequestConfigEntity config, [
+          Map<String, String> vars = const {},
+        ]) => UnresolvedVariableCollector.collectLarge(
+          config: config,
+          variables: vars,
+          documents: docs,
+        );
+        expect(await names(request), ['host', 'field', 'query']);
+        expect(
+          await names(
+            request.copyWith(
+              url: '{{url}}',
+              headers: const {'{{field}}': '{{header}}'},
+            ),
+            {'query': 'yes', 'field': 'yes'},
+          ),
+          ['field', 'url', 'header'],
+        );
+        expect(jobs, [body, args]);
+        expect(
+          await names(
+            request.copyWith(graphqlVariables: 'other {{different}}' * 5000),
+          ),
+          ['host', 'field', 'different'],
+        );
+        expect(jobs.length, 3);
+        expect(await names(request.copyWith(bodyType: BodyType.raw)), [
+          'host',
+          'field',
+        ]);
+        expect(jobs.length, 3);
+        expect(await names(request.copyWith(bodyType: BodyType.binary)), [
+          'host',
+        ]);
+        expect(await names(request), ['host', 'field', 'query']);
+        expect(jobs.length, 5);
+        expect(await names(request.withId('another')), [
+          'host',
+          'field',
+          'query',
+        ]);
+        expect(jobs.length, 7);
+      },
+    );
+
+    test('share pending work without replacing newer input', () async {
+      final first = Completer<String?>();
+      var started = 0;
+      final docs = VariableWarningDocuments(
+        extract: (text) {
+          started++;
+          return text == body ? first.future : Future.syncValue('{{next}}');
+        },
+      );
+      Future<List<String>> names(String url, String source) =>
+          UnresolvedVariableCollector.collectLarge(
+            config: request.copyWith(
+              url: url,
+              bodyType: BodyType.raw,
+              body: source,
+            ),
+            variables: const {},
+            documents: docs,
+          );
+      final a = names('{{old}}', body);
+      final b = names('{{edited}}', body);
+      expect(started, 1);
+      final next = '{{next}}' * 10000;
+      expect(await names('{{last}}', next), ['last', 'next']);
+      first.complete('{{field}}');
+      expect(await a, ['old', 'field']);
+      expect(await b, ['edited', 'field']);
+      expect(await names('', next), ['next']);
+      expect(started, 2);
+    });
+
+    test('a failed extraction leaves no cached error', () async {
+      var started = 0;
+      final docs = VariableWarningDocuments(
+        extract: (text) {
+          started++;
+          if (started == 1) throw StateError('worker startup');
+          if (started == 2) return Future.error(StateError('worker stopped'));
+          return Future.syncValue('{{field}}');
+        },
+      );
+      Future<List<String>> scan() => UnresolvedVariableCollector.collectLarge(
+        config: request.copyWith(bodyType: BodyType.raw),
+        variables: const {},
+        documents: docs,
+      );
+      await expectLater(scan(), throwsStateError);
+      await expectLater(scan(), throwsStateError);
+      expect(await scan(), ['host', 'field']);
+      expect(await scan(), ['host', 'field']);
+      expect(started, 3);
+    });
+
+    test('unavailable worker falls back and can be retried', () async {
+      var started = 0;
+      final docs = VariableWarningDocuments(
+        extract: (text) async {
+          started++;
+          return started == 1 ? null : '{{field}}';
+        },
+      );
+      final config = request.copyWith(bodyType: BodyType.raw);
+      for (var i = 0; i < 3; i++) {
+        expect(
+          await UnresolvedVariableCollector.collectLarge(
+            config: config,
+            variables: const {},
+            documents: docs,
+          ),
+          ['host', 'field'],
+        );
+      }
+      expect(started, 2);
+    });
   });
 
   test('scans the URL', () {

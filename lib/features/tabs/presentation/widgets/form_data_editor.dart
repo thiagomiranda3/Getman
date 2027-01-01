@@ -1,9 +1,9 @@
 // Editor for urlencoded/multipart form body fields (MultipartFieldEntity
 // list on config.formFields); multipart rows can toggle to a file picker.
 // Owns per-row controllers and echo-suppresses its own emissions like
-// KeyValueListEditor.
+// KeyValueListEditor. Form only shows text rows. Keep the multipart rows
+// in their original positions when editing, saving or undoing a deletion.
 import 'package:collection/collection.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/domain/entities/multipart_field_entity.dart';
 import 'package:getman/core/theme/app_theme.dart';
@@ -16,11 +16,11 @@ import 'package:getman/core/ui/widgets/variable_highlight_controller.dart';
 import 'package:getman/core/ui/widgets/variable_text_field.dart';
 import 'package:getman/core/utils/layered_variable_context.dart';
 import 'package:getman/core/utils/path_utils.dart';
-import 'package:getman/features/developer_toolbox/presentation/contextual_toolbox.dart';
 import 'package:getman/features/tabs/domain/entities/request_tab_entity.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_state.dart';
+import 'package:getman/features/tabs/presentation/widgets/request_file_picker.dart';
 import 'package:getman/l10n/l10n.dart';
 
 /// Editor for `urlencoded` / `multipart` form bodies. Backs the list of
@@ -67,6 +67,27 @@ class _FormDataEditorState extends State<FormDataEditor> {
     _rows = [for (final f in fields) _RowState.from(f), _RowState.empty()];
   }
 
+  @override
+  void didUpdateWidget(FormDataEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tabId != oldWidget.tabId) {
+      _disposeRows();
+      _initRows(_currentFields());
+      _lastEmitted = null;
+    } else if (!widget.allowFiles && oldWidget.allowFiles) {
+      // A nameless picker can be the last row when switching modes.
+      _ensureTextEntry();
+    }
+  }
+
+  void _ensureTextEntry() {
+    if (_rows.isEmpty ||
+        _rows.last.isFile ||
+        _rows.last.nameController.text.isNotEmpty) {
+      _rows.add(_RowState.empty());
+    }
+  }
+
   void _disposeRows() {
     for (final r in _rows) {
       r.dispose();
@@ -93,28 +114,86 @@ class _FormDataEditorState extends State<FormDataEditor> {
     );
   }
 
-  Future<void> _pickFile(_RowState row) async {
-    final picked = await FilePicker.pickFile();
-    // Guard BOTH paths — the widget can be disposed while the native picker
-    // is open (setState/context.read after dispose throws).
-    if (!mounted) return;
-    if (picked == null) return;
-    if (picked.path == null) {
-      showAppSnackBar(context, context.l10n.uploadNative);
-      return;
-    }
+  void _delete(_RowState row) {
+    final index = _rows.indexOf(row);
+    if (index < 0) return;
+    final rows = _rows;
+    final saved = rows
+        .take(index)
+        .where((r) => r.nameController.text.isNotEmpty)
+        .length;
+    final deleted = row.toEntity();
+    final tabId = widget.tabId;
+    final bloc = context.read<TabsBloc>();
+    final requestId = bloc.state.findTab(tabId)?.config.id;
     setState(() {
-      row
-        ..filePath = picked.path
-        ..fileName = picked.name;
+      _rows.removeAt(index).dispose();
+      _ensureTextEntry();
     });
     _emit();
+    if (deleted.name.isEmpty &&
+        deleted.value.isEmpty &&
+        deleted.filePath == null) {
+      return;
+    }
+    final remaining = _lastEmitted;
+    showAppSnackBar(
+      context,
+      context.l10n.formFieldDeleted,
+      actionLabel: context.l10n.undo,
+      duration: const Duration(seconds: 5),
+      onAction: () {
+        if (bloc.isClosed) return;
+        final tab = bloc.state.findTab(tabId);
+        if (tab == null || tab.config.id != requestId) return;
+        if (mounted && identical(_rows, rows)) {
+          // Restore just this row, including duplicate names. Other rows
+          // may contain new text, selections or still-unnamed drafts.
+          setState(
+            () => _rows.insert(
+              index.clamp(0, _rows.length),
+              _RowState.from(deleted),
+            ),
+          );
+          _emit();
+        } else if (deleted.name.isNotEmpty &&
+            _fieldListEquality.equals(tab.config.formFields, remaining)) {
+          // The editor was evicted or changed body type. An external
+          // replacement of the form must always win over an old Undo.
+          final fields = [...tab.config.formFields]..insert(saved, deleted);
+          bloc.add(
+            UpdateTab(
+              tab.copyWith(config: tab.config.copyWith(formFields: fields)),
+            ),
+          );
+        }
+      },
+    );
   }
+
+  Future<void> _pickFile(_RowState row) => pickRequestFile(
+    context,
+    widget.tabId,
+    pathUnavailable: context.l10n.uploadNative,
+    rowAvailable: () => widget.allowFiles && row.isFile && _rows.contains(row),
+    onPicked: (path, name) {
+      setState(() {
+        row
+          ..filePath = path
+          ..fileName = name;
+      });
+      _emit();
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
     final layout = context.appLayout;
 
+    final visible = [
+      for (final row in _rows)
+        if (widget.allowFiles || !row.isFile) row,
+    ];
     return TabVariableContextBuilder(
       tabId: widget.tabId,
       builder: (context, varContext) => BlocListener<TabsBloc, TabsState>(
@@ -137,9 +216,16 @@ class _FormDataEditorState extends State<FormDataEditor> {
         },
         child: ListView.builder(
           padding: EdgeInsets.all(layout.pagePadding),
-          itemCount: _rows.length,
+          itemCount: visible.length,
+          findChildIndexCallback: (key) {
+            if (key case ObjectKey(value: final _RowState row)) {
+              final index = visible.indexOf(row);
+              return index < 0 ? null : index;
+            }
+            return null;
+          },
           itemBuilder: (context, index) =>
-              _buildRow(context, index, varContext),
+              _buildRow(context, visible[index], varContext),
         ),
       ),
     );
@@ -147,32 +233,29 @@ class _FormDataEditorState extends State<FormDataEditor> {
 
   Widget _buildRow(
     BuildContext context,
-    int index,
+    _RowState row,
     LayeredVariableContext varContext,
   ) {
     final theme = Theme.of(context);
     final layout = context.appLayout;
-    final row = _rows[index];
     final textStyle = TextStyle(
       fontSize: layout.fontSizeNormal,
       fontWeight: context.appTypography.titleWeight,
     );
     final fieldPadding = EdgeInsets.all(layout.isCompact ? 8 : 12);
 
-    final nameField = TextField(
-      contextMenuBuilder: toolboxTextMenu,
+    final nameField = requestTextField(
       key: ValueKey('name_${row.id}'),
       controller: row.nameController,
+      focusNode: row.nameFocus,
       style: textStyle,
-      autocorrect: false,
-      enableSuggestions: false,
       decoration: InputDecoration(
         hintText: context.l10n.fieldKey,
         isDense: true,
         contentPadding: fieldPadding,
       ),
       onChanged: (val) {
-        if (index == _rows.length - 1 && val.isNotEmpty) {
+        if (identical(row, _rows.last) && val.isNotEmpty) {
           setState(() => _rows.add(_RowState.empty()));
         }
         _emit();
@@ -233,24 +316,14 @@ class _FormDataEditorState extends State<FormDataEditor> {
             size: layout.isCompact ? 20 : 24,
             color: theme.colorScheme.error,
           ),
-          onPressed: () {
-            setState(() {
-              _rows.removeAt(index).dispose();
-              // Re-add a blank row whenever the list is now empty OR the new
-              // last row already has a name — otherwise deleting a trailing
-              // blank row would strand the editor with no row left to add a
-              // new field into.
-              if (_rows.isEmpty || _rows.last.nameController.text.isNotEmpty) {
-                _rows.add(_RowState.empty());
-              }
-            });
-            _emit();
-          },
+          tooltip: context.l10n.delete,
+          onPressed: () => _delete(row),
         ),
       ),
     );
 
     return Padding(
+      key: ObjectKey(row),
       padding: EdgeInsets.only(bottom: layout.isCompact ? 8.0 : 12.0),
       child: Row(children: children),
     );
@@ -338,6 +411,7 @@ class _RowState {
   static int _counter = 0;
   final int id;
   final TextEditingController nameController;
+  final FocusNode nameFocus = FocusNode();
   final VariableHighlightController valueController;
   final FocusNode valueFocus;
   bool isFile;
@@ -357,6 +431,7 @@ class _RowState {
 
   void dispose() {
     nameController.dispose();
+    nameFocus.dispose();
     valueController.dispose();
     valueFocus.dispose();
   }

@@ -5,6 +5,75 @@ BLoC rebuilds. This is not a guarantee of zero stalls: `async` and debouncing
 alone do not move CPU work off the UI isolate. This document records the
 remaining risks and a repeatable profiling procedure.
 
+## Checking unresolved names after URL edits — 2027-01-01
+
+`UnresolvedVariableCollector.collectLarge` can reuse the active editor’s
+token extraction while the body stays identical. Each edit still checks
+the current URL, headers and variables. To repeat the comparison, keep
+a single raw body and alternate two calls per round, reversing the order
+each round. Pass a fresh document set to one and reuse a single set for
+the other. Change only the URL and check the names returned each time.
+
+These VM debug measurements count microseconds from the collector call
+through the result. Each value is the median of 15 pairs after three
+warm-up pairs. The ASCII bodies repeat `{"id":1,"ok":1},` or
+`{"x":"{{name}}"},` to the last whole record. The arrival of a new
+body still incurs its first scan. These times exclude the debounce,
+widget rebuilds and rendering.
+
+| Body units | Expected names | Fresh scan (µs) | Reused scan (µs) |
+|---:|---|---:|---:|
+| 262,144 | None | 734 | 25 |
+| 4,194,304 | None | 9,329 | 41 |
+| 262,140 | name | 850 | 35 |
+| 4,194,291 | name | 10,696 | 42 |
+
+In Chrome, checking for an opening pair of braces took 225 µs for
+64 Ki units of alternating `{_` and 925 µs at 256 Ki units. These
+are synthetic medians, with four searches per sample. Limit the
+synchronous browser check to 128 Ki units. Larger documents go
+straight to the existing worker.
+
+## Single-line JavaScript editing — 2027-01-01
+
+The script editor uses synchronous highlighting. Clipping a long line
+in layout still leaves the earlier tokenization cost. For lines over
+2,048 UTF-16 units, keep the plain span for that line. Shorter lines,
+including a line shortened by Undo, still use the JavaScript highlighter.
+This has no effect on parsing, execution or the JSON editor.
+
+The table shows milliseconds for one replacement and a widget pump,
+the median of seven edits after warm-up. Each synthetic ASCII line
+declares an array. Dense entries repeat a small object with two fields.
+Descriptive entries have a variable ID and a longer message. These are
+debug widget measurements on a shared host. They include the editor
+and exclude rasterization. Use them to compare paths, never as release
+frame times.
+
+| Input | Size | VM before | VM after | Chrome before | Chrome after |
+|---|---:|---:|---:|---:|---:|
+| Dense | 3 KiB | 21.72 | 2.18 | 47.0 | 4.2 |
+| Dense | 4 KiB | 28.11 | 2.35 | 65.4 | 4.1 |
+| Dense | 8 KiB | 66.47 | 2.83 | 170.6 | 5.1 |
+| Dense | 32 KiB | 646.24 | 3.52 | 1,656.7 | 6.8 |
+| Descriptive | 3 KiB | 6.00 | 2.02 | 12.9 | 4.6 |
+| Descriptive | 4 KiB | 7.74 | 2.04 | 16.1 | 4.1 |
+| Descriptive | 8 KiB | 15.19 | 2.56 | 30.5 | 5.2 |
+
+Pasting the dense 32 KiB line into the empty editor took 718.62 ms
+before and 2.51 ms after in the VM, 1,644.4 ms before and 6.5 ms
+after in Chrome. Dense lines near the cutoff still have a cost. For
+example, a 2 KiB line with highlighting had a 30.5 ms median in Chrome.
+
+Run the optional probe below. Add `--platform chrome` for the browser.
+Leave out the define for the deterministic correctness checks only.
+
+```sh
+GETMAN_TEST_STDIO=1 fvm flutter test --no-pub --concurrency=1 --reporter expanded \
+  --dart-define=GETMAN_MEASURE_SCRIPT_KIB=64 \
+  test/features/scripting/presentation/script_highlight_test.dart
+```
+
 ## First size lookup — 2027-01-01
 
 The response reader already knows how many bytes reached the decoder.
@@ -167,6 +236,44 @@ wait for the suggestion for more opportunities to paint and process input.
 A new edit can interrupt a pending scan. These are development timings for
 the reader only. They exclude dictionary learning, layout and user input
 latency. The 3 ms target is checked between blocks and can be exceeded.
+
+### Learning JSON names during editing
+
+Two temporary Chrome DDC probes used synthetic JSON. The first measured the
+widget pump that fires the 200 ms debounce, with a real editor and Cubit and
+an in-memory repository double. Four insertions per body gave the following
+ranges in milliseconds. The continuation column is the p95 of later pumps
+for the revised reader.
+
+| Document | Before | After | Continuation p95 |
+|---|---:|---:|---:|
+| 936,011 UTF-16 units, 26,000 objects | 74.6–77.1 | 5.4–6.8 | 5.8 |
+| 800,011 units, 100,000 objects | 93.0–97.7 | 5.6–6.1 | 6.3 |
+| 638,901 units, 50,000 distinct names | 93.3–95.6 | 5.6–6.0 | 5.9 |
+
+The browser gets time between slices. Finishing takes longer in the
+distinct-name case, up to 558 ms across several pumps. A later edit can
+cancel that work before the dictionary changes.
+
+The second probe passed counts to a disposable Hive repository. The table
+shows the median of the largest timer gap in each run and the median time
+through storage, in milliseconds, over three runs after warmup. The large
+inputs had 50,000 candidates. The last two cases used shuffled names.
+
+| Input | Gap before | Gap after | Total before | Total after |
+|---|---:|---:|---:|---:|
+| One name in a full dictionary | 10.3 | 2.1 | 68.8 | 2.3 |
+| First paste, alphabetical | 87.3 | 14.5 | 138.3 | 102.5 |
+| All candidates discarded | 86.0 | 7.2 | 143.7 | 30.4 |
+| Full replacement, reverse order | 97.7 | 19.8 | 248.4 | 228.6 |
+| First paste, shuffled | 199.6 | 12.4 | 330.1 | 194.4 |
+| Mixed frequencies | 202.9 | 18.4 | 371.7 | 402.1 |
+
+Changing one name wrote one record, down from 2,000. When no name survived,
+the new implementation skipped writing entirely. Sorting in smaller batches
+can extend the total time, especially with mixed frequencies. The checks
+compared rank and counts after reopening. These probes isolate different
+stages. Neither measures production frame rate or key-to-paint latency.
 
 ## Reusing the current response
 

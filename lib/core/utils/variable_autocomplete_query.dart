@@ -14,22 +14,23 @@ class ActiveVariableQuery {
   /// Index where the variable name starts (just after the opening `{{`).
   final int replaceStart;
 
-  /// The caret offset (end of the typed query).
+  /// The end of the paired name, or the caret for an unfinished token.
   final int replaceEnd;
 
   /// Text between `{{` and the caret. May be empty (just opened).
   final String query;
 
-  /// Whether a `}}` immediately follows the caret (don't double the braces).
+  /// Whether a `}}` immediately follows [replaceEnd].
   final bool hasClosingBraces;
 }
 
 final RegExp _identifierChar = RegExp(r'[A-Za-z0-9:_\-.$]');
+final RegExp _brace = RegExp('[{}]');
 
 /// Detects the open `{{` token at [caretOffset], or null if the caret is not
 /// inside an in-progress `{{name` (e.g. no opening braces, a closed token, or
-/// a non-identifier char between `{{` and the caret). Callers must only invoke
-/// this with a collapsed selection.
+/// a non-identifier char between `{{` and the caret). Explicit completion
+/// checks the start of a selected range to reuse existing paired braces.
 ActiveVariableQuery? detectActiveVariableQuery(String text, int caretOffset) {
   if (caretOffset < 2 || caretOffset > text.length) return null;
   final open = text.lastIndexOf('{{', caretOffset - 2);
@@ -40,12 +41,13 @@ ActiveVariableQuery? detectActiveVariableQuery(String text, int caretOffset) {
   for (var i = 0; i < query.length; i++) {
     if (!_identifierChar.hasMatch(query[i])) return null;
   }
-  final hasClosingBraces =
-      caretOffset + 2 <= text.length &&
-      text.substring(caretOffset, caretOffset + 2) == '}}';
+  // Only a paired token has an unambiguous end. An unpaired prefix might
+  // be followed by a path, literal text or the start of another variable.
+  final end = text.indexOf(_brace, caretOffset);
+  final hasClosingBraces = end >= 0 && text.startsWith('}}', end);
   return ActiveVariableQuery(
     replaceStart: nameStart,
-    replaceEnd: caretOffset,
+    replaceEnd: hasClosingBraces ? end : caretOffset,
     query: query,
     hasClosingBraces: hasClosingBraces,
   );

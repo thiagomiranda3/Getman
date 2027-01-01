@@ -520,6 +520,30 @@ void main() {
   );
 
   test(
+    'closing the worker drains a large field paste and the next edit',
+    () async {
+      final worker = await open();
+      final dictionary = BackgroundBodyFieldDictionary(worker, const []);
+      final names = {for (var i = 9999; i >= 0; i--) 'field$i': 1};
+      final paste = dictionary.recordUsage(names);
+      names.clear();
+      final edit = dictionary.recordUsage({'field0': 2});
+      await Future.wait([paste, edit, worker.close()]);
+
+      final restarted = await open();
+      final restored = await restarted.invoke<List<BodyFieldEntry>>(
+        StorageOperation.dictionaryGet,
+      );
+      expect(restored, dictionary.entries);
+      expect(restored.length, 2000);
+      expect(
+        restored.first,
+        const BodyFieldEntry(name: 'field0', usageCount: 3),
+      );
+    },
+  );
+
+  test(
     'history dedup, undo, dictionary and script trust survive the RPC boundary',
     () async {
       final worker = await open();

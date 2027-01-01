@@ -64,6 +64,11 @@ DISCONNECT. A new session invalidates a pending pointer release.
 
 Bloc-over-service by design. `injection_container.dart` registers `McpService` and `McpBloc` as lazy singletons; `McpBloc` is provided in the root `MultiBlocProvider`. The connect button and panel render in the request area (`url_bar.dart` + `response_area.dart`), gated on `RequestKind.mcp`.
 
+In the arguments editor, `CodeAutocomplete` replaces a prefix ending at the
+caret. `variable_code_autocomplete.dart` suppresses a suggestion inside an
+already paired name when characters would otherwise remain after insertion.
+Moving to the end of the name restores completion.
+
 ## Desktop MCP server
 
 The server is independent of MCP request tabs. Open **Request tools → MCP

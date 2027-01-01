@@ -225,7 +225,8 @@ String writeHttp(Iterable<ImportedRequest> requests) => requests
             'variables': jsonDecode(c.graphqlVariables),
         }),
         BodyType.urlencoded => [
-          for (final f in c.formFields) _encodedPair(f.name, f.value),
+          for (final f in c.activeFormFields)
+            if (f.name.isNotEmpty) _encodedPair(f.name, f.value),
         ].join('&'),
         _ => throw const FormatException(),
       };

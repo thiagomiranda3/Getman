@@ -182,6 +182,13 @@ Only the explicit Cmd/Ctrl+L action asks `UrlFocusRegistry` to select the
 whole address. Cover both keyboard and mouse with a desktop platform
 variant in `main_screen_boot_test.dart`.
 
+Request row names and variable-aware text inputs share `requestTextField`.
+It keeps the platform default for first focus and opts out of automatic
+Select All once the controller has a valid selection. `RequestModeButton`
+leaves pointer feedback to the theme, draws its keyboard focus ring without
+moving siblings and consumes unmodified Enter, Numpad Enter and Space.
+Key repeats cannot toggle the mode again. Modified shortcuts bubble up.
+
 Keep the editors in the same trailing `Expanded` under the workspace row
 when switching between inline navigation and a drawer. Swapping the parent
 disposes editor controllers and closes the tab search during a resize.
