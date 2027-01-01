@@ -196,8 +196,12 @@ void main() {
         await tester.pump();
         expect(configOf(bloc).enabledHeaders.containsKey('X-Auth'), disabled);
         expect(tester.widget<Checkbox>(checkbox).value, disabled);
-        bloc.add(RestoreRevision('t', saved));
+        final restored = bloc.restoreRevision(
+          bloc.openRevision(bloc.state.activeTab!),
+          saved,
+        );
         await tester.pump();
+        expect(await restored, isTrue);
         final firstFrame = tester.widget<Checkbox>(checkbox).value;
         await tester.pump(const Duration(milliseconds: 500));
         final enabled = configOf(bloc).enabledHeaders.containsKey('X-Auth');

@@ -94,13 +94,15 @@ HttpResponseEntity redactInputEchoes(
     return text;
   }
 
+  final body = mask(response.body);
   return HttpResponseEntity(
     statusCode: response.statusCode,
     durationMs: response.durationMs,
     timingUs: response.timingUs,
     media: response.media,
     bodyIssue: response.bodyIssue,
-    body: mask(response.body),
+    body: body,
+    textByteLength: body == response.body ? response.textByteLength : null,
     headers: response.headers.map(
       (key, value) => MapEntry(mask(key), mask(value)),
     ),

@@ -123,6 +123,15 @@ and participates in encrypted backups. Older snapshots restore an empty
 journal. Both entries can contain literal secrets. Only raw request templates
 are checkpointed, never the resolved Inspector trace.
 
+For a timeline dialog, `revisionSnapshot` pairs the list with a receipt
+holding the config ID and a random token. The worker associates the token
+with the exact list in the eager journal box using an Expando. Checkpoints
+and backup restores replace that list. Never mutate it in place or depend
+on timestamps and row counts to detect changes. A worker restart or box
+reopen also invalidates a previous receipt. The token stays out of storage
+and backups. Plain reads still return just the revisions. Compare the
+receipt and start deletion in the same FIFO command, before any await.
+
 ## JSON field dictionary (primitive box)
 
 `body_field_dictionary` (`HiveBoxes.bodyFieldDictionary`) stores global, local

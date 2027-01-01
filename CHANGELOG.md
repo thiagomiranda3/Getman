@@ -5,6 +5,52 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.0] - 2027-01-01
+
+### Changed
+
+- In small MCP panels, scroll horizontally through tools and vertically
+  through the form. Resizing preserves the selection and draft.
+- Use **F6** to leave a code editor or **Shift+F6** to move back. Tab
+  still indents editable code. Read-only text supports plain Tab.
+- Moving a connected tab or switching panels keeps its connection,
+  unsent WebSocket message and MCP argument drafts. Each MCP tool keeps
+  its own text and selection in memory for the current session.
+- An MCP tab runs one tool call at a time. Other tabs remain independent.
+  A failed call leaves a previous result clearly labeled.
+
+### Fixed
+
+- Changing workspaces or reloading collections retires the previous
+  deletion notice. An old **UNDO**, folder confirmation or pending save
+  cannot change a replacement collection, even if it contains identical
+  requests. Explicit restores from **Trash** remain available.
+- Saving checks the open tab and collection again. Closing and reopening
+  a tab during a save keeps the new draft separate. If a copy was
+  saved but could no longer be linked, Getman tells you where it went.
+  Cmd/Ctrl+S includes the latest typing before checking for changes.
+- Applying or merging a Playground copy and restoring a version
+  preserve newer edits on the affected tabs. **DISCARD** checks the
+  copy you reviewed. A delayed close leaves your next tab selected.
+- **CLEAR** in Request Time Machine keeps all versions if the list
+  or request changed. Check the refreshed list before trying again.
+- Switching away from a focused read-only response on Android or iOS
+  leaves no pending cursor blink. You can still select the text.
+- For a live text response without a usable Content-Length, **SIZE**
+  uses the bytes received by the decoder. This avoids a second copy of
+  a large body and keeps Latin-1 and malformed input sizes accurate.
+- WebSocket waits for the handshake before allowing messages. Cancel a
+  pending attempt without losing the previous log or unsent message.
+  Holding an activation key or releasing after a connection changed
+  cannot reconnect a session by accident.
+- Closing a tab or changing its protocol retires the old connection.
+  Reopening cannot restore a socket, handshake, stream or tool result
+  from the previous session.
+- Disconnect disables sending immediately, even when the connection
+  takes time to close. A rejected WebSocket send keeps the text.
+  Changing tools while a call runs cannot put its result under another
+  tool's arguments.
+
 ## [1.26.0] - 2027-01-01
 
 ### Changed

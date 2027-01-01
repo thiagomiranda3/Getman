@@ -84,33 +84,98 @@ class RequestTimeMachine extends StatefulWidget {
 class _RequestTimeMachineState extends State<RequestTimeMachine> {
   HttpRequestTabEntity? get _tab =>
       widget.bloc.state.panels.expand((p) => p.tabs).byId(widget.tabId);
-  List<RequestRevision>? _items;
-  bool _failed = false;
+  RevisionSnapshot? _snapshot;
+  bool _changed = false;
+  bool _busy = false;
+
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
   }
 
-  Future<void> _refresh({String? name, bool clear = false}) async {
-    final current = _tab;
-    if (current == null || current.playground != null) {
-      if (mounted) setState(() => _failed = true);
+  HttpRequestTabEntity? get _owner {
+    final tab = _tab;
+    return tab?.playground == null ? tab : null;
+  }
+
+  bool _matches(RevisionReceipt shown) =>
+      _snapshot?.receipt == shown && _owner?.config.id == shown.configId;
+
+  Future<void> _confirmClear(RevisionReceipt shown) async {
+    if (!mounted || _busy || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!_matches(shown)) {
+      await _refresh(changed: true);
       return;
     }
+    final s = context.l10n;
+    var confirmed = false;
+    await ConfirmDialog.show(
+      context,
+      title: s.timeMachine,
+      message: s.clearVersions,
+      confirmLabel: s.delete,
+      onConfirm: () => confirmed = true,
+    );
+    if (!confirmed || !mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    await _refresh(clear: shown);
+  }
+
+  Future<void> _refresh({
+    String? name,
+    RevisionReceipt? clear,
+    bool changed = false,
+  }) async {
+    if (!mounted || _busy) return;
+    setState(() => _busy = true);
     final repo = widget.journal;
+    RevisionSnapshot? next;
+    var stale = changed;
     try {
-      if (clear) await repo.clearRevisions(current.config.id);
-      if (name != null) await repo.checkpoint(current.config, name: name);
-      final items = await repo.revisions(current.config.id);
-      if (mounted) {
-        setState(() {
-          _items = items;
-          _failed = false;
-        });
+      if (clear != null) {
+        stale = !_matches(clear) || !await repo.clearRevisions(clear);
+      } else if (name != null) {
+        final tab = _owner;
+        if (tab != null) await repo.checkpoint(tab.config, name: name);
+      }
+      // A read can finish after a replacement too. Never pair its versions
+      // with another request, even when the editor reuses the same tab ID.
+      while (mounted) {
+        final id = _owner?.config.id;
+        if (id == null) break;
+        final snapshot = await repo.revisionSnapshot(id);
+        if (!mounted) return;
+        if (_owner?.config.id != id) continue;
+        next = snapshot;
+        break;
       }
     } on Object {
-      if (mounted) setState(() => _failed = true);
+      next = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _snapshot = next;
+      _changed = stale;
+      _restoreConflict = false;
+      _busy = false;
+    });
+  }
+
+  bool _restoreConflict = false;
+
+  Future<void> _applyVersion(
+    OpenTabRevision target,
+    HttpRequestConfigEntity config,
+  ) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    final restored = await widget.bloc.restoreRevision(target, config);
+    if (!mounted) return;
+    if (restored) {
+      dismissCurrentDialog(context);
+    } else {
+      setState(() => _restoreConflict = true);
     }
   }
 
@@ -141,48 +206,69 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
     );
   }
 
-  Future<void> _restore(RequestRevision version) {
+  Future<void> _restore(RequestRevision version) async {
+    final tab = _tab;
+    if (tab == null) {
+      setState(() => _restoreConflict = true);
+      return;
+    }
+    final target = widget.bloc.openRevision(tab);
     final s = context.l10n;
-    return ConfirmDialog.show(
+    await ConfirmDialog.show(
       context,
       title: s.restoreVersion,
       message: s.restoreEditWarning,
       confirmLabel: s.restoreVersion,
-      onConfirm: () {
-        final live = _tab;
-        if (live == null ||
-            live.isSending ||
-            live.config.id != version.config.id) {
-          showAppSnackBar(context, s.journalError);
-          return;
-        }
-        widget.bloc.add(RestoreRevision(widget.tabId, version.config));
-        Navigator.of(context).pop();
-      },
+      onConfirm: () => unawaited(_applyVersion(target, version.config)),
     );
+  }
+
+  Future<void> _selectParts(RequestRevision version) async {
+    final tab = _tab;
+    if (tab == null) {
+      setState(() => _restoreConflict = true);
+      return;
+    }
+    final target = widget.bloc.openRevision(tab);
+    final selected = await _chooseParts(
+      context,
+      tab.config,
+      version.config,
+      playground: false,
+    );
+    if (selected != null) {
+      await _applyVersion(
+        target,
+        mergeRequest(tab.config, version.config, selected),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.l10n;
-    final items = _items;
+    final snapshot = _snapshot;
     final events =
         <({int at, RequestRevision? revision, ResponseHistoryEntry? sent})>[
-          for (final version in items ?? const <RequestRevision>[])
+          for (final version in snapshot?.items ?? const <RequestRevision>[])
             (at: version.capturedAt, revision: version, sent: null),
           for (final send
               in _tab?.responseHistory ?? const <ResponseHistoryEntry>[])
             (at: send.capturedAt, revision: null, sent: send),
         ]..sort((a, b) => b.at.compareTo(a.at));
-    return ToolDialog(
+    final dialog = ToolDialog(
       s.timeMachine,
       [
+        if (_changed) Text(s.versionsChanged),
         Text(s.versionsHint),
-        if (_failed)
-          Text(s.journalError)
-        else if (items == null)
-          const LinearProgressIndicator()
-        else if (events.isEmpty)
+        if (_restoreConflict)
+          Semantics(liveRegion: true, child: Text(s.draftChanged)),
+        if (snapshot == null) ...[
+          if (_busy)
+            const LinearProgressIndicator()
+          else if (!_changed || _owner != null)
+            Text(s.journalError),
+        ] else if (events.isEmpty)
           Text(s.emptyVersions)
         else ...[
           for (final event in events)
@@ -233,28 +319,7 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
                     IconButton(
                       tooltip: s.workParts,
                       icon: const Icon(Icons.tune),
-                      onPressed: () async {
-                        final live = _tab;
-                        if (live == null) return;
-                        final selected = await _chooseParts(
-                          context,
-                          live.config,
-                          item.config,
-                          playground: false,
-                        );
-                        if (selected == null ||
-                            !context.mounted ||
-                            _tab?.config != live.config) {
-                          return;
-                        }
-                        widget.bloc.add(
-                          RestoreRevision(
-                            live.tabId,
-                            mergeRequest(live.config, item.config, selected),
-                          ),
-                        );
-                        Navigator.pop(context);
-                      },
+                      onPressed: () => unawaited(_selectParts(item)),
                     ),
                     IconButton(
                       tooltip: s.restoreVersion,
@@ -264,17 +329,11 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
                   ],
                 ),
               ),
-          if (items.isNotEmpty)
+          if (snapshot.items.isNotEmpty)
             TextButton(
-              onPressed: () => unawaited(
-                ConfirmDialog.show(
-                  context,
-                  title: s.timeMachine,
-                  message: s.clearVersions,
-                  confirmLabel: s.delete,
-                  onConfirm: () => unawaited(_refresh(clear: true)),
-                ),
-              ),
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(_confirmClear(snapshot.receipt)),
               child: Text(s.clear),
             ),
         ],
@@ -284,38 +343,45 @@ class _RequestTimeMachineState extends State<RequestTimeMachine> {
         FilledButton.icon(
           icon: const Icon(Icons.bookmark_add_outlined),
           label: Text(s.newCheckpoint),
-          onPressed: () => unawaited(
-            NamePromptDialog.show(
-              context,
-              title: s.newCheckpoint,
-              onConfirm: (name) => unawaited(_refresh(name: name)),
-            ),
-          ),
+          onPressed: _busy || _owner == null
+              ? null
+              : () => unawaited(
+                  NamePromptDialog.show(
+                    context,
+                    title: s.newCheckpoint,
+                    onConfirm: (name) => unawaited(_refresh(name: name)),
+                  ),
+                ),
         ),
       ],
     );
+    // Clear is at the bottom of a potentially long list. Start review at the
+    // explanation and newest entries after a stale confirmation.
+    return _changed
+        ? KeyedSubtree(key: ValueKey(snapshot?.receipt), child: dialog)
+        : dialog;
   }
 }
 
 Future<void> mergePlayground(BuildContext context, String tabId) async {
-  final scratch = liveTab(context, tabId);
-  final id = scratch?.playground?.tabId;
-  if (scratch == null || id == null) return;
-  final source = liveTab(context, id);
-  if (source == null) return;
-  final parts = await _chooseParts(
-    context,
-    source.config,
-    scratch.config,
-    playground: true,
-  );
-  if (parts == null || !context.mounted) return;
-  if (liveTab(context, id)?.config != source.config ||
-      liveTab(context, tabId)?.config != scratch.config) {
-    showAppSnackBar(context, context.l10n.workInvalid);
+  final bloc = context.read<TabsBloc>();
+  final review = bloc.reviewPlayground(tabId);
+  final message = context.l10n.draftChanged;
+  if (review == null) {
+    showAppSnackBar(context, message);
     return;
   }
-  context.read<TabsBloc>().add(ApplyPlayground(tabId, parts: parts));
+  final messenger = ScaffoldMessenger.of(context);
+  final parts = await _chooseParts(
+    context,
+    liveTab(context, review.source.tabId)!.config,
+    liveTab(context, tabId)!.config,
+    playground: true,
+  );
+  if (parts == null) return;
+  if (!await bloc.applyPlayground(review, parts: parts)) {
+    showAppSnackBarVia(messenger, message);
+  }
 }
 
 Future<Set<RequestPart>?> _chooseParts(

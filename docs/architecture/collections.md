@@ -55,7 +55,22 @@ in-memory tree. The existing persistence queue handles the disk write.
 
 ## Delete with UNDO (A1)
 
-Both node deletion (`delete_node_with_undo.dart`, shared by the desktop node menu and the phone action sheet) and saved-example deletion (`example_menu.dart`) follow the same pattern: single request nodes and saved examples delete **instantly** with a 5s UNDO snackbar; folders keep the `ConfirmDialog` (bulk destruction) and gain the same UNDO snackbar after. Before dispatching `DeleteNode`/`DeleteExample`, the caller captures a restore snapshot from **live** bloc state (not the row's build-time copy): the node/example itself, its ancestor folder-id chain (`CollectionsTreeHelper.ancestorFolderIds`), and its sibling index (`siblingIndexOf`). Pressing UNDO dispatches `RestoreNodeSubtree`/`RestoreExample`, which re-inserts under the nearest **surviving** ancestor (root if none survived) at the captured sibling index — `_commit` re-sorts, so the node lands back in its original visual position. Only the latest snackbar is undoable — a newer delete replaces the previous one instantly (`showAppSnackBar`/`showAppSnackBarVia` call `removeCurrentSnackBar()` before showing an action-carrying snackbar; `ScaffoldMessenger` itself just queues, it does not replace — accepted loss per spec).
+A request or saved example deletes immediately. A folder requires
+confirmation. The menu, phone sheet and desktop commands all use
+`delete_node_with_undo.dart`. Capture the workspace before confirmation.
+In event order, check it again, then capture the item actually removed
+and return the restore event before waiting for storage. The five-second
+action restores under the closest surviving parent at the captured index.
+Examples still need a live request and an unused example ID.
+
+`CollectionsState.workspaceOpening` changes on a successful whole-tree
+replacement or a changed workspace path, even when the same node IDs
+and contents return. A rejected replacement keeps the current token.
+A local credentials review keeps it too. Check the live settings path
+during a connection change, before the listener delivers its token.
+Expire the old action on a switch and check the token again inside the
+restore handler. Pending saves use the same token. An explicit restore
+from Trash remains a separate choice.
 
 ## Saved examples (M10)
 
@@ -123,6 +138,15 @@ or unmanaged request files under a new slug stop the write. A directory
 with its own workspace manifest is never an orphan to delete. Check the
 destination again on each write, including retries. This preflight cannot
 lock files against other processes. Use a separate folder per workspace.
+
+### In-memory request acceptance
+
+When saving a tab, `SaveRequestToCollection` and `UpdateNodeRequest`
+run the supplied `canSave` check in collection event order, just before
+mutation. Reject a vanished parent rather than placing a copy at the root.
+Linked updates compare the expected request content too. The acceptance
+receipt confirms the live tree change. The local write queue still owns
+disk confirmation and retry.
 
 ## Save failures and workspace recovery
 

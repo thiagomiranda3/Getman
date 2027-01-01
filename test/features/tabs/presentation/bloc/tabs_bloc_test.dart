@@ -1230,7 +1230,10 @@ Future<void> _checkPlaygroundCopy(
 
   bloc.add(EditTabText(copy.tabId, TabTextField.body, 'apply only this'));
   await pumpEventQueue();
-  bloc.add(ApplyPlayground(copy.tabId));
+  expect(
+    await bloc.applyPlayground(bloc.reviewPlayground(copy.tabId)!),
+    isTrue,
+  );
   await pumpEventQueue();
   expect(bloc.state.tabs.single.config.body, 'apply only this');
   expect(bloc.state.tabs.single.config.id, original.config.id);

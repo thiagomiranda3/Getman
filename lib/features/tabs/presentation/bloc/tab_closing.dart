@@ -16,7 +16,6 @@ extension _TabClosing on TabsBloc {
   ) {
     _lastEdit.remove(tab.tabId);
     _recent.remove(tab.tabId);
-    _reopened.remove(tab.tabId);
     if (tab.playground != null) return;
     _closedTabs.add((
       tab: tab.isSending ? _cancelledSnapshot(tab) : tab,
@@ -30,7 +29,12 @@ extension _TabClosing on TabsBloc {
 
   Future<void> _onRemoveTab(RemoveTab event, Emitter<TabsState> emit) async {
     final detached = _detachTab(event.tabId);
-    if (detached == null || !event.matches(detached.source.id, detached.tab)) {
+    final reviewed = event.approvedPlayground;
+    if (detached == null ||
+        !event.matches(detached.source.id, detached.tab) ||
+        reviewed != null &&
+            (detached.tab.playground == null ||
+                openRevision(detached.tab) != reviewed)) {
       event.accepted?.complete(false);
       return;
     }
@@ -51,7 +55,14 @@ extension _TabClosing on TabsBloc {
     final panel = _activePanel;
     final ids = event.targets(panel.tabs);
     // An edit or move may already be queued ahead of the confirmed event.
-    if (event.approval?.matches(panel, targets: ids) == false) return;
+    if (event.approval?.matches(
+          panel,
+          targets: ids,
+          openings: state.openings,
+        ) ==
+        false) {
+      return;
+    }
     if (ids.isEmpty &&
         (event is! CloseOtherTabs || panel.tabs.byId(event.tabId) == null)) {
       return;
@@ -138,7 +149,6 @@ extension _TabClosing on TabsBloc {
         : record.stripIndex.clamp(boundary, target.tabs.length);
     final tabs = [...target.tabs]..insert(index, record.tab);
     final updated = target.copyWith(tabs: tabs, activeTabId: record.tab.tabId);
-    _reopened[record.tab.tabId] = Object();
     emit(state.withPanel(updated, activate: true));
     await _writes.putTab(record.tab);
     await _writes.putLivePanel(updated);

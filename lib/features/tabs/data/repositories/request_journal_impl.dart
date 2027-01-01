@@ -10,6 +10,7 @@ import 'package:getman/features/history/data/models/request_config_model.dart';
 import 'package:getman/features/tabs/data/models/stored_response_model.dart';
 import 'package:getman/features/tabs/domain/repositories/request_journal.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:uuid/uuid.dart';
 
 class BackgroundRequestJournal implements RequestJournal {
   const new(this.connection);
@@ -18,14 +19,17 @@ class BackgroundRequestJournal implements RequestJournal {
   Future<List<RequestRevision>> revisions(String id) =>
       connection.invoke(StorageOperation.revisions, id);
   @override
+  Future<RevisionSnapshot> revisionSnapshot(String id) =>
+      connection.invoke(StorageOperation.revisions, (withReceiptFor: id));
+  @override
   Future<void> checkpoint(HttpRequestConfigEntity config, {String? name}) =>
       connection.invoke(StorageOperation.checkpoint, (
         requestOnly(config),
         name,
       ));
   @override
-  Future<void> clearRevisions(String id) =>
-      connection.invoke(StorageOperation.clearRevisions, id);
+  Future<bool> clearRevisions(RevisionReceipt expected) =>
+      connection.invoke(StorageOperation.clearRevisions, expected);
   @override
   Future<HttpResponseEntity?> baseline(String id) =>
       connection.invoke(StorageOperation.baseline, id);
@@ -35,8 +39,13 @@ class BackgroundRequestJournal implements RequestJournal {
 }
 
 class HiveRequestJournal implements RequestJournal {
-  const new(this.box);
+  new(this.box);
   final Box<dynamic> box;
+
+  // An eager Hive box returns the stored list itself. Every checkpoint
+  // and restore replaces that list. Weak keys release old snapshots and a
+  // new owner cannot accept a receipt from before a close or restart.
+  final _tokens = Expando<String>();
   String _key(String id) => sha256.convert(utf8.encode(id)).toString();
   static RequestRevision _revision(dynamic raw) {
     final row = raw as List;
@@ -59,9 +68,23 @@ class HiveRequestJournal implements RequestJournal {
     rows.forEach(_revision);
   }
 
+  List<dynamic> _rows(String id) =>
+      (box.get('v${_key(id)}') as List?) ?? const [];
+
   @override
   Future<List<RequestRevision>> revisions(String id) async =>
-      ((box.get('v${_key(id)}') as List?) ?? const []).map(_revision).toList();
+      _rows(id).map(_revision).toList();
+
+  @override
+  Future<RevisionSnapshot> revisionSnapshot(String id) async {
+    final rows = _rows(id);
+    final token = _tokens[rows] ??= const Uuid().v4();
+    return (
+      receipt: (configId: id, token: token),
+      items: rows.map(_revision).toList(),
+    );
+  }
+
   @override
   Future<void> checkpoint(
     HttpRequestConfigEntity config, {
@@ -92,7 +115,15 @@ class HiveRequestJournal implements RequestJournal {
   }
 
   @override
-  Future<void> clearRevisions(String id) => box.delete('v${_key(id)}');
+  Future<bool> clearRevisions(RevisionReceipt expected) async {
+    // Check and delete in the same FIFO command, without yielding between.
+    final key = 'v${_key(expected.configId)}';
+    final rows = box.get(key) as List?;
+    if (rows == null || _tokens[rows] != expected.token) return false;
+    await box.delete(key);
+    return true;
+  }
+
   @override
   Future<HttpResponseEntity?> baseline(String id) async =>
       (box.get('b${_key(id)}') as StoredResponseModel?)?.toEntity().response;

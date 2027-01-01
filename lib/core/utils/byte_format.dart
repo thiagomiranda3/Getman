@@ -1,38 +1,52 @@
-// Computes a response body's byte size (bodyBytes, else numeric
-// Content-Length header, else the UTF-8 length of the body text, memoized
-// per response instance via an Expando) and humanizes it as B/KB/MB for the
-// response metadata row.
-
-import 'dart:convert';
+// Prefer the received byte count over re-encoding displayed response text.
+// Older snapshots only have their declared size or a UTF-8 estimate.
 
 import 'package:getman/core/network/http_response.dart';
 
-/// Memoizes the computed size per response instance so a textual body without a
-/// `Content-Length` header is UTF-8 measured at most once. Entities are
-/// immutable value objects (`copyWithBody` yields a new instance, which
-/// correctly misses the cache), so a stale size is impossible. Avoids
-/// re-encoding a multi-MB body on every metadata-row rebuild.
+/// Only restored or edited bodies need a scan. Cache it per immutable response.
 final Expando<int> _sizeCache = Expando<int>('responseSizeBytes');
 
-/// Best-effort response size in bytes: prefers [HttpResponseEntity.bodyBytes]
-/// if present, else a numeric `Content-Length` header, else the (memoized)
-/// UTF-8 byte length of the body.
+/// Best-effort size. Keep declared lengths for text, including compressed
+/// responses, then use the byte count captured before character decoding.
 int responseSizeBytes(HttpResponseEntity response) =>
     _receivedBytes(response) ??
-    (_sizeCache[response] ??= utf8.encode(response.body).length);
+    (_sizeCache[response] ??= _utf8Length(response.body));
+
+// Count without an encoded copy. Start with one byte per UTF-16 unit.
+// An unpaired surrogate encodes as U+FFFD (three bytes), while a valid
+// pair needs four bytes in total, two more than its two initial units.
+int _utf8Length(String text) {
+  var count = text.length;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c < 0x80) continue;
+    if (c < 0x800) {
+      count++;
+      continue;
+    }
+    count += 2;
+    if ((c & 0xFC00) == 0xD800 &&
+        i + 1 < text.length &&
+        (text.codeUnitAt(i + 1) & 0xFC00) == 0xDC00) {
+      i++;
+    }
+  }
+  return count;
+}
 
 int? _receivedBytes(HttpResponseEntity response) {
   final bytes = response.bodyBytes;
   if (bytes != null) return bytes.length;
   // A HEAD or 304 may echo the resource length without sending a body.
-  if (response.body.isEmpty) return 0;
+  // Decoding may also consume a byte-order mark and produce empty text.
+  if (response.body.isEmpty && (response.textByteLength ?? 0) == 0) return 0;
   for (final e in response.headers.entries) {
     if (e.key.toLowerCase() == 'content-length') {
       final n = int.tryParse(e.value.trim());
       if (n != null && n >= 0) return n;
     }
   }
-  return null;
+  return response.textByteLength;
 }
 
 /// Metadata-only entries can still carry a measured byte count. Without

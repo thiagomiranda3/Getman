@@ -37,6 +37,7 @@ class HttpResponseEntity extends Equatable {
     required this.headers,
     required this.durationMs,
     this.bodyBytes,
+    this.textByteLength,
     this.media,
     this._bodyIssue,
     this.timingUs = const [],
@@ -53,6 +54,11 @@ class HttpResponseEntity extends Equatable {
   /// Raw bytes for a non-textual (media/binary) response. Null for text,
   /// restored tabs and history entries whose buffers have been discarded.
   final Uint8List? bodyBytes;
+
+  /// Bytes passed to the text decoder, after any decompression. The live
+  /// response can retain this count without retaining another copy of the
+  /// payload. Restored, rewritten and omitted text has no such measurement.
+  final int? textByteLength;
 
   /// The final hop's format, including a positive decision that this is
   /// plain text. No request, redirect or resolved filename is retained.
@@ -140,6 +146,9 @@ class HttpResponseEntity extends Equatable {
     durationMs: durationMs,
     timingUs: timingUs,
     bodyBytes: keepBytes ? bodyBytes : null,
+    textByteLength: bodyIssue == null && identical(body, this.body)
+        ? textByteLength
+        : null,
     media: media,
     bodyIssue: bodyIssue ?? (identical(body, this.body) ? _bodyIssue : null),
   );
@@ -154,6 +163,7 @@ class HttpResponseEntity extends Equatable {
     durationMs,
     timingUs,
     bodyBytes?.length,
+    textByteLength,
     media,
     _bodyIssue,
   ];

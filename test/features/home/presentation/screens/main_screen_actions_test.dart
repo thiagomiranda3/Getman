@@ -342,6 +342,8 @@ void main() {
     focusRegistry = UrlFocusRegistry();
 
     when(() => tabsBloc.state).thenReturn(_tabsState());
+    when(() => tabsBloc.isClosed).thenReturn(false);
+    when(() => collectionsBloc.isClosed).thenReturn(false);
     when(() => tabsBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => tabsBloc.add(any())).thenReturn(null);
     when(() => settingsBloc.state)
@@ -610,36 +612,41 @@ void main() {
         },
       );
 
-      testWidgets(
-        "CLEAN tab: no dispatch, 'Nothing to save' (same dirty gate as "
-        'save-all)',
-        (tester) async {
-          stubTab(
-            const HttpRequestTabEntity(
-              tabId: 'ms-tab-1',
-              config: savedConfig,
-              collectionNodeId: 'node-1',
-            ),
-            savedNode: const CollectionNodeEntity(
-              id: 'node-1',
-              name: 'REQ',
-              isFolder: false,
-              config: savedConfig,
-            ),
-          );
-          await pump(tester);
-          Actions.invoke(
-            tester.element(find.byKey(const ValueKey('ms_actions_focus'))),
-            const SaveRequestIntent(),
-          );
-          await tester.pump();
-          verifyNever(
-            () => collectionsBloc.add(any(that: isA<UpdateNodeRequest>())),
-          );
-          expect(find.text('Nothing to save'), findsOneWidget);
-          await tester.pumpAndSettle();
-        },
-      );
+      testWidgets("CLEAN tab: no write, 'Nothing to save' (same dirty gate as "
+          'save-all)', (tester) async {
+        when(() => tabsBloc.add(any(that: isA<PrepareTabSave>())))
+            .thenAnswer((call) {
+              final event = call.positionalArguments.single as PrepareTabSave;
+              expect(event.newLink, isNull);
+              event.ready.complete(savedConfig);
+            });
+        stubTab(
+          const HttpRequestTabEntity(
+            tabId: 'ms-tab-1',
+            config: savedConfig,
+            collectionNodeId: 'node-1',
+          ),
+          savedNode: const CollectionNodeEntity(
+            id: 'node-1',
+            name: 'REQ',
+            isFolder: false,
+            config: savedConfig,
+          ),
+        );
+        await pump(tester);
+        Actions.invoke(
+          tester.element(find.byKey(const ValueKey('ms_actions_focus'))),
+          const SaveRequestIntent(),
+        );
+        // Resolve the queued draft read before drawing its first frame.
+        await tester.idle();
+        await tester.pump();
+        verifyNever(
+          () => collectionsBloc.add(any(that: isA<UpdateNodeRequest>())),
+        );
+        expect(find.text('Nothing to save'), findsOneWidget);
+        await tester.pumpAndSettle();
+      });
     });
 
     group('NextTabIntent / PrevTabIntent', () {

@@ -53,6 +53,7 @@ import 'package:getman/features/tabs/presentation/bloc/editor_library_cubit.dart
 import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
 import 'package:getman/features/tabs/presentation/widgets/panel_close_coordinator.dart';
+import 'package:getman/features/tabs/presentation/widgets/save_request_coordinator.dart';
 import 'package:getman/l10n/l10n.dart';
 import 'package:uuid/uuid.dart';
 
@@ -189,7 +190,7 @@ class _Editor {
       case AgentCommand.settings:
         return await _settings();
       case AgentCommand.stream:
-        return _connection();
+        return await _connection();
       case AgentCommand.importRequest:
         return await _importRequest();
       case AgentCommand.export:

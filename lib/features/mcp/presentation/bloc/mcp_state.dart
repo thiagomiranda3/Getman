@@ -22,6 +22,7 @@ class McpTabSession extends Equatable {
   const new({
     this.status = McpConnectionStatus.disconnected,
     this.session,
+    this.connectionKey,
     this.tools = const [],
     this.selectedTool,
     this.lastResult,
@@ -32,6 +33,9 @@ class McpTabSession extends Equatable {
 
   final McpConnectionStatus status;
   final McpSession? session;
+
+  /// Local connection identity. Server metadata can repeat on reconnect.
+  final Object? connectionKey;
   final List<McpTool> tools;
   final String? selectedTool;
   final McpToolResult? lastResult;
@@ -54,6 +58,7 @@ class McpTabSession extends Equatable {
   }) => McpTabSession(
     status: status ?? this.status,
     session: session ?? this.session,
+    connectionKey: connectionKey,
     tools: tools ?? this.tools,
     selectedTool: selectedTool ?? this.selectedTool,
     lastResult: identical(lastResult, _unset)
@@ -70,6 +75,7 @@ class McpTabSession extends Equatable {
   List<Object?> get props => [
     status,
     session,
+    connectionKey,
     tools,
     selectedTool,
     lastResult,

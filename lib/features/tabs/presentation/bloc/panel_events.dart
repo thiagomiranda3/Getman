@@ -44,7 +44,9 @@ extension _PanelEvents on TabsBloc {
     final idx = state.panels.indexWhere((p) => p.id == event.panelId);
     if (idx == -1) return;
     final removed = state.panels[idx];
-    if (event.approval?.matches(removed) == false) return;
+    if (event.approval?.matches(removed, openings: state.openings) == false) {
+      return;
+    }
     for (final tab in removed.tabs) {
       // Every removal is from the front when the whole panel closes.
       _pushClosedTab(tab, removed.id, 0);

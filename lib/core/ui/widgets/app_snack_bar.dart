@@ -8,7 +8,8 @@ import 'package:getman/core/ui/material.dart';
 
 /// Pass [routine] for confirmations the user can already see elsewhere.
 /// Errors and warnings use the default. Pass both [actionLabel] and [onAction]
-/// for a time-sensitive action such as undo.
+/// for a time-sensitive action such as undo. A local [actionOwner] can
+/// retire its own action with [dismissAppAction] when its editor closes.
 void showAppSnackBar(
   BuildContext context,
   String message, {
@@ -16,6 +17,7 @@ void showAppSnackBar(
   Duration duration = const Duration(seconds: 2),
   String? actionLabel,
   VoidCallback? onAction,
+  Object? actionOwner,
   bool routine = false,
 }) {
   _showVia(
@@ -26,6 +28,7 @@ void showAppSnackBar(
     duration: duration,
     actionLabel: actionLabel,
     onAction: onAction,
+    actionOwner: actionOwner,
     routine: routine,
   );
 }
@@ -39,6 +42,8 @@ void showAppSnackBarVia(
   Duration duration = const Duration(seconds: 2),
   String? actionLabel,
   VoidCallback? onAction,
+  Object? actionOwner,
+  int? undoOrder,
   bool routine = false,
 }) {
   if (!messenger.mounted) return;
@@ -50,6 +55,8 @@ void showAppSnackBarVia(
     duration: duration,
     actionLabel: actionLabel,
     onAction: onAction,
+    actionOwner: actionOwner,
+    undoOrder: undoOrder,
     routine: routine,
   );
 }
@@ -63,7 +70,13 @@ void _showVia(
   required String? actionLabel,
   required VoidCallback? onAction,
   required bool routine,
+  Object? actionOwner,
+  int? undoOrder,
 }) {
+  final lane = _lane(messenger);
+  if (actionLabel != null && onAction != null && !lane.acceptUndo(undoOrder)) {
+    return;
+  }
   final theme = Theme.of(themeContext);
   final layout = themeContext.appLayout;
   final fill = backgroundColor ?? theme.colorScheme.primary;
@@ -99,19 +112,49 @@ void _showVia(
     showCloseIcon: persistent,
     closeIconColor: ink,
   );
-  (_lanes[messenger] ??= _SnackBarLane()).show(messenger, (
+  lane.show(messenger, (
     bar: bar,
     message: message,
     routine: routine && action == null,
+    owner: action == null ? null : actionOwner,
   ));
 }
 
 // ScaffoldMessenger's internal FIFO cannot prioritize a new undo. Keep only
 // one bar there. The expando releases this state with its owning messenger.
 final _lanes = Expando<_SnackBarLane>();
-typedef _Notice = ({SnackBar bar, String message, bool routine});
+_SnackBarLane _lane(ScaffoldMessengerState messenger) =>
+    _lanes[messenger] ??= _SnackBarLane();
+
+/// For an asynchronous deletion, reserve its position at the user's action.
+/// Pass it as undoOrder to showAppSnackBarVia only if the deletion succeeds.
+int reserveAppUndo(ScaffoldMessengerState messenger) =>
+    ++_lane(messenger)._issued;
+
+typedef _Notice = ({SnackBar bar, String message, bool routine, Object? owner});
+
+/// Safe during disposal. The next frame may already have replaced the
+/// action, in which case it and any queued failures must remain visible.
+void dismissAppAction(ScaffoldMessengerState messenger, Object owner) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (messenger.mounted &&
+        identical(_lanes[messenger]?._active?.owner, owner)) {
+      messenger.removeCurrentSnackBar();
+    }
+  });
+}
 
 class _SnackBarLane {
+  int _issued = 0;
+  int _shown = 0;
+
+  bool acceptUndo(int? order) {
+    final next = order ?? ++_issued;
+    if (next <= _shown) return false;
+    _shown = next;
+    return true;
+  }
+
   _Notice? _active;
   final _waiting = <String, _Notice>{};
 

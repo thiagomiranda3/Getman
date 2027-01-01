@@ -32,6 +32,7 @@ import 'package:getman/features/collections/presentation/bloc/git_sync_bloc.dart
 import 'package:getman/features/collections/presentation/bloc/git_sync_event.dart';
 import 'package:getman/features/collections/presentation/bloc/git_sync_state.dart';
 import 'package:getman/features/collections/presentation/widgets/branch_sync_listener.dart';
+import 'package:getman/features/collections/presentation/widgets/delete_node_with_undo.dart';
 import 'package:getman/features/collections/presentation/widgets/workspace_sync_listener.dart';
 import 'package:getman/features/settings/domain/entities/settings_entity.dart';
 import 'package:getman/features/settings/domain/usecases/settings_usecases.dart';
@@ -243,6 +244,63 @@ void main() {
 
     verifyNever(() => ds.read(any()));
     verifyNever(() => collections.add(any()));
+  });
+
+  testWidgets('Git reload retires an earlier Undo without mirroring it', (
+    tester,
+  ) async {
+    const prior = CollectionNodeEntity(
+      id: 'prior',
+      name: 'Old branch',
+      isFolder: false,
+      config: HttpRequestConfigEntity(id: 'prior'),
+    );
+    final repo = _MockCollectionsRepository();
+    when(repo.getCollections).thenAnswer((_) async => const [prior]);
+    when(() => repo.saveCollections(any())).thenAnswer((_) async {});
+    when(() => ds.read(root)).thenAnswer((_) async => const [prior]);
+    final collections = CollectionsBloc(
+      getCollectionsUseCase: GetCollectionsUseCase(repo),
+      saveCollectionsUseCase: SaveCollectionsUseCase(repo),
+    );
+    addTearDown(collections.close);
+    final service = _MockBranchService();
+    when(() => service.status(any()))
+        .thenAnswer((_) async => BranchStatus.none);
+    final git = GitSyncBloc(service: service);
+    addTearDown(git.close);
+    final settings = buildSettingsBloc();
+    addTearDown(settings.close);
+    final sync = WorkspaceSyncService(ds);
+    addTearDown(sync.dispose);
+
+    await tester.pumpWidget(
+      host(
+        gitSync: git,
+        collections: collections,
+        settings: settings,
+        sync: sync,
+        withMirroring: true,
+      ),
+    );
+    collections.add(const LoadCollections());
+    await tester.pumpAndSettle();
+    deleteNodeWithUndo(tester.element(find.byType(Scaffold)), prior);
+    await tester.pumpAndSettle();
+    expect(await sync.flushPending(), isTrue);
+    verify(() => ds.write(root, [])).called(1);
+    final old = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
+
+    when(() => ds.read(root)).thenAnswer((_) async => const [node]);
+    git.add(const ConflictsResolved(root));
+    await tester.pumpAndSettle();
+    expect(collections.state.collections, [node]);
+    expect(find.byType(SnackBarAction), findsNothing);
+    old.onPressed();
+    await tester.pump();
+    expect(collections.state.collections, [node]);
+    expect(await sync.flushPending(), isTrue);
+    verifyNever(() => ds.write(any(), any()));
   });
 
   testWidgets('the reload does not mirror the forest it just read', (

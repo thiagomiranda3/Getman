@@ -584,7 +584,9 @@ Developer Toolbox uses the throwing version for Format and Minify. Each
 path copies number and string tokens verbatim and retains repeated keys.
 
 Do not clear the outgoing re_editor controller during teardown. Its listener can
-schedule a cursor-blink callback after disposal. Find searches the full raw or
+schedule a cursor-blink callback after disposal. The mobile read-only
+editor disables that insertion caret. Focus and selection remain active.
+Desktop keyboard navigation retains the caret. Find searches the full raw or
 formatted body; its window builder binary-searches sorted match offsets and
 visits only matches intersecting the bounded window.
 
@@ -744,6 +746,27 @@ Shortcuts: **Cmd/Ctrl+Shift+N** new panel, **+Shift+] / +Shift+[** next/prev pan
 
 Consumed by the tab close/save flows: `request_tab_chip.dart` (close / close-others confirms), `panel_close_coordinator.dart` (close-panel save prompt), and `request_view.dart` (SAVE-to-collection).
 
+### Save while the editor or destination changes
+
+`TabsState.openings` keeps a token for each live tab. Moving the tab
+keeps the token. A close and reopen or a workspace reload renews it, even
+if the tab ID, request ID and edit count match. The map lives in memory.
+
+`saveReviewedRequest` first reads the draft through `PrepareTabSave`, in
+tab event order. A regular save includes edits through confirmation. A
+Playground promotion needs the reviewed revision. Reject a changed opening
+or association in either case. A later edit on an existing link stays dirty.
+A new link needs acceptance from the collection, then a second check in
+the tab queue. Reserve only one new link per opening while that runs. If
+the tab changes after acceptance, keep the separate copy and warn the user.
+Panel review still confirms the local write before removing drafts.
+
+Capture `CollectionsState.workspaceOpening` before the name prompt,
+panel review or Save all. Check the same opening in the collection queue
+and again before linking a new copy. Even identical saved requests can
+belong to different Git branches. A pending Save all only coalesces
+repeats in its own workspace. A fresh Save can target the new workspace.
+
 ## Temporary tabs, versions and response comparisons
 
 Request Playground starts a tab with fresh tab and request IDs. Its
@@ -758,12 +781,25 @@ A saved tab and older duplicates have no reliable temporary marker.
 
 Apply restores the config into the source by ID, keeping the source's
 identity and response. Real sends still run scripts and use the cookie jar.
+Capture both open revisions before confirming Apply or previewing a merge.
+Discard checks the copy only, so it still works if the source has closed.
+A temporary copy that became a saved request is ineligible. The final
+TabsBloc handler validates the opening, link, edit counter and request ID
+after earlier queued edits, including an edit followed by Undo. A response,
+selection change or reorder alone leaves the review valid. Commit and
+detach synchronously. Follow the original only from the active copy,
+before awaiting persistence, so a later selection always wins.
 
 Request Time Machine snapshots the previous config before a burst of edits
 (three seconds of inactivity separate bursts), a send, revert or restore.
 Named checkpoints take precedence at the 20-entry cap. The dialog uses the
 response diff renderer over request documents. Restoration changes editor
 state only. Both features are available from the tab menu and command palette.
+Full and partial restores check the destination revision in the editor
+queue. Rejection keeps the timeline open. Clearing versions instead checks
+the ID and the displayed list in the storage queue. A new checkpoint
+invalidates the confirmation and refreshes the list. Changing just the
+body cannot retarget this action. See persistence-hive.md for receipts.
 
 ResponseTools loads a per-config reference for the displayed response.
 The flag opens the dialog immediately. It awaits the in-flight read before

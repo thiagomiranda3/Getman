@@ -105,6 +105,7 @@ class ResponseBodyView extends StatelessWidget {
         // New media bytes can also share a length and a body placeholder.
         return !identical(p?.headers, n?.headers) ||
             !identical(p?.bodyBytes, n?.bodyBytes) ||
+            p?.textByteLength != n?.textByteLength ||
             p?.body != n?.body ||
             p?.media != n?.media ||
             p?.bodyIssue != n?.bodyIssue;

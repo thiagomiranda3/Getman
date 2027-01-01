@@ -1,14 +1,78 @@
 // Restore a revision or merge a temporary editor.
 part of 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
 
+/// Capture before opening a dialog or reading local history. Callers await
+/// the in-memory decision only. Saving still uses the normal retry queue.
+extension ReviewedChanges on TabsBloc {
+  PlaygroundReview? reviewPlayground(String id) {
+    final copy = state.findTab(id);
+    final link = copy?.playground;
+    if (copy == null || link == null || copy.isSending) return null;
+    final source = state.findTab(link.tabId);
+    if (source == null || source.isSending || source.playground != null) {
+      return null;
+    }
+    return (copy: openRevision(copy), source: openRevision(source));
+  }
+
+  Future<bool> applyPlayground(
+    PlaygroundReview review, {
+    Set<RequestPart>? parts,
+  }) {
+    if (isClosed) return Future.syncValue(false);
+    final accepted = Completer<bool>();
+    add(
+      ApplyPlayground(
+        review,
+        accepted,
+        parts: parts == null ? null : Set.unmodifiable(parts),
+      ),
+    );
+    return accepted.future;
+  }
+
+  Future<bool> discardPlayground(OpenTabRevision target) {
+    if (isClosed) return Future.syncValue(false);
+    final accepted = Completer<bool>();
+    add(
+      RemoveTab(target.tabId, approvedPlayground: target, accepted: accepted),
+    );
+    return accepted.future;
+  }
+
+  Future<bool> restoreRevision(
+    OpenTabRevision target,
+    HttpRequestConfigEntity config,
+  ) {
+    if (isClosed) return Future.syncValue(false);
+    final accepted = Completer<bool>();
+    add(RestoreRevision(target, config, accepted));
+    return accepted.future;
+  }
+}
+
 extension _TabPlayground on TabsBloc {
   void _onRestoreRevision(RestoreRevision event, Emitter<TabsState> emit) {
-    final tab = state.findTab(event.tabId);
-    if (tab == null || tab.config.id != event.config.id || tab.isSending) {
+    final tab = state.findTab(event.target.tabId);
+    if (tab == null ||
+        tab.playground != null ||
+        tab.config.id != event.config.id ||
+        tab.isSending ||
+        openRevision(tab) != event.target) {
+      event.accepted.complete(false);
       return;
     }
+    _restoreConfig(tab, event.config, emit);
+    event.accepted.complete(true);
+  }
+
+  void _restoreConfig(
+    HttpRequestTabEntity tab,
+    HttpRequestConfigEntity config,
+    Emitter<TabsState> emit,
+  ) {
     _capture(tab);
-    emit(state.withTab(tab.copyWith(config: event.config)));
+    emit(state.withTab(tab.copyWith(config: config)));
     _writes.schedule(tab.tabId);
   }
 
@@ -41,21 +105,27 @@ extension _TabPlayground on TabsBloc {
     ApplyPlayground event,
     Emitter<TabsState> emit,
   ) async {
-    final scratch = state.findTab(event.tabId);
-    final source = scratch?.playground;
-    if (scratch == null || source == null || scratch.isSending) return;
-    final original = state.findTab(source.tabId);
-    if (original == null || original.isSending) return;
-    _onRestoreRevision(
-      RestoreRevision(
-        original.tabId,
-        event.parts == null
-            ? scratch.config.withId(original.config.id)
-            : mergeRequest(original.config, scratch.config, event.parts!),
-      ),
+    final review = event.review;
+    final id = review.copy.tabId;
+    if (reviewPlayground(id) != review) {
+      event.accepted.complete(false);
+      return;
+    }
+    final scratch = state.findTab(id)!;
+    final original = state.findTab(review.source.tabId)!;
+    final follow = state.activeTab?.tabId == id;
+    _restoreConfig(
+      original,
+      event.parts == null
+          ? scratch.config.withId(original.config.id)
+          : mergeRequest(original.config, scratch.config, event.parts!),
       emit,
     );
-    await _onRemoveTab(RemoveTab(scratch.tabId), emit);
-    if (!emit.isDone) await _onActivateTab(ActivateTab(original.tabId), emit);
+    // Both handlers change state before their first await. A slow write
+    // must never reactivate the source over a subsequent tab selection.
+    await Future.wait([
+      if (follow) _onActivateTab(ActivateTab(original.tabId), emit),
+      _onRemoveTab(RemoveTab(id, accepted: event.accepted), emit),
+    ]);
   }
 }

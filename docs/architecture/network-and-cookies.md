@@ -70,6 +70,22 @@ requests. Certificate selection remains independent. See
   changes). Explicit default ports are equivalent to omitted ports. Jar
   cookies re-match per hop using normal domain/path/Secure rules regardless.
 
+## Response size
+
+The response reader records the size of a complete text body at the
+decoder boundary, after decompression and before character conversion.
+`HttpResponseEntity.textByteLength` is transient. Keep it when passing the
+same body through, drop it for changed text or metadata-only snapshots.
+Include it in equality and in the viewer selection. A byte-order mark
+alone consumes bytes even though it produces no visible text.
+
+`knownResponseSizeBytes` uses the binary buffer length where present.
+Empty transfers, including HEAD with a resource length, report zero.
+Otherwise a valid text Content-Length takes precedence over the measured
+decoder input. For a complete body with neither, count the UTF-8 bytes
+once per immutable response without allocating another buffer. An
+incomplete body with no known size keeps the missing-value marker.
+
 ## Bounded response decompression
 
 `NetworkService` caps both received bytes and decompressed bytes at
@@ -120,11 +136,13 @@ connect timeout — via a `customClient` HttpClient built by
 endpoint behaves like its https:// counterpart. `RealtimeService` seeds that
 config from the Dio `buildSseDio` built (DI constructs the Dio; the settings
 listener only fires on changes) and refreshes it on every `applyConfig`.
-The web stub ignores headers and config (browser API limitation). Closing a request tab
-tears down its live WebSocket/SSE/MCP session via
-`TabCloseTeardownListener` (home feature) → `RealtimeTabsClosed` /
-`McpTabsClosed` — without it a closed tab's socket stayed open (and
-streaming into bloc state) until app exit.
+The web stub ignores headers and config (browser API limitation).
+
+`TabCloseTeardownListener` tracks request kinds across all panels, including
+tabs opened after startup. Removing a tab or changing its protocol retires
+the prior session through `RealtimeTabsClosed` or `McpTabsClosed`. Moving
+a tab keeps its connection. Only a closed tab releases the GraphQL editor
+index. Restoring a closed tab restores the draft without a live transport.
 
 The PEM certificate, key and optional passphrase fields are a local draft.
 **Assign host** moves the draft into `clientCertificates`. Existing installations
@@ -153,6 +171,30 @@ WebSocket rides on `web_socket_channel`; SSE rides on a `dio` response stream vi
 - WS connects honor verify-SSL / proxy / mTLS / connect timeout on dart:io via `IOWebSocketChannel.connect(customClient:, connectTimeout:)` — see the adapter section above.
 
 `RealtimeBloc` holds one connection + frame log per tab; `realtime_panel.dart` is the live WS/SSE view (the composer is WS-only).
+
+A unique object identifies each connection. Transfer ownership synchronously
+before awaiting teardown. Queued batches, sends and connection callbacks
+must still belong to the current session. Disconnect flushes the last batch
+and disables sending immediately. A terminal frame also stops sends while
+publication is pending.
+
+A WebSocket channel can exist before the upgrade succeeds. Reserve its
+`handshakeKey`, subscribe to the stream and pause delivery until
+`WebSocketConnection.ready` completes. Recheck ownership before resuming.
+The previous disconnected session owns the log and disabled draft until
+then. Failure appends one error. Cancelling invalidates the key before
+awaiting teardown, so a late successful upgrade cannot re-enable SEND.
+The transport can still finish connecting after cancellation was requested.
+`ConnectionActionButton` discards repeated activation keys and pending
+gestures whose session changed. A deliberate cancel can still stop the
+same connection if the handshake finishes before pointer release.
+
+`_WebSocketComposer` stores the current editing value in a weak table keyed
+by the local connection identity. Remounts can restore unsent text and
+selection without keeping the editor alive. Disconnect keeps the unsent
+draft disabled. A new session starts empty. Only a positive local send
+acknowledgement clears the submitted text, and only if the user has not
+replaced it. This acknowledgement does not establish remote delivery.
 
 ## Cookies — the jar
 

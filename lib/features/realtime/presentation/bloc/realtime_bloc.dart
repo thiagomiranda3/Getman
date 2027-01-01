@@ -5,9 +5,8 @@
 // high-frequency stream causes ~1 state emission per frame at 60fps instead of
 // one per message. Connections are closed on disconnect, on reconnect for the
 // same tab, and on bloc close (mirrors TabsBloc's request-manager teardown).
-// A per-tab epoch counter (bumped by every teardown) makes in-flight connects
-// and queued frame batches from a superseded generation bail instead of
-// overwriting the live connection or resurrecting a dead session.
+// Each connection has its own identity. Reopening a tab restores its id,
+// but cannot make an old connect or queued frame batch current again.
 
 import 'dart:async';
 
@@ -23,18 +22,13 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 /// causes one state emission (and one list copy) per window instead of per
 /// frame. Private to this file — never part of the public event API.
 class _FramesBatchReceived extends RealtimeEvent {
-  const new(this.tabId, this.frames, this.epoch);
+  const new(this.tabId, this.epoch);
   final String tabId;
-  final List<RealtimeFrame> frames;
 
-  /// The tab's epoch when this batch was flushed. `_onFramesBatch` drops the
-  /// batch when a teardown bumped the epoch before it was processed — a stale
-  /// batch would flip `connected` back on with no live connection (composer
-  /// re-enabled, sends silently discarded) or inject dead frames into a
-  /// fresh session.
-  final int epoch;
+  /// The identity of the connection that delivered the frames.
+  final Object epoch;
   @override
-  List<Object?> get props => [tabId, frames, epoch];
+  List<Object?> get props => [tabId, epoch];
 }
 
 /// Owns live WebSocket/SSE connections per tab and their message logs. Mirrors
@@ -65,28 +59,23 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
   final Map<String, List<RealtimeFrame>> _pending = {};
   final Map<String, Timer> _flushTimers = {};
 
-  /// Per-tab teardown generation. Every [_teardown] bumps it (synchronously,
-  /// before its awaits); an in-flight handler that captured an older value
-  /// bails after its awaits instead of writing over newer state. This is what
-  /// stops a slow first CONNECT from overwriting a second CONNECT's live
-  /// connection in the maps (leaking its socket + subscription into the same
-  /// log) and what lets [_onFramesBatch] drop batches queued before a
-  /// teardown.
-  final Map<String, int> _epochs = {};
+  // Reopen reuses tab ids. Fresh identities can be forgotten on close
+  // without ever matching a previous connection's pending work.
+  final Map<String, Object> _epochs = {};
 
-  int _epochOf(String tabId) => _epochs[tabId] ?? 0;
+  bool _current(String id, Object epoch) =>
+      !isClosed && identical(_epochs[id], epoch);
 
   Future<void> _onConnect(Connect event, Emitter<RealtimeState> emit) async {
-    // _teardown bumps the tab's epoch in its synchronous prologue; capture
-    // the post-bump value BEFORE awaiting, so anything that interleaves with
-    // the (potentially slow, real-network) close of the previous socket —
-    // a second Connect, a Disconnect, RealtimeTabsClosed — bumps past us and
-    // the staleness check below makes this handler bail instead of
-    // overwriting the newer connection.
-    final teardown = _teardown(event.tabId);
-    final epoch = _epochOf(event.tabId);
-    await teardown;
-    if (isClosed || _epochOf(event.tabId) != epoch) return;
+    final id = event.tabId;
+    final epoch = Object();
+    await _disconnect(
+      id,
+      emit,
+      next: epoch,
+      connecting: event.kind == RequestKind.webSocket,
+    );
+    if (!_current(id, epoch)) return;
     final RealtimeConnection conn;
     try {
       conn = event.kind == RequestKind.sse
@@ -96,37 +85,51 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
               headers: event.headers,
             );
     } on Object catch (e) {
-      // With any enabled header (the desktop path), a non-ws scheme — e.g. an
-      // unresolved `{{base}}/ws` leaving an empty scheme — makes
-      // IOWebSocketChannel.connect throw SYNCHRONOUSLY (dart:io's
-      // WebSocket.connect validates outside its async body). Without this
-      // catch the throw escaped to the zone and CONNECT visibly did nothing.
-      // Surface it the way _appendFrames treats an error-direction frame:
-      // an error entry in the log, session not connected. APPEND to the
-      // existing log (matching _appendFrames' semantics) — replacing it
-      // erased the previous session's frames on a failed reconnect, which
-      // both Disconnect and a successful reconnect carefully preserve.
-      final prior = state.sessionFor(event.tabId).frames;
-      final frames = [...prior, RealtimeFrame.error(e.toString())];
-      emit(
-        state.withSession(
-          event.tabId,
-          RealtimeSession(
-            frames: frames.length > _maxFrames
-                ? frames.sublist(frames.length - _maxFrames)
-                : frames,
-          ),
-        ),
-      );
-      return;
+      // Invalid schemes can throw synchronously on desktop.
+      return await _connectFailed(id, e.toString(), emit);
     }
-    _connections[event.tabId] = conn;
-    _subs[event.tabId] = conn.frames.listen(
-      (f) => _bufferFrame(event.tabId, f),
-    );
+    _connections[id] = conn;
+    _subs[id] = conn.frames.listen((f) => _bufferFrame(id, f, epoch));
+    if (conn is WebSocketConnection) {
+      // Subscribe before awaiting the upgrade so the first message survives.
+      // A provisional 'Connecting' frame must never re-enable SEND, and the
+      // transport can report the same failure via both ready and frames.
+      _subs[id]!.pause();
+      try {
+        await conn.ready;
+      } on Object {
+        if (!_current(id, epoch)) return;
+        return await _connectFailed(id, 'WebSocket handshake failed', emit);
+      }
+      if (!_current(id, epoch)) return;
+      _subs[id]!.resume();
+    }
     emit(
-      state.withSession(event.tabId, const RealtimeSession(connected: true)),
+      state.withSession(
+        id,
+        RealtimeSession(connected: true, connectionKey: epoch),
+      ),
     );
+  }
+
+  /// A failed attempt never owned the previous log or its unsent draft.
+  Future<void> _connectFailed(
+    String id,
+    String message,
+    Emitter<RealtimeState> emit,
+  ) {
+    final closing = _teardown(id);
+    final prior = state.sessionFor(id);
+    emit(
+      state.withSession(
+        id,
+        prior.copyWith(
+          handshakeKey: null,
+          frames: _capped([...prior.frames, RealtimeFrame.error(message)]),
+        ),
+      ),
+    );
+    return closing;
   }
 
   /// Normalizes an `http(s)` scheme to `ws(s)` for WebSocket connects —
@@ -141,82 +144,110 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     return trimmed;
   }
 
-  void _onSend(SendRealtimeMessage event, Emitter<RealtimeState> emit) {
-    _connections[event.tabId]?.send(event.text);
+  Future<void> _onSend(
+    SendRealtimeMessage event,
+    Emitter<RealtimeState> emit,
+  ) async {
+    final id = event.tabId;
+    final connection = _connections[id];
+    final key = event.connectionKey;
+    if (connection == null ||
+        !state.sessionFor(id).connected ||
+        (key != null && !_current(id, key)) ||
+        _terminal(_pending[id]?.last.direction)) {
+      event.accepted?.complete(false);
+      return;
+    }
+    try {
+      connection.send(event.text);
+    } on Object {
+      // The sink can be closed before the close frame reaches the bloc.
+      // The composer retains its text on rejection.
+      event.accepted?.complete(false);
+      await _disconnect(id, emit);
+      return;
+    }
+    event.accepted?.complete(true);
   }
 
   Future<void> _onDisconnect(
     Disconnect event,
     Emitter<RealtimeState> emit,
   ) async {
-    // FLUSH (not discard) frames still waiting in the coalescing buffer: the
-    // teardown below clears _pending and bumps the epoch (so any queued batch
-    // is dropped as stale), and without this the last ≤16ms of traffic before
-    // the user hit DISCONNECT would vanish from the log.
-    _flushTimers.remove(event.tabId)?.cancel();
-    final pending = _pending.remove(event.tabId) ?? const <RealtimeFrame>[];
-    final teardown = _teardown(event.tabId);
-    final epoch = _epochOf(event.tabId);
-    await teardown;
-    // A reconnect/tab close that interleaved with the (real-network) close()
-    // await owns the session now — emitting the disconnect reset here would
-    // clobber its fresh session.
-    if (isClosed || _epochOf(event.tabId) != epoch) return;
-    // Read the session AFTER the teardown awaits — live state, not a
-    // pre-teardown snapshot.
-    final session = state.sessionFor(event.tabId);
-    final frames = [...session.frames, ...pending];
-    emit(
-      state.withSession(event.tabId, RealtimeSession(frames: _capped(frames))),
-    );
+    final key = event.connectionKey;
+    if (key != null && !_current(event.tabId, key)) return;
+    await _disconnect(event.tabId, emit);
   }
 
-  /// Closed tabs: tear down their live connections AND drop their session
-  /// entries — a session for a tab that no longer exists is unreachable state
-  /// that only grows (`without` had no caller before this: closing a tab left
-  /// its socket open until app exit).
+  /// Revoke SEND and retain the last batch before waiting on a slow close.
+  /// A new session can take over while the old socket is still draining.
+  Future<void> _disconnect(
+    String id,
+    Emitter<RealtimeState> emit, {
+    Object? next,
+    bool connecting = false,
+  }) {
+    final session = state.sessionFor(id);
+    final pending = _pending.remove(id);
+    final closing = _teardown(id, next: next);
+    final handshakeKey = connecting ? next : null;
+    if (session.connected ||
+        session.handshakeKey != handshakeKey ||
+        pending != null) {
+      emit(
+        state.withSession(
+          id,
+          session.copyWith(
+            connected: false,
+            handshakeKey: handshakeKey,
+            frames: pending == null
+                ? session.frames
+                : _capped([...session.frames, ...pending]),
+          ),
+        ),
+      );
+    }
+    return closing;
+  }
+
+  /// A tab that has closed or changed protocol no longer owns this session.
   Future<void> _onTabsClosed(
     RealtimeTabsClosed event,
     Emitter<RealtimeState> emit,
   ) async {
-    for (final tabId in event.tabIds) {
-      await _teardown(tabId);
-      // The tab is gone for good — drop its epoch entry too. Safe: any stale
-      // in-flight connect/batch captured a post-bump value (>= 1), which can
-      // never compare equal to the 0 an absent entry reads as.
-      _epochs.remove(tabId);
-    }
-    // Fold over the LIVE state only after every teardown await: a snapshot
-    // taken before the awaits would clobber anything another handler emitted
-    // while the teardowns were in flight (e.g. a frame batch appended for a
-    // different tab).
+    // Remove every owner before waiting on a slow transport. A reopened
+    // tab or the new protocol may connect while these resources drain.
+    final closing = <Future<void>>[];
     var next = state;
     for (final tabId in event.tabIds) {
-      next = next.without(tabId);
+      closing.add(_teardown(tabId));
+      if (next.sessions.containsKey(tabId)) next = next.without(tabId);
     }
     if (next != state) emit(next);
+    await Future.wait(closing);
   }
 
   /// Buffers a stream frame and arms a single coalescing timer per tab. Frames
   /// arriving within [_coalesceWindow] flush together as one batch event.
-  void _bufferFrame(String tabId, RealtimeFrame frame) {
-    if (isClosed) return;
+  void _bufferFrame(String tabId, RealtimeFrame frame, Object epoch) {
+    if (!_current(tabId, epoch)) return;
     (_pending[tabId] ??= <RealtimeFrame>[]).add(frame);
+    if (_terminal(frame.direction)) {
+      _flushTimers.remove(tabId)?.cancel();
+      add(_FramesBatchReceived(tabId, epoch));
+      return;
+    }
     _flushTimers[tabId] ??= Timer(_coalesceWindow, () {
+      if (!_current(tabId, epoch)) return;
       _flushTimers.remove(tabId);
-      final batch = _pending.remove(tabId);
-      // A frame arriving during close()'s awaits can arm this timer after
-      // close() already cancelled the old ones — add() on a closed bloc
-      // throws StateError, so bail once closed.
-      if (isClosed) return;
-      if (batch != null && batch.isNotEmpty) {
-        // Stamped with the tab's CURRENT epoch: if a teardown lands before
-        // this event is processed, the epoch moves on and _onFramesBatch
-        // drops the batch instead of resurrecting a dead session.
-        add(_FramesBatchReceived(tabId, batch, _epochOf(tabId)));
-      }
+      // Keep the batch available to a disconnect already in the event queue.
+      add(_FramesBatchReceived(tabId, epoch));
     });
   }
+
+  static bool _terminal(RealtimeDirection? direction) =>
+      direction == RealtimeDirection.close ||
+      direction == RealtimeDirection.error;
 
   void _onFrame(FrameReceived event, Emitter<RealtimeState> emit) {
     _appendFrames(event.tabId, [event.frame], emit);
@@ -227,8 +258,9 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
     // Disconnect/Connect/RealtimeTabsClosed processes — appending it then
     // would flip `connected` true with no live connection, or inject dead
     // frames into a fresh session. Stale epoch ⇒ drop.
-    if (event.epoch != _epochOf(event.tabId)) return;
-    _appendFrames(event.tabId, event.frames, emit);
+    if (!_current(event.tabId, event.epoch)) return;
+    final batch = _pending.remove(event.tabId);
+    if (batch != null) _appendFrames(event.tabId, batch, emit);
   }
 
   /// Appends [incoming] to the tab's log (one list copy), re-applies the
@@ -241,17 +273,13 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
   ) {
     if (incoming.isEmpty) return;
     final session = state.sessionFor(tabId);
+    if (session.connecting) return;
     final capped = _capped([...session.frames, ...incoming]);
-    final connected = switch (incoming.last.direction) {
-      RealtimeDirection.open ||
-      RealtimeDirection.incoming ||
-      RealtimeDirection.outgoing => true,
-      RealtimeDirection.close || RealtimeDirection.error => false,
-    };
+    final connected = !_terminal(incoming.last.direction);
     emit(
       state.withSession(
         tabId,
-        RealtimeSession(connected: connected, frames: capped),
+        session.copyWith(connected: connected, frames: capped),
       ),
     );
   }
@@ -262,21 +290,26 @@ class RealtimeBloc extends Bloc<RealtimeEvent, RealtimeState> {
       ? frames.sublist(frames.length - _maxFrames)
       : frames;
 
-  /// Closes and forgets [tabId]'s connection. Bumps the tab's epoch FIRST and
-  /// synchronously (an async body runs to its first await): callers capture
-  /// the post-bump value before awaiting, and every in-flight connect/batch
-  /// holding an older epoch bails instead of writing over newer state (the
-  /// double-CONNECT overwrite, the stale frame-batch resurrection).
-  Future<void> _teardown(String tabId) async {
-    _epochs[tabId] = _epochOf(tabId) + 1;
+  // Transfer ownership and detach resources before the first await.
+  Future<void> _teardown(String tabId, {Object? next}) async {
+    if (next == null) {
+      _epochs.remove(tabId);
+    } else {
+      _epochs[tabId] = next;
+    }
     _flushTimers.remove(tabId)?.cancel();
     _pending.remove(tabId);
-    await _subs.remove(tabId)?.cancel();
-    await _connections.remove(tabId)?.close();
+    final sub = _subs.remove(tabId);
+    final connection = _connections.remove(tabId);
+    await Future.wait([
+      if (sub != null) sub.cancel(),
+      if (connection != null) connection.close(),
+    ]);
   }
 
   @override
   Future<void> close() async {
+    _epochs.clear();
     for (final timer in _flushTimers.values) {
       timer.cancel();
     }

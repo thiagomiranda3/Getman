@@ -127,10 +127,6 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
 
   static const int _closedTabsMax = 10;
 
-  // Reopen restores the original tab id AND revision. Give those tabs an
-  // in-memory identity until the next close, without disturbing responses.
-  final _reopened = <String, Object>{};
-
   /// Whether ⌘⇧T / the REOPEN CLOSED TAB menu entry has anything to restore.
   // Read-only menu-enablement query, not a bloc mutation entry point — the
   // rule's "notify via add" guidance doesn't apply to a plain state read.
@@ -212,7 +208,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         emit(
           state
               .copyWith(saveFailed: false)
-              .withPanels([seed], panelId, isLoading: false),
+              .withPanels([seed], panelId, isLoading: false, reload: true),
         );
         await _writes.putTab(seed.tabs.first);
         await _writes.putLivePanel(seed);
@@ -237,7 +233,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       emit(
         state
             .copyWith(saveFailed: false)
-            .withPanels(panels, activeId, isLoading: false),
+            .withPanels(panels, activeId, isLoading: false, reload: true),
       );
 
       // Repair through the regular save queue so a write error leaves
@@ -306,7 +302,10 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     final panel = approval == null ? null : state.panels.byId(approval.panelId);
     if (current == null ||
         current.collectionNodeId != event.previousNodeId ||
-        (approval != null && (panel == null || !approval.matches(panel)))) {
+        event.canLink?.call() == false ||
+        (approval != null &&
+            (panel == null ||
+                !approval.matches(panel, openings: state.openings)))) {
       event.ready.complete(null);
       return;
     }
@@ -319,7 +318,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
     // revisions and local script approvals independent from that original.
     final config = event.previousNodeId == null
         ? current.config
-        : current.config.withId(_uuid.v4());
+        : current.config.withId(event.copyId ?? _uuid.v4());
     final linked = current.copyWith(
       config: config,
       collectionNodeId: link.nodeId,
@@ -539,7 +538,7 @@ extension OpenTabRevisions on TabsBloc {
     nodeId: tab.collectionNodeId,
     requestId: tab.config.id,
     revision: tab.requestRevision,
-    opening: _reopened[tab.tabId],
+    opening: state.openings[tab.tabId],
   );
 }
 

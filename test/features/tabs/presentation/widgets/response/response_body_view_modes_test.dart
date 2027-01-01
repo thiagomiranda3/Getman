@@ -73,6 +73,7 @@ HttpRequestTabEntity _tabWith(
   String body, {
   int statusCode = 200,
   Map<String, String> headers = const {},
+  int? textByteLength,
 }) => HttpRequestTabEntity(
   tabId: _tabId,
   config: const HttpRequestConfigEntity(
@@ -83,6 +84,7 @@ HttpRequestTabEntity _tabWith(
     statusCode: statusCode,
     body: body,
     headers: headers,
+    textByteLength: textByteLength,
     durationMs: 10,
   ),
 );
@@ -941,6 +943,27 @@ void _testLargeBodyLabels() {
       harness.tabs.push(TabsState(tabs: [_tabWith(emoji)]));
       await tester.pump(Duration.zero);
       expect(find.text(english.largePlain('1.3 MB')), findsOneWidget);
+      await _settleResponseWork(tester);
+    });
+
+    testWidgets('identical decoded text can have a new measured byte count', (
+      tester,
+    ) async {
+      final controller = createJsonCodeController();
+      addTearDown(controller.dispose);
+      // A previous snapshot can show the UTF-8 estimate for the very same
+      // text received later as Latin-1 without an explicit length.
+      final body = 'á' * (kLargeResponseViewerChars + 1);
+      final harness = await _pump(tester, body: body, controller: controller);
+      expect(find.text(english.largePlain('1.0 MB')), findsOneWidget);
+      final viewer = find.byType(LargeResponseTextView);
+      final mounted = tester.state(viewer);
+      harness.tabs.push(
+        TabsState(tabs: [_tabWith(body, textByteLength: body.length)]),
+      );
+      await tester.pump(Duration.zero);
+      expect(find.text(english.largePlain('512.0 KB')), findsOneWidget);
+      expect(tester.state(viewer), same(mounted));
       await _settleResponseWork(tester);
     });
 

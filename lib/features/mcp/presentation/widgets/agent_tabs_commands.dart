@@ -85,11 +85,12 @@ extension _TabsCommands on _Editor {
         return await _revisions(t);
       case 'apply_playground':
         ensureEditable(t);
-        if (t.playground == null ||
-            workspace.lookup(t.playground!.tabId)?.isSending != false) {
-          throw const FormatException('No editable source');
+        final review = tabs.reviewPlayground(id);
+        if (review == null) throw const FormatException('No editable source');
+        guard();
+        if (!await tabs.applyPlayground(review)) {
+          throw const FormatException('Request changed');
         }
-        tabs.add(ApplyPlayground(id));
       case 'revert':
         ensureEditable(t);
         final c = collections.state.configById[t.collectionNodeId];
@@ -191,7 +192,7 @@ extension _TabsCommands on _Editor {
   }
 
   Future<AgentJson> _revisions(HttpRequestTabEntity t) async {
-    final id = t.tabId;
+    final target = tabs.openRevision(t);
     final revisions = await journal.revisions(t.config.id);
     if (action == 'revisions') {
       return {
@@ -207,13 +208,11 @@ extension _TabsCommands on _Editor {
       };
     }
     guard();
-    if (workspace.lookup(id)?.config != t.config) {
+    ensureEditable(t);
+    final config = revisions[args.index(revisions.length)].config;
+    if (!await tabs.restoreRevision(target, config)) {
       throw const FormatException('Request changed');
     }
-    ensureEditable(t);
-    tabs.add(
-      RestoreRevision(id, revisions[args.index(revisions.length)].config),
-    );
     return _Editor.ok;
   }
 }

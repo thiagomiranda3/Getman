@@ -20,7 +20,12 @@ class TabCloseReview {
       _checker = context.read<TabDirtyChecker>(),
       _messenger = ScaffoldMessenger.of(context),
       _changed = context.l10n.closeReviewChanged,
-      _plan = TabClosePlan(panel, targets: group?.targets(panel.tabs)) {
+      _plan = TabClosePlan(
+        panel,
+        targets: group?.targets(panel.tabs),
+        openings: context.read<TabsBloc>().state.openings,
+      ) {
+    _workspace = _collections.state.workspaceOpening;
     _reviewed = _collections.state.configById;
     _pending = _unsaved(panel);
   }
@@ -36,6 +41,9 @@ class TabCloseReview {
   late final Map<String, HttpRequestConfigEntity> _reviewed;
   late Map<String, String?> _pending;
   final _saving = <String>{};
+  late final Object _workspace;
+  bool get _sameWorkspace =>
+      identical(_workspace, _collections.state.workspaceOpening);
 
   int get dirtyCount => _pending.length;
   bool isDirty(String tabId) => _pending.containsKey(tabId);
@@ -43,7 +51,9 @@ class TabCloseReview {
   /// Only Save can overwrite the destination. An explicit discard of the
   /// same draft, or cancelling the review, needs no destination check.
   bool canSave(String? nodeId) =>
-      _reviewed[nodeId] == _collections.state.configById[nodeId] || _stop();
+      _sameWorkspace &&
+          _reviewed[nodeId] == _collections.state.configById[nodeId] ||
+      _stop();
 
   Map<String, String?> _unsaved(PanelEntity panel) {
     final saved = _collections.state.configById;
@@ -62,9 +72,14 @@ class TabCloseReview {
 
   /// A choice to save is never permission to discard. The tree must have
   /// accepted the save and the live request must now match the saved copy.
-  bool saved(String tabId, {required bool accepted, String? copyId}) {
+  bool saved(
+    String tabId, {
+    required bool accepted,
+    String? copyId,
+    String? nodeId,
+  }) {
     if (!accepted) return _stop();
-    if (copyId != null) _plan = plan.withCopyId(tabId, copyId);
+    if (copyId != null) _plan = plan.withCopyId(tabId, copyId, nodeId: nodeId);
     _saving.add(tabId);
     _pending.remove(tabId);
     return validate();
@@ -92,6 +107,7 @@ class TabCloseReview {
 
   /// Call only when proceeding. Cancelling a stale dialog is always quiet.
   bool validate() {
+    if (_saving.isNotEmpty && !_sameWorkspace) return _stop();
     final state = _tabs.state;
     final panel = group == null
         ? state.panels.byId(plan.panelId)
@@ -99,7 +115,11 @@ class TabCloseReview {
     // A save may remove a pending tab. If it becomes dirty again later in
     // the review, the earlier choice to save never authorizes discarding it.
     if (panel != null &&
-        plan.matches(panel, targets: group?.targets(panel.tabs))) {
+        plan.matches(
+          panel,
+          targets: group?.targets(panel.tabs),
+          openings: state.openings,
+        )) {
       final pending = _unsaved(panel);
       if (pending.entries.every(
         (e) => _pending.containsKey(e.key) && _pending[e.key] == e.value,

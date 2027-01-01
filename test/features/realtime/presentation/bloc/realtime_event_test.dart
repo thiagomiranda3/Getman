@@ -110,8 +110,16 @@ void main() {
       );
     });
 
-    test('props expose tabId and text', () {
-      expect(const SendRealtimeMessage('t1', 'hello').props, ['t1', 'hello']);
+    test('the initiating connection participates in equality', () {
+      final key = Object();
+      final message = SendRealtimeMessage('t1', 'hello', connectionKey: key);
+      expect(message.props, ['t1', 'hello', key, null]);
+      expect(
+        message,
+        isNot(
+          const SendRealtimeMessage('t1', 'hello', connectionKey: Object()),
+        ),
+      );
     });
   });
 
@@ -121,8 +129,11 @@ void main() {
       expect(const Disconnect('t1'), isNot(const Disconnect('t2')));
     });
 
-    test('props expose tabId', () {
-      expect(const Disconnect('t1').props, ['t1']);
+    test('a targeted disconnect is distinct from an unconditional one', () {
+      const cancel = Disconnect('t1', connectionKey: 'pending');
+      expect(const Disconnect('t1').props, ['t1', null]);
+      expect(cancel.props, ['t1', 'pending']);
+      expect(cancel, isNot(const Disconnect('t1')));
     });
   });
 

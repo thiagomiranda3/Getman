@@ -52,6 +52,7 @@ Future<void> reviewCredentials(
     bloc,
     before: forest,
     next: CredentialReview.move(forest, affected, prefix),
+    keepWorkspace: true,
   );
   if (!applied && messenger.mounted) {
     showAppSnackBarVia(messenger, s.credentialBlocked);

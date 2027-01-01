@@ -26,6 +26,7 @@ class _ResponseReader {
   HttpResponseEntity _result(
     String body, {
     Uint8List? bytes,
+    int? textByteLength,
     ResponseMedia? media,
     ResponseBodyIssue? issue,
   }) => HttpResponseEntity(
@@ -35,6 +36,7 @@ class _ResponseReader {
     durationMs: stopwatch.elapsedMilliseconds,
     timingUs: [...timingUs, stopwatch.elapsedMicroseconds],
     bodyBytes: bytes,
+    textByteLength: textByteLength,
     bodyIssue: issue,
     // Overflow and unsupported encodings can finish before _render. The
     // final hop is still authoritative even without a buffer to inspect.
@@ -157,9 +159,10 @@ class _ResponseReader {
     );
 
     if (bytes.isEmpty || media.kind == ResponseMediaKind.textual) {
+      final length = bytes.length;
       // Decoding up to 50 MiB is CPU work even though the preceding I/O was
       // async. Pass only bytes/headers, never this service or its Dio sockets.
-      if (kIsWeb && bytes.length > 64 * 1024) {
+      if (kIsWeb && length > 64 * 1024) {
         final result = await processDocument<String>(
           DocumentTask.decodeBytes,
           _latin1(headersMap) ? 'latin1' : 'utf8',
@@ -168,16 +171,18 @@ class _ResponseReader {
           bytes,
         );
         if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-        if (result != null) return _result(result, media: media);
+        if (result != null) {
+          return _result(result, media: media, textByteLength: length);
+        }
       }
-      final body = bytes.length <= 64 * 1024
+      final body = length <= 64 * 1024
           ? _decodeTextual((bytes, headersMap))
           : await compute(_decodeTextual, (
               bytes,
               headersMap,
             ), debugLabel: 'response.decodeText');
       if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-      return _result(body, media: media);
+      return _result(body, media: media, textByteLength: length);
     }
     return _result(
       _mediaPlaceholder(contentType, media.kind, bytes.length),

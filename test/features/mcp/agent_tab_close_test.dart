@@ -47,7 +47,22 @@ class _Realtime extends Fake implements RealtimeBloc;
 class _Mcp extends Fake implements McpBloc;
 class _Settings extends Fake implements SettingsBloc;
 class _Environments extends Fake implements EnvironmentsBloc;
-class _Journal extends Fake implements RequestJournal;
+
+class _Journal extends Fake implements RequestJournal {
+  Completer<void>? read;
+  @override
+  Future<List<RequestRevision>> revisions(String id) async {
+    await read?.future;
+    return [
+      (
+        name: 'before',
+        capturedAt: 1000,
+        config: _config.copyWith(body: 'before'),
+      ),
+    ];
+  }
+}
+
 class _Send extends Fake implements SendRequestUseCase;
 
 const _config = HttpRequestConfigEntity(id: 'request', body: 'draft');
@@ -115,6 +130,7 @@ void main() {
   late TabsBloc tabs;
   late CollectionsBloc tree;
   late bool active;
+  late _Journal journal;
 
   Future<void> mount(
     WidgetTester tester, {
@@ -123,6 +139,7 @@ void main() {
     store = _Tabs();
     requests = _Collections();
     active = true;
+    journal = _Journal();
     tree =
         collections ??
         (CollectionsBloc(
@@ -148,7 +165,7 @@ void main() {
               RepositoryProvider<EnvironmentsBloc>.value(
                 value: _Environments(),
               ),
-              RepositoryProvider<RequestJournal>.value(value: _Journal()),
+              RepositoryProvider<RequestJournal>.value(value: journal),
               RepositoryProvider<CollectionsBloc>.value(value: tree),
               RepositoryProvider<TabsBloc>.value(value: tabs),
               RepositoryProvider<TabDirtyChecker>.value(
@@ -173,6 +190,62 @@ void main() {
     'action': 'revert',
     'tab': 'target',
   }, () => active);
+
+  testWidgets('restore refuses an intervening edit and Undo during lookup', (
+    tester,
+  ) async {
+    await mount(tester);
+    journal.read = Completer<void>();
+    Future<AgentJson> restore() => executeDesktopCommand(AgentCommand.tab, {
+      'action': 'restore',
+      'tab': 'target',
+      'index': 0,
+    }, () => active);
+    final lateRestore = restore();
+    await tester.pump();
+    tabs
+      ..add(const EditTabText('target', TabTextField.body, 'change'))
+      ..add(const EditTabText('target', TabTextField.body, 'draft'));
+    await tester.pump();
+    journal.read!.complete();
+    await tester.pump(Duration.zero);
+    expect(await lateRestore, {'error': 'Request changed'});
+    expect(tabs.state.findTab('target')?.config, _config);
+    final retry = restore();
+    await tester.pump(Duration.zero);
+    expect(await retry, {'ok': true});
+    expect(tabs.state.findTab('target')?.config.body, 'before');
+    expect(tabs.state.activeTab, _other);
+    await tabs.flushPendingSaves();
+  });
+
+  for (final id in ['target', 'scratch']) {
+    testWidgets('apply_playground reports a queued edit to $id', (
+      tester,
+    ) async {
+      await mount(tester);
+      tabs.add(const StartPlayground('target', createdTabId: 'scratch'));
+      await tester.pump();
+      tabs.add(const EditTabText('scratch', TabTextField.body, 'proposal'));
+      await tester.pump();
+      Future<AgentJson> apply() => executeDesktopCommand(AgentCommand.tab, {
+        'action': 'apply_playground',
+        'tab': 'scratch',
+      }, () => active);
+      tabs.add(EditTabText(id, TabTextField.body, 'later'));
+      final stale = apply();
+      await tester.pump(Duration.zero);
+      expect(await stale, {'error': 'Request changed'});
+      expect(tabs.state.findTab(id)?.config.body, 'later');
+      final draft = tabs.state.findTab('scratch')!.config.body;
+      final retry = apply();
+      await tester.pump(Duration.zero);
+      expect(await retry, {'ok': true});
+      expect(tabs.state.findTab('target')?.config.body, draft);
+      expect(tabs.state.findTab('scratch'), isNull);
+      await tabs.flushPendingSaves();
+    });
+  }
 
   testWidgets('agent revert can target an inactive tab without activating it', (
     tester,
@@ -234,6 +307,114 @@ void main() {
       expect(tabs.state.findTab('target'), _target);
     });
   }
+
+  group('reviewed save', () {
+    Future<AgentJson> saveAs({String? parent}) => executeDesktopCommand(
+      AgentCommand.save,
+      {'tab': 'other', 'name': 'Copy', 'parent': ?parent},
+      () => active,
+    );
+
+    testWidgets(
+      'overlapping first saves cannot create duplicate associations',
+      (tester) async {
+        await mount(tester);
+        requests.gate.complete();
+        final results = Future.wait([saveAs(), saveAs()]);
+        await tester.pump(Duration.zero);
+        final replies = await results;
+        expect(tree.state.collections, hasLength(2));
+        final created = tabs.state.findTab('other')!.collectionNodeId;
+        expect(created, isNotNull);
+        expect(
+          replies.where((r) => r['linked'] == true && r['node'] == created),
+          hasLength(1),
+        );
+        expect(replies.where((r) => r.containsKey('error')), hasLength(1));
+        await tree.flushPendingSaves();
+      },
+    );
+
+    testWidgets(
+      'a named copy can be saved in a folder without replacing the original',
+      (tester) async {
+        await mount(tester);
+        requests.gate.complete();
+        tree.add(const AddFolder('Folder', id: 'folder'));
+        await tester.pump();
+        final result = executeDesktopCommand(AgentCommand.save, {
+          'tab': 'target',
+          'name': 'Copy',
+          'parent': 'folder',
+        }, () => active);
+        await tester.pump(Duration.zero);
+        final receipt = await result;
+        final folder = tree.state.collections.firstWhere(
+          (node) => node.id == 'folder',
+        );
+        final copy = folder.children.single;
+        expect(receipt, {'node': copy.id, 'linked': false});
+        expect(copy.config!.id, isNot(_config.id));
+        expect(copy.config!.withId(_config.id), _config);
+        expect(tabs.state.findTab('target'), _target);
+        expect(tabs.state.activeTab, _other);
+        await tree.flushPendingSaves();
+      },
+    );
+
+    testWidgets('a queued edit survives Save as new', (tester) async {
+      await mount(tester);
+      requests.gate.complete();
+      tabs.add(const EditTabText('other', TabTextField.body, 'keep this'));
+      final result = saveAs();
+      await tester.pump(Duration.zero);
+      final answer = await result;
+      final current = tabs.state.findTab('other')!;
+      expect(current.config.body, 'keep this');
+      if (answer.containsKey('error')) {
+        expect(current.collectionNodeId, isNull);
+        expect(tree.state.collections, hasLength(1));
+      } else {
+        expect(current.collectionNodeId, answer['node']);
+        expect(tree.state.configById[current.collectionNodeId], current.config);
+      }
+      await tabs.flushPendingSaves();
+      await tree.flushPendingSaves();
+    });
+
+    testWidgets('a removed folder cannot redirect Save as new to root', (
+      tester,
+    ) async {
+      await mount(tester);
+      requests.gate.complete();
+      tree.add(const AddFolder('Folder', id: 'folder'));
+      await tester.pump();
+      tree.add(const DeleteNode('folder'));
+      final result = saveAs(parent: 'folder');
+      await tester.pump(Duration.zero);
+      expect(await result, contains('error'));
+      expect(tree.state.collections.single.id, 'node');
+      expect(tabs.state.findTab('other'), _other);
+      await tree.flushPendingSaves();
+    });
+
+    testWidgets('a queued destination change wins over a saved snapshot', (
+      tester,
+    ) async {
+      await mount(tester);
+      requests.gate.complete();
+      final newer = _config.copyWith(body: 'newer');
+      tree.add(UpdateNodeRequest('node', newer));
+      final result = executeDesktopCommand(AgentCommand.save, {
+        'tab': 'target',
+      }, () => active);
+      await tester.pump(Duration.zero);
+      expect(await result, contains('error'));
+      expect(tree.state.configById['node'], newer);
+      expect(tabs.state.findTab('target'), _target);
+      await tree.flushPendingSaves();
+    });
+  });
 
   Future<void> save(WidgetTester tester) async {
     final saved = executeDesktopCommand(AgentCommand.save, {

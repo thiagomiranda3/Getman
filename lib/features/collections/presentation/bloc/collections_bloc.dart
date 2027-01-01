@@ -55,6 +55,9 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       }
       event.ready?.complete();
     });
+    on<CollectionWorkspaceChanged>((_, emit) {
+      emit(state.copyWith(workspaceOpening: Object()));
+    });
     on<SetWorkspacePaused>((event, emit) async {
       if (state.library.workspacePaused == event.paused) return;
       _updateLibrary(
@@ -373,9 +376,11 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     List<CollectionNodeEntity> next, {
     Map<String, String>? operations,
     Map<String, int>? sourceOrder,
+    bool newWorkspace = false,
   }) async {
     emit(
       state.copyWith(
+        workspaceOpening: newWorkspace ? Object() : state.workspaceOpening,
         collections: CollectionsTreeHelper.sort(next),
         library: operations == null && sourceOrder == null
             ? state.library
@@ -477,6 +482,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     SaveRequestToCollection event,
     Emitter<CollectionsState> emit,
   ) async {
+    if (event.canSave?.call() == false) {
+      event.accepted?.complete(false);
+      return;
+    }
     final newNode = CollectionNodeEntity(
       id: event.id ?? _uuid.v4(),
       name: event.name,
@@ -493,7 +502,10 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     Emitter<CollectionsState> emit,
   ) async {
     final node = CollectionsTreeHelper.findNode(state.collections, event.id);
-    if (node == null || node.isFolder || node.config == null) {
+    if (node == null ||
+        node.isFolder ||
+        node.config == null ||
+        event.canSave?.call() == false) {
       event.accepted?.complete(false);
       return;
     }
@@ -521,14 +533,29 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
 
   Future<void> _onDeleteNode(DeleteNode event, Emitter<CollectionsState> emit) {
     final node = CollectionsTreeHelper.findNode(state.collections, event.id);
-    if (node == null) return Future.value();
+    if (node == null || event.canApply?.call() == false) {
+      event.undo?.complete(null);
+      return Future.value();
+    }
+    final library = state.library.capture(state.collections, node);
     emit(
       state.copyWith(
         collections: CollectionsTreeHelper.removeFromTree(
           state.collections,
           event.id,
         ),
-        library: state.library.capture(state.collections, node),
+        library: library,
+      ),
+    );
+    // A queued edit may have changed the subtree since the menu opened.
+    // Return exactly what Trash captured, before waiting on persistence.
+    final removed = library.trash[event.id]!;
+    event.undo?.complete(
+      RestoreNodeSubtree(
+        node: removed.node,
+        ancestorIds: removed.ancestors,
+        siblingIndex: removed.index,
+        canApply: event.canApply,
       ),
     );
     _scheduleSave();
@@ -672,11 +699,17 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     DeleteExample event,
     Emitter<CollectionsState> emit,
   ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.nodeId) ==
-        null) {
+    final owner = CollectionsTreeHelper.findNode(
+      state.collections,
+      event.nodeId,
+    );
+    final index =
+        owner?.examples.indexWhere((e) => e.id == event.exampleId) ?? -1;
+    if (owner == null || index == -1 || event.canApply?.call() == false) {
+      event.undo?.complete(null);
       return Future.value();
     }
-    return _commit(
+    final written = _commit(
       emit,
       CollectionsTreeHelper.removeExampleFromNode(
         state.collections,
@@ -684,6 +717,15 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         event.exampleId,
       ),
     );
+    event.undo?.complete(
+      RestoreExample(
+        nodeId: event.nodeId,
+        example: owner.examples[index],
+        exampleIndex: index,
+        canApply: event.canApply,
+      ),
+    );
+    return written;
   }
 
   Future<void> _onRenameExample(
@@ -713,6 +755,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     RestoreNodeSubtree event,
     Emitter<CollectionsState> emit,
   ) {
+    if (event.canApply?.call() == false) return Future.value();
     // A stale UNDO must not resurrect an item after permanent deletion.
     if (_library != null &&
         state.library.trash[event.node.id]?.node != event.node) {
@@ -747,8 +790,14 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     RestoreExample event,
     Emitter<CollectionsState> emit,
   ) {
-    if (CollectionsTreeHelper.findNode(state.collections, event.nodeId) ==
-        null) {
+    if (event.canApply?.call() == false) return Future.value();
+    final owner = CollectionsTreeHelper.findNode(
+      state.collections,
+      event.nodeId,
+    );
+    if (owner == null ||
+        owner.isFolder ||
+        owner.examples.any((item) => item.id == event.example.id)) {
       return Future.value();
     }
     return _commit(
@@ -811,7 +860,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       _localOnlyStore,
     );
     _pruneLocalOnlyStore(next);
-    final written = _commitNow(emit, next);
+    final written = _commitNow(emit, next, newWorkspace: !event.keepWorkspace);
     // _commitNow emits synchronously. A later edit must not be mistaken
     // for this import while waiting for the write or stream listeners.
     event.applied?.complete(state.collections);

@@ -73,12 +73,14 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
   String? _pendingBootImportRoot;
   late final WorkspaceSyncService _sync;
   late final CollectionsBloc _collections;
+  late Object _opening;
 
   @override
   void initState() {
     super.initState();
     _sync = context.read<WorkspaceSyncService>();
     _collections = context.read<CollectionsBloc>();
+    _opening = _collections.state.workspaceOpening;
     _sync.issue.addListener(_persistPause);
     final path = context.read<SettingsBloc>().state.settings.workspacePath;
     _pendingBootImportRoot = (path == null || path.isEmpty) ? null : path;
@@ -104,16 +106,30 @@ class _WorkspaceSyncListenerState extends State<WorkspaceSyncListener> {
       listener: (context, state) {
         _pendingBootImportRoot = null;
         _sync.workspaceChanged(state.settings.workspacePath);
+        if (!_collections.isClosed) {
+          _collections.add(const CollectionWorkspaceChanged());
+        }
       },
       child: BlocListener<CollectionsBloc, CollectionsState>(
         listenWhen: (prev, next) =>
-            prev.collections != next.collections ||
-            prev.isLoading != next.isLoading ||
-            (_pendingBootImportRoot != null &&
-                prev.saveFailed &&
-                !next.saveFailed),
-        listener: _onCollections,
-        child: widget.child,
+            !identical(prev.workspaceOpening, next.workspaceOpening),
+        listener: (context, state) {
+          final messenger =
+              ScaffoldMessenger.maybeOf(context) ??
+              appMessengerKey.currentState;
+          if (messenger != null) dismissAppAction(messenger, _opening);
+          _opening = state.workspaceOpening;
+        },
+        child: BlocListener<CollectionsBloc, CollectionsState>(
+          listenWhen: (prev, next) =>
+              prev.collections != next.collections ||
+              prev.isLoading != next.isLoading ||
+              (_pendingBootImportRoot != null &&
+                  prev.saveFailed &&
+                  !next.saveFailed),
+          listener: _onCollections,
+          child: widget.child,
+        ),
       ),
     );
   }

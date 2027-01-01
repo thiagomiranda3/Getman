@@ -29,7 +29,7 @@ FILE_ROUTES = {
         'console_limit.js',
     )
 }
-if len(sys.argv) > 2:
+if __name__ == '__main__' and len(sys.argv) > 2:
     FILE_ROUTES.update({
         '/pdfjs/' + name: (pathlib.Path(sys.argv[2]) / name, 'application/javascript')
         for name in ('pdf.min.mjs', 'pdf.worker.min.mjs')
@@ -76,4 +76,5 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()
+if __name__ == '__main__':
+    HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()

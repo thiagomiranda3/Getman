@@ -8,6 +8,7 @@ import 'package:getman/features/realtime/presentation/bloc/realtime_bloc.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_event.dart';
 import 'package:getman/features/realtime/presentation/bloc/realtime_state.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:web_socket_channel/adapter_web_socket_channel.dart';
 
 class MockRealtimeService extends Mock implements RealtimeService;
 
@@ -58,6 +59,40 @@ void main() {
     );
     await bloc.stream.firstWhere((s) => s.sessionFor('t1').connected);
   }
+
+  test(
+    'closing with an unfinished upgrade does not wait for the peer',
+    () async {
+      // This is also the adapter behind IOWebSocketChannel. No socket or
+      // stream listener in the adapter exists before a successful upgrade.
+      final gate = Completer<Never>();
+      final opening = Completer<void>();
+      final pending =
+          RealtimeBloc(
+            service: RealtimeService(
+              webSocketFactory: (_, _, _) {
+                opening.complete();
+                return AdapterWebSocketChannel(gate.future);
+              },
+            ),
+          )..add(
+            const Connect(
+              tabId: 't1',
+              kind: RequestKind.webSocket,
+              url: 'wss://x',
+            ),
+          );
+      await opening.future;
+      var closed = false;
+      unawaited(pending.close().then((_) => closed = true));
+      await Future<void>.delayed(Duration.zero);
+      final beforeHandshake = closed;
+      gate.completeError(StateError('late failure'));
+      await Future<void>.delayed(Duration.zero);
+      expect(closed, isTrue, reason: 'the adapter will never consume its sink');
+      expect(beforeHandshake, isTrue);
+    },
+  );
 
   test('Connect opens a WebSocket session', () async {
     await connect();
@@ -134,6 +169,78 @@ void main() {
     expect(bloc.state.sessionFor('t1').connected, isFalse);
   });
 
+  for (final reconnect in [false, true]) {
+    test(
+      'a slow close revokes SEND immediately, reconnect=$reconnect',
+      () async {
+        await connect();
+        final gate = fake.closeGate = Completer<void>();
+        final fresh = _FakeConnection();
+        when(() => service.connectWebSocket('wss://fresh')).thenReturn(fresh);
+        fake.controller.add(RealtimeFrame.incoming('already received'));
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(
+          reconnect
+              ? const Connect(
+                  tabId: 't1',
+                  kind: RequestKind.webSocket,
+                  url: 'wss://fresh',
+                )
+              : const Disconnect('t1'),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final closing = bloc.state.sessionFor('t1');
+        bloc.add(const SendRealtimeMessage('t1', 'too late'));
+        await Future<void>.delayed(Duration.zero);
+        gate.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(closing.connected, isFalse);
+        expect(closing.frames.single.text, 'already received');
+        expect(fake.sent, isEmpty);
+        expect(fresh.sent, isEmpty);
+        expect(bloc.state.sessionFor('t1').connected, reconnect);
+      },
+    );
+  }
+
+  test('a terminal frame revokes SEND before the next batch', () async {
+    await connect();
+    fake.controller
+      ..add(RealtimeFrame.incoming('last message'))
+      ..add(RealtimeFrame.close());
+    await Future<void>.delayed(Duration.zero);
+    bloc.add(const SendRealtimeMessage('t1', 'too late'));
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.sent, isEmpty);
+    final s = bloc.state.sessionFor('t1');
+    expect(s.connected, isFalse);
+    expect(s.frames.first.text, 'last message');
+    expect(s.frames.last.direction, RealtimeDirection.close);
+  });
+
+  test('a send prepared on an old connection is refused by the next', () async {
+    await connect();
+    final original = bloc.state.sessionFor('t1').connectionKey;
+    final next = _FakeConnection();
+    when(() => service.connectWebSocket('wss://x')).thenReturn(next);
+    await connect();
+    final key = bloc.state.sessionFor('t1').connectionKey;
+    expect(key, isNot(same(original)));
+    for (final owner in [original, key]) {
+      final accepted = Completer<bool>();
+      bloc.add(
+        SendRealtimeMessage(
+          't1',
+          'send',
+          connectionKey: owner,
+          accepted: accepted,
+        ),
+      );
+      expect(await accepted.future, identical(key, owner));
+    }
+    expect(next.sent, ['send']);
+  });
+
   test(
     'coalesces a burst of frames into far fewer state emissions, in order',
     () async {
@@ -203,9 +310,11 @@ void main() {
             s.sessionFor('t1').frames.any((f) => f.text == 'during-teardown'),
       );
 
-      // … then the teardown resumes and folds the closed tab out.
+      // The old session disappears immediately. Finishing the close must
+      // not write a stale snapshot over t1's incoming frames.
+      expect(bloc.state.sessions.containsKey('t2'), isFalse);
       fake2.closeGate!.complete();
-      await bloc.stream.firstWhere((s) => !s.sessions.containsKey('t2'));
+      await Future<void>.delayed(Duration.zero);
 
       expect(
         bloc.state.sessionFor('t1').frames.map((f) => f.text),
@@ -329,6 +438,46 @@ void main() {
           'until app exit)',
     );
   });
+
+  test(
+    'reopening cannot revive an older connect after a new disconnect',
+    () async {
+      await connect();
+      fake.closeGate = Completer<void>();
+      final fresh = _FakeConnection();
+      final stale = _FakeConnection();
+      when(() => service.connectWebSocket('wss://fresh')).thenReturn(fresh);
+      when(() => service.connectWebSocket('wss://old')).thenReturn(stale);
+      bloc.add(
+        const Connect(
+          tabId: 't1',
+          kind: RequestKind.webSocket,
+          url: 'wss://old',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(fake.closed, isTrue);
+      bloc.add(const RealtimeTabsClosed({'t1'}));
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.sessions, isEmpty);
+      bloc.add(
+        const Connect(
+          tabId: 't1',
+          kind: RequestKind.webSocket,
+          url: 'wss://fresh',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.sessionFor('t1').connected, isTrue);
+      bloc.add(const Disconnect('t1'));
+      await Future<void>.delayed(Duration.zero);
+      expect(fresh.closed, isTrue);
+      fake.closeGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+      verifyNever(() => service.connectWebSocket('wss://old'));
+      expect(bloc.state.sessionFor('t1').connected, isFalse);
+    },
+  );
 
   test('a synchronous connect throw surfaces as an error frame, not an '
       'unhandled zone error', () async {
