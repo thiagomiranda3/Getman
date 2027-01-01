@@ -1,5 +1,7 @@
 // Desktop tab strip and compact switcher. Group membership changes rebuild
 // this strip only. Tab identity stays on each direct reorderable child.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/theme/responsive.dart';
@@ -37,6 +39,7 @@ class _TabStripState extends State<TabStrip> {
   // Keep manual scrolling intact across unrelated rebuilds. A different
   // panel, group collapse, reorder or viewport width can change the target.
   (String, int, double, double)? _lastTarget;
+  Future<void>? _reveal;
 
   @override
   void dispose() {
@@ -81,6 +84,9 @@ class _TabStripState extends State<TabStrip> {
         return;
       }
       final position = _tabScrollController.position;
+      // A gesture or a reorder can take over the scroll position. Only
+      // interrupt animations that this strip started to reveal a selection.
+      if (position.isScrollingNotifier.value && _reveal == null) return;
       final targetStart = visibleIndex * tabWidth;
       final targetEnd = targetStart + tabWidth;
       final viewStart = position.pixels;
@@ -92,20 +98,29 @@ class _TabStripState extends State<TabStrip> {
       } else if (targetEnd > viewEnd) {
         dest = targetEnd - position.viewportDimension;
       }
-      if (dest == null) return;
+      if (dest == null) {
+        if (_reveal != null) position.jumpTo(viewStart);
+        return;
+      }
 
       final offset = dest.clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       );
       if (MediaQuery.disableAnimationsOf(context)) {
-        _tabScrollController.jumpTo(offset);
+        position.jumpTo(offset);
         return;
       }
-      _tabScrollController.animateTo(
+      final reveal = position.animateTo(
         offset,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
+      );
+      _reveal = reveal;
+      unawaited(
+        reveal.whenComplete(() {
+          if (identical(_reveal, reveal)) _reveal = null;
+        }),
       );
     });
   }

@@ -1324,6 +1324,106 @@ void _rowDeletionTests(
     }
   }
 
+  for (final header in [true, false]) {
+    final section = header ? 'header' : 'param';
+    for (final clear in [false, true]) {
+      testWidgets('Bulk keeps hidden $section fields (clear $clear)', (
+        tester,
+      ) async {
+        final source = imported.copyWith(
+          headers: {'Next': 'a b', '': 'stored', 'Tail': '/'},
+        );
+        final bloc = await mount(tester, header: header, config: source);
+        await tester.tap(find.text('Bulk edit'));
+        await tester.pumpAndSettle();
+        final bulk = find.byKey(ValueKey('${section}_bulk'));
+        expect(
+          tester.widget<TextField>(bulk).controller!.text,
+          'Next: a b\nTail: /',
+        );
+        final text = clear ? '' : 'Next: changed\n//Tail: /\n: local';
+        await tester.enterText(bulk, text);
+        await tester.pumpAndSettle();
+        final config = current(bloc);
+        if (header) {
+          expect(config.headers.keys, clear ? [''] : ['Next', '', 'Tail']);
+          expect(config.headers[''], 'stored');
+          expect(config.disabledHeaderKeys, clear ? {''} : {'', 'Tail'});
+        } else {
+          expect(
+            config.params.map((p) => p.key),
+            clear ? <String>[] : ['Next'],
+          );
+          expect(
+            config.disabledParams.map((p) => p.key),
+            clear ? ['', ''] : ['', '', 'Tail'],
+          );
+          expect(
+            config.disabledParams.map((p) => p.rowIndex),
+            clear ? [0, 1] : [0, 2, 3],
+          );
+          expect(config.disabledParams.take(2).map((p) => p.value), [
+            'stored',
+            'stored',
+          ]);
+        }
+        expect(tester.widget<TextField>(bulk).controller!.text, text);
+        await tester.tap(find.text('Edit as rows'));
+        await tester.pumpAndSettle();
+        expect(find.text('stored'), findsNWidgets(header ? 1 : 2));
+        expect(find.text('local'), findsNothing);
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+  }
+  testWidgets(
+    'Bulk keeps hidden pairs and raw query when only disabled text changes',
+    (tester) async {
+      final bloc = await mount(tester, header: false, config: imported);
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('param_bulk'));
+      await tester.enterText(field, 'Next: a b\nTail: /\n//Offline: changed');
+      await tester.pumpAndSettle();
+      expect(current(bloc).url, imported.url);
+      expect(current(bloc).disabledParams.map((p) => p.key), [
+        '',
+        '',
+        'Offline',
+      ]);
+      await tester.enterText(field, 'Next: a b\nTail: /');
+      await tester.pumpAndSettle();
+      expect(current(bloc), imported);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
+  testWidgets(
+    'Bulk keeps hidden fields only while they exist in the live request',
+    (tester) async {
+      final bloc = await mount(tester, header: true, config: imported);
+      await tester.tap(find.text('Bulk edit'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('header_bulk'));
+      final tab = bloc.state.activeTab!;
+      bloc.add(
+        UpdateTab(
+          tab.copyWith(
+            config: imported.copyWith(
+              headers: {'Next': 'a b', 'Tail': '/'},
+              disabledHeaderKeys: const {},
+            ),
+          ),
+        ),
+      );
+      tester.widget<TextField>(field).onChanged!('Next: changed\nTail: /');
+      await tester.pumpAndSettle();
+      expect(current(bloc).headers, {'Next': 'changed', 'Tail': '/'});
+      expect(current(bloc).disabledHeaderKeys, isEmpty);
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+
   testWidgets('stored unnamed header can be renamed without losing its mask', (
     tester,
   ) async {

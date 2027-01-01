@@ -222,8 +222,7 @@ class _RequestViewState extends State<RequestView> {
                   },
                 ),
               },
-              child: Focus(
-                autofocus: true,
+              child: _RequestShortcutFocus(
                 child: Padding(
                   // On the desktop split-pane layout, align the content's left
                   // edge with the open-request tab strip above it (which sits
@@ -368,4 +367,16 @@ class _RequestViewState extends State<RequestView> {
   void _handleSave(BuildContext context) {
     unawaited(saveTabToCollection(context, widget.tabId));
   }
+}
+
+// A newly mounted editor may just be replacing a closed tab while a search
+// field or dialog owns the keyboard. Enter the request's Actions only once
+// the tab scope gets focus. Keep that dependency off the editor subtree.
+class _RequestShortcutFocus extends StatelessWidget {
+  const new({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(autofocus: FocusScope.of(context).hasPrimaryFocus, child: child);
 }

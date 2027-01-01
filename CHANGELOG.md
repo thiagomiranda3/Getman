@@ -5,6 +5,25 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.0] - 2027-01-01
+
+### Fixed
+
+- Closing a tab leaves the keyboard in the search box, another editor
+  or an open dialog if you have already moved there. Switching tabs
+  deliberately still restores the selected editor.
+- Quickly switching back to a visible tab stops the previous scroll.
+  Scrolling or dragging the strip keeps control of its position.
+- After **CHECK FOR UPDATES**, an optional result waits in Settings if
+  you return to work. Active checks show errors and up-to-date messages
+  beside the button. Required signed updates still ask for consent.
+  In Sparkle builds, repeated clicks during native startup open only
+  one interactive check.
+
+- **Bulk edit** preserves saved fields without a name, even if you
+  clear every visible line. Use **Edit as rows** to see or delete those
+  entries. Changes to disabled parameters leave the original URL intact.
+
 ## [1.37.0] - 2027-01-01
 
 ### Changed

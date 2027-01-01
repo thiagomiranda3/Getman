@@ -63,8 +63,8 @@ class BulkKvCodec {
 
   /// Rows → text block. One `key: value` line per pair (disabled rows
   /// prefixed `//`), canonical order, value emitted untrimmed with `\` and
-  /// newline escaped (see [_escapeValue]). Empty-key rows are skipped — they
-  /// never reach canonical state anyway.
+  /// newline escaped (see [_escapeValue]). Empty-key rows are skipped.
+  /// Request row events preserve any such imported entries outside Bulk.
   static String serializeRows(List<BulkKvRow> rows) {
     final buffer = StringBuffer();
     var first = true;

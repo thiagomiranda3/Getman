@@ -28,8 +28,8 @@ const int kMaxLiveTabViews = 5;
 ///
 /// A [FocusScopeNode] is created per live id so that switching back to a tab
 /// restores focus to the same descendant widget that last had it. A
-/// post-frame callback requests focus into the newly-active scope whenever the
-/// active id changes, keeping keyboard shortcuts wired inside [RequestView]
+/// post-frame callback requests focus into the selected scope on navigation,
+/// keeping keyboard shortcuts wired inside [RequestView]
 /// (SaveRequestIntent, BeautifyJsonIntent) reachable without relying on
 /// autofocus from a fresh mount.
 ///
@@ -59,6 +59,9 @@ class TabContentStack extends StatefulWidget {
   /// avoid setting up the full BLoC/provider tree that [RequestView] needs.
   final Widget Function(String tabId)? childBuilder;
 
+  String? get _activeId =>
+      tabs.isEmpty ? null : tabs[activeIndex.clamp(0, tabs.length - 1)].tabId;
+
   @override
   State<TabContentStack> createState() => _TabContentStackState();
 }
@@ -86,10 +89,6 @@ class _TabContentStackState extends State<TabContentStack> {
   /// (e.g. a tab closed and reopened within the same frame).
   final Map<String, FocusScopeNode> _pendingDispose = {};
 
-  /// The active tab id from the previous build; used to detect changes that
-  /// require a focus-steal post-frame callback.
-  String? _lastActiveId;
-
   // The actual editors subscribe to their own tab. Reuse their widget
   // instances when a sibling opens, closes or moves, up to the live LRU cap.
   final _views = <String, RequestView>{};
@@ -112,12 +111,55 @@ class _TabContentStackState extends State<TabContentStack> {
   final _drag = ValueNotifier<double?>(null);
 
   @override
+  void initState() {
+    super.initState();
+    _focusAfterLayout();
+  }
+
+  @override
   void didUpdateWidget(TabContentStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.splitLeftId != widget.splitLeftId ||
         oldWidget.splitRightId != widget.splitRightId) {
       _drag.value = null;
     }
+    _focusAfterLayout(oldWidget);
+  }
+
+  void _focusAfterLayout([TabContentStack? previous]) {
+    final target = widget._activeId;
+    final oldId = previous?._activeId;
+    if (target == null || target == oldId) return;
+    // If a sibling replaces a closed tab, leave the workspace's focused
+    // child alone when it survives the frame. A deliberate tab or panel
+    // switch still transfers focus to the selected editor.
+    final replacement =
+        previous != null &&
+        oldId != null &&
+        !identical(previous.tabs, widget.tabs) &&
+        widget.tabs.byId(oldId) == null &&
+        previous.tabs.byId(target) != null;
+    final retained = replacement
+        ? FocusScope.of(context, createDependency: false).focusedChild
+        : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          widget._activeId != target ||
+          retained?.context?.mounted == true) {
+        return;
+      }
+      // A route or search overlay can own the keyboard. Remember which
+      // editor to resume when the workspace regains focus in that case.
+      final scope = _scopeNodes[target];
+      if (scope == null) return;
+      final workspace = FocusScope.of(context, createDependency: false);
+      if (!workspace.hasFocus &&
+          FocusManager.instance.primaryFocus?.context?.mounted == true) {
+        workspace.setFirstFocus(scope);
+      } else {
+        scope.requestFocus();
+      }
+    });
   }
 
   @override
@@ -183,11 +225,8 @@ class _TabContentStackState extends State<TabContentStack> {
     // can mutate _liveIds without a concurrent-modification error.
     _liveIds.where((id) => !currentIds.contains(id)).toList().forEach(_evict);
 
-    if (widget.tabs.isEmpty) return null;
-
-    // Guard: caller guarantees a valid index, but be defensive.
-    final safeIndex = widget.activeIndex.clamp(0, widget.tabs.length - 1);
-    final activeId = widget.tabs[safeIndex].tabId;
+    final activeId = widget._activeId;
+    if (activeId == null) return null;
 
     // 2. Add the active id to the live set if it is not already present.
     if (!_liveIds.contains(activeId)) {
@@ -235,19 +274,9 @@ class _TabContentStackState extends State<TabContentStack> {
   Widget build(BuildContext context) {
     final activeId = _reconcile();
 
-    // Schedule a single post-frame callback to (a) flush evicted FocusScopeNode
-    // disposals after the framework has detached them, and (b) request focus
-    // into the newly-active scope so keyboard shortcuts inside RequestView
-    // remain reachable without relying on autofocus from a fresh mount.
-    if (_pendingDispose.isNotEmpty || activeId != _lastActiveId) {
-      final focusTarget = activeId != _lastActiveId ? activeId : null;
-      if (activeId != _lastActiveId) _lastActiveId = activeId;
+    if (_pendingDispose.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _flushPendingDispose();
-        if (focusTarget != null && focusTarget == _lastActiveId) {
-          _scopeNodes[focusTarget]?.requestFocus();
-        }
+        if (mounted) _flushPendingDispose();
       });
     }
 

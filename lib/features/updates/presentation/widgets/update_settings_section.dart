@@ -13,8 +13,95 @@ import 'package:getman/l10n/l10n.dart';
 
 /// GENERAL-tab settings block: "check on startup" toggle + a manual
 /// "Check for updates" button. Hidden on web (no desktop updater there).
-class UpdateSettingsSection extends StatelessWidget {
-  const new({super.key});
+class UpdateSettingsSection extends StatefulWidget {
+  const new({this.tabs, super.key});
+  final TabController? tabs;
+
+  @override
+  State<UpdateSettingsSection> createState() => _UpdateSettingsSectionState();
+}
+
+class _UpdateSettingsSectionState extends State<UpdateSettingsSection>
+    with WidgetsBindingObserver {
+  ManualUpdateCheck? _check;
+  int? _initialTab;
+  String? _message;
+
+  void _leave() {
+    if (_check == null) return;
+    _check?.leave();
+    _check = null;
+    widget.tabs?.removeListener(_tabChanged);
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // updat may first report the result on the frame after resuming.
+    if (state != AppLifecycleState.resumed) _leave();
+  }
+
+  void _tabChanged() {
+    if (widget.tabs?.index != _initialTab) _leave();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A second route may be gone again by the time the check finishes.
+    if (ModalRoute.isCurrentOf(context) == false) {
+      _leave();
+      _message = null;
+    }
+  }
+
+  @override
+  void didUpdateWidget(UpdateSettingsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tabs != oldWidget.tabs) {
+      oldWidget.tabs?.removeListener(_tabChanged);
+      _leave();
+    }
+  }
+
+  @override
+  void dispose() {
+    _leave();
+    super.dispose();
+  }
+
+  void _checkNow(UpdateController controller) {
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == false) return;
+    final focus = FocusManager.instance.primaryFocus;
+    _leave();
+    _initialTab = widget.tabs?.index;
+    widget.tabs?.addListener(_tabChanged);
+    WidgetsBinding.instance.addObserver(this);
+    if (_message != null) setState(() => _message = null);
+    _check = ManualUpdateCheck(
+      isCurrent: () {
+        // A pop or push takes effect before the next widget rebuild.
+        if (!mounted || route?.isCurrent == false) return false;
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+          return false;
+        }
+        // The same page also contains editable limits. Don't steal a draft.
+        final current = FocusManager.instance.primaryFocus;
+        final field = current?.context;
+        return current == focus ||
+            field == null ||
+            !field.mounted ||
+            field.findAncestorStateOfType<EditableTextState>() == null;
+      },
+      onMessage: (text) {
+        _leave();
+        setState(() => _message = text);
+      },
+    );
+    controller.checkNow(from: _check);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,13 +158,22 @@ class UpdateSettingsSection extends StatelessWidget {
                       builder: (context, _) {
                         final current = controller.currentVersion;
                         final latest = controller.backgroundVersion;
-                        return Text(
-                          current == null
-                              ? 'Getman'
-                              : latest == null
-                              ? 'Getman $current'
-                              : context.l10n.versionAvailable(current, latest),
-                          style: TextStyle(fontSize: layout.fontSizeSmall),
+                        final label = current == null
+                            ? 'Getman'
+                            : latest == null
+                            ? 'Getman $current'
+                            : context.l10n.versionAvailable(current, latest);
+                        final style = TextStyle(fontSize: layout.fontSizeSmall);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: style),
+                            if (latest == null && _message != null)
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(_message!, style: style),
+                              ),
+                          ],
                         );
                       },
                     ),
@@ -85,7 +181,7 @@ class UpdateSettingsSection extends StatelessWidget {
                 ),
                 TextButton(
                   key: const ValueKey('check_updates_button'),
-                  onPressed: controller.checkNow,
+                  onPressed: () => _checkNow(controller),
                   child: Text(context.l10n.checkUpdates),
                 ),
               ],

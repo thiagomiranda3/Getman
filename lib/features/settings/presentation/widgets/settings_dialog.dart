@@ -113,12 +113,12 @@ class _SettingsDialogState extends State<SettingsDialog>
         Expanded(
           child: TabBarView(
             controller: _tabController,
-            children: const [
-              SettingsGeneralTab(),
-              SettingsAppearanceTab(),
-              SettingsNetworkTab(),
-              SettingsWorkspaceTab(),
-              SettingsShortcutsTab(),
+            children: [
+              SettingsGeneralTab(tabs: _tabController),
+              const SettingsAppearanceTab(),
+              const SettingsNetworkTab(),
+              const SettingsWorkspaceTab(),
+              const SettingsShortcutsTab(),
             ],
           ),
         ),

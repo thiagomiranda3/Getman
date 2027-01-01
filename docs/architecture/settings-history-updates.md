@@ -161,8 +161,13 @@ gate retries once after five minutes. Manual checks share an in-flight check
 or supersede a scheduled retry. They use both sources and surface a final error.
 Optional startup offers set `UpdateController.backgroundVersion`, visible
 as a dot on Settings and a version line in General. This never grants install
-consent. A manual check clears the dot and fetches a fresh result. Only
-explicit checks and mandatory signed offers open `UpdateDialog`. A repeated
+consent. A manual check clears the dot and requests a fresh result.
+`ManualUpdateCheck` tracks the latest initiating Settings view. Closing or
+covering it, switching sections or leaving the app withdraws the prompt.
+Keep an active text edit in front as well. Success without an update and
+check errors stay beside the button while the view is current. An optional
+offer after departure sets the dot. A required signed offer still opens
+`UpdateDialog` and needs consent before installation. A repeated
 manual check gives updat a frame to observe its checking state, so an
 immediate response with the same status still reaches its callback.
 Version eligibility lives in
@@ -397,7 +402,10 @@ Use the next increasing build number. The script configures the sandbox
 services, feed and signature checks in the exported tree. It builds with
 `--dart-define=GETMAN_SPARKLE=true`. Do not set this flag on an unconfigured
 runner. Never include a signing seed in a build. The startup toggle controls
-background checks. Manual checks use Sparkle's UI. The native updater handles
+background checks. Manual checks share a pending startup and verify the
+origin before calling `MacUpdates.check`. Once submitted, the interactive
+check belongs to Sparkle. Getman cannot recall its native UI.
+The native updater handles
 installation on quit and Getman's existing ExitFlushGuard handles shutdown
 persistence. No second check goes to the ordinary GitHub feed.
 

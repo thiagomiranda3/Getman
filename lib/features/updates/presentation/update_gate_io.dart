@@ -65,6 +65,7 @@ class UpdateGate extends StatefulWidget {
     this.debugInstallerLauncher,
     this.debugQuit,
     this.debugDownloadTimeout,
+    this.debugUseSparkle,
   });
 
   final Future<void> Function(BuildContext) flush;
@@ -73,6 +74,9 @@ class UpdateGate extends StatefulWidget {
   /// in-app flow is unreachable without overrides. All null in production.
   @visibleForTesting
   final bool? debugInstallsInApp;
+
+  @visibleForTesting
+  final bool? debugUseSparkle;
 
   @visibleForTesting
   final Future<void> Function(File installer)? debugInstallerLauncher;
@@ -94,23 +98,48 @@ class _UpdateGateState extends State<UpdateGate> {
   Timer? _startupRetry;
   bool _checking = false;
   UpdateController? _nativeController;
+  VoidCallback? _updatCheck;
+
+  void _triggerCompatibility() {
+    // A manual check can share the pending automatic result.
+    if (mounted && !_checking) _updatCheck?.call();
+  }
 
   bool get _useSparkle =>
+      widget.debugUseSparkle ??
       Platform.isMacOS && const bool.fromEnvironment('GETMAN_SPARKLE');
 
-  void _manualSparkleCheck() => unawaited(_checkSparkle(background: false));
+  void _manualSparkleCheck() {
+    // Several presses during startup share one interactive handoff. The
+    // controller tracks the latest caller independently of startup policy.
+    if (!mounted || _checking) return;
+    _checking = true;
+    unawaited(_checkSparkle(background: false));
+  }
 
   Future<void> _checkSparkle({required bool background}) async {
+    var failed = false;
     try {
       await MacUpdates.start();
-      if (mounted) await MacUpdates.check(background: background);
+      if (!mounted) return;
+      // Sparkle takes over the UI once check() is called. Do not start an
+      // interactive check on behalf of Settings after the user has left.
+      if (!background && _nativeController?.manualStillCurrent != true) return;
+      await MacUpdates.check(background: background);
     } on Object catch (error) {
       debugPrint('Sparkle check failed: $error');
-      if (!background && mounted) {
-        showAppSnackBar(context, context.l10n.checkFailed);
-      }
+      failed = true;
     } finally {
-      if (!background) _nativeController?.manualInFlight = false;
+      if (!background && mounted) {
+        _checking = false;
+        final check = _nativeController?.finishCheck();
+        if (failed) {
+          check?.report(
+            context.l10n.checkFailed,
+            fallback: (text) => showAppSnackBar(context, text),
+          );
+        }
+      }
     }
   }
 
@@ -208,8 +237,15 @@ class _UpdateGateState extends State<UpdateGate> {
 
   @override
   void dispose() {
-    if (_nativeController?.triggerCheck == _manualSparkleCheck) {
-      _nativeController?.triggerCheck = null;
+    final controller = _nativeController;
+    if (controller != null &&
+        (controller.triggerCheck == _manualSparkleCheck ||
+            controller.triggerCheck == _triggerCompatibility)) {
+      controller
+        ..triggerCheck = null
+        ..finishCheck()
+        ..dismiss = null
+        ..startUpdate = null;
     }
     _startupRetry?.cancel();
     _downloadWatchdog?.cancel();
@@ -271,11 +307,10 @@ class _UpdateGateState extends State<UpdateGate> {
             // body: a trailing `=> expr` in a cascade would bind the next
             // `..` to the closure's return value.
             _updatStartUpdate = startUpdate;
+            _nativeController = controller;
+            _updatCheck = checkForUpdate;
             controller
-              ..triggerCheck = () {
-                // A manual check can share the pending automatic result.
-                if (!_checking) checkForUpdate();
-              }
+              ..triggerCheck = _triggerCompatibility
               ..dismiss = dismissUpdate
               ..startUpdate = () {
                 return _installsInApp
@@ -330,7 +365,10 @@ class _UpdateGateState extends State<UpdateGate> {
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return null;
       }
-      final release = await controller.fetchLatestRelease(_platform);
+      final release = await controller.fetchLatestRelease(
+        _platform,
+        isCurrent: () => mounted,
+      );
       if (!mounted) return null;
       if (release == null) {
         if (!controller.manualInFlight) {
@@ -527,10 +565,10 @@ class _UpdateGateState extends State<UpdateGate> {
         case UpdatePhase.available:
           _maybePrompt(context, controller);
         case UpdatePhase.upToDate:
-          if (controller.manualInFlight) {
-            controller.manualInFlight = false;
-            showAppSnackBar(context, context.l10n.upToDate, routine: true);
-          }
+          controller.finishCheck()?.report(
+            context.l10n.upToDate,
+            fallback: (text) => showAppSnackBar(context, text, routine: true),
+          );
         case UpdatePhase.error:
           if (inAppTerminal) {
             // The in-app download failed (not a version check): unblock the
@@ -541,8 +579,10 @@ class _UpdateGateState extends State<UpdateGate> {
             // A failed *check* only matters to surface when the user
             // explicitly pressed "Check for updates"; background checks stay
             // quiet.
-            controller.manualInFlight = false;
-            showAppSnackBar(context, context.l10n.checkFailed);
+            controller.finishCheck()?.report(
+              context.l10n.checkFailed,
+              fallback: (text) => showAppSnackBar(context, text),
+            );
           }
         case UpdatePhase.readyToInstall:
           if (inAppTerminal) {
@@ -567,17 +607,16 @@ class _UpdateGateState extends State<UpdateGate> {
     // set yet when this prompt decision runs.
     final latest =
         controller.cachedRelease?.version ?? controller.latestVersion;
-    final manual = controller.manualInFlight;
-    controller.manualInFlight = false;
+    final manual = controller.finishCheck();
     final prompt = shouldPromptForUpdate(
       autoCheck: settings.checkForUpdatesOnStartup,
       latest: latest,
       current: _currentVersion!,
       skipped: settings.skippedUpdateVersion,
-      manual: manual,
+      manual: manual != null,
     );
     if (!prompt || latest == null) return;
-    if (!manual) {
+    if (manual?.isCurrent != true) {
       controller.announceUpdate(latest);
       return;
     }

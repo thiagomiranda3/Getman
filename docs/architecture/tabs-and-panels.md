@@ -162,6 +162,13 @@ independent-section role remain unchanged. Custom builders bypass this
 cache. Hidden editors have muted tickers. Evicted focus scopes are released
 after the frame, including when the last tab closes.
 
+When a tab closes and a sibling replaces it, keep the workspace's focused
+child if it survives layout. An explicit tab or panel switch still focuses
+the selected editor. Opening a dialog keeps that route in control.
+`TabStrip` tracks the exact scroll animation started by a reveal. A new
+selection in view stops an older reveal. Manual scrolling and reordering
+keep control. With reduced motion the strip jumps to the selected tab.
+
 When an editor is evicted, `RequestEditorPositions` keeps URL selection,
 body and GraphQL selection and vertical scroll offsets. Only numeric
 positions are held, keyed weakly by the immutable tab. Replacing that tab
@@ -434,6 +441,12 @@ active. `BulkKvEditor` recognizes a single inserted line in the latest
 projection and shifts the selection and composing range around it. It
 retains partial lines and spacing. A full replacement still wins.
 With no change in the incoming canonical text, keep the local input.
+
+An imported header with an empty name and a nameless parked parameter
+have no line in Bulk. Apply a bulk replacement to visible slots in the
+live request. Keep hidden entries in order at their original positions
+or at the end if the block is shorter. Preserve the header mask. Keep
+the original URL bytes if the enabled parameters are unchanged.
 
 Unnamed drafts and duplicate header rows outside the canonical map
 can only be restored in the current editor. Keep this action local.
