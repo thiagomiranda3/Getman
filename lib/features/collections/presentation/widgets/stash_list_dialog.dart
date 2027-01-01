@@ -87,19 +87,31 @@ class StashListBody extends StatelessWidget {
           return ListTile(
             key: ValueKey((stash.index, stash.oid)),
             dense: true,
-            title: Text(stash.message, overflow: TextOverflow.ellipsis),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+            // Keep the same button elements and focus across resizes.
+            // First move the actions below the subject, then split them
+            // vertically if even the labels alone cannot share a line.
+            title: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              spacing: layout.controlSpacing,
               children: [
-                TextButton(
-                  key: ValueKey('stash_pop_${stash.index}'),
-                  onPressed: busy ? null : pop,
-                  child: Text(context.l10n.popStash),
+                Text(
+                  stash.message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                TextButton(
-                  key: ValueKey('stash_drop_${stash.index}'),
-                  onPressed: busy ? null : confirmDrop,
-                  child: Text(context.l10n.drop),
+                OverflowBar(
+                  children: [
+                    TextButton(
+                      key: ValueKey('stash_pop_${stash.index}'),
+                      onPressed: busy ? null : pop,
+                      child: Text(context.l10n.popStash),
+                    ),
+                    TextButton(
+                      key: ValueKey('stash_drop_${stash.index}'),
+                      onPressed: busy ? null : confirmDrop,
+                      child: Text(context.l10n.drop),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -114,24 +126,36 @@ class StashListBody extends StatelessWidget {
               constraints: BoxConstraints(
                 maxHeight: layout.settingsDialogHeight,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (state.status == GitSyncStatus.stashChanged)
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(context.l10n.stashSelectionChanged),
-                    ),
-                  Flexible(
-                    child: stashes.isEmpty
-                        ? Text(context.l10n.noStashes)
-                        : ListView.builder(
-                            shrinkWrap: true,
-                            itemCount: stashes.length,
-                            itemBuilder: buildRow,
+              child: LayoutBuilder(
+                builder: (context, room) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (state.status == GitSyncStatus.stashChanged)
+                      // Keep the notice visible even when the list is scrolled.
+                      // Large type must still leave room to reach a stash.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: room.maxHeight / 2,
+                        ),
+                        child: SingleChildScrollView(
+                          primary: false,
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(context.l10n.stashSelectionChanged),
                           ),
-                  ),
-                ],
+                        ),
+                      ),
+                    Flexible(
+                      child: stashes.isEmpty
+                          ? Text(context.l10n.noStashes)
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: stashes.length,
+                              itemBuilder: buildRow,
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

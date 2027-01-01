@@ -374,8 +374,46 @@ void _pressOwnershipTests() {
     await tester.pump();
   }
 
+  Future<void> beginDelayedPaste(
+    WidgetTester tester,
+    Finder field,
+    Future<String> read,
+  ) async {
+    var reads = 0;
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method != 'Clipboard.getData') return null;
+        reads++;
+        return {'text': await read};
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    if (kIsWeb) {
+      // Browsers own Ctrl/Cmd+V. Exercise the field's explicit Flutter paste
+      // action here and the browser's editing channel in 'platform paste'.
+      Actions.invoke(
+        tester.element(field),
+        const PasteTextIntent(SelectionChangedCause.toolbar),
+      );
+    } else {
+      final primary = useMetaShortcuts
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(primary);
+      try {
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      } finally {
+        await tester.sendKeyUpEvent(primary);
+      }
+    }
+    await tester.pump();
+    expect(reads, 1);
+  }
+
   for (final change in [
     'paste',
+    'platform paste',
     'edit',
     'edit and undo',
     'body before repaint',
@@ -393,43 +431,49 @@ void _pressOwnershipTests() {
       addTearDown(tabs.close);
       await _pump(tester, tabs, tab.tabId);
       final read = Completer<String>();
-      if (change == 'paste') {
-        final messenger = tester.binding.defaultBinaryMessenger
-          ..setMockMethodCallHandler(
-            SystemChannels.platform,
-            (call) async => call.method == 'Clipboard.getData'
-                ? {'text': await read.future}
-                : null,
-          );
-        addTearDown(
-          () =>
-              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-        );
-        await tester.tap(find.byKey(const ValueKey('url_field')));
+      final mouse = change == 'paste' || change == 'platform paste';
+      final field = find.byKey(const ValueKey('url_field')).hitTestable();
+      if (mouse) {
+        await tester.tap(field);
         await tester.pump();
-        final primary = useMetaShortcuts
-            ? LogicalKeyboardKey.metaLeft
-            : LogicalKeyboardKey.controlLeft;
-        await tester.sendKeyDownEvent(primary);
-        try {
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
-        } finally {
-          await tester.sendKeyUpEvent(primary);
-        }
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+      }
+      if (change == 'paste') {
+        await beginDelayedPaste(tester, field, read.future);
+      } else if (change == 'platform paste') {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: tab.config.url,
+            selection: TextSelection(
+              baseOffset: 0,
+              extentOffset: tab.config.url.length,
+            ),
+          ),
+        );
         await tester.pump();
       }
-      final press = await tester.startGesture(
-        tester.getCenter(send),
-        kind: change == 'paste'
-            ? PointerDeviceKind.mouse
-            : PointerDeviceKind.touch,
-      );
       const next = 'https://example.test/purchases';
+      const curl = 'curl -X POST $next';
+      final position = tester.getCenter(send);
+      final press = await tester.createGesture(
+        kind: mouse ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      );
+      if (mouse) await press.addPointer(location: position);
+      expect(tabs.state.activeTab!.requestRevision, tab.requestRevision);
+      expect(tabs.state.activeTab!.config.url, tab.config.url);
+      final target = tester.element(button);
+      final down = press.down(position);
+      if (change == 'platform paste') {
+        // The browser delivers pasted text as an editing update. Deliver it
+        // before the outside tap closes the URL field's input connection.
+        tester.testTextInput.enterText(curl);
+      }
+      await down;
       if (change == 'paste') {
-        read.complete('curl -X POST $next');
+        read.complete(curl);
       } else if (change == 'body before repaint') {
         tabs.add(EditTabText(tab.tabId, TabTextField.body, '{"new":true}'));
-      } else {
+      } else if (change == 'edit' || change == 'edit and undo') {
         tabs.add(EditTabText(tab.tabId, TabTextField.url, next));
         if (change == 'edit and undo') {
           tabs.add(EditTabText(tab.tabId, TabTextField.url, tab.config.url));
@@ -441,6 +485,7 @@ void _pressOwnershipTests() {
         await frame(tester);
       }
       final current = tabs.state.activeTab!;
+      expect(tester.element(button), same(target));
       expect(current.requestRevision, greaterThan(tab.requestRevision));
       expect(current.config.method, 'POST');
       if (change == 'body before repaint') {
@@ -452,7 +497,7 @@ void _pressOwnershipTests() {
         );
       }
       await press.up();
-      if (change == 'paste') await press.removePointer();
+      if (mouse) await press.removePointer();
       await frame(tester);
       expect(execute.sent, isEmpty);
       expect(tabs.state.activeTab!.executionId, isNull);

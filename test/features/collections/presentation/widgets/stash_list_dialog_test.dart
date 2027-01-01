@@ -208,25 +208,37 @@ void main() {
     verifyNever(() => bloc.add(any(that: isA<DropStash>())));
   });
 
+  Widget localizedList(
+    _MockGitSyncBloc bloc,
+    Locale locale, {
+    double scale = 1,
+  }) {
+    when(() => bloc.isClosed).thenReturn(false);
+    when(() => bloc.state)
+        .thenReturn(inserted.copyWith(status: GitSyncStatus.stashChanged));
+    return MaterialApp(
+      theme: brutalistTheme(Brightness.light),
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: BlocProvider<GitSyncBloc>.value(
+        value: bloc,
+        child: const Scaffold(body: StashListBody(root: root)),
+      ),
+    );
+  }
+
   for (final locale in [const Locale('pt'), const Locale('es')]) {
     testWidgets('the stale warning leaves both actions reachable in $locale', (
       tester,
     ) async {
       final bloc = _MockGitSyncBloc();
-      when(() => bloc.state)
-          .thenReturn(inserted.copyWith(status: GitSyncStatus.stashChanged));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: brutalistTheme(Brightness.light),
-          locale: locale,
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          home: BlocProvider<GitSyncBloc>.value(
-            value: bloc,
-            child: const Scaffold(body: StashListBody(root: root)),
-          ),
-        ),
-      );
+      await tester.pumpWidget(localizedList(bloc, locale));
       await tester.pumpAndSettle();
       final labels = lookupAppLocalizations(locale);
       expect(
@@ -237,6 +249,53 @@ void main() {
       expect(find.text(labels.drop).hitTestable(), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'large $locale text in a short window keeps every action usable',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 380));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final bloc = _MockGitSyncBloc();
+        await tester.pumpWidget(localizedList(bloc, locale, scale: 1.8));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final labels = lookupAppLocalizations(locale);
+        final warning = find.text(labels.stashSelectionChanged);
+        expect(warning.hitTestable(at: Alignment.topCenter), findsOneWidget);
+        await Scrollable.ensureVisible(tester.element(warning), alignment: 1);
+        await tester.pump();
+        expect(warning.hitTestable(at: const Alignment(0, .9)), findsOneWidget);
+        final first = find.byKey(const ValueKey('stash_pop_0'));
+        final title = find.text(selected.message).first;
+        expect(
+          tester.getTopLeft(first).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(title).dy),
+        );
+        for (final index in [0, 1]) {
+          for (final action in ['pop', 'drop']) {
+            final button = find.byKey(ValueKey('stash_${action}_$index'));
+            await tester.ensureVisible(button);
+            await tester.pump();
+            expect(button.hitTestable(), findsOneWidget);
+            expect(tester.getRect(button).right, lessThanOrEqualTo(360));
+            expect(tester.getRect(button).left, greaterThanOrEqualTo(0));
+          }
+        }
+        await tester.tap(find.byKey(const ValueKey('stash_drop_1')));
+        await tester.pumpAndSettle();
+        expect(find.text(labels.dropStash).hitTestable(), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, labels.cancel).last);
+        await tester.pumpAndSettle();
+        verifyNever(() => bloc.add(any()));
+        final pop = find.byKey(const ValueKey('stash_pop_1'));
+        await tester.ensureVisible(pop);
+        await tester.pump();
+        await tester.tap(pop);
+        verify(() => bloc.add(PopStash(root, inserted.branch.stashes.last)))
+            .called(1);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('POP released after insertion cannot target another row', (
@@ -260,6 +319,41 @@ void main() {
     verifyNever(() => bloc.add(any(that: isA<PopStash>())));
     await tester.tap(find.byKey(const ValueKey('stash_pop_0')));
     verify(() => bloc.add(const PopStash(root, replacement))).called(1);
+  });
+
+  testWidgets('a compact row keeps keyboard focus as the actions reflow', (
+    tester,
+  ) async {
+    const stash = StashInfo(index: 0, oid: 'aa', message: 'A');
+    const state = GitSyncState(
+      status: GitSyncStatus.ready,
+      branch: BranchStatus(isRepo: true, stashes: [stash]),
+    );
+    final bloc = _MockGitSyncBloc();
+    // Stay within the fullscreen dialog so only the row changes layout.
+    await tester.binding.setSurfaceSize(const Size(640, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(host(state, bloc));
+    final title = find.text(stash.message);
+    final pop = find.byKey(const ValueKey('stash_pop_0'));
+    expect(tester.getRect(title).right, lessThan(tester.getRect(pop).left));
+    expect(tester.getCenter(title).dy, closeTo(tester.getCenter(pop).dy, 1));
+    final focus = Focus.of(tester.element(find.text('POP')))..requestFocus();
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+
+    await tester.binding.setSurfaceSize(const Size(224, 600));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(title).bottom,
+      lessThanOrEqualTo(tester.getRect(pop).top),
+    );
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    verify(() => bloc.add(const PopStash(root, stash))).called(1);
+    verifyNever(() => bloc.add(any(that: isA<DropStash>())));
   });
 
   testWidgets('a replacement with the same subject cannot inherit focus', (
