@@ -39,6 +39,12 @@ and pointer, in translated layouts and with reduced motion.
 |---|---|---|---|
 | Q216 | Hold Copy, Save or a header or cookie action through a response refresh. Never copy or save the next response by accident. Check open and filtered lists, same-length replacement, a fresh click, keyboard focus and unrelated rebuilds. Do not present a completed comparison over a different request. | Response actions, row filters, copy feedback and comparison | M |
 
+### Q219 — Read translated response timings with enlarged text
+
+| ID | Work and acceptance check | Main seam | Effort |
+|---|---|---|---|
+| Q219 | Keep metric names and values legible in a narrow response pane with text scaling. Exercise the RPG overflow in Chrome and the VM and keep short values on the same line when space allows. | Response metric slot | S |
+
 ### M15 — Trust the import result
 
 | ID | Work and acceptance check | Main seam | Effort |
