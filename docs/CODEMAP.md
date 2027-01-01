@@ -233,6 +233,7 @@ Alphabetical. Each concept points at its primary file(s); read the file's own
 | Client certificates by host and port | `lib/core/domain/entities/client_certificate.dart`, `lib/core/network/dio_adapter_config_io.dart` |
 | Credential review for sharing, including query and form fields | `lib/features/collections/domain/logic/credential_review.dart`, `lib/features/collections/presentation/widgets/credential_review_dialog.dart` |
 | GraphQL suggestions and field diagnostics | `lib/features/tabs/domain/logic/graphql_completion.dart`, `lib/features/tabs/presentation/bloc/graph_editor_cubit.dart` |
+| Import previews, source changes and local save confirmation | `lib/core/utils/json_file_io.dart`, `lib/features/collections/presentation/widgets/collection_import.dart`, `lib/features/collections/presentation/widgets/spec_import_dialog.dart`, `lib/core/utils/openapi/spec_loader.dart` |
 | Import Bruno, Insomnia and Postman with review | `lib/core/utils/postman/migration_preview.dart`, `lib/features/collections/presentation/widgets/migration_dialog.dart` |
 | JSONPath projection | `lib/core/utils/json_path.dart`, `lib/features/tabs/presentation/widgets/response/json_projection_dialog.dart` |
 | Restricted secrets by HTTPS origin | `lib/core/domain/entities/restricted_secret.dart`, `lib/features/environments/presentation/widgets/secret_destinations.dart`, `lib/features/tabs/domain/logic/private_inputs.dart`, `lib/core/network/redirect_chain.dart` |
@@ -432,7 +433,8 @@ features; follow them to trace an end-to-end behavior.
 
 1. `lib/core/utils/json_file_io.dart` — file picker + snackbar plumbing (`saveJsonFileWithFeedback` / `importJsonFilesWithFeedback`).
 2. `lib/core/utils/postman/postman_collection_mapper.dart` / `lib/core/utils/postman/postman_environment_mapper.dart` — map Getman entities ↔ Postman v2.1 JSON.
-3. `lib/features/collections/presentation/bloc/collections_bloc.dart` / `lib/features/environments/presentation/bloc/environments_bloc.dart` — apply the imported tree / environments.
+3. `lib/features/collections/presentation/widgets/collection_import.dart` — coordinate acceptance, storage results and recovery feedback.
+4. `lib/features/collections/presentation/bloc/collections_bloc.dart` / `lib/features/environments/presentation/bloc/environments_bloc.dart` — apply the imported tree and environments, report local writes independently.
 
 ### 9. Auto-update
 

@@ -70,6 +70,7 @@ class EnvironmentsDialog extends StatefulWidget {
 
 class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
   String? _selectedId;
+  bool _importing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -262,7 +263,9 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
               child: IconButton(
                 icon: Icon(Icons.file_upload, size: layout.iconSize),
                 tooltip: context.l10n.importPostman,
-                onPressed: () => _importEnvironments(context),
+                onPressed: _importing
+                    ? null
+                    : () => _importEnvironments(context),
               ),
             ),
             context.appDecoration.wrapInteractive(
@@ -348,17 +351,32 @@ class _EnvironmentsDialogState extends State<EnvironmentsDialog> {
     );
   }
 
-  Future<void> _importEnvironments(BuildContext context) {
+  Future<void> _importEnvironments(BuildContext context) async {
+    if (_importing || !mounted || !context.mounted) return;
     final bloc = context.read<EnvironmentsBloc>();
-    return importJsonFilesWithFeedback<EnvironmentEntity>(
-      context,
-      parse: PostmanEnvironmentMapper.fromJson,
-      onImported: (imported) {
-        bloc.add(ImportEnvironments(imported));
-        if (mounted) setState(() => _selectedId = imported.first.id);
-      },
-      noun: context.l10n.environmentNoun,
-    );
+    if (bloc.isClosed) return;
+    setState(() => _importing = true);
+    try {
+      await importJsonFilesWithFeedback<EnvironmentEntity>(
+        context,
+        parse: PostmanEnvironmentMapper.fromJson,
+        save: (imported) async {
+          if (bloc.isClosed) return null;
+          final saved = Completer<bool>();
+          bloc.add(ImportEnvironments(imported, saved: saved));
+          final result = await saved.future;
+          // A newer edit can recover the row before this attempt returns.
+          if (bloc.isClosed || (!result && !bloc.state.saveFailed)) return null;
+          return result;
+        },
+        onImported: (imported) {
+          if (!bloc.isClosed) setState(() => _selectedId = imported.first.id);
+        },
+        noun: context.l10n.environmentNoun,
+      );
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
   }
 
   Future<void> _exportEnvironment(BuildContext context, EnvironmentEntity env) {

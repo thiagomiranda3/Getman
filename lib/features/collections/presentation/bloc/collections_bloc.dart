@@ -201,6 +201,18 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   final Duration _saveDebounce;
   Timer? _saveTimer;
   bool _pendingSave = false;
+
+  // Several imports may land before the same queued save. Resolve each at
+  // that write, never from a later retry or an unrelated saveFailed flag.
+  List<Completer<bool>> _pendingImports = [];
+
+  void _finishImports(List<Completer<bool>> imports, bool saved) {
+    for (final result in imports) {
+      if (!result.isCompleted) result.complete(saved);
+    }
+    imports.clear();
+  }
+
   bool _saveFailed = false;
   Future<void>? _loadInFlight;
   _ReadFailure? _readFailure;
@@ -291,8 +303,14 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
   /// the UI (which already reflects the change).
   Future<void> _save() async {
     // An empty placeholder is never a valid replacement for an unread box.
-    if (!_pendingSave || state.isLoading || _readFailure != null) return;
+    if (!_pendingSave || state.isLoading) return;
+    if (_readFailure != null) {
+      _finishImports(_pendingImports, false);
+      return;
+    }
     _pendingSave = false;
+    final imports = _pendingImports.isEmpty ? null : _pendingImports;
+    if (imports != null) _pendingImports = [];
     try {
       final snapshot = state;
       final next = snapshot.library;
@@ -331,9 +349,11 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       }
       // A successful older snapshot cannot clear an outstanding warning.
       if (!_pendingSave) _reportSaveFailure(false);
+      if (imports != null) _finishImports(imports, true);
     } on PersistenceFailure {
       _pendingSave = true;
       _reportSaveFailure(true);
+      if (imports != null) _finishImports(imports, false);
       log('Collections save failed', name: 'CollectionsBloc');
     }
   }
@@ -343,6 +363,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     // Let already-dispatched edits reach the tree before the last write.
     await super.close();
     await _flush();
+    _finishImports(_pendingImports, false);
   }
 
   /// Persists a pending debounced tree save NOW. Called by `ExitFlushGuard`
@@ -449,6 +470,7 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
       _saveFailed = true;
       log('Collections load failed', name: 'CollectionsBloc');
       emit(state.copyWith(isLoading: false, saveFailed: true));
+      _finishImports(_pendingImports, false);
       return;
     }
     try {
@@ -485,7 +507,12 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
         saveFailed: _saveFailed,
       ),
     );
-    if (_pendingSave && _readFailure == null) _scheduleSave();
+    if (emit.isDone) return;
+    if (_pendingImports.isNotEmpty) {
+      await _flush();
+    } else if (_pendingSave && _readFailure == null) {
+      _scheduleSave();
+    }
   }
 
   /// An edit or import can land before the very first read completes.
@@ -915,7 +942,16 @@ class CollectionsBloc extends Bloc<CollectionsEvent, CollectionsState> {
     ImportCollections event,
     Emitter<CollectionsState> emit,
   ) {
-    if (event.rootNodes.isEmpty) return Future.value();
+    final ids = state.collections.map((node) => node.id).toSet();
+    final accepted =
+        event.rootNodes.isNotEmpty &&
+        event.rootNodes.every((node) => ids.add(node.id));
+    event.accepted?.complete(accepted);
+    if (!accepted) {
+      event.saved?.complete(false);
+      return Future.value();
+    }
+    if (event.saved case final saved?) _pendingImports.add(saved);
     return _commitNow(
       emit,
       [...state.collections, ...event.rootNodes],

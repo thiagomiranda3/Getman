@@ -117,6 +117,58 @@ void main() {
     },
   );
 
+  for (final cancel in [false, true]) {
+    testWidgets('preview ignores late clicks after closing (cancel=$cancel)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: resolveThemeData('glass', Brightness.light, isCompact: false),
+          home: const Scaffold(),
+        ),
+      );
+      final host = tester.element(find.byType(Scaffold));
+      final outer = showDialog<void>(
+        context: host,
+        builder: (_) => const AlertDialog(title: Text('Parent')),
+      );
+      await tester.pumpAndSettle();
+      final result = showImportSelection(
+        tester.element(find.text('Parent')),
+        readRequests((
+          text: 'GET https://example.test/a',
+          sensitive: false,
+          har: false,
+        )),
+        har: true,
+      );
+      await tester.pumpAndSettle();
+      final submit = tester
+          .widget<FilledButton>(find.byType(FilledButton))
+          .onPressed!;
+      final dismiss = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'CANCEL'))
+          .onPressed!;
+      final edit = tester
+          .widget<CheckboxListTile>(find.byType(CheckboxListTile).last)
+          .onChanged!;
+      if (cancel) {
+        dismiss();
+      } else {
+        submit();
+        edit(false);
+      }
+      submit();
+      await tester.pumpAndSettle();
+      final choice = await result;
+      expect(choice?.selected, cancel ? null : {0});
+      expect(find.text('Parent'), findsOneWidget);
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
+      await outer;
+    });
+  }
+
   testWidgets('preview preserves selection and keeps HAR credentials opt-in', (
     tester,
   ) async {

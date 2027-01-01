@@ -773,6 +773,186 @@ void main() {
   });
 
   group('Postman import/export', () {
+    testWidgets('one picker and one batch until the original write finishes', (
+      tester,
+    ) async {
+      final envs = _makeEnvsBloc(repo, [env1]);
+      final settings = _makeSettingsBloc(settingsUc);
+      addTearDown(envs.close);
+      addTearDown(settings.close);
+      final picker = Completer<Object?>();
+      final write = Completer<void>();
+      var picks = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _pickerChannel,
+        (_) {
+          picks++;
+          return picker.future;
+        },
+      );
+      when(() => repo.importEnvironments(any()))
+          .thenAnswer((_) => write.future);
+      await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+      final button = find.widgetWithIcon(IconButton, Icons.file_upload);
+      final activate = tester.widget<IconButton>(button).onPressed!;
+      activate();
+      activate();
+      await tester.pump();
+      final blockedDuringPick =
+          tester.widget<IconButton>(button).onPressed == null;
+      picker.complete([
+        {
+          'name': 'dev.json',
+          'bytes': utf8.encode(PostmanEnvironmentMapper.toJson(env2)),
+        },
+      ]);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('env_name_field'));
+      final picked = tester.widget<TextField>(field).controller!.text;
+      final blockedDuringWrite =
+          tester.widget<IconButton>(button).onPressed == null;
+      final early = find.byType(SnackBar).evaluate().isNotEmpty;
+      activate();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Production').first);
+      await tester.pumpAndSettle();
+      write.complete();
+      await tester.pumpAndSettle();
+      expect(picks, 1);
+      expect(blockedDuringPick, isTrue);
+      expect(blockedDuringWrite, isTrue);
+      expect(early, isFalse);
+      expect(picked, 'Staging');
+      expect(tester.widget<TextField>(field).controller!.text, 'Production');
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      expect(envs.state.environments, hasLength(2));
+      expect(find.text('Imported 1 environment(s).'), findsOneWidget);
+      verify(() => repo.importEnvironments(any())).called(1);
+    });
+
+    for (final narrow in [true, false]) {
+      testWidgets(
+        'retry saves only the accepted environments (narrow=$narrow)',
+        (tester) async {
+          if (narrow) _useNarrowSurface(tester);
+          final envs = _makeEnvsBloc(repo, [env1]);
+          final settings = _makeSettingsBloc(settingsUc);
+          addTearDown(envs.close);
+          addTearDown(settings.close);
+          when(() => repo.importEnvironments(any()))
+              .thenThrow(const PersistenceFailure('synthetic-private-storage'));
+          const input =
+              '{"name":"Staging","values":[{"key":"token",'
+              '"type":"secret","value":"synthetic-private-value"}]}';
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            _pickerChannel,
+            (_) async => [
+              {'name': 'dev.json', 'bytes': utf8.encode(input)},
+              {
+                'name': 'bad.json',
+                'bytes': utf8.encode('synthetic-private-source'),
+              },
+            ],
+          );
+          await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+          await tester.tap(find.byTooltip('IMPORT FROM POSTMAN'));
+          await tester.pumpAndSettle();
+          expect(envs.state.saveFailed, isTrue);
+          final before = envs.state.environments;
+          expect(before, hasLength(2));
+          final added = before.firstWhere((e) => e.id != 'e1');
+          expect(added.variables['token'], 'synthetic-private-value');
+          expect(added.secretKeys, contains('token'));
+          expect(find.byType(SnackBar), findsOneWidget);
+          expect(find.textContaining('bad.json'), findsOneWidget);
+          expect(find.textContaining('Imported 1 environment'), findsNothing);
+          expect(
+            find.textContaining(english.importPendingSave),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(SnackBar),
+              matching: find.textContaining('private'),
+            ),
+            findsNothing,
+          );
+          final retry = find.text(english.persistenceRetry).hitTestable();
+          expect(retry, findsOneWidget);
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          expect(envs.state.saveFailed, isFalse);
+          expect(envs.state.environments, before);
+          verify(() => repo.importEnvironments(any())).called(1);
+          verify(
+            () => repo.updateEnvironment(
+              added,
+              previous: added,
+              retrying: added,
+              recoverAddition: true,
+            ),
+          ).called(1);
+        },
+      );
+    }
+
+    testWidgets('an edited import never points at a resolved Retry', (
+      tester,
+    ) async {
+      final envs = _makeEnvsBloc(repo, [env1]);
+      final settings = _makeSettingsBloc(settingsUc);
+      addTearDown(envs.close);
+      addTearDown(settings.close);
+      final write = Completer<void>();
+      when(() => repo.importEnvironments(any()))
+          .thenAnswer((_) => write.future);
+      _mockPicker(
+        tester,
+        importBytes: utf8.encode(PostmanEnvironmentMapper.toJson(env2)),
+      );
+      await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+      await tester.tap(find.byTooltip('IMPORT FROM POSTMAN'));
+      await tester.pumpAndSettle();
+      final name = find.byKey(const ValueKey('env_name_field'));
+      await tester.enterText(name, 'Edited locally');
+      await tester.pumpAndSettle();
+      write.completeError(const PersistenceFailure('delayed write'));
+      await tester.pumpAndSettle();
+      expect(envs.state.saveFailed, isFalse);
+      expect(tester.widget<TextField>(name).controller!.text, 'Edited locally');
+      expect(find.text(english.persistenceRetry), findsNothing);
+      expect(find.textContaining(english.importPendingSave), findsNothing);
+      expect(find.textContaining('Imported 1 environment'), findsNothing);
+      verify(() => repo.importEnvironments(any())).called(1);
+    });
+
+    testWidgets('closing the dialog supersedes its picker', (tester) async {
+      final envs = _makeEnvsBloc(repo, [env1]);
+      final settings = _makeSettingsBloc(settingsUc);
+      addTearDown(envs.close);
+      addTearDown(settings.close);
+      final picker = Completer<Object?>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _pickerChannel,
+        (_) => picker.future,
+      );
+      await _pumpAndOpen(tester, envsBloc: envs, settingsBloc: settings);
+      await tester.tap(find.byTooltip('IMPORT FROM POSTMAN'));
+      await tester.pump();
+      await tester.tap(find.text('CLOSE'));
+      await tester.pumpAndSettle();
+      picker.complete([
+        {
+          'name': 'dev.json',
+          'bytes': utf8.encode(PostmanEnvironmentMapper.toJson(env2)),
+        },
+      ]);
+      await tester.pumpAndSettle();
+      expect(envs.state.environments, [env1]);
+      expect(find.byType(SnackBar), findsNothing);
+      verifyNever(() => repo.importEnvironments(any()));
+    });
+
     testWidgets(
       'import picks a Postman file, adds and selects the environment, and '
       'reports the count in a snackbar',

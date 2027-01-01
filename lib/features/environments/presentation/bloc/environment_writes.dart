@@ -195,15 +195,15 @@ class EnvironmentWrites {
       replace: replace && old == null,
       patch: old == null ? patch : null,
     );
-    _start([next]);
+    unawaited(_start([next]));
     return restored;
   }
 
-  void import(
+  Future<bool> import(
     Map<String, EnvironmentEntity> before,
     Map<String, EnvironmentEntity> incoming,
   ) {
-    _start([
+    return _start([
       for (final entry in incoming.entries)
         _Edit(
           id: entry.key,
@@ -219,7 +219,7 @@ class EnvironmentWrites {
     _failed.remove(id);
   }
 
-  void _start(List<_Edit> edits) {
+  Future<bool> _start(List<_Edit> edits) {
     final result = _persist(edits);
     for (final edit in edits) {
       edit.undo?._attempt = result;
@@ -229,6 +229,7 @@ class EnvironmentWrites {
       draft.latest = edit;
       _active[edit.id] = _confirm(earlier, edit, result);
     }
+    return result;
   }
 
   Future<void> _confirm(
@@ -257,7 +258,7 @@ class EnvironmentWrites {
     // target is missing. Insert only the latest draft in that case.
     final missing = draft.previous == null && sent.value != null;
     if (draft.missed && (saved || missing) && draft.previous != sent.value) {
-      _start([draft.recovery()]);
+      unawaited(_start([draft.recovery()]));
     } else if (saved) {
       _clear(id);
     } else {
@@ -355,7 +356,7 @@ class EnvironmentWrites {
   void retry() {
     for (final id in _failed) {
       if (_active.containsKey(id)) continue;
-      _start([_pending[id]!.recovery()]);
+      unawaited(_start([_pending[id]!.recovery()]));
     }
   }
 

@@ -70,13 +70,17 @@ class _CollectionToolbar extends StatelessWidget {
 
 class _WorkspaceActions extends StatelessWidget {
   const new();
-  Future<void> _importCollections(BuildContext context) {
-    final bloc = context.read<CollectionsBloc>();
-    return importJsonFilesWithFeedback<CollectionNodeEntity>(
+  Future<void> _importCollections(BuildContext context) async {
+    final batch = await pickJsonFiles(context, parse: _parsePostmanCollection);
+    if (batch == null || !context.mounted) return;
+    final strings = context.l10n;
+    await importCollectionsWithFeedback(
       context,
-      parse: _parsePostmanCollection,
-      onImported: (imported) => bloc.add(ImportCollections(imported)),
-      noun: context.l10n.collectionNoun,
+      batch.imported,
+      success: strings.imported(batch.imported.length, strings.collectionNoun),
+      warning: batch.failures.isEmpty
+          ? null
+          : '${strings.workSkipped} · ${batch.failures.join('; ')}',
     );
   }
 

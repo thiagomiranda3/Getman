@@ -5,6 +5,17 @@ All notable changes to **Getman** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.31.0] - 2027-01-01
+
+- Import confirmation waits for local saves. If part of an import only
+  made it into this session, choose **Retry** to finish saving it. Skipped
+  files are still reported. Git synchronization is tracked separately.
+- Changing the source discards an outdated preview. A cancelled picker
+  stays quiet and a repeated click cannot submit the same preview twice.
+- OpenAPI import, attachment and sync now explain invalid YAML in your
+  language, with a line and column when available. The notice leaves out
+  source lines and private details from the file picker.
+
 ## [1.30.5] - 2027-01-01
 
 ### Fixed

@@ -246,13 +246,24 @@ class EnvironmentsBloc extends Bloc<EnvironmentsEvent, EnvironmentsState> {
     emit(state.copyWith(environments: _sorted(rows)));
   }
 
-  void _onImport(ImportEnvironments event, Emitter<EnvironmentsState> emit) {
-    if (event.environments.isEmpty) return;
+  Future<void> _onImport(
+    ImportEnvironments event,
+    Emitter<EnvironmentsState> emit,
+  ) async {
+    if (event.environments.isEmpty) {
+      event.saved?.complete(false);
+      return;
+    }
     final rows = _keyed(state.environments);
     final incoming = _keyed(event.environments);
     _editedDuringRead?.addAll(incoming.keys);
-    _writes.import(rows, incoming);
+    final write = _writes.import(rows, incoming);
     emit(state.copyWith(environments: _sorted(rows..addAll(incoming))));
+    final saved = await write;
+    // Publish the retry state before reporting failure. This checkpoint
+    // consumes only queued edits and never initiates another write.
+    if (!saved && event.saved != null) await _checkpoint();
+    event.saved?.complete(saved);
   }
 
   EnvironmentEntity? _find(String id) =>

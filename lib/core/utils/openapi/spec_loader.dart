@@ -7,6 +7,44 @@ import 'dart:convert';
 
 import 'package:yaml/yaml.dart';
 
+enum SpecYamlProblem { duplicateKey, alias, tag, documents, tabs, syntax }
+
+/// Safe to forward from a worker. A YamlException retains a source span and
+/// even its message can quote input, for example an unknown tag name.
+final class SpecYamlException extends FormatException {
+  new _(this.problem, [this.position])
+    : super(
+        position == null
+            ? 'Invalid YAML spec.'
+            : 'Invalid YAML spec at line ${position.line}, '
+                  'column ${position.column}.',
+      );
+
+  factory _from(YamlException error) {
+    final start = error.span?.start;
+    final problem = switch (error.message) {
+      'Duplicate mapping key.' => SpecYamlProblem.duplicateKey,
+      'Undefined alias.' || 'Self-referential collections are not supported.' =>
+        SpecYamlProblem.alias,
+      'Only expected one document.' => SpecYamlProblem.documents,
+      'Tab characters are not allowed as indentation.' ||
+      'Expected a space but found a tab.' => SpecYamlProblem.tabs,
+      final message
+          when message.startsWith('Undefined tag') ||
+              message.startsWith('Invalid tag') =>
+        SpecYamlProblem.tag,
+      _ => SpecYamlProblem.syntax,
+    };
+    return SpecYamlException._(
+      problem,
+      start == null ? null : (line: start.line + 1, column: start.column + 1),
+    );
+  }
+
+  final SpecYamlProblem problem;
+  final ({int line, int column})? position;
+}
+
 /// Decodes an OpenAPI/Swagger spec [source] (JSON *or* YAML) into a plain,
 /// mutable `Map<String, dynamic>` tree (YAML `Map`/`List` nodes converted to
 /// Dart `Map`/`List`). Throws [FormatException] if the source can't be parsed
@@ -23,8 +61,10 @@ Map<String, dynamic> loadSpec(String source) {
   } else {
     try {
       decoded = _normalizeYaml(loadYaml(source));
-    } on Object catch (e) {
-      throw FormatException('Invalid YAML spec: $e');
+    } on YamlException catch (error) {
+      throw SpecYamlException._from(error);
+    } on Object {
+      throw SpecYamlException._(SpecYamlProblem.syntax);
     }
   }
   if (decoded is! Map) {

@@ -237,3 +237,14 @@ Prompted calls suppress inspection, token caching and desktop cookie capture
 on every redirect. Common textual echoes are masked before the response
 reaches scripts, history and the editor. A server that transforms submitted
 values cannot be comprehensively redacted.
+
+## Environment import confirmation
+
+The environment picker can select the first imported row as soon as the
+batch is queued. Keep import actions disabled until the picker and storage
+attempt finish. `ImportEnvironments.saved` resolves with the outcome of
+that attempt, including a partial failure. The recovery queue can save
+outstanding records without re-importing the file. If a later edit already
+recovered the failure, suppress the stale prompt. Preserve skipped-file
+warnings independently. The same receipt covers environments bundled with
+collection imports.

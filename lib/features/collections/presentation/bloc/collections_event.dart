@@ -269,12 +269,27 @@ class ImportCollections extends CollectionsEvent {
     this.rootNodes, {
     this.operations = const {},
     this.sourceOrder = const {},
+    this.accepted,
+    this.saved,
   });
   final Map<String, String> operations;
   final Map<String, int> sourceOrder;
   final List<CollectionNodeEntity> rootNodes;
+
+  /// Start associated environment writes only if the tree accepted this batch.
+  final Completer<bool>? accepted;
+
+  /// Outcome of the first write covering these roots and their metadata.
+  final Completer<bool>? saved;
+
   @override
-  List<Object?> get props => [rootNodes, operations, sourceOrder];
+  List<Object?> get props => [
+    rootNodes,
+    operations,
+    sourceOrder,
+    accepted,
+    saved,
+  ];
 }
 
 class ApplyOpenApiSync extends CollectionsEvent {

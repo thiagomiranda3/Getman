@@ -52,6 +52,35 @@ void main() {
   });
 
   testWidgets(
+    'only the current dialog can return a result or dismiss without one',
+    (tester) async {
+      await _pumpDialog(
+        tester,
+        resolveTheme('glass')(Brightness.light, isCompact: false),
+      );
+      final parent = tester.element(find.text('SETTINGS'));
+      final answer = showResponsiveDialog<int>(
+        parent,
+        builder: (_) => const ResponsiveDialogScaffold(
+          title: Text('Preview'),
+          content: Text('Selection'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final child = tester.element(find.text('Preview'));
+      expect(dismissCurrentDialog(parent), isFalse);
+      expect(dismissCurrentDialog(child, 42), isTrue);
+      expect(dismissCurrentDialog(child, 43), isFalse);
+      await tester.pumpAndSettle();
+      expect(await answer, 42);
+      expect(dismissCurrentDialog(child), isFalse);
+      expect(dismissCurrentDialog(parent), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('open').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'glass full effects → frosted card with a BackdropFilter, no AlertDialog',
     (tester) async {
       tester.view.physicalSize = const Size(

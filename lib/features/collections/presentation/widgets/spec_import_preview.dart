@@ -5,6 +5,7 @@ import 'package:getman/core/theme/app_theme.dart';
 import 'package:getman/core/ui/material.dart';
 import 'package:getman/core/ui/widgets/method_badge.dart';
 import 'package:getman/core/utils/openapi/normalized_api.dart';
+import 'package:getman/core/utils/openapi/spec_loader.dart';
 import 'package:getman/core/utils/openapi/spec_normalizer.dart';
 import 'package:getman/features/collections/domain/entities/collection_node_entity.dart';
 import 'package:getman/l10n/l10n.dart';
@@ -99,6 +100,24 @@ class SpecImportPreview extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Keep file review and the pasted preview on the same translated guidance.
+String specYamlMessage(AppLocalizations strings, SpecYamlException error) {
+  final location = switch (error.position) {
+    (:final line, :final column) =>
+      '${strings.atLine(line)}${strings.atColumn(column)}',
+    null => '',
+  };
+  final hint = switch (error.problem) {
+    SpecYamlProblem.duplicateKey => strings.specYamlDuplicateKey,
+    SpecYamlProblem.alias => strings.specYamlAlias,
+    SpecYamlProblem.tag => strings.specYamlTag,
+    SpecYamlProblem.documents => strings.specYamlDocuments,
+    SpecYamlProblem.tabs => strings.specYamlTabs,
+    SpecYamlProblem.syntax => strings.specYamlSyntax,
+  };
+  return strings.specYamlInvalid(hint, location);
 }
 
 /// Same localized report for import, attachment and sync.
